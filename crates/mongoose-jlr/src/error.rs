@@ -34,6 +34,20 @@ pub enum ProtocolError {
     /// The adapter acknowledged the jump from its bootloader but its
     /// firmware never answered board-info within the start timeout.
     FirmwareNotStarted,
+    /// The adapter stopped answering commands: a close timed out and so did
+    /// the close of the channel it left open (ADR-0043, amendment of
+    /// 2026-11-30, decision 12a). One more command is not the recovery; the
+    /// transport is to be reopened and the board asked again.
+    AdapterUnresponsive {
+        step: &'static str,
+    },
+    /// The adapter refused an open as already open, or an entry for want of
+    /// buffers, and closing both CAN channels did not free it (ADR-0043,
+    /// amendment of 2026-11-30, decisions 12b and 12c).
+    AdapterStuck {
+        status: u32,
+        message: String,
+    },
     RouteMismatch {
         expected: u16,
         actual: u16,
@@ -98,6 +112,21 @@ impl fmt::Display for ProtocolError {
                         "{operation} failed with device status {status}: {message}"
                     )
                 }
+            }
+            Self::AdapterUnresponsive { step } => {
+                write!(
+                    formatter,
+                    "the adapter stopped answering while {step}; it has to be reconnected"
+                )
+            }
+            Self::AdapterStuck { status, message } => {
+                write!(
+                    formatter,
+                    "the adapter holds a channel it will not free (status {}{}{}); it has to be reconnected",
+                    status_words(*status),
+                    if message.is_empty() { "" } else { ": " },
+                    message
+                )
             }
             Self::ReceiveFilterRefused {
                 format,

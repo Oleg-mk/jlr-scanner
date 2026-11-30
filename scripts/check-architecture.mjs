@@ -322,8 +322,11 @@ for (const path of transmitRuleFiles) {
     }
   }
 }
-if (tableEntryBuilders !== 1) {
-  failures.push(`cTableAddEntry must be built exactly once, in passive.rs (found ${tableEntryBuilders}; ADR-0043)`);
+// Two builders since the amendment of 2026-11-30: the pass-all entry and
+// the narrow entry, both in passive.rs, the same record with the mask and
+// the pattern the only difference.
+if (tableEntryBuilders !== 2) {
+  failures.push(`cTableAddEntry must be built exactly twice, in passive.rs (found ${tableEntryBuilders}; ADR-0043, amended 2026-11-30)`);
 }
 const passiveSource = await readFile(new URL("crates/mongoose-jlr/src/passive.rs", root), "utf8");
 for (const required of [
@@ -332,6 +335,11 @@ for (const required of [
   /const PASS_EVERYTHING_MASK: \[u8; 4\] = \[0; 4\];/,
   /const PASS_EVERYTHING_PATTERN: \[u8; 4\] = \[0; 4\];/,
   /pub\(crate\) fn pass_everything_entry_request\(\s*sequence: u16,\s*channel_id: u16,\s*format: CanIdFormat,?\s*\) -> Vec<u8>/,
+  // The narrow entry (ADR-0043, amended 2026-11-30): a full mask of the
+  // identifier's format and the identifier as the pattern, nothing else.
+  /const NARROW_MASK_STANDARD: u32 = 0x0000_07FF;/,
+  /const NARROW_MASK_EXTENDED: u32 = 0x1FFF_FFFF;/,
+  /pub\(crate\) fn narrow_entry_request\(\s*sequence: u16,\s*channel_id: u16,\s*identifier: CanId,?\s*\) -> Vec<u8>/,
 ]) {
   if (!required.test(passiveSource)) {
     failures.push(`the pass entry is not the fixed record of ADR-0043 (${required})`);

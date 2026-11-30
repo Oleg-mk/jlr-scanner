@@ -17,7 +17,7 @@
 //! to the default session before the route is closed. The read function
 //! opens no session - the guard reads its body to make sure.
 
-use crate::device::{ExchangeTrace, MongooseDiagnosticError, MongooseJlrDevice};
+use crate::device::{ExchangeTrace, MongooseDiagnosticError, MongooseJlrDevice, ReceiveFilter};
 use crate::passive::CanIdFormat;
 use crate::passive::{self, VehicleRouteId};
 use std::time::{Duration, Instant};
@@ -81,14 +81,47 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         timeout: Duration,
     ) -> Result<MongooseUdsReadResult, MongooseDiagnosticError> {
         let route_id = validate_uds_transaction(transaction, TransactionSafetyClass::ReadOnly)?;
-        self.open_route_internal(route_id, false)
+        let narrow = ReceiveFilter::Narrow(transaction.expected_response_id());
+        let filter = self
+            .open_narrow_or_everything(route_id, narrow)
             .map_err(MongooseDiagnosticError::CanConnection)?;
-        let result = self.exchange_uds(
+        let waiting = Instant::now();
+        let mut result = self.exchange_uds(
             transaction,
             transaction.encoded_payload(),
             route_id,
             timeout,
         );
+        self.note_wait(waiting);
+        // No answer behind the narrow entry: once more behind the pass-all
+        // pair, so that an entry the firmware reads in another byte order
+        // costs a second wait, not the read (ADR-0043, amendment of
+        // 2026-11-30, decision 11). A silent module costs the same.
+        if matches!(result, Err(MongooseDiagnosticError::Timeout)) && filter == narrow {
+            let _ = self.close_route();
+            let first = self.take_trace();
+            match self.open_route_internal(route_id, false, ReceiveFilter::Everything) {
+                Ok(_) => {
+                    self.merge_fallback_trace(
+                        first,
+                        "no answer behind the narrow entry: sent once more behind the pass-all pair"
+                            .to_string(),
+                    );
+                    let waiting = Instant::now();
+                    result = self.exchange_uds(
+                        transaction,
+                        transaction.encoded_payload(),
+                        route_id,
+                        timeout,
+                    );
+                    self.note_wait(waiting);
+                }
+                Err(error) => self.merge_fallback_trace(
+                    first,
+                    format!("no answer behind the narrow entry; the pass-all open failed: {error}"),
+                ),
+            }
+        }
         // An answer that was received stands; a failed close is in the trace
         // and the channel is remembered (ADR-0042, decision 5).
         let _ = self.close_route();
@@ -116,9 +149,16 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         let transaction = service.transaction();
         let route_id =
             validate_uds_transaction(transaction, TransactionSafetyClass::ServiceRoutine)?;
-        self.open_route_internal(route_id, false)
-            .map_err(MongooseDiagnosticError::CanConnection)?;
+        // A write is never sent twice: the narrow entry's fallback here is
+        // the refusal alone (ADR-0043, amendment of 2026-11-30, decision 11).
+        self.open_narrow_or_everything(
+            route_id,
+            ReceiveFilter::Narrow(transaction.expected_response_id()),
+        )
+        .map_err(MongooseDiagnosticError::CanConnection)?;
+        let waiting = Instant::now();
         let result = self.service_sequence(service, route_id, timeout);
+        self.note_wait(waiting);
         // What the module did, it did: a failed close after it is in the
         // trace, not a failure of the operation (ADR-0042, decision 5).
         let _ = self.close_route();
@@ -262,8 +302,11 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         let transaction = service.transaction();
         let route_id =
             validate_uds_transaction(transaction, TransactionSafetyClass::ServiceRoutine)?;
-        self.open_route_internal(route_id, false)
-            .map_err(MongooseDiagnosticError::CanConnection)?;
+        self.open_narrow_or_everything(
+            route_id,
+            ReceiveFilter::Narrow(transaction.expected_response_id()),
+        )
+        .map_err(MongooseDiagnosticError::CanConnection)?;
         let result = self.keep_alive_exchange(transaction, route_id, timeout);
         let _ = self.close_route();
         result.map(|mut result| {
@@ -475,12 +518,18 @@ fn validate_uds_transaction(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::device::ReceiveFilterEntry;
     use crate::passive::{
         command_response, command_response_with_text, inbound_can_frame, indication,
         outbound_acknowledgement, table_entry_accepted, CAN_29BIT_ID, CLOSE_CHANNEL_RESPONSE,
         OPEN_CHANNEL_RESPONSE, OUTBOUND_DATA_RESPONSE, PASS_ENTRY_FORMATS, SET_PIN_RESPONSE,
         TRANSMIT_ACKNOWLEDGED_STATUS,
     };
+    use crate::passive::{
+        pass_everything_entry_request, CAN1_RESOURCE_ROUTE, CAN2_RESOURCE_ROUTE,
+        TABLE_ADD_ENTRY_RESPONSE,
+    };
+    use crate::ProtocolError;
     use diagnostic_environment::{
         CanIdFormat as IdFormat, DiagnosticEnvironmentResolution, ReadableIdentifier,
         ValidationState,
@@ -488,6 +537,7 @@ mod tests {
     use jlr_profiles::{x250_2010_supercharged_ecm_environment, ECU_FAMILY};
     use std::collections::VecDeque;
     use std::sync::{Arc, Mutex};
+    use transport_api::CanId;
     use transport_api::TransportError;
     use uds_execution::{
         prepare_read_only_transaction, prepare_service_transaction, DiagnosticTargetIdentity,
@@ -609,8 +659,11 @@ mod tests {
 
     /// The pass entries every CAN open adds after its pins (ADR-0043). The
     /// scripts count with it, so they hold whichever formats the gate keeps.
-    const ENTRIES: u16 = PASS_ENTRY_FORMATS.len() as u16;
-    const E: usize = PASS_ENTRY_FORMATS.len();
+    /// A diagnostic open gets the one narrow entry (ADR-0043, amendment of
+    /// 2026-11-30); the pass-all pair is the capture's and the fallback's.
+    const ENTRIES: u16 = passive::NARROW_ENTRY_COUNT as u16;
+    const E: usize = passive::NARROW_ENTRY_COUNT;
+    const PASS_ALL: u16 = PASS_ENTRY_FORMATS.len() as u16;
     /// The first sequence after the first open's board-info, open, pins and
     /// entries.
     const NEXT: u16 = 4 + ENTRIES;
@@ -636,6 +689,46 @@ mod tests {
             Step::Bytes(command_response(CHANNEL, SET_PIN_RESPONSE, 3, 0)),
         ];
         steps.extend(entry_steps(4));
+        steps
+    }
+
+    /// The firmware's answers to the pass-all pair, from `first`.
+    fn pass_all_steps(first: u16) -> Vec<Step> {
+        (0..PASS_ALL)
+            .map(|index| {
+                Step::Bytes(table_entry_accepted(
+                    CHANNEL,
+                    first + index,
+                    0x60 + u32::from(index),
+                    0x04D0 + u32::from(index),
+                ))
+            })
+            .collect()
+    }
+
+    /// What a read that timed out behind the narrow entry does next
+    /// (ADR-0043, amendment of 2026-11-30, decision 11), as the adapter
+    /// answers it when the module stays silent: the close, the open, the
+    /// pins, the pass-all pair, the request acknowledged, silence, the
+    /// close. Seven sequences from `close`; six writes beyond the first
+    /// attempt's own close.
+    const FALLBACK: u16 = 7;
+    const FALLBACK_WRITES: usize = 6;
+    fn silent_fallback_steps(close: u16) -> Vec<Step> {
+        let mut steps = vec![
+            answered(close),
+            Step::Bytes(command_response(
+                CHANNEL,
+                OPEN_CHANNEL_RESPONSE,
+                close + 1,
+                0,
+            )),
+            Step::Bytes(command_response(CHANNEL, SET_PIN_RESPONSE, close + 2, 0)),
+        ];
+        steps.extend(pass_all_steps(close + 3));
+        steps.push(acknowledged(close + 3 + PASS_ALL, 30));
+        steps.push(Step::Silent);
+        steps.push(answered(close + 4 + PASS_ALL));
         steps
     }
 
@@ -695,23 +788,27 @@ mod tests {
         steps.push(acknowledged(NEXT, 10));
         steps.push(Step::Silent);
         steps.push(Step::Bytes(indication(CHANNEL, NEXT, 0, 11)));
-        steps.push(answered(NEXT + 1));
-        // The next read: the firmware is known, so open, pins, entries, the
-        // request.
+        // Silence behind the narrow entry: the read is sent once more behind
+        // the pass-all pair (ADR-0043, amendment of 2026-11-30), and the
+        // module stays silent there too.
+        steps.extend(silent_fallback_steps(NEXT + 1));
+        // The next read: the firmware is known, so open, pins, the narrow
+        // entry, the request.
+        let next = NEXT + 1 + FALLBACK;
         steps.push(Step::Bytes(command_response(
             CHANNEL,
             OPEN_CHANNEL_RESPONSE,
-            NEXT + 2,
+            next,
             0,
         )));
         steps.push(Step::Bytes(command_response(
             CHANNEL,
             SET_PIN_RESPONSE,
-            NEXT + 3,
+            next + 1,
             0,
         )));
-        steps.extend(entry_steps(NEXT + 4));
-        steps.push(acknowledged(NEXT + 4 + ENTRIES, 20));
+        steps.extend(entry_steps(next + 2));
+        steps.push(acknowledged(next + 2 + ENTRIES, 20));
         steps.push(Step::Bytes(inbound_can_frame(
             CHANNEL,
             0,
@@ -719,7 +816,7 @@ mod tests {
             0x7E8,
             &[0x05, 0x62, 0x19, 0x45, 0x12, 0x34, 0x00, 0x00],
         )));
-        steps.push(answered(NEXT + 5 + ENTRIES));
+        steps.push(answered(next + 3 + ENTRIES));
         let (transport, writes) = ScriptedTransport::new(steps);
         let mut device = MongooseJlrDevice::open(transport);
 
@@ -732,7 +829,18 @@ mod tests {
             "{first:?}"
         );
         let trace = device.exchange_trace().clone();
-        assert_eq!(trace.transmits, 1);
+        // Both attempts on one record: the narrow entry, then the pass-all
+        // pair; two transmits, the indication of the first.
+        assert_eq!(trace.transmits, 2);
+        assert_eq!(trace.receive_filters.len(), E + PASS_ALL as usize);
+        assert_eq!(trace.receive_filter_mode, Some("everything"));
+        assert!(
+            trace
+                .narrow_fallback
+                .as_deref()
+                .is_some_and(|why| why.starts_with("no answer behind the narrow entry")),
+            "{trace:?}"
+        );
         let acknowledgement = trace.last_acknowledgement.as_ref().unwrap();
         assert_eq!(acknowledgement.status, TRANSMIT_ACKNOWLEDGED_STATUS);
         assert!(acknowledgement.message.is_empty());
@@ -758,9 +866,11 @@ mod tests {
         assert_eq!(second.trace.transmits, 1);
         assert_eq!(second.trace.indications, 0);
         assert_eq!(second.trace.inbound_frames, 1);
-        // Board-info, open, pins, entries, request, close; open, pins,
-        // entries, request, close.
-        assert_eq!(writes.lock().unwrap().len(), 9 + 2 * E);
+        assert_eq!(second.trace.receive_filter_mode, Some("narrow"));
+        assert_eq!(second.trace.narrow_fallback, None);
+        // Board-info, open, pins, the narrow entry, request, close; the
+        // fallback's seven; open, pins, the narrow entry, request, close.
+        assert_eq!(writes.lock().unwrap().len(), 9 + 2 * E + FALLBACK_WRITES);
     }
 
     /// The first real-car session (build 1.2.5, the same morning): two live
@@ -772,24 +882,27 @@ mod tests {
         let mut steps = opened();
         steps.push(acknowledged(NEXT, 10));
         steps.push(Step::Silent);
-        steps.push(answered(NEXT + 1));
+        // Each silent read is sent once more behind the pass-all pair
+        // (ADR-0043, amendment of 2026-11-30, decision 11).
+        steps.extend(silent_fallback_steps(NEXT + 1));
+        let next = NEXT + 1 + FALLBACK;
         steps.push(Step::Bytes(command_response(
             CHANNEL,
             OPEN_CHANNEL_RESPONSE,
-            NEXT + 2,
+            next,
             0,
         )));
         steps.push(Step::Bytes(command_response(
             CHANNEL,
             SET_PIN_RESPONSE,
-            NEXT + 3,
+            next + 1,
             0,
         )));
-        steps.extend(entry_steps(NEXT + 4));
-        steps.push(acknowledged(NEXT + 4 + ENTRIES, 20));
+        steps.extend(entry_steps(next + 2));
+        steps.push(acknowledged(next + 2 + ENTRIES, 20));
         steps.push(Step::Silent);
-        steps.push(Step::Bytes(indication(CHANNEL, NEXT + 4 + ENTRIES, 0, 21)));
-        steps.push(answered(NEXT + 5 + ENTRIES));
+        steps.push(Step::Bytes(indication(CHANNEL, next + 2 + ENTRIES, 0, 21)));
+        steps.extend(silent_fallback_steps(next + 3 + ENTRIES));
         let (transport, writes) = ScriptedTransport::new(steps);
         let mut device = MongooseJlrDevice::open(transport);
 
@@ -806,8 +919,12 @@ mod tests {
         }
         let trace = device.exchange_trace();
         assert_eq!(trace.indications, 1);
-        assert_eq!(trace.transmits, 1);
-        assert_eq!(writes.lock().unwrap().len(), 9 + 2 * E);
+        // The second read's two attempts on its record.
+        assert_eq!(trace.transmits, 2);
+        assert_eq!(
+            writes.lock().unwrap().len(),
+            9 + 2 * E + 2 * FALLBACK_WRITES
+        );
     }
 
     /// ADR-0042, decision 5: the module answered, then the adapter did not
@@ -1196,6 +1313,243 @@ mod tests {
         assert_eq!(writes.lock().unwrap().len(), 5 + E);
     }
 
+    /// ADR-0043, amendment of 2026-11-30, decision 10: the narrow entry is
+    /// the pass-all record with the full mask and the module's response
+    /// identifier as the pattern, both big-endian, in the identifier's
+    /// format.
+    #[test]
+    fn the_narrow_entry_names_the_module_identifier_big_endian() {
+        let standard = passive::narrow_entry_request(4, CHANNEL, CanId::Standard(0x7E8));
+        assert_eq!(
+            &standard[standard.len() - 16..],
+            &[
+                0x00, 0x00, 0x00, 0x00, // subtype PASS
+                0x00, 0x00, // flags: 11-bit
+                0x01, 0x04, // rule PASS, pattern length
+                0x00, 0x00, 0x07, 0xFF, // mask, big-endian
+                0x00, 0x00, 0x07, 0xE8, // pattern, big-endian
+            ]
+        );
+        let extended = passive::narrow_entry_request(4, CHANNEL, CanId::Extended(0x18DA_F110));
+        assert_eq!(
+            &extended[extended.len() - 16..],
+            &[
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x04, 0x1F, 0xFF, 0xFF, 0xFF, 0x18, 0xDA,
+                0xF1, 0x10,
+            ]
+        );
+        // The pass-all entry is unchanged, byte for byte.
+        let everything = pass_everything_entry_request(4, CHANNEL, CanIdFormat::Standard);
+        assert_eq!(&everything[everything.len() - 8..], &[0; 8]);
+    }
+
+    /// Decision 11: a narrow entry the firmware refuses closes the channel,
+    /// and the read goes on behind the pass-all pair, once, with the
+    /// refusal and the reason on the record.
+    #[test]
+    fn a_refused_narrow_entry_is_followed_by_the_pass_all_pair() {
+        let mut steps = vec![
+            Step::Bytes(firmware_board_info(1)),
+            Step::Bytes(command_response(CHANNEL, OPEN_CHANNEL_RESPONSE, 2, 0)),
+            Step::Bytes(command_response(CHANNEL, SET_PIN_RESPONSE, 3, 0)),
+            // The narrow entry refused in the firmware's words; the channel
+            // closed; opened again with the pass-all pair.
+            Step::Bytes(command_response(
+                CHANNEL,
+                TABLE_ADD_ENTRY_RESPONSE,
+                4,
+                0x202,
+            )),
+            Step::Bytes(command_response(CHANNEL, CLOSE_CHANNEL_RESPONSE, 5, 0)),
+            Step::Bytes(command_response(CHANNEL, OPEN_CHANNEL_RESPONSE, 6, 0)),
+            Step::Bytes(command_response(CHANNEL, SET_PIN_RESPONSE, 7, 0)),
+        ];
+        steps.extend(pass_all_steps(8));
+        steps.push(acknowledged(8 + PASS_ALL, 10));
+        steps.push(Step::Bytes(inbound_can_frame(
+            CHANNEL,
+            0,
+            11,
+            0x7E8,
+            &[0x05, 0x62, 0x19, 0x45, 0x12, 0x34, 0x00, 0x00],
+        )));
+        steps.push(answered(9 + PASS_ALL));
+        let (transport, writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+
+        let result = device
+            .execute_prepared_uds_read(
+                &did_transaction("normal", "hs-can"),
+                Duration::from_millis(40),
+            )
+            .unwrap();
+        assert_eq!(
+            result.raw_diagnostic_response,
+            [0x62, 0x19, 0x45, 0x12, 0x34]
+        );
+        let trace = &result.trace;
+        assert_eq!(trace.receive_filter_mode, Some("everything"));
+        assert!(
+            trace
+                .narrow_fallback
+                .as_deref()
+                .is_some_and(|why| why.starts_with("the narrow entry was refused")),
+            "{trace:?}"
+        );
+        // The refused narrow entry stands in front of the accepted pair.
+        assert_eq!(trace.receive_filters.len(), 1 + PASS_ALL as usize);
+        assert!(trace.receive_filters[0].narrow.is_some());
+        assert!(!trace.receive_filters[0].accepted());
+        assert!(trace.receive_filters[1..]
+            .iter()
+            .all(ReceiveFilterEntry::accepted));
+        // Board-info, open, pins, the narrow entry, close, open, pins, the
+        // pair, request, close.
+        assert_eq!(writes.lock().unwrap().len(), 9 + PASS_ALL as usize);
+    }
+
+    /// Decision 12b: the firmware refuses the open as already open; both
+    /// CAN channels are closed, whatever the product believed, and the open
+    /// tried once more; every step is on the record.
+    #[test]
+    fn an_open_refused_as_in_use_frees_both_channels_and_opens_once_more() {
+        let mut steps = vec![
+            Step::Bytes(firmware_board_info(1)),
+            Step::Bytes(command_response(CHANNEL, OPEN_CHANNEL_RESPONSE, 2, 0x0E)),
+            Step::Bytes(command_response(
+                CAN1_RESOURCE_ROUTE,
+                CLOSE_CHANNEL_RESPONSE,
+                3,
+                0,
+            )),
+            Step::Bytes(command_response(
+                CAN2_RESOURCE_ROUTE,
+                CLOSE_CHANNEL_RESPONSE,
+                4,
+                0,
+            )),
+            Step::Bytes(command_response(CHANNEL, OPEN_CHANNEL_RESPONSE, 5, 0)),
+            Step::Bytes(command_response(CHANNEL, SET_PIN_RESPONSE, 6, 0)),
+        ];
+        steps.extend(entry_steps(7));
+        steps.push(acknowledged(7 + ENTRIES, 10));
+        steps.push(Step::Bytes(inbound_can_frame(
+            CHANNEL,
+            0,
+            11,
+            0x7E8,
+            &[0x05, 0x62, 0x19, 0x45, 0x12, 0x34, 0x00, 0x00],
+        )));
+        steps.push(answered(8 + ENTRIES));
+        let (transport, writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+
+        let result = device
+            .execute_prepared_uds_read(
+                &did_transaction("normal", "hs-can"),
+                Duration::from_millis(40),
+            )
+            .unwrap();
+        assert_eq!(
+            result.raw_diagnostic_response,
+            [0x62, 0x19, 0x45, 0x12, 0x34]
+        );
+        let recovery = &result.trace.recovery;
+        assert_eq!(recovery.len(), 3, "{recovery:?}");
+        assert!(recovery[0].contains("eDeviceInUse"), "{recovery:?}");
+        assert!(recovery[1].ends_with("closed") && recovery[2].ends_with("closed"));
+        assert_eq!(result.trace.receive_filter_mode, Some("narrow"));
+        // Board-info, the refused open, two closes, open, pins, the narrow
+        // entry, request, close.
+        assert_eq!(writes.lock().unwrap().len(), 8 + E);
+
+        // Refused twice: the adapter is stuck, in its own words, and nothing
+        // is tried a third time.
+        let steps = vec![
+            Step::Bytes(firmware_board_info(1)),
+            Step::Bytes(command_response(CHANNEL, OPEN_CHANNEL_RESPONSE, 2, 0x0E)),
+            Step::Bytes(command_response(
+                CAN1_RESOURCE_ROUTE,
+                CLOSE_CHANNEL_RESPONSE,
+                3,
+                0,
+            )),
+            Step::Bytes(command_response(
+                CAN2_RESOURCE_ROUTE,
+                CLOSE_CHANNEL_RESPONSE,
+                4,
+                0,
+            )),
+            Step::Bytes(command_response(CHANNEL, OPEN_CHANNEL_RESPONSE, 5, 0x0E)),
+        ];
+        let (transport, writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+        let result = device.execute_prepared_uds_read(
+            &did_transaction("normal", "hs-can"),
+            Duration::from_millis(40),
+        );
+        assert!(
+            matches!(
+                result,
+                Err(MongooseDiagnosticError::CanConnection(
+                    ProtocolError::AdapterStuck { status: 0x0E, .. }
+                ))
+            ),
+            "{result:?}"
+        );
+        assert_eq!(writes.lock().unwrap().len(), 5);
+    }
+
+    /// Decision 12a: a close that times out marks the channel stale; the
+    /// stale close before the next open timing out too is the adapter not
+    /// answering, said as such, so that the service reconnects.
+    #[test]
+    fn a_stale_close_that_times_out_again_says_the_adapter_is_unresponsive() {
+        let mut steps = opened();
+        steps.push(acknowledged(NEXT, 10));
+        steps.push(Step::Bytes(inbound_can_frame(
+            CHANNEL,
+            0,
+            11,
+            0x7E8,
+            &[0x05, 0x62, 0x19, 0x45, 0x12, 0x34, 0x00, 0x00],
+        )));
+        // The close unanswered, twice.
+        steps.push(Step::Silent);
+        steps.push(Step::Silent);
+        let (transport, writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+
+        let first = device
+            .execute_prepared_uds_read(
+                &did_transaction("normal", "hs-can"),
+                Duration::from_millis(40),
+            )
+            .unwrap();
+        assert!(first.trace.close_error.is_some());
+        let second = device.execute_prepared_uds_read(
+            &did_transaction("normal", "hs-can"),
+            Duration::from_millis(40),
+        );
+        assert!(
+            matches!(
+                second,
+                Err(MongooseDiagnosticError::CanConnection(
+                    ProtocolError::AdapterUnresponsive { .. }
+                ))
+            ),
+            "{second:?}"
+        );
+        let trace = device.exchange_trace();
+        assert!(
+            trace.recovery[0].contains("not closed"),
+            "{:?}",
+            trace.recovery
+        );
+        // Board-info, open, pins, entry, request, close; the stale close.
+        assert_eq!(writes.lock().unwrap().len(), 6 + E);
+    }
+
     #[test]
     fn silence_is_a_timeout_and_the_route_is_still_closed() {
         let mut steps = opened();
@@ -1206,12 +1560,10 @@ mod tests {
             0,
         )));
         steps.push(Step::Silent);
-        steps.push(Step::Bytes(command_response(
-            CHANNEL,
-            CLOSE_CHANNEL_RESPONSE,
-            NEXT + 1,
-            0,
-        )));
+        // Silence behind the narrow entry costs one more wait behind the
+        // pass-all pair (ADR-0043, amendment of 2026-11-30, decision 11),
+        // and the route is closed after each.
+        steps.extend(silent_fallback_steps(NEXT + 1));
         let (transport, writes) = ScriptedTransport::new(steps);
         let mut device = MongooseJlrDevice::open(transport);
 
@@ -1220,7 +1572,11 @@ mod tests {
             Duration::from_millis(40),
         );
         assert!(matches!(result, Err(MongooseDiagnosticError::Timeout)));
-        assert_eq!(writes.lock().unwrap().len(), 5 + E);
+        assert_eq!(writes.lock().unwrap().len(), 5 + E + FALLBACK_WRITES);
+        let trace = device.exchange_trace();
+        assert!(trace.narrow_fallback.is_some(), "{trace:?}");
+        assert!(trace.close_error.is_none());
+        assert!(trace.stage_ms.wait_ms.is_some() && trace.stage_ms.close_ms.is_some());
     }
 
     #[test]

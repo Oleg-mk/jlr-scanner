@@ -1,10 +1,12 @@
-Status: **2026-11-28 — stage 2, step 2 widened: the resets a module declares, run from a reviewed list; the cable confirmed on Apple silicon by a tester; reading on the move allowed with a passenger.** The L322 tester (issue #1) asked for SDD's `Clear adaption values` on his gearbox and for live reading while driving; the owner's answer the same day: nothing stops stage 2 at the desk, a car to correct on arrives in two weeks. `ADR-0036` is amended (written first, accepted, then built): the one routine of step 2, the self test, becomes a **reviewed table of twenty-five lines** — the self test and twenty-four resets of learned values, counters and records — each run only where the module's own index declares the identifier *under a name the table covers*, because the data shows an identifier alone names nothing (`0x4013` is a gearbox adaptation clear on a TCM and an oil-change reset on a PCM; `0xF002` closes a tailgate on one module and clears adaptations on another). The 253 identifiers of the corpus were read through by name; VIN learn, keys, immobilisation, programming, EEPROM, plant modes, configuration and everything that moves or primes stay out, each class named in the ADR. A reset has no screen and no time in the data (`MAX_ROUTINE_RUN_TIME` is empty in all 8,095 declarations): the extended session is opened, the start's answer is the result, one request for results follows and its refusal by name ends nothing, the way back at once, the codes read again. The closed routine type is built from a table line and a declaration's name by its one constructor and the guard counts the table against the ADR; the survey marks the matching declarations `runnable` with their kind; the interface offers one key under such a declaration inside the service mode, one question with a plain sentence by kind («модуль забуде вивчене і вивчить знову під час їзди»), the answer as the module gave it. The bench's SYNTHMOD declares `0x0406 Reset All Adaptions` and answers it; the whole-stack test runs it (`10 03`, `31 01 04 06`, `3E 00`, `31 03 04 06` refused `0x24`, `10 01`) and refuses the same identifier under another name; the interface test runs it after the question; the browser preview walks it (its session now remembers the service mode, which it never could). `IMPLEMENTED` / `FIXTURE_TESTED`; no reset has met a car; the L322 tester's TCM `0x4013` is the one asked for. Also today, from his report in the issue: his clone cable is seen on Apple silicon with macOS 27, the first such confirmation in writing; and the standing-car rule of `ADR-0022` is reversed — reading on the move is allowed when a passenger runs the application.**
+Status: **2026-11-30 — the first tester's session on 1.2.11 choked the adapter, and the cause is found: the pass-all receive filter on a busy bus; `ADR-0043` is amended (the narrow entry, the fallback, recovery, stage times), built and tested; the connector voltage is `VEHICLE_CONFIRMED`.** His file (55 reads, 199 voltage asks, two passes, the second with the engine running): the PCM read took 134 s and then 147 s with the adapter handing up 7 records a second instead of 1,400, the firmware answered `0x204 eOutOfBuffers` once, the close went unanswered, the MS-CAN channel stayed open and every later open was refused `0x0E eDeviceInUse` — twenty modules drawn as silent that never were asked. The same shape was in his 1.2.9 sessions of 2026-11-15, milder with the engine off. Not a regression: the cost decision 1 of `ADR-0043` accepted knowingly, now paid. The amendment: a channel opened for one module listens behind a narrow entry (its response identifier under a full mask, big-endian as the vendor library writes it); the pass-all pair is the fallback, used when the firmware refuses the narrow entry or a read gets no answer behind it, and the record says which one answered; a choked adapter is recovered once per operation — both CAN channels closed when an open is refused as in use or an entry for want of buffers, the transport reopened and the board asked when a stale close times out again — with every step on the record; the record times its stages; the voltage ask pauses during the network check. Built the same day in `mongoose-jlr`, the shell and the interface, with the bench able to fake a firmware that passes nothing behind a narrow entry, swallows closes or holds a channel; 94 adapter tests and the whole-stack reconnect test green. `IMPLEMENTED` / `FIXTURE_TESTED`; the tester's next session on the next build decides it. Settled by the same file: 11.7 V on the header against 11.8 V on his meter, and 14.8 V with the engine running — the voltage at the connector of `ADR-0030` is `VEHICLE_CONFIRMED`; his CCM and OCS drawn grey as optional, as his SDD draws them.**
 
 # Current State
 
 This file records what is done. `ROADMAP.md` records what is next and why in that
 order, including the owner-only gates. Keep both current; neither may live only
 in a chat session.
+
+Earlier — **2026-11-28 — stage 2, step 2 widened: the resets a module declares, run from a reviewed list; the cable confirmed on Apple silicon by a tester; reading on the move allowed with a passenger.** The L322 tester (issue #1) asked for SDD's `Clear adaption values` on his gearbox and for live reading while driving; the owner's answer the same day: nothing stops stage 2 at the desk, a car to correct on arrives in two weeks. `ADR-0036` is amended (written first, accepted, then built): the one routine of step 2, the self test, becomes a **reviewed table of twenty-five lines** — the self test and twenty-four resets of learned values, counters and records — each run only where the module's own index declares the identifier *under a name the table covers*, because the data shows an identifier alone names nothing (`0x4013` is a gearbox adaptation clear on a TCM and an oil-change reset on a PCM; `0xF002` closes a tailgate on one module and clears adaptations on another). The 253 identifiers of the corpus were read through by name; VIN learn, keys, immobilisation, programming, EEPROM, plant modes, configuration and everything that moves or primes stay out, each class named in the ADR. A reset has no screen and no time in the data (`MAX_ROUTINE_RUN_TIME` is empty in all 8,095 declarations): the extended session is opened, the start's answer is the result, one request for results follows and its refusal by name ends nothing, the way back at once, the codes read again. The closed routine type is built from a table line and a declaration's name by its one constructor and the guard counts the table against the ADR; the survey marks the matching declarations `runnable` with their kind; the interface offers one key under such a declaration inside the service mode, one question with a plain sentence by kind («модуль забуде вивчене і вивчить знову під час їзди»), the answer as the module gave it. The bench's SYNTHMOD declares `0x0406 Reset All Adaptions` and answers it; the whole-stack test runs it (`10 03`, `31 01 04 06`, `3E 00`, `31 03 04 06` refused `0x24`, `10 01`) and refuses the same identifier under another name; the interface test runs it after the question; the browser preview walks it (its session now remembers the service mode, which it never could). `IMPLEMENTED` / `FIXTURE_TESTED`; no reset has met a car; the L322 tester's TCM `0x4013` is the one asked for. Also today, from his report in the issue: his clone cable is seen on Apple silicon with macOS 27, the first such confirmation in writing; and the standing-car rule of `ADR-0022` is reversed — reading on the move is allowed when a passenger runs the application.**
 
 Earlier — **2026-11-27 — the connector voltage on the bare adapter, said as it is; the L322's last breakpoint read as open; 1.2.10.** Two sessions of the owner's adapter in USB with nothing known on the OBD side (2026-11-15 and 2026-11-27, 128 reads): the command answers every time with status `0x00000000` (`eSuccess`), body +8 always `0x00000003`, and a value that wanders between 0 and 7.9 V with no pattern, every raw value a whole multiple of 35.44 mV. That is all the bench says: the exchange works, and the value on a bare adapter is noise. A figure of "12.45 V read as ~36 V", carried in the 2026-11-23 status from another session's note, was never seen by the owner and is withdrawn; whether the value is the battery on a car is `NOT_YET_VALIDATED`, and the owner's rule is to show it as the firmware gives it, with no hedging note, and to draw the conclusion from the first tester's session on a car. The L322 of a tester candidate (issue #1, model year 2012) selected no breakpoint: SDD's L322 data ends with `MY10`, whose range the data leaves open above, and the interface read the open end as the one year 2010. The marker is now said as "from 2010" and a VIN of 2012 pre-selects it. The frontend test run is capped at two workers in the repository's own config after a full-width run froze the owner's PC. Released as 1.2.10 with the tester's library `3556-4E52`.**
 
@@ -179,6 +181,77 @@ On 2026-11-11 the tester received the 32-bit installer's name, the
 Discovery 4 copy by a private link, the step to load it, and a request for
 whatever happens — a crash included, his being the first run of this
 product on a real 32-bit machine. Waiting for his report.
+
+## 2026-11-30 — the adapter choked on the first session of 1.2.11: the pass-all filter on a busy bus, amended (`ADR-0043`)
+
+**The session.** The first tester, back from a break, ran 1.2.11 with his
+library on his Discovery 4: two passes of "Check all modules", the first
+with the ignition on and the battery low, the second with the engine
+running; his words as it happened — «stuck on PCM for about 5 minutes»,
+«everything is now failing to read», «engine running showing 14.5 volts and
+still very slow … IPC no answer. PCM is stuck again» — and the session
+file at the end, on request, before anything else was tried.
+
+**What the file says.** HS-CAN modules answered in 1–4 s until the PCM:
+134 s in the first pass, 147 s in the second, both "no response", with
+the adapter handing the host about 7 inbound records a second where a
+normal read on the same bus gets 1,400 (CCM: 3,710 in 2.6 s). The
+firmware said why once, late, in a stale answer to a table add: `0x204
+eOutOfBuffers`; it never sent the lost-frame indication decision 5 had
+been watching for (`0x119`) — the whole session's indications are one
+`0x106` per transmit. After the choke the close got no answer, the MS-CAN
+channel stayed open on the adapter, and every later open of it was
+refused `0x0E eDeviceInUse: Can2Open: SW_ISO15765 protocol already open`:
+twenty modules in a row "CAN connection failed" with nothing sent, drawn
+as if the car had not answered. The stale-channel close ran and timed out
+too. The connector-voltage asks failed in the same seconds. The same shape
+is in his 1.2.9 sessions of 2026-11-15 (ABS 74 s and 156 s, RCM 33 s with a
+failed close), milder with the engine off and not understood then. Not a
+regression of 1.2.11: the cost decision 1 of `ADR-0043` took knowingly —
+"on a busy bus every frame reaches the host while a channel is open … a
+lost-frame indication says when narrowing has become worth an amendment".
+
+**What the file settles beside the fault.** 11.7 V on the header against
+11.8 V on his meter, 14.78 V with the engine running: the voltage at the
+connector of `ADR-0030` is `VEHICLE_CONFIRMED`, and the bench of
+2026-11-27 is closed for good. The map draws his CCM and OCS grey,
+"optional, not fitted?", as his SDD does (`ADR-0044`'s fitment on a car).
+39 modules known, 39 reachable.
+
+**The amendment (`ADR-0043`, decisions 10–14), written first and accepted
+the same day.** A channel opened for one module's answer gets one narrow
+entry — the response identifier under a full mask, big-endian as the
+vendor library's own filter path writes it (the probe's README, §3), the
+one claim of that reading the bare adapter could not confirm — and so the
+pass-all pair is the fallback: used when the firmware refuses the narrow
+entry, or when a read gets no answer behind it, once, with the record
+saying which entry answered; a write is never sent twice. Recovery, once
+per operation and on the record: an open refused `0x0E` or an entry
+refused `0x204` closes both CAN channels and tries once more; a stale
+close that times out again is "the adapter stopped answering", and the
+shell closes and reopens the transport, asks the board and sends the
+operation once more — nothing having reached the car. The record times
+its stages, because 134 s is explained by no timeout the product has; the
+voltage ask pauses during the network check.
+
+**Built the same day.** `passive.rs` builds the narrow record beside the
+pass-all one; `device.rs` opens behind a `ReceiveFilter`, carries the
+refusal and no-answer fallbacks with the first attempt merged into the
+record, turns `0x0E`/`0x204` into the stuck adapter's words and frees both
+channels, says `AdapterUnresponsive` on the second unanswered close, and
+times the open, the entries, the wait and the close; the shell's adapter
+service reconnects once on those verdicts and prepends what it did to the
+record; the bench can be told to pass nothing behind a narrow entry, to
+swallow closes or to refuse opens as in use, so the fallback and the
+recovery run end to end; the interface pauses the voltage ask. Tests: the
+narrow bytes, the refused entry, the freed channel, the stuck verdict, the
+unresponsive verdict, the bench's fallback and recovery, the two real-car
+replays reshaped for the second wait; the whole-stack reconnect in the
+shell. 94 tests in `mongoose-jlr`, 35 in the shell's bench suite, clippy,
+fmt and the guard (two entry builders now) green. `IMPLEMENTED` /
+`FIXTURE_TESTED`; `VEHICLE_CONFIRMED` is the tester's next session on the
+next build: a full pass with the engine running, the records saying
+`narrow`, no `0x204`, no `0x0E`.
 
 ## 2026-11-28, later — stage 2, step 2 widened: the resets a module declares, from a reviewed list (`ADR-0036` amended)
 

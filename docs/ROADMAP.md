@@ -214,6 +214,15 @@ that day.
   adapter path — discovery, the vendor's driver, both routes, the entries,
   the transmit, the module's answer, the close — is `VEHICLE_CONFIRMED`
   on an L319 of MY10.
+  **Amended 2026-11-30:** the pass-all entry's cost came due on the first
+  session of 1.2.11 — the adapter choked on a busy bus (`0x204
+  eOutOfBuffers`, a close unanswered, every later open refused `0x0E`),
+  as the same tester's 1.2.9 sessions had shown more mildly. A channel
+  opened for one module now listens behind a narrow entry (its response
+  identifier under a full mask), the pass-all pair is the fallback with
+  the record saying which answered, a choked adapter is recovered once
+  per operation on the record, and the record times its stages. Built the
+  same day; the tester's next session decides it.
 - **Knowledge.** The whole SDD 169 corpus exported: 45 programme documents,
   126,706 records — addressing, buses, 15,281 identifier definitions with
   units, 93,521 fault-code descriptions. The application loads it as a data

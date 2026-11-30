@@ -251,6 +251,29 @@ pub struct AdapterTrace {
     /// (`ADR-0043`): `45 with 0x00000106 iMsgTxDone`.
     #[serde(default)]
     pub indications_by_status: Vec<String>,
+    /// Which entries the channel listened behind (`ADR-0043`, amended
+    /// 2026-11-30): `narrow` - the module's own identifier - or
+    /// `everything`.
+    #[serde(default)]
+    pub receive_filter_mode: Option<String>,
+    /// Why the pass-all pair was used after the narrow entry: refused, or
+    /// no answer behind it. Absent when the narrow entry stood.
+    #[serde(default)]
+    pub narrow_fallback: Option<String>,
+    /// What was done to bring the adapter back and what it answered, step
+    /// by step (`ADR-0043`, amended 2026-11-30, decision 12).
+    #[serde(default)]
+    pub recovery: Vec<String>,
+    /// Milliseconds per stage (decision 13): the open, the entries, the
+    /// wait for the module after the transmit was acknowledged, the close.
+    #[serde(default)]
+    pub stage_open_ms: Option<u64>,
+    #[serde(default)]
+    pub stage_entries_ms: Option<u64>,
+    #[serde(default)]
+    pub stage_wait_ms: Option<u64>,
+    #[serde(default)]
+    pub stage_close_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

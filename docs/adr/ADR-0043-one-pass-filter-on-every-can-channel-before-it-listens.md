@@ -273,3 +273,213 @@ channel, the transmit acknowledged (`0x00000100 eMsgQueued`), zero inbound
 frames and a clean close; both captures carry both entries. The diagnostic
 channel with both entries is `HARDWARE_CONFIRMED` on both buses. What the
 bare adapter cannot show — reception — is the tester's car.
+
+## Amendment, 2026-11-30: the narrow entry — the module's own identifier, with the pass-all entry as the fallback; recovery after the adapter chokes
+
+- Status: **Accepted, 2026-11-30** — written first, on the owner's word
+  («так, починай з поправки до ADR-0043»), before any code; accepted the
+  same day («Приймаю, роби»).
+
+### What the car showed, 2026-11-30
+
+The first tester's session on build 1.2.11, his Discovery 4, two passes
+of "Check all modules", the first with the ignition on and a low battery
+(11.7 V on the header, 11.8 V on his meter — the voltage of `ADR-0030` is
+`VEHICLE_CONFIRMED` by that pair), the second with the engine running
+(14.78 V in the file). His words: «stuck on PCM for about 5 minutes»,
+«everything is now failing to read», and with the engine running «still
+very slow … IPC no answer. PCM is stuck again». The session file
+(`prowlone-session-…025150.json`, 55 reads, 199 voltage asks) says what
+happened:
+
+- HS-CAN modules answered in 1–4 s each — ABS, ATCM, BCM, HCM, IPC, PBM —
+  until the PCM: its read took **134 s** in the first pass and **147 s** in
+  the second, ending "no response from ECU". During those reads the
+  adapter handed the host about 7 inbound records a second; during a
+  normal read on the same bus it hands 1,400 (CCM: 3,710 records in
+  2.6 s). The adapter was not reading the bus; it was choking.
+- The firmware said so once, in a stale answer to a table add at 13:25:50:
+  status **`0x0204 eOutOfBuffers`**. It never sent the lost-frame
+  indication decision 5 was watching for (`0x119 iMsgRxQueueOvflw`): the
+  indications of the whole session are 1 × `0x106` per transmit and
+  nothing else. The choke shows as silence and a late `0x204`, not as an
+  indication.
+- After the choke the close of the channel got no answer ("close failed:
+  transport read timed out"), the channel stayed open on the adapter, and
+  every later open of MS-CAN was refused with **`0x0E eDeviceInUse:
+  Can2Open: SW_ISO15765 protocol already open`** — twenty modules in a row
+  "CAN connection failed" with 0 inbound frames, which the interface drew
+  as the car not answering. The stale-channel close of `open_route_internal`
+  ran and timed out too: an adapter that has stopped answering is not
+  recovered by one more command. The connector-voltage asks of `ADR-0030`
+  failed in the same seconds ("transport read timed out"): the adapter was
+  silent for everyone.
+- The same shape is in his sessions of 2026-11-15 on 1.2.9 (`…105545`,
+  `…518613`): ABS reads of 74 s and 156 s, RCM 33 s with a failed close,
+  PCM 15–20 s — milder, with the engine off most of the time, and not
+  understood then. This is not a regression of 1.2.11; it is the cost
+  decision 1 accepted knowingly: "on a busy bus every frame reaches the
+  host while a channel is open … a lost-frame indication says when
+  narrowing has become worth an amendment". The bus has said it; the
+  firmware said it in a different word.
+
+Two things the file settles beside the fault: the module map's fitment
+(`ADR-0044`'s `sdd_fitment`) draws his CCM and OCS as "optional, not
+fitted?" on the car, grey, as his SDD does; and 39 modules are known,
+39 reachable in the survey.
+
+### Decision, continued
+
+10. **A channel opened for one module's answer gets the narrow entry.**
+    One PASS entry, subtype 0, rule 1, pattern length 4, in the format of
+    the expected response identifier: mask `0x000007FF` and the identifier
+    as the pattern for an 11-bit response, mask `0x1FFFFFFF` and the
+    identifier for a 29-bit one, both words **big-endian in the record** —
+    the order the vendor library's own filter path writes them, read
+    statically on 2026-11-14 (the probe's README, §3: "as J2534 carries
+    them, identifier words big-endian"), the one claim of that reading the
+    bare adapter could not confirm. Every operation that opens a channel
+    to hear one identifier takes it: the module read, the calibration
+    read, each request of a live round, the service sequences, the J1979
+    read. The listen-only capture keeps the pass-all pair of decision 1:
+    hearing everything is what it is for. The entry is built in the one
+    function beside the pass-all one, its subtype, rule and masks
+    constants; decision 2 (nothing else from the table family) and
+    decision 9's guard rule hold, the rule gaining the one constructor.
+11. **The pass-all entry is the fallback, and the record says which one
+    answered.** A narrow entry the firmware refuses — a non-zero status,
+    `0x202` on the pattern, anything — closes the channel and the operation
+    opens it again with the pass-all pair, once, and goes on; the refusal
+    stands in the trace. A read that ends in no answer from the module
+    behind a narrow entry is sent once more behind the pass-all pair — on
+    a quiet bus a narrow entry passes nothing but the answer, so the only
+    proof that the entry's byte order is wrong is an answer that comes
+    through the pass-all pair and not through the narrow one. The trace and
+    every record carry `receiveFilterMode` (`narrow` or `everything`) and
+    `narrowFallback` (why the pass-all pair was used, or none). A silent
+    optional module therefore costs two waits instead of one on this build;
+    the first car session that shows the narrow entry answering lets a
+    later line drop the second wait.
+12. **Recovery, once per operation, recorded.** The adapter that has
+    choked does not answer one more command, so one more command is not
+    the recovery. (a) A close that times out marks the channel stale as
+    today; if the stale close before the next open times out too, the
+    transport is closed and reopened (the serial port), board-info asked,
+    the firmware jumped to if the adapter came back in its bootloader
+    (`ADR-0018`), and the open tried once more. (b) An open refused with
+    `0x0E eDeviceInUse` closes both CAN channel tokens explicitly (`0x0501`,
+    `0x1501`), whether or not the product believes them open, and tries
+    the open once more; if that is refused too, (a). (c) A table add
+    answered with `0x204 eOutOfBuffers` is treated as (b). Every recovery
+    step and its outcome is in the trace and the record — `recovery`: what
+    was tried, what the adapter answered — and one recovery per operation
+    is the limit: after it the error stands in the firmware's words, and
+    the interface says the adapter stopped answering and was reconnected,
+    not that the car did not answer.
+13. **The record times its stages.** `adapterTrace` gains milliseconds
+    per stage — the open (board-info, the open, the pins), the entries,
+    the transmit to its acknowledgement, the wait for the answer, the
+    close — so the next file says where two minutes go: the serial read's
+    own timeout is one second and the wait's budget two, and neither
+    explains 134 s. Until a file says otherwise, where the time went on
+    2026-11-30 is `UNKNOWN`; the candidates are the serial driver not
+    honouring its timeout while the device stalls, and the close's wait
+    through a backlog. The timings cost nothing and decide it.
+14. **The connector voltage is not asked while the network check runs.**
+    The interface pauses the ask of `ADR-0030` for the check as it does
+    for a live run and a capture, and asks once when the check ends. An
+    adapter that is choking is not helped by a third party knocking every
+    five seconds, and the asks' failures in the file only repeated what
+    the reads said.
+
+### What this amendment does not decide
+
+Flow-control entries; the periodic table (never); any value or
+configuration command after the open; `cOpenDevice`; whether the firmware
+frees entries at the close (decision 3's question stands — the narrow entry
+makes the table one line shorter per open, and the gate's 200 cycles were
+accepted either way); the tester's modules that did not answer behind the
+pass-all pair for their own reasons (CCM, OCS, VIM, AHCM, FCDIM — optional
+on his car, or woken through another module).
+
+### Validation
+
+- `IMPLEMENTED` / `FIXTURE_TESTED`: the narrow entry a golden test byte for
+  byte beside the pass-all one; the bench matching an inbound identifier
+  against a narrow entry's mask and pattern in big-endian order and
+  handing a channel only the frames that pass, so a read behind a narrow
+  entry sees its module's answer and nothing else; a bench scenario in
+  which narrow entries pass nothing, so the fallback of decision 11 is
+  exercised end to end and the record names it; a bench scenario in which
+  a close goes unanswered and the next open draws `0x0E`, so the recovery
+  of decision 12 runs through the whole stack and the record names it; the
+  stage timings present in every record; the interface pausing the voltage
+  ask for the check.
+- `HARDWARE_CONFIRMED`, on the owner's bare adapter in USB, when he says so
+  and not before: a narrow entry accepted with status 0 on `hs-can` and
+  `ms-can`, 11-bit and 29-bit. What the bare adapter cannot show: whether
+  the pattern's byte order is the firmware's. Not a gate: decision 11 makes
+  the build safe without it.
+- `VEHICLE_CONFIRMED`: the tester's next session — a full pass with the
+  engine running in which the reads' records say `narrow` answered, no
+  `0x204`, no `0x0E`, and the PCM answers in seconds as it did on
+  2026-11-15 with the engine off.
+
+## Built, 2026-11-30
+
+Decisions 10 to 14 were built the day the amendment was accepted:
+
+- `passive.rs` builds the narrow entry beside the pass-all one
+  (`narrow_entry_request`): the same record, the mask `0x7FF` or
+  `0x1FFFFFFF` and the identifier as the pattern, both big-endian; a golden
+  test checks the sixteen bytes for an 11-bit and a 29-bit identifier and
+  that the pass-all record is unchanged byte for byte. The guard counts two
+  builders now and requires the masks.
+- `device.rs`: `ReceiveFilter` (`Everything` or `Narrow(id)`) is a parameter
+  of every open; a diagnostic read, a service sequence, a keep-alive and the
+  calibration read open narrow, the J1979 read (functional, several
+  responders) and the listen-only capture open behind the pass-all pair.
+  `open_narrow_or_everything` is decision 11's refusal fallback; the reads
+  carry the no-answer fallback and `merge_fallback_trace` keeps the first
+  attempt's entries, counts and indications in front of the second's with
+  `narrow_fallback` saying why. A write is never sent twice: the service
+  paths take the refusal fallback alone. `open_once` turns `0x0E` on the
+  open and `0x204` on an entry into the stuck adapter's words,
+  `free_can_channels` closes `0x0501` and `0x1501` and records each
+  answer, and a second refusal is `ProtocolError::AdapterStuck`; a stale
+  close that times out again is `ProtocolError::AdapterUnresponsive`. The
+  trace carries `receive_filter_mode`, `narrow_fallback`, `recovery` and
+  `stage_ms` (the open, the entries, the wait less the acknowledgement,
+  the close); each entry says `narrow 0x7E8` or `pass`.
+- The shell's `AdapterService` runs every CAN operation through
+  `with_reconnect`: on `AdapterUnresponsive`, `AdapterStuck` or a transport
+  timeout at the open — nothing sent to the car — it closes and opens the
+  transport again (the bench on its scenario), asks the board, sends the
+  operation once more and prepends what it did to the record's `recovery`.
+  `AdapterTrace` gains the four fields and the four stage times;
+  `read_record` writes them.
+- The bench matches a narrow entry's mask and pattern big-endian, as it
+  already did, so a read behind one sees its module's answer alone;
+  `BenchFaults` (`narrow_entries_pass_nothing`, `unanswered_closes`,
+  `opens_refused_in_use`) lets a test make it a firmware that reads the
+  pattern in another order, swallows closes or refuses opens as already
+  open; the shell's backend hands them to its next bench connection once.
+- The interface pauses the connector-voltage ask while the network check
+  runs (decision 14).
+- Tests: in `mongoose-jlr`, the narrow record's bytes; a refused narrow
+  entry followed by the pass-all pair with the refusal in front; an open
+  refused as in use freed and opened once more, and refused twice ending
+  as the stuck verdict; a stale close timing out twice ending as the
+  unresponsive verdict; the bench answering a read through the fallback
+  when narrow entries pass nothing; the bench's choked adapter said
+  unresponsive and its held channel freed; the replays of the two real-car
+  sessions reshaped for the fallback's second wait. In the shell, the
+  whole-stack test in which the bench swallows two closes, the service
+  reconnects once, the read is sent again and answered, and the next read
+  carries no recovery. 94 tests in `mongoose-jlr` (88 before), 35 in the
+  shell's bench suite.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`. Not run on the bare adapter: the owner
+has not asked for it, and decision 11 makes the build safe without it.
+Where the 134 s went on 2026-11-30 stays `UNKNOWN` until a record with the
+stage times says.

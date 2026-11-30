@@ -1,6 +1,7 @@
 use crate::{Frame, ProtocolError};
 use std::fmt;
 use std::str::FromStr;
+use transport_api::CanId;
 
 const FRAME_HEADER_LENGTH: usize = 4;
 pub(crate) const COMMAND_HEADER_LENGTH: usize = 12;
@@ -67,6 +68,17 @@ const PASS_ENTRY_29BIT_FLAG: u16 = 0x0100;
 /// frames by identifier and format themselves (ADR-0043, decision 1).
 const PASS_EVERYTHING_MASK: [u8; 4] = [0; 4];
 const PASS_EVERYTHING_PATTERN: [u8; 4] = [0; 4];
+/// The narrow entry (ADR-0043, amendment of 2026-11-30, decision 10): the
+/// module's own response identifier as the pattern under a full mask, so
+/// that a channel opened to hear one module hands the host that module's
+/// frames alone. Mask and pattern big-endian, as the vendor library's own
+/// filter path writes them (`docs/evidence/mongoose-probe-2026-11-14/`,
+/// README §3).
+const NARROW_MASK_STANDARD: u32 = 0x0000_07FF;
+const NARROW_MASK_EXTENDED: u32 = 0x1FFF_FFFF;
+/// A channel opened for one identifier gets one entry, in that
+/// identifier's format.
+pub const NARROW_ENTRY_COUNT: usize = 1;
 /// The identifier formats every CAN channel gets a pass entry for, in the
 /// order they are added (ADR-0043, decision 1).
 pub(crate) const PASS_ENTRY_FORMATS: &[CanIdFormat] =
@@ -360,6 +372,26 @@ pub(crate) fn pass_everything_entry_request(
     body.push(PASS_EVERYTHING_PATTERN.len() as u8);
     body.extend_from_slice(&PASS_EVERYTHING_MASK);
     body.extend_from_slice(&PASS_EVERYTHING_PATTERN);
+    command(channel_id, TABLE_ADD_ENTRY, sequence, &body)
+}
+
+/// The narrow entry (ADR-0043, amendment of 2026-11-30): the same record as
+/// the pass-all one - subtype PASS, rule PASS, pattern length 4 - with the
+/// full mask of the identifier's format and the identifier as the pattern,
+/// both big-endian. The flags carry the 29-bit bit for an extended
+/// identifier. Nothing about it is a parameter but the identifier.
+pub(crate) fn narrow_entry_request(sequence: u16, channel_id: u16, identifier: CanId) -> Vec<u8> {
+    let (flags, mask, pattern): (u16, u32, u32) = match identifier {
+        CanId::Standard(value) => (0, NARROW_MASK_STANDARD, u32::from(value)),
+        CanId::Extended(value) => (PASS_ENTRY_29BIT_FLAG, NARROW_MASK_EXTENDED, value),
+    };
+    let mut body = Vec::with_capacity(16);
+    body.extend_from_slice(&PASS_TABLE_SUBTYPE.to_le_bytes());
+    body.extend_from_slice(&flags.to_le_bytes());
+    body.push(PASS_RULE);
+    body.push(PASS_EVERYTHING_PATTERN.len() as u8);
+    body.extend_from_slice(&mask.to_be_bytes());
+    body.extend_from_slice(&pattern.to_be_bytes());
     command(channel_id, TABLE_ADD_ENTRY, sequence, &body)
 }
 

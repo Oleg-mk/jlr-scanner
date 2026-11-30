@@ -57,6 +57,9 @@ struct Channel {
     pins_selected: bool,
     /// The pass entries on the channel: (29-bit, mask, pattern).
     pass_entries: Vec<(bool, u32, u32)>,
+    /// The fault of `BenchFaults::narrow_entries_pass_nothing`, copied at
+    /// the open: a narrow entry on this channel passes no frame.
+    narrow_dead: bool,
 }
 
 impl Channel {
@@ -69,9 +72,24 @@ impl Channel {
         self.pass_entries
             .iter()
             .any(|&(entry_extended, mask, pattern)| {
+                if self.narrow_dead && mask != 0 {
+                    return false;
+                }
                 entry_extended == extended && id & mask == pattern & mask
             })
     }
+}
+
+/// Faults the bench can be told to show, for the fallback and the recovery
+/// of ADR-0043's amendment of 2026-11-30 to be run end to end: a firmware
+/// that reads a narrow entry in another byte order and so passes nothing
+/// behind it; closes it does not answer; opens it refuses as already open.
+/// Each count is spent as the fault is shown.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BenchFaults {
+    pub narrow_entries_pass_nothing: bool,
+    pub unanswered_closes: u32,
+    pub opens_refused_in_use: u32,
 }
 
 /// The stand-in adapter. One per connection; the vehicle behind it is shared.
@@ -87,6 +105,7 @@ pub struct BenchTransport {
     /// as the adapter's is not known to.
     entry_words: u32,
     closed: bool,
+    faults: BenchFaults,
 }
 
 impl BenchTransport {
@@ -102,7 +121,14 @@ impl BenchTransport {
             clock_us: 0,
             entry_words: 0x0290,
             closed: false,
+            faults: BenchFaults::default(),
         }
+    }
+
+    /// The same bench, told to show these faults.
+    pub fn with_faults(mut self, faults: BenchFaults) -> Self {
+        self.faults = faults;
+        self
     }
 
     /// The vehicle's one-line description, for the panel.
@@ -197,6 +223,12 @@ impl BenchTransport {
             }
             crate::kline::FAST_INIT => self.fast_init(route, sequence),
             passive::CLOSE_CHANNEL => {
+                if self.faults.unanswered_closes > 0 {
+                    // The choked adapter: the close goes unanswered and the
+                    // channel stays open on the bench.
+                    self.faults.unanswered_closes -= 1;
+                    return;
+                }
                 self.channels.remove(&route);
                 self.accept(route, passive::CLOSE_CHANNEL_RESPONSE, sequence);
             }
@@ -229,6 +261,19 @@ impl BenchTransport {
                 return;
             }
         };
+        if self.faults.opens_refused_in_use > 0 {
+            // The adapter that still holds the channel: the firmware's own
+            // words from the tester's car, 2026-11-30.
+            self.faults.opens_refused_in_use -= 1;
+            self.refuse(
+                route,
+                passive::OPEN_CHANNEL_RESPONSE,
+                sequence,
+                0x0E,
+                "Can2Open: SW_ISO15765 protocol already open",
+            );
+            return;
+        }
         let flags = read_u32(body, 0).unwrap_or(0);
         self.channels.insert(
             route,
@@ -237,6 +282,7 @@ impl BenchTransport {
                 listen_only: flags & passive::DT_LISTEN_ONLY != 0,
                 pins_selected: false,
                 pass_entries: Vec::new(),
+                narrow_dead: self.faults.narrow_entries_pass_nothing,
             },
         );
         self.accept(route, passive::OPEN_CHANNEL_RESPONSE, sequence);
@@ -745,6 +791,94 @@ mod tests {
         assert!(!device.get_board_info().unwrap().in_bootloader());
     }
 
+    /// ADR-0043, amendment of 2026-11-30, decision 11, end to end: a
+    /// firmware that reads the narrow entry in another byte order passes
+    /// nothing behind it, and the read is answered through the pass-all
+    /// pair, with the reason on the record.
+    #[test]
+    fn a_firmware_that_passes_nothing_behind_a_narrow_entry_is_answered_through_the_fallback() {
+        let bus = share_bus(Box::new(OneModule {
+            seen: Vec::new(),
+            pending: Vec::new(),
+        }));
+        let mut device =
+            MongooseJlrDevice::open(BenchTransport::new(bus).with_faults(BenchFaults {
+                narrow_entries_pass_nothing: true,
+                ..BenchFaults::default()
+            }));
+        let result = device
+            .execute_prepared_uds_read(&did_transaction(), Duration::from_millis(300))
+            .unwrap();
+        assert_eq!(result.raw_diagnostic_response[..3], [0x62, 0x19, 0x45]);
+        assert_eq!(result.trace.receive_filter_mode, Some("everything"));
+        assert!(
+            result
+                .trace
+                .narrow_fallback
+                .as_deref()
+                .is_some_and(|why| why.starts_with("no answer behind the narrow entry")),
+            "{:?}",
+            result.trace
+        );
+        assert_eq!(
+            result.trace.receive_filters.len(),
+            passive::NARROW_ENTRY_COUNT + passive::PASS_ENTRY_FORMATS.len()
+        );
+    }
+
+    /// Decision 12, end to end: a close the adapter does not answer, then
+    /// the stale close unanswered too, is the unresponsive verdict for the
+    /// service to reconnect on; an open refused as already open is freed
+    /// and tried once more, and the read answers.
+    #[test]
+    fn the_choked_adapter_is_said_unresponsive_and_the_held_channel_is_freed() {
+        let bus = share_bus(Box::new(OneModule {
+            seen: Vec::new(),
+            pending: Vec::new(),
+        }));
+        let mut device =
+            MongooseJlrDevice::open(BenchTransport::new(bus).with_faults(BenchFaults {
+                unanswered_closes: 2,
+                ..BenchFaults::default()
+            }));
+        let first = device
+            .execute_prepared_uds_read(&did_transaction(), Duration::from_millis(300))
+            .unwrap();
+        assert!(first.trace.close_error.is_some(), "{:?}", first.trace);
+        let second =
+            device.execute_prepared_uds_read(&did_transaction(), Duration::from_millis(300));
+        assert!(
+            matches!(
+                second,
+                Err(crate::MongooseDiagnosticError::CanConnection(
+                    crate::ProtocolError::AdapterUnresponsive { .. }
+                ))
+            ),
+            "{second:?}"
+        );
+
+        let bus = share_bus(Box::new(OneModule {
+            seen: Vec::new(),
+            pending: Vec::new(),
+        }));
+        let mut device =
+            MongooseJlrDevice::open(BenchTransport::new(bus).with_faults(BenchFaults {
+                opens_refused_in_use: 1,
+                ..BenchFaults::default()
+            }));
+        let result = device
+            .execute_prepared_uds_read(&did_transaction(), Duration::from_millis(300))
+            .unwrap();
+        assert_eq!(result.raw_diagnostic_response[..3], [0x62, 0x19, 0x45]);
+        assert_eq!(
+            result.trace.recovery.len(),
+            3,
+            "{:?}",
+            result.trace.recovery
+        );
+        assert!(result.trace.recovery[0].contains("already open"));
+    }
+
     #[test]
     fn a_listen_only_capture_hears_nothing_because_the_bench_invents_no_traffic() {
         let (_, mut device) = bench();
@@ -786,10 +920,20 @@ mod tests {
         assert_eq!(result.trace.indications, 2);
         assert_eq!(result.trace.inbound_frames, 3);
         assert_eq!(result.trace.stale_frames, 0);
-        // The pass entries before it, every one accepted (ADR-0043).
+        // The narrow entry before it, accepted (ADR-0043, amendment of
+        // 2026-11-30): the module's own identifier, and nothing else heard.
         assert_eq!(
             result.trace.receive_filters.len(),
-            passive::PASS_ENTRY_FORMATS.len()
+            passive::NARROW_ENTRY_COUNT
+        );
+        assert_eq!(result.trace.receive_filter_mode, Some("narrow"));
+        assert_eq!(result.trace.narrow_fallback, None);
+        assert!(
+            result.trace.receive_filters[0]
+                .to_string()
+                .contains("narrow 0x7E8"),
+            "{}",
+            result.trace.receive_filters[0]
         );
         assert!(result
             .trace

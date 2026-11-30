@@ -46,9 +46,14 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         timeout: Duration,
     ) -> Result<MongooseJ1979ReadResult, MongooseDiagnosticError> {
         let route_id = validate_j1979_transaction(transaction)?;
-        self.open_route_internal(route_id, false)
+        // A legislated request is functional - any of eight modules may
+        // answer - so the channel listens to everything (ADR-0043, amendment
+        // of 2026-11-30, decision 10).
+        self.open_route_internal(route_id, false, crate::device::ReceiveFilter::Everything)
             .map_err(MongooseDiagnosticError::CanConnection)?;
+        let waiting = Instant::now();
         let result = self.execute_j1979_inner(transaction, route_id, timeout);
+        self.note_wait(waiting);
         // An answer that was received stands; a failed close is in the trace
         // and the channel is remembered (ADR-0042, decision 5).
         let _ = self.close_route();

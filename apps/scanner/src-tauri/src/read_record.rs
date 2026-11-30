@@ -74,6 +74,13 @@ pub fn adapter_trace(trace: &ExchangeTrace) -> AdapterTrace {
                 None => format!("{count} with no status word"),
             })
             .collect(),
+        receive_filter_mode: trace.receive_filter_mode.map(str::to_string),
+        narrow_fallback: trace.narrow_fallback.clone(),
+        recovery: trace.recovery.clone(),
+        stage_open_ms: trace.stage_ms.open_ms,
+        stage_entries_ms: trace.stage_ms.entries_ms,
+        stage_wait_ms: trace.stage_ms.wait_ms,
+        stage_close_ms: trace.stage_ms.close_ms,
     }
 }
 

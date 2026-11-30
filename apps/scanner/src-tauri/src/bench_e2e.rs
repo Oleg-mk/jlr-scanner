@@ -414,6 +414,80 @@ fn the_voltage_at_the_connector_is_read_between_operations_and_never_waits() {
     assert!(!report.snapshot().report_available);
 }
 
+/// ADR-0043, amendment of 2026-11-30, decision 12, through the whole stack:
+/// the bench does not answer a close, nor the stale close before the next
+/// open; the service says the adapter stopped answering, reconnects once,
+/// sends the read again, and the module answers it; what was done is on the
+/// record the shell takes.
+#[test]
+fn the_choked_adapter_is_reconnected_once_and_the_read_sent_again() {
+    let bench = share_bus(Box::new(EmptyBench));
+    let mut adapter =
+        AdapterService::new(SystemAdapterBackend::new(bench.clone()).with_bench_faults(
+            mongoose_jlr::bench::BenchFaults {
+                unanswered_closes: 2,
+                ..Default::default()
+            },
+        ));
+    let mut session = SessionService::with_library(library());
+    let _ = session.survey(&vehicle());
+    let built = BenchBuild(Mutex::new(None));
+    assert!(refresh_bench(
+        &bench,
+        &built,
+        &session,
+        bench_vehicle::SCENARIO_DEFAULT
+    ));
+    let connected = adapter.connect_bench(bench_vehicle::SCENARIO_DEFAULT);
+    assert_eq!(connected.state, AdapterState::Connected, "{connected:?}");
+    let request = ModuleReadRequest {
+        ecu_family: "SYNTHMOD".into(),
+        kind: ModuleReadKind::FaultCodes,
+        identifier: None,
+        context: vehicle(),
+    };
+    let prepared = ModuleReadService::prepare(session.library(), &request).unwrap();
+    // The first read answers; its close goes unanswered and is on the trace.
+    let first = adapter
+        .execute_uds_read(&prepared.transaction, Duration::from_secs(2))
+        .expect("the bench is connected")
+        .expect("the module answers");
+    assert_eq!(first.raw_diagnostic_response[0], 0x59);
+    assert!(first.trace.close_error.is_some(), "{:?}", first.trace);
+    // The second: the stale close times out too, the service reconnects
+    // once, and the read goes out again and is answered.
+    let second = adapter
+        .execute_uds_read(&prepared.transaction, Duration::from_secs(2))
+        .expect("the bench is connected")
+        .expect("answered after the reconnect");
+    assert_eq!(second.raw_diagnostic_response[0], 0x59);
+    let trace = adapter.last_exchange_trace().expect("connected");
+    assert!(
+        trace
+            .recovery
+            .iter()
+            .any(|line| line.contains("the transport closed and opened again")),
+        "{:?}",
+        trace.recovery
+    );
+    assert!(
+        trace
+            .recovery
+            .iter()
+            .any(|line| line.contains("sent once more")),
+        "{:?}",
+        trace.recovery
+    );
+    assert_eq!(adapter.snapshot().state, AdapterState::Connected);
+    // A read after that carries no recovery of its own.
+    let third = adapter
+        .execute_uds_read(&prepared.transaction, Duration::from_secs(2))
+        .expect("the bench is connected")
+        .expect("answered");
+    assert_eq!(third.raw_diagnostic_response[0], 0x59);
+    assert!(adapter.last_exchange_trace().unwrap().recovery.is_empty());
+}
+
 #[test]
 fn a_scenario_ending_in_nine_reads_a_low_battery_through_the_whole_stack() {
     fn headline_voltage(scenario: u32) -> (String, Option<String>, u32, f64) {

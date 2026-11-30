@@ -18,7 +18,7 @@ use mongoose_jlr::{
     CAPTURE_IDLE_TIMEOUT, CAPTURE_MAX_FRAMES,
 };
 use mongoose_jlr::{MongooseCalibrationIdentificationResult, MongooseDiagnosticError};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 use transport_api::{ByteTransport, TransportError};
 use transport_dtmonpro::{DtmonproTransport, PassThruDevice, SystemPassThruEnumerator};
@@ -77,11 +77,30 @@ pub trait AdapterBackend {
 #[derive(Clone)]
 pub struct SystemAdapterBackend {
     bench: SharedBenchBus,
+    /// Faults the next bench connection shows, once (ADR-0043, amended
+    /// 2026-11-30): for the fallback and the recovery to run through the
+    /// whole stack in a test. Taken at the connect, so a reconnect gets a
+    /// bench without them.
+    bench_faults: Arc<Mutex<mongoose_jlr::bench::BenchFaults>>,
 }
 
 impl SystemAdapterBackend {
     pub fn new(bench: SharedBenchBus) -> Self {
-        Self { bench }
+        Self {
+            bench,
+            bench_faults: Arc::new(Mutex::new(mongoose_jlr::bench::BenchFaults::default())),
+        }
+    }
+
+    /// The same backend, its next bench connection showing these faults:
+    /// a test's way of choking the bench, never the interface's.
+    #[cfg(test)]
+    pub fn with_bench_faults(self, faults: mongoose_jlr::bench::BenchFaults) -> Self {
+        *self
+            .bench_faults
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = faults;
+        self
     }
 }
 
@@ -202,6 +221,10 @@ pub struct SystemConnection {
     /// The firmware said the voltage at the connector is not supported:
     /// not asked again on this connection (ADR-0030, amended 2026-11-15).
     connector_voltage_unsupported: bool,
+    /// What the service did to bring the adapter back during the last
+    /// operation (ADR-0043, amended 2026-11-30, decision 12), in front of
+    /// the device's own trace of it.
+    recovery_notes: Vec<String>,
 }
 
 fn bench_summary() -> AdapterSummary {
@@ -261,7 +284,15 @@ impl AdapterBackend for SystemAdapterBackend {
         adapter: &AdapterSummary,
     ) -> Result<(Self::Connection, BoardInfoEvidence), BackendFailure> {
         if adapter.port == BENCH_PORT {
-            let mut mongoose = MongooseJlrDevice::open(BenchTransport::new(self.bench.clone()));
+            let faults = std::mem::take(
+                &mut *self
+                    .bench_faults
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner()),
+            );
+            let mut mongoose = MongooseJlrDevice::open(
+                BenchTransport::new(self.bench.clone()).with_faults(faults),
+            );
             let response = mongoose
                 .get_board_info()
                 .map_err(|error| BackendFailure::BoardCommunication(error.to_string()))?;
@@ -273,6 +304,7 @@ impl AdapterBackend for SystemAdapterBackend {
                 SystemConnection {
                     device: Link::Bench(mongoose),
                     connector_voltage_unsupported: false,
+                    recovery_notes: Vec::new(),
                 },
                 evidence,
             ));
@@ -290,6 +322,7 @@ impl AdapterBackend for SystemAdapterBackend {
                 SystemConnection {
                     device: Link::PassThru(mongoose),
                     connector_voltage_unsupported: false,
+                    recovery_notes: Vec::new(),
                 },
                 evidence,
             ));
@@ -307,6 +340,7 @@ impl AdapterBackend for SystemAdapterBackend {
             SystemConnection {
                 device: Link::Serial(mongoose),
                 connector_voltage_unsupported: false,
+                recovery_notes: Vec::new(),
             },
             evidence,
         ))
@@ -317,6 +351,24 @@ impl AdapterBackend for SystemAdapterBackend {
             .device
             .close()
             .map_err(|error| BackendFailure::Disconnect(error.to_string()))
+    }
+}
+
+/// Whether an operation's failure is the adapter not answering before
+/// anything reached the car (ADR-0043, amended 2026-11-30, decision 12):
+/// the open timed out, a stale close timed out again, or the firmware holds
+/// a channel it will not free. Any other failure is its own.
+fn reconnect_reason<T>(result: &Result<T, MongooseDiagnosticError>) -> Option<String> {
+    match result {
+        Err(MongooseDiagnosticError::CanConnection(error)) => match error {
+            ProtocolError::AdapterUnresponsive { .. }
+            | ProtocolError::AdapterStuck { .. }
+            | ProtocolError::Transport(transport_api::TransportError::Timeout) => {
+                Some(error.to_string())
+            }
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -660,9 +712,13 @@ impl AdapterService<SystemAdapterBackend> {
     /// connection (`ADR-0042`): read right after the call, whatever it
     /// returned, for the read's record.
     pub fn last_exchange_trace(&self) -> Option<ExchangeTrace> {
-        self.connection
-            .as_ref()
-            .map(|connection| connection.device.exchange_trace())
+        self.connection.as_ref().map(|connection| {
+            let mut trace = connection.device.exchange_trace();
+            let mut recovery = connection.recovery_notes.clone();
+            recovery.append(&mut trace.recovery);
+            trace.recovery = recovery;
+            trace
+        })
     }
 
     pub fn execute_calibration_identification(
@@ -713,6 +769,51 @@ impl AdapterService<SystemAdapterBackend> {
 }
 
 impl AdapterService<SystemAdapterBackend> {
+    /// The operation, and once more after a reconnect when the adapter
+    /// stopped answering before anything was sent to the car (ADR-0043,
+    /// amended 2026-11-30, decision 12): the channel could not be opened
+    /// because a close before it went unanswered, or the firmware holds a
+    /// channel it will not free. The transport is closed and opened again,
+    /// the board asked, and the operation sent once more; what was done is
+    /// in the trace. Nothing is sent twice: the reconnect follows only a
+    /// failure of the open.
+    fn with_reconnect<T>(
+        &mut self,
+        run: impl Fn(&mut SystemConnection) -> Result<T, MongooseDiagnosticError>,
+    ) -> Option<Result<T, MongooseDiagnosticError>> {
+        let connection = self.connection.as_mut()?;
+        connection.recovery_notes.clear();
+        let first = run(connection);
+        let Some(why) = reconnect_reason(&first) else {
+            return Some(first);
+        };
+        let notes = vec![format!(
+            "the adapter stopped answering ({why}): the transport closed and opened again, the board asked"
+        )];
+        let reopened = if self.is_bench() {
+            self.connect_bench(
+                self.bench_scenario
+                    .unwrap_or(bench_vehicle::SCENARIO_DEFAULT),
+            )
+        } else {
+            let port = self.selected_adapter_port.clone();
+            let _ = self.disconnect();
+            self.connect(port)
+        };
+        let Some(connection) = self.connection.as_mut() else {
+            // The reconnect failed: the first error stands, and the panel
+            // says what the connect said.
+            let _ = reopened;
+            return Some(first);
+        };
+        connection.recovery_notes = notes;
+        connection
+            .recovery_notes
+            .push("reconnected; the operation sent once more".to_string());
+        let second = run(connection);
+        Some(second)
+    }
+
     /// One prepared read-only UDS request, live (ADR-0015). The device method
     /// accepts nothing but a prepared transaction.
     pub fn execute_uds_read(
@@ -720,7 +821,7 @@ impl AdapterService<SystemAdapterBackend> {
         transaction: &PreparedUdsTransaction,
         timeout: Duration,
     ) -> Option<Result<MongooseUdsReadResult, MongooseDiagnosticError>> {
-        self.connection.as_mut().map(|connection| {
+        self.with_reconnect(|connection| {
             connection
                 .device
                 .execute_prepared_uds_read(transaction, timeout)
@@ -751,7 +852,7 @@ impl AdapterService<SystemAdapterBackend> {
         service: &PreparedUdsService,
         timeout: Duration,
     ) -> Option<Result<MongooseUdsServiceResult, MongooseDiagnosticError>> {
-        self.connection.as_mut().map(|connection| {
+        self.with_reconnect(|connection| {
             connection
                 .device
                 .execute_prepared_uds_service(service, timeout)
@@ -765,7 +866,7 @@ impl AdapterService<SystemAdapterBackend> {
         service: &PreparedUdsService,
         timeout: Duration,
     ) -> Option<Result<MongooseUdsServiceResult, MongooseDiagnosticError>> {
-        self.connection.as_mut().map(|connection| {
+        self.with_reconnect(|connection| {
             connection
                 .device
                 .execute_prepared_uds_keep_alive(service, timeout)
@@ -793,7 +894,7 @@ impl AdapterService<SystemAdapterBackend> {
         transaction: &PreparedDiagnosticTransaction,
         timeout: Duration,
     ) -> Option<Result<MongooseJ1979ReadResult, MongooseDiagnosticError>> {
-        self.connection.as_mut().map(|connection| {
+        self.with_reconnect(|connection| {
             connection
                 .device
                 .execute_prepared_j1979_read(transaction, timeout)
