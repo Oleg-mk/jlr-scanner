@@ -391,6 +391,26 @@ fitted?" on the car, grey, as his SDD does; and 39 modules are known,
     adapter that is choking is not helped by a third party knocking every
     five seconds, and the asks' failures in the file only repeated what
     the reads said.
+15. **The second wait is dropped once a narrow entry has answered on this
+    adapter (added 2026-12-01).** Decision 11's second attempt exists for
+    one uncertainty: whether the firmware reads the pattern in the order
+    the entry is written. An answer that comes through a narrow entry
+    settles it for the adapter in hand, for every channel and both
+    identifier lengths alike, since the four pattern bytes are one field.
+    So, from the first answer behind a narrow entry in a device session, a
+    read that gets no answer behind its narrow entry is not sent again: the
+    record says `narrowFallback: "no answer behind the narrow entry; not
+    sent again: a narrow entry has answered on this adapter"`, and the
+    module is as silent as the car says. Before that first answer — a
+    fresh connection, a car on which nothing has answered yet — decision
+    11 stands as written. Why this and not the fitment map: the map is
+    knowledge and the protocol crate may not read it; the proof the
+    protocol needs is its own, one answer. What it costs: a module that
+    would answer only behind the pass-all pair on a car where another
+    module answered behind a narrow one — none is known, and the first
+    session that shows one is the line to reopen this. Decided on the
+    first session of 1.2.12 (2026-12-01): 28 answers behind narrow
+    entries, 11 silent modules each paid the second wait, 22 s of 82.
 
 ### What this amendment does not decide
 
@@ -424,6 +444,10 @@ on his car, or woken through another module).
   engine running in which the reads' records say `narrow` answered, no
   `0x204`, no `0x0E`, and the PCM answers in seconds as it did on
   2026-11-15 with the engine off.
+- Decision 15: `FIXTURE_TESTED` by a scripted exchange — one answer behind
+  a narrow entry, then a silent module not sent again, the record saying
+  so; `VEHICLE_CONFIRMED` when a session file shows the silent modules'
+  records carrying that line and the pass shorter by their second wait.
 
 ## Built, 2026-11-30
 
@@ -501,3 +525,19 @@ Decisions 10, 11, 13 and 14: `VEHICLE_CONFIRMED`, 11-bit identifiers on
 `hs-can` and `ms-can`; the pattern's byte order is the firmware's.
 Decision 12: `FIXTURE_TESTED`, not exercised. 29-bit identifiers not
 exercised. The 134 s of 2026-11-30 was the wait behind the choked adapter.
+
+## Built, 2026-12-01: decision 15
+
+The device remembers the first answer that came through a narrow entry
+(`narrow_answered`, set by the read, the service sequence and the
+keep-alive alike); from then on a read that times out behind its narrow
+entry is not closed, reopened and sent again — the record's
+`narrowFallback` says "no answer behind the narrow entry; not sent again:
+a narrow entry has answered on this adapter" and `receiveFilterMode` stays
+`narrow`. Before that first answer, decision 11 runs as before, and so do
+the bench's fallback scenario and the two real-car replays. One scripted
+test: an answer behind the narrow entry, then a silent module sent once,
+nine writes and two narrow entries in all, no pass-all pair. 95 tests in
+`mongoose-jlr`. `IMPLEMENTED` / `FIXTURE_TESTED`; the next session file
+decides it — the silent modules' records carrying that line, the pass
+shorter by their second wait (on the first tester's car, 22 s of 82).

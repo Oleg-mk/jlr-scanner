@@ -93,11 +93,19 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             timeout,
         );
         self.note_wait(waiting);
+        if result.is_ok() {
+            self.note_answer_behind(filter);
+        }
         // No answer behind the narrow entry: once more behind the pass-all
         // pair, so that an entry the firmware reads in another byte order
         // costs a second wait, not the read (ADR-0043, amendment of
-        // 2026-11-30, decision 11). A silent module costs the same.
-        if matches!(result, Err(MongooseDiagnosticError::Timeout)) && filter == narrow {
+        // 2026-11-30, decision 11) - until a narrow entry has answered on
+        // this adapter, after which a silent module is silent (decision 15).
+        let silent_behind_narrow =
+            matches!(result, Err(MongooseDiagnosticError::Timeout)) && filter == narrow;
+        if silent_behind_narrow && self.narrow_has_answered() {
+            self.note_narrow_not_resent();
+        } else if silent_behind_narrow {
             let _ = self.close_route();
             let first = self.take_trace();
             match self.open_route_internal(route_id, false, ReceiveFilter::Everything) {
@@ -151,14 +159,18 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             validate_uds_transaction(transaction, TransactionSafetyClass::ServiceRoutine)?;
         // A write is never sent twice: the narrow entry's fallback here is
         // the refusal alone (ADR-0043, amendment of 2026-11-30, decision 11).
-        self.open_narrow_or_everything(
-            route_id,
-            ReceiveFilter::Narrow(transaction.expected_response_id()),
-        )
-        .map_err(MongooseDiagnosticError::CanConnection)?;
+        let filter = self
+            .open_narrow_or_everything(
+                route_id,
+                ReceiveFilter::Narrow(transaction.expected_response_id()),
+            )
+            .map_err(MongooseDiagnosticError::CanConnection)?;
         let waiting = Instant::now();
         let result = self.service_sequence(service, route_id, timeout);
         self.note_wait(waiting);
+        if result.is_ok() {
+            self.note_answer_behind(filter);
+        }
         // What the module did, it did: a failed close after it is in the
         // trace, not a failure of the operation (ADR-0042, decision 5).
         let _ = self.close_route();
@@ -302,12 +314,16 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         let transaction = service.transaction();
         let route_id =
             validate_uds_transaction(transaction, TransactionSafetyClass::ServiceRoutine)?;
-        self.open_narrow_or_everything(
-            route_id,
-            ReceiveFilter::Narrow(transaction.expected_response_id()),
-        )
-        .map_err(MongooseDiagnosticError::CanConnection)?;
+        let filter = self
+            .open_narrow_or_everything(
+                route_id,
+                ReceiveFilter::Narrow(transaction.expected_response_id()),
+            )
+            .map_err(MongooseDiagnosticError::CanConnection)?;
         let result = self.keep_alive_exchange(transaction, route_id, timeout);
+        if result.is_ok() {
+            self.note_answer_behind(filter);
+        }
         let _ = self.close_route();
         result.map(|mut result| {
             result.trace = self.exchange_trace().clone();
@@ -871,6 +887,75 @@ mod tests {
         // Board-info, open, pins, the narrow entry, request, close; the
         // fallback's seven; open, pins, the narrow entry, request, close.
         assert_eq!(writes.lock().unwrap().len(), 9 + 2 * E + FALLBACK_WRITES);
+    }
+
+    /// Decision 15 (ADR-0043, 2026-12-01): once a narrow entry has answered
+    /// on this adapter, a read that gets no answer behind its narrow entry
+    /// is not sent again behind the pass-all pair - one wait, the record
+    /// saying why, the next read clean.
+    #[test]
+    fn after_an_answer_behind_a_narrow_entry_a_silent_module_is_not_sent_again() {
+        let mut steps = opened();
+        steps.push(acknowledged(NEXT, 10));
+        steps.push(Step::Bytes(inbound_can_frame(
+            CHANNEL,
+            0,
+            11,
+            0x7E8,
+            &[0x05, 0x62, 0x19, 0x45, 0x12, 0x34, 0x00, 0x00],
+        )));
+        steps.push(answered(NEXT + 1));
+        // The second read: open, pins, the narrow entry, the request
+        // acknowledged, silence - and the close, nothing more.
+        let next = NEXT + 2;
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            OPEN_CHANNEL_RESPONSE,
+            next,
+            0,
+        )));
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            SET_PIN_RESPONSE,
+            next + 1,
+            0,
+        )));
+        steps.extend(entry_steps(next + 2));
+        steps.push(acknowledged(next + 2 + ENTRIES, 20));
+        steps.push(Step::Silent);
+        steps.push(answered(next + 3 + ENTRIES));
+        let (transport, writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+
+        let first = device
+            .execute_prepared_uds_read(
+                &did_transaction("normal", "hs-can"),
+                Duration::from_millis(40),
+            )
+            .unwrap();
+        assert_eq!(first.trace.receive_filter_mode, Some("narrow"));
+        assert_eq!(first.trace.narrow_fallback, None);
+
+        let second = device.execute_prepared_uds_read(
+            &did_transaction("normal", "hs-can"),
+            Duration::from_millis(40),
+        );
+        assert!(
+            matches!(second, Err(MongooseDiagnosticError::Timeout)),
+            "{second:?}"
+        );
+        let trace = device.exchange_trace();
+        assert_eq!(trace.transmits, 1, "sent once");
+        assert_eq!(trace.receive_filter_mode, Some("narrow"));
+        assert_eq!(trace.receive_filters.len(), E, "the narrow entry alone");
+        assert_eq!(
+            trace.narrow_fallback.as_deref(),
+            Some(crate::device::NARROW_NOT_RESENT)
+        );
+        assert!(trace.close_error.is_none());
+        // Board-info, open, pins, the narrow entry, request, close; then
+        // open, pins, the narrow entry, request, close: no pass-all pair.
+        assert_eq!(writes.lock().unwrap().len(), 9 + 2 * E);
     }
 
     /// The first real-car session (build 1.2.5, the same morning): two live

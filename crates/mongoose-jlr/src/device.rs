@@ -392,6 +392,12 @@ impl ConnectorVoltage {
     }
 }
 
+/// What the record says when a silent module is not sent again behind the
+/// pass-all pair because a narrow entry has already answered on this adapter
+/// (ADR-0043, decision 15).
+pub const NARROW_NOT_RESENT: &str =
+    "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter";
+
 pub struct MongooseJlrDevice<T: ByteTransport> {
     transport: T,
     decoder: FrameDecoder,
@@ -409,6 +415,11 @@ pub struct MongooseJlrDevice<T: ByteTransport> {
     /// awaited; the next receive hands them out first. Cleared at every open.
     pending_frames: VecDeque<RawCanFrame>,
     trace: ExchangeTrace,
+    /// Set by the first answer that came through a narrow entry in this
+    /// device session: the firmware reads the pattern as written, so a read
+    /// that gets no answer behind its narrow entry is not sent again behind
+    /// the pass-all pair (ADR-0043, decision 15, 2026-12-01).
+    narrow_answered: bool,
 }
 
 impl<T: ByteTransport> MongooseJlrDevice<T> {
@@ -424,7 +435,28 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             stale_channel: None,
             pending_frames: VecDeque::new(),
             trace: ExchangeTrace::default(),
+            narrow_answered: false,
         }
+    }
+
+    /// Whether an answer has come through a narrow entry on this adapter in
+    /// this device session (ADR-0043, decision 15).
+    pub(crate) fn narrow_has_answered(&self) -> bool {
+        self.narrow_answered
+    }
+
+    /// An operation behind the filter got its answer: behind a narrow
+    /// entry, that is the proof decision 15 waits for.
+    pub(crate) fn note_answer_behind(&mut self, filter: ReceiveFilter) {
+        if matches!(filter, ReceiveFilter::Narrow(_)) {
+            self.narrow_answered = true;
+        }
+    }
+
+    /// The second wait of decision 11 withheld, and the record saying why
+    /// (ADR-0043, decision 15).
+    pub(crate) fn note_narrow_not_resent(&mut self) {
+        self.trace.narrow_fallback = Some(NARROW_NOT_RESENT.to_string());
     }
 
     /// What the adapter did around the last operation — or around this one,

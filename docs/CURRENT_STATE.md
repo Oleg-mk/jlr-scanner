@@ -1,4 +1,4 @@
-Status: **2026-12-01, later — the first tester's session on 1.2.12, engine running: the narrow entry answers on a car, the adapter stays clear; the amendment of `ADR-0043` (decisions 10, 11, 13, 14) is `VEHICLE_CONFIRMED`, its recovery (decision 12) untouched because nothing needed it.** 39 modules in 82 s; 28 answered, every one behind its narrow entry, the PCM in 0.7 s where 1.2.11 had taken 134 s and 147 s; the 11 silent are the same 11 as in every session of his since 1.2.7, all `optional` on the fitment map — not fitted, each costing 2 s behind the narrow entry and 2 s behind the pass-all pair of decision 11, which answered nothing and choked nothing with the engine running. No `0x204`, no `0x0E`, no unanswered close, no dropped frame, the indications one `0x106` per transmit; 49 voltage reads, 14.57–14.92 V, all measured, and one 84 s gap in them where the check ran. Also today, on his ask: the head of the plate holds the top of the window below 1100 px, the voltage in view the whole time as SDD keeps it (commit b80a40f, for the next build).**
+Status: **2026-12-01, later — the first tester's session on 1.2.12, engine running: the narrow entry answers on a car, the adapter stays clear; the amendment of `ADR-0043` (decisions 10, 11, 13, 14) is `VEHICLE_CONFIRMED`, its recovery (decision 12) untouched because nothing needed it.** 39 modules in 82 s; 28 answered, every one behind its narrow entry, the PCM in 0.7 s where 1.2.11 had taken 134 s and 147 s; the 11 silent are the same 11 as in every session of his since 1.2.7, all `optional` on the fitment map — not fitted, each costing 2 s behind the narrow entry and 2 s behind the pass-all pair of decision 11, which answered nothing and choked nothing with the engine running. No `0x204`, no `0x0E`, no unanswered close, no dropped frame, the indications one `0x106` per transmit; 49 voltage reads, 14.57–14.92 V, all measured, and one 84 s gap in them where the check ran. On the owner's word the same day, decision 15 of `ADR-0043`: once a narrow entry has answered on the adapter, a silent module is not sent again behind the pass-all pair — the second wait that cost 22 s of his 82 s pass — built with its test, for the next build. Also today, on his ask: the head of the plate holds the top of the window below 1100 px, the voltage in view the whole time as SDD keeps it (commit b80a40f, for the next build).**
 
 # Current State
 
@@ -223,6 +223,19 @@ choked adapter, nothing in the product.
 answer that never comes. A shorter second wait for a module the fitment
 map draws as optional, or none, would halve the pass; the data for it is
 in this file. Not done.
+
+**Decided and built the same day, on the owner's word («Так, роби»):
+decision 15 of `ADR-0043`.** The second wait of decision 11 exists for one
+uncertainty, the pattern's byte order, and one answer through a narrow
+entry settles it for the adapter in hand; so from the first such answer in
+a device session a read that gets no answer behind its narrow entry is not
+sent again — the record says so in `narrowFallback`, the module is as
+silent as the car says. Not the fitment map: that is knowledge, and the
+protocol crate's proof is its own. Before the first answer, decision 11
+as written. Built in `device.rs` and the three paths of `uds_live.rs`,
+one scripted test, 95 tests green natively. `IMPLEMENTED` /
+`FIXTURE_TESTED`; on his car it is 22 s off an 82 s pass, which the next
+file will show.
 
 **Also today, on the tester's ask.** The voltage was in the head of the
 plate all along, but below 1100 px the page is the scroller and the head
