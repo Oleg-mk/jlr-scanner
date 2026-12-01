@@ -1,4 +1,4 @@
-Status: **2026-12-01, evening — build 1.2.13 released: the head of the plate pinned below 1100 px and the second wait dropped once a narrow entry has answered (`ADR-0043`, decision 15); and the first tester's Autel scan, sent as a screenshot, agrees with our 1.2.12 session on 27 of 29 modules.** The Autel lists 29 modules, Pass or Fault with a count: our 28 answers are its 29 less the VIM, and the fault counts agree on 27 — IPC 2, BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 on the Autel against ours, which differ only on the BCM (1 against 2). His second screenshot, the Autel's own list of its ten codes, closes that: nine are ours code for code and status for status, decoded from the raw bytes in his file; the tenth, the BCM's B1B01-87 (key transponder), the Autel marks Historic, and our read asks for confirmed codes alone (mask `0x08`), which a historic code is not. Nothing missed, one class not asked for. On the owner's word («зробити так само») the read now asks as SDD's own read does, status mask `0xAF` — every code that has failed, is pending or confirmed, or has the lamp requested; not the untested — and the screen names each code's state (present now, confirmed, pending, historic, the lamp) beside the byte; for the next build. The VIM answers the Autel and not us: fitted, then, and as recorded on 2026-11-23 SDD wakes it through the BCM first (`VIM_CONNECT_01`), a write that stage 1 does not send; the Autel evidently does. The other ten silent modules are not on the Autel's list either — not fitted, confirmed from a second tool.**
+Status: **2026-12-01, night — build 1.2.14 released: the fault-code read asks as SDD's own read does, status mask `0xAF`, and the screen names each code's state beside its byte.** Prompted by the first tester's Autel list of his car's ten codes against our 1.2.12 file: nine code for code, the tenth — the BCM's B1B01-87, Autel "Historic" — a code the mask `0x08` does not ask for. On the owner's word («перевір, яку маску посилає SDD — і зробити так само»): SDD sends `0xAF`, every code that has failed, is pending or confirmed, or has the lamp requested, and none of its module documents for our cars sets another; the read now sends it (`19 02 AF`), and each code's state — present now, confirmed, pending, historic, the lamp — stands beside the byte in the three languages. `IMPLEMENTED` / `FIXTURE_TESTED`; the tester's next session decides it: the BCM should answer two codes, the second historic.**
 
 # Current State
 
@@ -7,6 +7,8 @@ order, including the owner-only gates. Keep both current; neither may live only
 in a chat session.
 
 Earlier — **2026-12-01, later — the first tester's session on 1.2.12, engine running: the narrow entry answers on a car, the adapter stays clear; the amendment of `ADR-0043` (decisions 10, 11, 13, 14) is `VEHICLE_CONFIRMED`, its recovery (decision 12) untouched because nothing needed it.** 39 modules in 82 s; 28 answered, every one behind its narrow entry, the PCM in 0.7 s where 1.2.11 had taken 134 s and 147 s; the 11 silent are the same 11 as in every session of his since 1.2.7, all `optional` on the fitment map — not fitted, each costing 2 s behind the narrow entry and 2 s behind the pass-all pair of decision 11, which answered nothing and choked nothing with the engine running. No `0x204`, no `0x0E`, no unanswered close, no dropped frame, the indications one `0x106` per transmit; 49 voltage reads, 14.57–14.92 V, all measured, and one 84 s gap in them where the check ran. On the owner's word the same day, decision 15 of `ADR-0043`: once a narrow entry has answered on the adapter, a silent module is not sent again behind the pass-all pair — the second wait that cost 22 s of his 82 s pass — built with its test, for the next build. Also today, on his ask: the head of the plate holds the top of the window below 1100 px, the voltage in view the whole time as SDD keeps it (commit b80a40f, for the next build).**
+
+Earlier — **2026-12-01, evening — build 1.2.13 released: the head of the plate pinned below 1100 px and the second wait dropped once a narrow entry has answered (`ADR-0043`, decision 15); and the first tester's Autel scan, sent as a screenshot, agrees with our 1.2.12 session on 27 of 29 modules.** The Autel lists 29 modules, Pass or Fault with a count: our 28 answers are its 29 less the VIM, and the fault counts agree on 27 — IPC 2, BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 on the Autel against ours, which differ only on the BCM (1 against 2). His second screenshot, the Autel's own list of its ten codes, closes that: nine are ours code for code and status for status, decoded from the raw bytes in his file; the tenth, the BCM's B1B01-87 (key transponder), the Autel marks Historic, and our read asks for confirmed codes alone (mask `0x08`), which a historic code is not. Nothing missed, one class not asked for. On the owner's word («зробити так само») the read now asks as SDD's own read does, status mask `0xAF` — every code that has failed, is pending or confirmed, or has the lamp requested; not the untested — and the screen names each code's state (present now, confirmed, pending, historic, the lamp) beside the byte; for the next build. The VIM answers the Autel and not us: fitted, then, and as recorded on 2026-11-23 SDD wakes it through the BCM first (`VIM_CONNECT_01`), a write that stage 1 does not send; the Autel evidently does. The other ten silent modules are not on the Autel's list either — not fitted, confirmed from a second tool.**
 
 Earlier — **2026-12-01 — build 1.2.12 released with the fix for the choked adapter; found 2026-11-30 from the first tester's session on 1.2.11: the pass-all receive filter on a busy bus; `ADR-0043` is amended (the narrow entry, the fallback, recovery, stage times), built and tested; the connector voltage is `VEHICLE_CONFIRMED`.** His file (55 reads, 199 voltage asks, two passes, the second with the engine running): the PCM read took 134 s and then 147 s with the adapter handing up 7 records a second instead of 1,400, the firmware answered `0x204 eOutOfBuffers` once, the close went unanswered, the MS-CAN channel stayed open and every later open was refused `0x0E eDeviceInUse` — twenty modules drawn as silent that never were asked. The same shape was in his 1.2.9 sessions of 2026-11-15, milder with the engine off. Not a regression: the cost decision 1 of `ADR-0043` accepted knowingly, now paid. The amendment: a channel opened for one module listens behind a narrow entry (its response identifier under a full mask, big-endian as the vendor library writes it); the pass-all pair is the fallback, used when the firmware refuses the narrow entry or a read gets no answer behind it, and the record says which one answered; a choked adapter is recovered once per operation — both CAN channels closed when an open is refused as in use or an entry for want of buffers, the transport reopened and the board asked when a stale close times out again — with every step on the record; the record times its stages; the voltage ask pauses during the network check. Built the same day in `mongoose-jlr`, the shell and the interface, with the bench able to fake a firmware that passes nothing behind a narrow entry, swallows closes or holds a channel; 94 adapter tests and the whole-stack reconnect test green. `IMPLEMENTED` / `FIXTURE_TESTED`; the tester's next session on the next build decides it. Settled by the same file: 11.7 V on the header against 11.8 V on his meter, and 14.8 V with the engine running — the voltage at the connector of `ADR-0030` is `VEHICLE_CONFIRMED`; his CCM and OCS drawn grey as optional, as his SDD draws them.**
 
@@ -185,6 +187,33 @@ On 2026-11-11 the tester received the 32-bit installer's name, the
 Discovery 4 copy by a private link, the step to load it, and a request for
 whatever happens — a crash included, his being the first run of this
 product on a real 32-bit machine. Waiting for his report.
+
+## 2026-12-01, night — build 1.2.14: the fault-code read with SDD's own status mask
+
+**Build 1.2.14**, on the owner's word («Так, 1.2.14»): commit cb4b65a
+"release: 1.2.14" on top of 5c75bbd (the mask `0xAF`, the operation
+"Read fault codes", the state words on the screen), the preflight passed
+on it before the push, tag `v1.2.14` pushed by name, run 46636693027 —
+the macOS packaging job was cancelled once after fifteen minutes and
+passed when rerun alone; rust, frontend, x64 and x86 green the first
+time. Windows x64 ProwlOne_1.2.14_x64-setup.exe, 5,972,480 bytes, SHA-256
+dbe36b4ab158731689b7f7f17f9f7d804e3e90848256925b72b526e0e3e6c403;
+Windows x86 ProwlOne_1.2.14_x86-setup.exe, 5,682,257 bytes, SHA-256
+3de96b12eb96ac98fe83254fe84d6e083a2d430689ac9ecc81899a103bbcf4ab; macOS
+ProwlOne_1.2.14_universal.dmg, 16,232,865 bytes, SHA-256
+f997b766f31475cb511341525a8339c2557ac5b5684f328c2940d948e4f5ce11. All
+three in `Desktop\ProwlOne-1.2.14` beside the owner's library zip
+`CBBC-3BEE`; the 1.2.13 folder moved to
+`Downloads\prowlone-superseded\ProwlOne-1.2.13`. Published on the Releases
+page as a pre-release under the standing rule. The testers' libraries
+need no re-issue: the mask is the application's, not the data's.
+
+**What the next session file should show.** Every fault-code record
+with `requestPayload` `19 02 AF`; on the first tester's car the BCM
+answering two codes where 1.2.13 read one, the second with a status byte
+whose bit 3 is clear — historic on the screen — and the other nine as
+before. A module that answers more codes than its Autel listed is a
+question to the data, recorded as such.
 
 ## 2026-12-01, evening — build 1.2.13; the tester's Autel scan against our session
 
