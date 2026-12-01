@@ -1,4 +1,4 @@
-Status: **2026-12-01, evening — build 1.2.13 released: the head of the plate pinned below 1100 px and the second wait dropped once a narrow entry has answered (`ADR-0043`, decision 15); and the first tester's Autel scan, sent as a screenshot, agrees with our 1.2.12 session on 27 of 29 modules.** The Autel lists 29 modules, Pass or Fault with a count: our 28 answers are its 29 less the VIM, and the fault counts agree on 27 — IPC 2, BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 on the Autel against ours, which differ only on the BCM (1 against 2; we ask for confirmed codes alone, mask `0x08`, which code is the second is `UNKNOWN`). The VIM answers the Autel and not us: fitted, then, and as recorded on 2026-11-23 SDD wakes it through the BCM first (`VIM_CONNECT_01`), a write that stage 1 does not send; the Autel evidently does. The other ten silent modules are not on the Autel's list either — not fitted, confirmed from a second tool.**
+Status: **2026-12-01, evening — build 1.2.13 released: the head of the plate pinned below 1100 px and the second wait dropped once a narrow entry has answered (`ADR-0043`, decision 15); and the first tester's Autel scan, sent as a screenshot, agrees with our 1.2.12 session on 27 of 29 modules.** The Autel lists 29 modules, Pass or Fault with a count: our 28 answers are its 29 less the VIM, and the fault counts agree on 27 — IPC 2, BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 on the Autel against ours, which differ only on the BCM (1 against 2). His second screenshot, the Autel's own list of its ten codes, closes that: nine are ours code for code and status for status, decoded from the raw bytes in his file; the tenth, the BCM's B1B01-87 (key transponder), the Autel marks Historic, and our read asks for confirmed codes alone (mask `0x08`), which a historic code is not. Nothing missed, one class not asked for. The VIM answers the Autel and not us: fitted, then, and as recorded on 2026-11-23 SDD wakes it through the BCM first (`VIM_CONNECT_01`), a write that stage 1 does not send; the Autel evidently does. The other ten silent modules are not on the Autel's list either — not fitted, confirmed from a second tool.**
 
 # Current State
 
@@ -196,7 +196,19 @@ BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 and the rest 0, ours the same
 except the BCM, 1 against 2 — we ask for confirmed codes alone (`19 02
 08`), the Autel may list a pending one too; which code is the second is
 `UNKNOWN` until a read with a wider mask or his Autel's own list of the
-two. The VIM answers the Autel and not us: so it is fitted, and the record
+two. **Answered the same evening by his second screenshot**, the Autel's
+own list of ten codes with system, text and status. Decoded from the raw
+bytes in his 1.2.12 file (`59 02` mask, four bytes a code, SAE J2012):
+AAM B1A11-13 status `0x2F`; ACM U2003-86 and U0159-00; BCM U0241-00; IPC
+B1A85-96 and U0121-00; IPMB B12C0-31; KVM B10C6-00; TCCM P1806-00 — nine
+of the ten, code for code, the Autel's Permanent on the one with `0x2F`
+and Intermittent on the rest. The tenth, the BCM's B1B01-87 (key
+transponder), the Autel marks Historic: a code the module no longer holds
+as confirmed, so a read with mask `0x08` does not ask for it. Nothing
+missed, one class not asked for; the decoder `VEHICLE_CONFIRMED` against a
+second tool, code for code. Whether to offer a wider mask (pending and
+historic codes too; which mask SDD's own read sends is not checked) is
+the owner's call, not taken. The VIM answers the Autel and not us: so it is fitted, and the record
 of 2026-11-23 says why we hear nothing — SDD wakes it through the BCM
 first (`VIM_CONNECT_01`), a write stage 1 does not send, drawn as "not
 woken"; the Autel evidently sends it. The other ten silent modules are
