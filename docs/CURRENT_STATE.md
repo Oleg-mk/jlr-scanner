@@ -1,10 +1,12 @@
-Status: **2026-12-01, later — the first tester's session on 1.2.12, engine running: the narrow entry answers on a car, the adapter stays clear; the amendment of `ADR-0043` (decisions 10, 11, 13, 14) is `VEHICLE_CONFIRMED`, its recovery (decision 12) untouched because nothing needed it.** 39 modules in 82 s; 28 answered, every one behind its narrow entry, the PCM in 0.7 s where 1.2.11 had taken 134 s and 147 s; the 11 silent are the same 11 as in every session of his since 1.2.7, all `optional` on the fitment map — not fitted, each costing 2 s behind the narrow entry and 2 s behind the pass-all pair of decision 11, which answered nothing and choked nothing with the engine running. No `0x204`, no `0x0E`, no unanswered close, no dropped frame, the indications one `0x106` per transmit; 49 voltage reads, 14.57–14.92 V, all measured, and one 84 s gap in them where the check ran. On the owner's word the same day, decision 15 of `ADR-0043`: once a narrow entry has answered on the adapter, a silent module is not sent again behind the pass-all pair — the second wait that cost 22 s of his 82 s pass — built with its test, for the next build. Also today, on his ask: the head of the plate holds the top of the window below 1100 px, the voltage in view the whole time as SDD keeps it (commit b80a40f, for the next build).**
+Status: **2026-12-01, evening — build 1.2.13 released: the head of the plate pinned below 1100 px and the second wait dropped once a narrow entry has answered (`ADR-0043`, decision 15); and the first tester's Autel scan, sent as a screenshot, agrees with our 1.2.12 session on 27 of 29 modules.** The Autel lists 29 modules, Pass or Fault with a count: our 28 answers are its 29 less the VIM, and the fault counts agree on 27 — IPC 2, BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 on the Autel against ours, which differ only on the BCM (1 against 2; we ask for confirmed codes alone, mask `0x08`, which code is the second is `UNKNOWN`). The VIM answers the Autel and not us: fitted, then, and as recorded on 2026-11-23 SDD wakes it through the BCM first (`VIM_CONNECT_01`), a write that stage 1 does not send; the Autel evidently does. The other ten silent modules are not on the Autel's list either — not fitted, confirmed from a second tool.**
 
 # Current State
 
 This file records what is done. `ROADMAP.md` records what is next and why in that
 order, including the owner-only gates. Keep both current; neither may live only
 in a chat session.
+
+Earlier — **2026-12-01, later — the first tester's session on 1.2.12, engine running: the narrow entry answers on a car, the adapter stays clear; the amendment of `ADR-0043` (decisions 10, 11, 13, 14) is `VEHICLE_CONFIRMED`, its recovery (decision 12) untouched because nothing needed it.** 39 modules in 82 s; 28 answered, every one behind its narrow entry, the PCM in 0.7 s where 1.2.11 had taken 134 s and 147 s; the 11 silent are the same 11 as in every session of his since 1.2.7, all `optional` on the fitment map — not fitted, each costing 2 s behind the narrow entry and 2 s behind the pass-all pair of decision 11, which answered nothing and choked nothing with the engine running. No `0x204`, no `0x0E`, no unanswered close, no dropped frame, the indications one `0x106` per transmit; 49 voltage reads, 14.57–14.92 V, all measured, and one 84 s gap in them where the check ran. On the owner's word the same day, decision 15 of `ADR-0043`: once a narrow entry has answered on the adapter, a silent module is not sent again behind the pass-all pair — the second wait that cost 22 s of his 82 s pass — built with its test, for the next build. Also today, on his ask: the head of the plate holds the top of the window below 1100 px, the voltage in view the whole time as SDD keeps it (commit b80a40f, for the next build).**
 
 Earlier — **2026-12-01 — build 1.2.12 released with the fix for the choked adapter; found 2026-11-30 from the first tester's session on 1.2.11: the pass-all receive filter on a busy bus; `ADR-0043` is amended (the narrow entry, the fallback, recovery, stage times), built and tested; the connector voltage is `VEHICLE_CONFIRMED`.** His file (55 reads, 199 voltage asks, two passes, the second with the engine running): the PCM read took 134 s and then 147 s with the adapter handing up 7 records a second instead of 1,400, the firmware answered `0x204 eOutOfBuffers` once, the close went unanswered, the MS-CAN channel stayed open and every later open was refused `0x0E eDeviceInUse` — twenty modules drawn as silent that never were asked. The same shape was in his 1.2.9 sessions of 2026-11-15, milder with the engine off. Not a regression: the cost decision 1 of `ADR-0043` accepted knowingly, now paid. The amendment: a channel opened for one module listens behind a narrow entry (its response identifier under a full mask, big-endian as the vendor library writes it); the pass-all pair is the fallback, used when the firmware refuses the narrow entry or a read gets no answer behind it, and the record says which one answered; a choked adapter is recovered once per operation — both CAN channels closed when an open is refused as in use or an entry for want of buffers, the transport reopened and the board asked when a stale close times out again — with every step on the record; the record times its stages; the voltage ask pauses during the network check. Built the same day in `mongoose-jlr`, the shell and the interface, with the bench able to fake a firmware that passes nothing behind a narrow entry, swallows closes or holds a channel; 94 adapter tests and the whole-stack reconnect test green. `IMPLEMENTED` / `FIXTURE_TESTED`; the tester's next session on the next build decides it. Settled by the same file: 11.7 V on the header against 11.8 V on his meter, and 14.8 V with the engine running — the voltage at the connector of `ADR-0030` is `VEHICLE_CONFIRMED`; his CCM and OCS drawn grey as optional, as his SDD draws them.**
 
@@ -183,6 +185,41 @@ On 2026-11-11 the tester received the 32-bit installer's name, the
 Discovery 4 copy by a private link, the step to load it, and a request for
 whatever happens — a crash included, his being the first run of this
 product on a real 32-bit machine. Waiting for his report.
+
+## 2026-12-01, evening — build 1.2.13; the tester's Autel scan against our session
+
+**The Autel.** The first tester sent a screenshot of his Autel's auto scan
+of the same car: 29 modules, each Pass or Fault with a count. Our 1.2.12
+session's 28 answers are those 29 less the VIM, and nothing we read is
+missing from his list. The fault counts agree on 27 of 29: his IPC 2,
+BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 and the rest 0, ours the same
+except the BCM, 1 against 2 — we ask for confirmed codes alone (`19 02
+08`), the Autel may list a pending one too; which code is the second is
+`UNKNOWN` until a read with a wider mask or his Autel's own list of the
+two. The VIM answers the Autel and not us: so it is fitted, and the record
+of 2026-11-23 says why we hear nothing — SDD wakes it through the BCM
+first (`VIM_CONNECT_01`), a write stage 1 does not send, drawn as "not
+woken"; the Autel evidently sends it. The other ten silent modules are
+absent from the Autel's list too: not fitted, now from a second tool.
+Evidence from a tester's screenshot, not a file: recorded as that.
+
+**Build 1.2.13**, on the owner's word («Так, 1.2.13»): commit 827f60f
+"release: 1.2.13" on top of b80a40f (the head pinned) and 18d4c5d
+(decision 15), the preflight passed on it before the push, tag `v1.2.13`
+pushed by name, run 46602542470 — the x86 packaging job failed once on
+"hash mismatch of downloaded file" fetching the installer's component on
+the runner and passed when rerun alone; rust, frontend, x64 and macOS
+green the first time. Windows x64 ProwlOne_1.2.13_x64-setup.exe,
+5,969,390 bytes, SHA-256
+2a6b31b9928b5a364e905185bd79b47338a178b95e39cfcb4715445da89372b6; Windows
+x86 ProwlOne_1.2.13_x86-setup.exe, 5,681,419 bytes, SHA-256
+dc14b6456400d654388e9fe0f39812db7d3bbc244b91e50c18ed6650492e3b30; macOS ProwlOne_1.2.13_universal.dmg, 16,233,491 bytes, SHA-256
+d2301f5227f3cda51768709ff45852cdf45c6970e790234b92128db5c001f68b. All
+three in `Desktop\ProwlOne-1.2.13` beside the owner's library zip
+`CBBC-3BEE`; the 1.2.12 folder moved to
+`Downloads\prowlone-superseded\ProwlOne-1.2.12`. Published on the Releases
+page as a pre-release under the standing rule. The testers' libraries
+need no re-issue.
 
 ## 2026-12-01 — the first session on 1.2.12: the narrow entry answers on a car, the adapter stays clear (`ADR-0043` amendment `VEHICLE_CONFIRMED`)
 
