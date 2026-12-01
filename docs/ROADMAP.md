@@ -222,7 +222,10 @@ that day.
   identifier under a full mask), the pass-all pair is the fallback with
   the record saying which answered, a choked adapter is recovered once
   per operation on the record, and the record times its stages. Built the
-  same day; the tester's next session decides it.
+  same day. **Decided 2026-12-01** by the tester's first session on 1.2.12,
+  engine running: 28 of 39 modules behind their narrow entries, the PCM in
+  0.7 s, no `0x204`, no `0x0E` — `VEHICLE_CONFIRMED`; the recovery not
+  needed, `FIXTURE_TESTED`.
 - **Knowledge.** The whole SDD 169 corpus exported: 45 programme documents,
   126,706 records — addressing, buses, 15,281 identifier definitions with
   units, 93,521 fault-code descriptions. The application loads it as a data

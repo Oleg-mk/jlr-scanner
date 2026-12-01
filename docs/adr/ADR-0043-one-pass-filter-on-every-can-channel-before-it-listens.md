@@ -483,3 +483,21 @@ Decisions 10 to 14 were built the day the amendment was accepted:
 has not asked for it, and decision 11 makes the build safe without it.
 Where the 134 s went on 2026-11-30 stays `UNKNOWN` until a record with the
 stage times says.
+
+## Confirmed on a car, 2026-12-01
+
+The tester's first session on 1.2.12, his L319 of MY10 with the engine
+running: 39 reads in 82 s, 28 answered behind their narrow entries on
+both buses — the PCM in 0.7 s where 1.2.11 had waited 134 s and 147 s —
+with two to fifteen inbound frames per read; the 11 silent ones the same
+11 as in every session of his since 1.2.7, all `optional` on the fitment
+map, each sent once more behind the pass-all pair by decision 11 and
+answered by nothing; that pair saw 4,070 frames in 2 s on HS-CAN with
+the engine running and choked nothing. No `0x204`, no `0x0E`, no
+unanswered close, no recovery; the stage times in every record; the
+voltage ask paused for the 84 s of the check.
+
+Decisions 10, 11, 13 and 14: `VEHICLE_CONFIRMED`, 11-bit identifiers on
+`hs-can` and `ms-can`; the pattern's byte order is the firmware's.
+Decision 12: `FIXTURE_TESTED`, not exercised. 29-bit identifiers not
+exercised. The 134 s of 2026-11-30 was the wait behind the choked adapter.
