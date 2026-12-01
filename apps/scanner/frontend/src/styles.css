@@ -6144,8 +6144,17 @@ table.live-read-identifiers label {
 @media (max-width: 1100px) {
   /* The head of the plate in two rows: the name with the two actions and
      the language marks on the first, the three state capsules on the
-     second — instead of the five controls wrapping as they fell. */
+     second — instead of the five controls wrapping as they fell. Here the
+     page is the scroller, so the head holds the top of the window, above
+     the row of steps, and the voltage in it stays in view the whole time,
+     as SDD keeps it (the first tester, 2026-12-01). Its height and the
+     row's are measured into two custom properties on the shell
+     (usePinnedFrame) for the offsets below. */
   .app-shell .app-header {
+    position: sticky;
+    top: 0;
+    z-index: 31;
+    background: var(--background);
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto auto;
     grid-template-areas:
@@ -6191,9 +6200,15 @@ table.live-read-identifiers label {
 
   .app-shell .flow-rail {
     position: sticky;
-    top: 0;
+    top: var(--app-header-height, 0px);
     z-index: 30;
     margin: 0 calc(-1 * var(--content-pad, 1.5rem));
+  }
+
+  /* The long reads' headings hold under the head and the row of steps,
+     not under the window's edge where both would cover them. */
+  .app-shell .section-heading--pinned {
+    top: calc(var(--app-header-height, 0px) + var(--flow-rail-height, 0px));
   }
 
   .app-shell .flow-rail .session-panel {

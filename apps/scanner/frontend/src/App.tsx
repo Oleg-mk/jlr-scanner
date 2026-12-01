@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   LanguageContext,
   languages,
@@ -81,6 +81,7 @@ import { defaultServiceClient, type DtcClearSnapshot, type ServiceClient } from 
 import { defaultRoutineRunClient, type RoutineRunClient } from "./routineRun";
 import { useRoutineRunController } from "./useRoutineRunController";
 import { useServiceModeController } from "./useServiceModeController";
+import { usePinnedFrame } from "./usePinnedFrame";
 import "./styles.css";
 
 interface AppProps {
@@ -479,9 +480,12 @@ export function App({
       <StatusBadge tone="neutral">{t("Library: built-in")}</StatusBadge>
     );
 
+  const shellRef = useRef<HTMLDivElement>(null);
+  usePinnedFrame(shellRef);
+
   return (
     <LanguageContext.Provider value={language}>
-    <div className={bench ? "app-shell app-shell--bench" : "app-shell"} lang={language}>
+    <div ref={shellRef} className={bench ? "app-shell app-shell--bench" : "app-shell"} lang={language}>
       <header className="app-header">
         <div className="brand">
           <div className="brand-name">
