@@ -1,4 +1,4 @@
-Status: **2026-11-30 — the first tester's session on 1.2.11 choked the adapter, and the cause is found: the pass-all receive filter on a busy bus; `ADR-0043` is amended (the narrow entry, the fallback, recovery, stage times), built and tested; the connector voltage is `VEHICLE_CONFIRMED`.** His file (55 reads, 199 voltage asks, two passes, the second with the engine running): the PCM read took 134 s and then 147 s with the adapter handing up 7 records a second instead of 1,400, the firmware answered `0x204 eOutOfBuffers` once, the close went unanswered, the MS-CAN channel stayed open and every later open was refused `0x0E eDeviceInUse` — twenty modules drawn as silent that never were asked. The same shape was in his 1.2.9 sessions of 2026-11-15, milder with the engine off. Not a regression: the cost decision 1 of `ADR-0043` accepted knowingly, now paid. The amendment: a channel opened for one module listens behind a narrow entry (its response identifier under a full mask, big-endian as the vendor library writes it); the pass-all pair is the fallback, used when the firmware refuses the narrow entry or a read gets no answer behind it, and the record says which one answered; a choked adapter is recovered once per operation — both CAN channels closed when an open is refused as in use or an entry for want of buffers, the transport reopened and the board asked when a stale close times out again — with every step on the record; the record times its stages; the voltage ask pauses during the network check. Built the same day in `mongoose-jlr`, the shell and the interface, with the bench able to fake a firmware that passes nothing behind a narrow entry, swallows closes or holds a channel; 94 adapter tests and the whole-stack reconnect test green. `IMPLEMENTED` / `FIXTURE_TESTED`; the tester's next session on the next build decides it. Settled by the same file: 11.7 V on the header against 11.8 V on his meter, and 14.8 V with the engine running — the voltage at the connector of `ADR-0030` is `VEHICLE_CONFIRMED`; his CCM and OCS drawn grey as optional, as his SDD draws them.**
+Status: **2026-12-01 — build 1.2.12 released with the fix for the choked adapter; found 2026-11-30 from the first tester's session on 1.2.11: the pass-all receive filter on a busy bus; `ADR-0043` is amended (the narrow entry, the fallback, recovery, stage times), built and tested; the connector voltage is `VEHICLE_CONFIRMED`.** His file (55 reads, 199 voltage asks, two passes, the second with the engine running): the PCM read took 134 s and then 147 s with the adapter handing up 7 records a second instead of 1,400, the firmware answered `0x204 eOutOfBuffers` once, the close went unanswered, the MS-CAN channel stayed open and every later open was refused `0x0E eDeviceInUse` — twenty modules drawn as silent that never were asked. The same shape was in his 1.2.9 sessions of 2026-11-15, milder with the engine off. Not a regression: the cost decision 1 of `ADR-0043` accepted knowingly, now paid. The amendment: a channel opened for one module listens behind a narrow entry (its response identifier under a full mask, big-endian as the vendor library writes it); the pass-all pair is the fallback, used when the firmware refuses the narrow entry or a read gets no answer behind it, and the record says which one answered; a choked adapter is recovered once per operation — both CAN channels closed when an open is refused as in use or an entry for want of buffers, the transport reopened and the board asked when a stale close times out again — with every step on the record; the record times its stages; the voltage ask pauses during the network check. Built the same day in `mongoose-jlr`, the shell and the interface, with the bench able to fake a firmware that passes nothing behind a narrow entry, swallows closes or holds a channel; 94 adapter tests and the whole-stack reconnect test green. `IMPLEMENTED` / `FIXTURE_TESTED`; the tester's next session on the next build decides it. Settled by the same file: 11.7 V on the header against 11.8 V on his meter, and 14.8 V with the engine running — the voltage at the connector of `ADR-0030` is `VEHICLE_CONFIRMED`; his CCM and OCS drawn grey as optional, as his SDD draws them.**
 
 # Current State
 
@@ -252,6 +252,24 @@ fmt and the guard (two entry builders now) green. `IMPLEMENTED` /
 `FIXTURE_TESTED`; `VEHICLE_CONFIRMED` is the tester's next session on the
 next build: a full pass with the engine running, the records saying
 `narrow`, no `0x204`, no `0x0E`.
+
+Build 1.2.12, 2026-12-01, on the owner's word («Так, 1.2.12»): the
+amendment's commit cb5e0a8 pushed after its own green preflight, then
+commit 36fa8ca "release: 1.2.12", the preflight passed on that commit
+before the push, tag `v1.2.12` pushed by name, run 46588525481, all five
+jobs green. Windows x64 ProwlOne_1.2.12_x64-setup.exe, 5,968,921 bytes,
+SHA-256 c2d4a994a468bfa62bff6fed22d49ba16ae627af00658c844fbbe4cf6699191a;
+Windows x86 ProwlOne_1.2.12_x86-setup.exe, 5,678,094 bytes, SHA-256
+ee4e91e1a03e464f4e9d89db8e962a7605a175c37432631edfd2875c201298a5; macOS
+ProwlOne_1.2.12_universal.dmg, 16,234,740 bytes, SHA-256
+ff20e8088755394f2a210350644b5da93d28edd36242bfbeadcfb9c33b9b359d. All three
+in `Desktop\ProwlOne-1.2.12` beside the owner's library zip `CBBC-3BEE`;
+the 1.2.11 folder moved to `Downloads\prowlone-superseded\ProwlOne-1.2.11`.
+Published on the Releases page as a pre-release under the standing rule.
+The first build with the narrow receive entry; the testers' libraries need
+no re-issue. What the next tester session on it should show: records saying
+`narrow`, no `0x204`, no `0x0E`, the PCM answering in seconds with the
+engine running.
 
 ## 2026-11-28, later — stage 2, step 2 widened: the resets a module declares, from a reviewed list (`ADR-0036` amended)
 
