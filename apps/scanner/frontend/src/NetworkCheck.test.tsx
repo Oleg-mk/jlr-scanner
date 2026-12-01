@@ -175,9 +175,9 @@ class ScriptedModuleReadClient implements ModuleReadClient {
     const base = {
       ...createModuleReadSnapshot(),
       ecuFamily: request.ecuFamily,
-      operation: "Read confirmed fault codes",
+      operation: "Read fault codes",
       routeId: "hs-can",
-      requestHex: "19 02 08",
+      requestHex: "19 02 AF",
     };
     if (request.ecuFamily === "BCM") {
       return Promise.resolve({

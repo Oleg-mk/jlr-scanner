@@ -230,7 +230,7 @@ class TwoCodesClient implements ModuleReadClient {
       ...createModuleReadSnapshot(),
       state: "SUCCEEDED",
       ecuFamily: request.ecuFamily,
-      operation: "Read confirmed fault codes",
+      operation: "Read fault codes",
       routeId: "hs-can",
       routeValidation: "SYNTHETIC",
       requestHex: "19 02 FF",

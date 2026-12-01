@@ -305,6 +305,12 @@ pub enum DtcStatusMask {
     Pending,
     /// `confirmedDTC`: stored as confirmed.
     Confirmed,
+    /// `0xAF`: every code that has failed or is stored — `testFailed`,
+    /// `testFailedThisOperationCycle`, `pendingDTC`, `confirmedDTC`,
+    /// `testFailedSinceLastClear`, `warningIndicatorRequested` — and not
+    /// the two "test not completed" bits. The mask SDD's own read sends
+    /// (2026-12-01); `Confirmed` alone left a historic code unread.
+    FailedOrStored,
     /// Every DTC with any status bit set.
     AnyStatus,
 }
@@ -315,6 +321,7 @@ impl DtcStatusMask {
             Self::TestFailed => 0x01,
             Self::Pending => 0x04,
             Self::Confirmed => 0x08,
+            Self::FailedOrStored => 0xAF,
             Self::AnyStatus => 0xFF,
         }
     }

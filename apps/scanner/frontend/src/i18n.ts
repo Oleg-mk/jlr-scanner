@@ -295,10 +295,10 @@ const uk: Record<string, string> = {
   "1 fault code": "1 код несправності",
   "{count} fault codes": "Кодів несправностей: {count}",
   Answered: "Відповів",
-  "Answered from {who} with {count} confirmed fault code(s).":
-    "Відповідь від {who}: підтверджених кодів несправностей — {count}.",
-  "Answered from {who}; no confirmed fault codes.":
-    "Відповідь від {who}; підтверджених кодів несправностей немає.",
+  "Answered from {who} with {count} fault code(s).":
+    "Відповідь від {who}: кодів несправностей — {count}.",
+  "Answered from {who}; no fault codes.":
+    "Відповідь від {who}; кодів несправностей немає.",
   "the module": "модуля",
   "No answer": "Немає відповіді",
   "No answer on the hypothesised route. Silence does not confirm it; the report records the attempt.":
@@ -332,7 +332,7 @@ const uk: Record<string, string> = {
   Protocol: "Протокол",
   "Readable identifiers": "Читабельних ідентифікаторів",
   Operation: "Операція",
-  "Confirmed fault codes": "Підтверджені коди несправностей",
+  "Fault codes": "Коди несправностей",
   // What the read brings back, said before the list is opened (2026-09-18).
   "One value the module holds": "Одне значення, яке зберігає модуль",
   "Which value": "Яке значення",
@@ -350,12 +350,18 @@ const uk: Record<string, string> = {
   Value: "Значення",
   Note: "Примітка",
   "Fault code": "Код несправності",
+  "Present now": "Є зараз",
+  Confirmed: "Підтверджений",
+  Pending: "Очікуваний",
+  Historic: "Історичний",
+  "Status unknown": "Стан невідомий",
+  "warning lamp on": "горить контрольна лампа",
   Description: "Опис",
   "Failure type": "Тип відмови",
   Status: "Стан",
   "No wording in the loaded data": "У завантажених даних немає опису",
   "generic wording": "загальний опис",
-  "No confirmed fault codes reported.": "Підтверджених кодів несправностей не повідомлено.",
+  "No fault codes reported.": "Кодів несправностей не повідомлено.",
   "Exchange as it happened": "Обмін так, як він відбувся",
   Request: "Запит",
   Answer: "Відповідь",
@@ -1659,10 +1665,10 @@ const ru: Record<string, string> = {
   "1 fault code": "1 код неисправности",
   "{count} fault codes": "Кодов неисправностей: {count}",
   Answered: "Ответил",
-  "Answered from {who} with {count} confirmed fault code(s).":
-    "Ответ от {who}: подтверждённых кодов неисправностей — {count}.",
-  "Answered from {who}; no confirmed fault codes.":
-    "Ответ от {who}; подтверждённых кодов неисправностей нет.",
+  "Answered from {who} with {count} fault code(s).":
+    "Ответ от {who}: кодов неисправностей — {count}.",
+  "Answered from {who}; no fault codes.":
+    "Ответ от {who}; кодов неисправностей нет.",
   "the module": "модуля",
   "No answer": "Нет ответа",
   "No answer on the hypothesised route. Silence does not confirm it; the report records the attempt.":
@@ -1696,7 +1702,7 @@ const ru: Record<string, string> = {
   Protocol: "Протокол",
   "Readable identifiers": "Читаемых идентификаторов",
   Operation: "Операция",
-  "Confirmed fault codes": "Подтверждённые коды неисправностей",
+  "Fault codes": "Коды неисправностей",
   // What the read brings back, said before the list is opened (2026-09-18).
   "One value the module holds": "Одно значение, которое хранит модуль",
   "Which value": "Какое значение",
@@ -1714,12 +1720,18 @@ const ru: Record<string, string> = {
   Value: "Значение",
   Note: "Примечание",
   "Fault code": "Код неисправности",
+  "Present now": "Есть сейчас",
+  Confirmed: "Подтверждённый",
+  Pending: "Ожидаемый",
+  Historic: "Исторический",
+  "Status unknown": "Статус неизвестен",
+  "warning lamp on": "горит контрольная лампа",
   Description: "Описание",
   "Failure type": "Тип отказа",
   Status: "Состояние",
   "No wording in the loaded data": "В загруженных данных нет описания",
   "generic wording": "общее описание",
-  "No confirmed fault codes reported.": "Подтверждённых кодов неисправностей не сообщено.",
+  "No fault codes reported.": "Кодов неисправностей не сообщено.",
   "Exchange as it happened": "Обмен так, как он прошёл",
   Request: "Запрос",
   Answer: "Ответ",

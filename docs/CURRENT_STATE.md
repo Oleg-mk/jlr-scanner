@@ -1,4 +1,4 @@
-Status: **2026-12-01, evening — build 1.2.13 released: the head of the plate pinned below 1100 px and the second wait dropped once a narrow entry has answered (`ADR-0043`, decision 15); and the first tester's Autel scan, sent as a screenshot, agrees with our 1.2.12 session on 27 of 29 modules.** The Autel lists 29 modules, Pass or Fault with a count: our 28 answers are its 29 less the VIM, and the fault counts agree on 27 — IPC 2, BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 on the Autel against ours, which differ only on the BCM (1 against 2). His second screenshot, the Autel's own list of its ten codes, closes that: nine are ours code for code and status for status, decoded from the raw bytes in his file; the tenth, the BCM's B1B01-87 (key transponder), the Autel marks Historic, and our read asks for confirmed codes alone (mask `0x08`), which a historic code is not. Nothing missed, one class not asked for. The VIM answers the Autel and not us: fitted, then, and as recorded on 2026-11-23 SDD wakes it through the BCM first (`VIM_CONNECT_01`), a write that stage 1 does not send; the Autel evidently does. The other ten silent modules are not on the Autel's list either — not fitted, confirmed from a second tool.**
+Status: **2026-12-01, evening — build 1.2.13 released: the head of the plate pinned below 1100 px and the second wait dropped once a narrow entry has answered (`ADR-0043`, decision 15); and the first tester's Autel scan, sent as a screenshot, agrees with our 1.2.12 session on 27 of 29 modules.** The Autel lists 29 modules, Pass or Fault with a count: our 28 answers are its 29 less the VIM, and the fault counts agree on 27 — IPC 2, BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 on the Autel against ours, which differ only on the BCM (1 against 2). His second screenshot, the Autel's own list of its ten codes, closes that: nine are ours code for code and status for status, decoded from the raw bytes in his file; the tenth, the BCM's B1B01-87 (key transponder), the Autel marks Historic, and our read asks for confirmed codes alone (mask `0x08`), which a historic code is not. Nothing missed, one class not asked for. On the owner's word («зробити так само») the read now asks as SDD's own read does, status mask `0xAF` — every code that has failed, is pending or confirmed, or has the lamp requested; not the untested — and the screen names each code's state (present now, confirmed, pending, historic, the lamp) beside the byte; for the next build. The VIM answers the Autel and not us: fitted, then, and as recorded on 2026-11-23 SDD wakes it through the BCM first (`VIM_CONNECT_01`), a write that stage 1 does not send; the Autel evidently does. The other ten silent modules are not on the Autel's list either — not fitted, confirmed from a second tool.**
 
 # Current State
 
@@ -206,9 +206,27 @@ and Intermittent on the rest. The tenth, the BCM's B1B01-87 (key
 transponder), the Autel marks Historic: a code the module no longer holds
 as confirmed, so a read with mask `0x08` does not ask for it. Nothing
 missed, one class not asked for; the decoder `VEHICLE_CONFIRMED` against a
-second tool, code for code. Whether to offer a wider mask (pending and
-historic codes too; which mask SDD's own read sends is not checked) is
-the owner's call, not taken. The VIM answers the Autel and not us: so it is fitted, and the record
+second tool, code for code.
+
+**Then, on the owner's word («перевір, яку маску посилає SDD — і зробити
+так само»).** SDD's own read of a module's codes asks with the status
+mask `0xAF`: `testFailed`, `testFailedThisOperationCycle`, `pendingDTC`,
+`confirmedDTC`, `testFailedSinceLastClear` and
+`warningIndicatorRequested` — every code that has failed or is stored —
+and not the two "test not completed" bits; none of SDD's module documents
+for our cars sets a mask of its own, so that one is what every module
+gets. Built the same evening: the typed mask gained `FailedOrStored`
+(`0xAF`) in `uds-execution`, the module read sends it (`19 02 AF`), the
+operation is "Read fault codes" (the old name stays recognised for a
+clear), and the screen names each code's state from its status byte —
+present now, confirmed, pending, historic, with the warning lamp when bit
+7 is set — the byte itself kept under the word, in the three languages;
+the Autel's "Historic" on the BCM's B1B01-87 is what a `0xAF` read will
+bring and the screen will call historic. `IMPLEMENTED` /
+`FIXTURE_TESTED`; the first tester's next session on the build decides
+it: the BCM should answer two codes, the second historic.
+
+The VIM answers the Autel and not us: so it is fitted, and the record
 of 2026-11-23 says why we hear nothing — SDD wakes it through the BCM
 first (`VIM_CONNECT_01`), a write stage 1 does not send, drawn as "not
 woken"; the Autel evidently sends it. The other ten silent modules are

@@ -5,7 +5,12 @@ import { ConfirmDialog } from "./ConfirmDialog";
 import { DtcHelp } from "./DtcHelp";
 import { HelpLanguageSwitch } from "./HelpLanguageSwitch";
 import type { ModuleSurveyEntry } from "../library";
-import { isFaultCodesRead, type ModuleReadKind, type ModuleReadSnapshot } from "../moduleRead";
+import {
+  dtcStatusWords,
+  isFaultCodesRead,
+  type ModuleReadKind,
+  type ModuleReadSnapshot,
+} from "../moduleRead";
 import type { DtcClearSnapshot } from "../serviceMode";
 import { SELF_TEST_IDS, SELF_TEST_ROUTINE, type RoutineRunSnapshot } from "../routineRun";
 import { RoutineOutcome } from "./RoutineOutcome";
@@ -293,7 +298,7 @@ export function ModuleDetails({
                   </>
                 ) : (
                   <>
-                    <option value="FAULT_CODES">{t("Confirmed fault codes")}</option>
+                    <option value="FAULT_CODES">{t("Fault codes")}</option>
                     {/*
                       "Identifier" named the address and not the thing at it,
                       so the closed list said nothing about what the operation
@@ -465,7 +470,11 @@ export function ModuleDetails({
                       ) : null}
                     </td>
                     <td>
-                      <code>{dtc.status}</code>
+                      {t(dtcStatusWords(dtc.status).word)}
+                      {dtcStatusWords(dtc.status).lamp ? ` · ${t("warning lamp on")}` : ""}
+                      <div className="module-validation">
+                        <code>{dtc.status}</code>
+                      </div>
                     </td>
                   </tr>
                   );
@@ -473,7 +482,7 @@ export function ModuleDetails({
               </tbody>
             </table>
           ) : outcome.negativeResponse === null && outcome.dataHex === null ? (
-            <p className="survey-summary">{t("No confirmed fault codes reported.")}</p>
+            <p className="survey-summary">{t("No fault codes reported.")}</p>
           ) : null}
           {serviceMode && onClearCodes !== undefined && isFaultCodesRead(outcome) ? (
             <div className="mode-operation">

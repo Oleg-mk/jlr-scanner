@@ -34,7 +34,7 @@ interface FaultSummaryProps {
 /**
  * What the car answered, in one place (2026-09-18).
  *
- * "Check all modules" asks every reachable module for its confirmed fault
+ * "Check all modules" asks every reachable module for its fault
  * codes and used to put the answers nowhere: they were kept per module and
  * shown only to whoever clicked that module. So a check of twenty-seven
  * modules that found two dozen codes looked exactly like a check that found

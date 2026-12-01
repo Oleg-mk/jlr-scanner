@@ -84,10 +84,28 @@ export interface ModuleReadSnapshot {
  * the clear erases.
  */
 export const FAULT_CODE_OPERATIONS = [
+  "Read fault codes",
   "Read confirmed fault codes",
   "Read the DS2 fault memory",
   "Read the KWP2000 fault codes",
 ];
+
+/**
+ * The ISO 14229-1 status byte of a code, as a word: bit 0 `testFailed` is a
+ * fault present now; bit 3 `confirmedDTC` one the module holds as confirmed;
+ * bit 2 `pendingDTC` one seen but not yet confirmed; none of the three, a
+ * code the module still remembers — historic. Bit 7 is the warning lamp.
+ * The byte itself stays beside the word.
+ */
+export function dtcStatusWords(status: string): { word: string; lamp: boolean } {
+  const bits = Number.parseInt(status, 16);
+  if (Number.isNaN(bits)) return { word: "Status unknown", lamp: false };
+  const lamp = (bits & 0x80) !== 0;
+  if ((bits & 0x01) !== 0) return { word: "Present now", lamp };
+  if ((bits & 0x08) !== 0) return { word: "Confirmed", lamp };
+  if ((bits & 0x04) !== 0) return { word: "Pending", lamp };
+  return { word: "Historic", lamp };
+}
 
 export function isFaultCodesRead(snapshot: ModuleReadSnapshot): boolean {
   return snapshot.state === "SUCCEEDED" && FAULT_CODE_OPERATIONS.includes(snapshot.operation);

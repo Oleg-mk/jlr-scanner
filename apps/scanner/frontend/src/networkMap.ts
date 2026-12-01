@@ -93,8 +93,8 @@ export function nodeStatus(
         faults === 0 ? t("Answered") : faults === 1 ? t("1 fault code") : t("{count} fault codes", { count: faults }),
       detail:
         faults > 0
-          ? t("Answered from {who} with {count} confirmed fault code(s).", { who, count: faults })
-          : t("Answered from {who}; no confirmed fault codes.", { who }),
+          ? t("Answered from {who} with {count} fault code(s).", { who, count: faults })
+          : t("Answered from {who}; no fault codes.", { who }),
     };
   }
   if (outcome !== undefined && outcome.state === "FAILED") {

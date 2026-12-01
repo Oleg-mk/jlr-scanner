@@ -28,7 +28,7 @@ static SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
 /// The human names of the reads that bring a module's fault codes: over UDS,
 /// and over the two K-line protocols. A clear (`ADR-0036`) is offered only
 /// for a module one of these has read in this session.
-pub const FAULT_CODES_OPERATION: &str = "Read confirmed fault codes";
+pub const FAULT_CODES_OPERATION: &str = "Read fault codes";
 pub const DS2_FAULT_MEMORY_OPERATION: &str = "Read the DS2 fault memory";
 pub const KWP_FAULT_CODES_OPERATION: &str = "Read the KWP2000 fault codes";
 
@@ -89,7 +89,7 @@ impl ModuleReadService {
             .map_err(|error| preparation_error(error.to_string()))?;
         let intent = match request.kind {
             ModuleReadKind::FaultCodes => {
-                ReadOnlyUdsIntent::read_dtc_information(target, DtcStatusMask::Confirmed)
+                ReadOnlyUdsIntent::read_dtc_information(target, DtcStatusMask::FailedOrStored)
             }
             ModuleReadKind::Identifier => {
                 let identifier = parse_identifier(request.identifier.as_deref())?;
@@ -611,9 +611,9 @@ mod tests {
         let target = DiagnosticTargetIdentity::family(ECU_FAMILY).unwrap();
         let (intent, capability, operation) = match kind {
             ModuleReadKind::FaultCodes => (
-                ReadOnlyUdsIntent::read_dtc_information(target, DtcStatusMask::Confirmed),
+                ReadOnlyUdsIntent::read_dtc_information(target, DtcStatusMask::FailedOrStored),
                 READ_DTC_INFORMATION_CAPABILITY,
-                "Read confirmed fault codes",
+                "Read fault codes",
             ),
             ModuleReadKind::Identifier => (
                 ReadOnlyUdsIntent::read_data_by_identifier(target, 0x1945),
@@ -645,7 +645,7 @@ mod tests {
         MongooseUdsReadResult {
             route: VehicleRouteId::HsCan,
             responder: 0x7E8,
-            request_payload: vec![0x19, 0x02, 0x08],
+            request_payload: vec![0x19, 0x02, 0xAF],
             raw_diagnostic_response: bytes.to_vec(),
             pending_responses: 1,
             trace: ExchangeTrace::default(),
@@ -746,7 +746,7 @@ mod tests {
         );
         assert_eq!(snapshot.state, ModuleReadState::Succeeded);
         assert_eq!(snapshot.route_id, "hs-can");
-        assert_eq!(snapshot.request_hex, "19 02 08");
+        assert_eq!(snapshot.request_hex, "19 02 AF");
         assert_eq!(snapshot.responder.as_deref(), Some("0x7E8"));
         assert_eq!(snapshot.pending_responses, 1);
         let codes: Vec<_> = snapshot
@@ -760,7 +760,7 @@ mod tests {
         let report: ModuleReadReport =
             serde_json::from_str(&service.report_json().unwrap()).unwrap();
         assert_eq!(report.execution_source, "LIVE_MONGOOSE");
-        assert_eq!(report.request_payload, "19 02 08");
+        assert_eq!(report.request_payload, "19 02 AF");
         assert_eq!(report.route_validation, "SOURCE_BACKED");
         assert_eq!(
             report.decoded_result.as_deref(),
