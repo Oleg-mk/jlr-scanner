@@ -376,6 +376,9 @@ export function App({
     moduleReads: session.snapshot.moduleReads,
     reportAvailable: session.snapshot.reportAvailable,
     bench,
+    serviceMode: service.on,
+    serviceOperations: session.snapshot.dtcClears + session.snapshot.routineRuns,
+    autosavedPath: session.autosavedPath,
   });
   const demoPreview = browserDemoEnabled();
   // The name in the corner is the instrument's own lamp (2026-09-13). Before
@@ -884,6 +887,8 @@ export function App({
                     onSaveDocument={() => void session.saveDocument()}
                     savedPath={session.savedPath}
                     onReveal={() => void session.reveal()}
+                    autosavedPath={session.autosavedPath}
+                    onRevealAutosaved={() => void session.revealAutosaved()}
                   />
                 ) : null}
               </section>

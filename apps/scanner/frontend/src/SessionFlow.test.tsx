@@ -236,4 +236,42 @@ describe("session flow", () => {
     });
     expect(complete.at(-1)).toMatchObject({ id: "save", state: "next" });
   });
+
+  it("adds the service operation as a step while the service mode is on, and closes the flow once the shell keeps the copy", () => {
+    const inService = sessionSteps({
+      adapterReady: true,
+      libraryLoaded: true,
+      vehicleDescribed: true,
+      surveyed: true,
+      captures: 0,
+      moduleReads: 1,
+      reportAvailable: true,
+      serviceMode: true,
+      serviceOperations: 0,
+      autosavedPath: "C:\\Users\\you\\Downloads\\ProwlOne\\prowlone-session-1.json",
+    });
+    expect(inService.map((step) => `${step.id}:${step.state}`)).toEqual([
+      "adapter:done",
+      "library:done",
+      "vehicle:done",
+      "survey:done",
+      "capture:todo",
+      "read:done",
+      "service:next",
+      "save:done",
+    ]);
+    expect(inService.at(-1)?.hint).toMatch(/Saved by itself/);
+    const withoutService = sessionSteps({
+      adapterReady: true,
+      libraryLoaded: true,
+      vehicleDescribed: true,
+      surveyed: true,
+      captures: 0,
+      moduleReads: 1,
+      reportAvailable: true,
+      autosavedPath: null,
+    });
+    expect(withoutService.map((step) => step.id)).not.toContain("service");
+    expect(withoutService.at(-1)).toMatchObject({ id: "save", state: "next" });
+  });
 });

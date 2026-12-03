@@ -25,6 +25,10 @@ export function useSessionReportController(client: SessionReportClient) {
   const [document, setDocument] = useState<PrintableReport | null>(null);
   const [mask, setMask] = useState(false);
   const [savedPath, setSavedPath] = useState<string | null>(null);
+  // Where the shell keeps the session's own copy, written after every
+  // recorded operation (2026-12-03); null until the first record, and
+  // again after a new session empties the report.
+  const [autosavedPath, setAutosavedPath] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -37,6 +41,40 @@ export function useSessionReportController(client: SessionReportClient) {
   useEffect(() => {
     void refresh();
   }, [refresh]);
+
+  // One write per change of what the session holds: the counts are the
+  // signal, so a refresh that found nothing new writes nothing.
+  const recordCount =
+    snapshot.captures +
+    snapshot.moduleReads +
+    snapshot.calibrationReads +
+    snapshot.standardObdReads +
+    snapshot.liveReadRuns +
+    snapshot.mileageSurveys +
+    snapshot.modulePassports +
+    snapshot.ccfReads +
+    snapshot.batteryReads +
+    snapshot.dtcClears +
+    snapshot.routineRuns;
+  useEffect(() => {
+    if (!snapshot.reportAvailable) {
+      setAutosavedPath(null);
+      return;
+    }
+    if (snapshot.mode !== "real" || client.autosave === undefined) return;
+    let cancelled = false;
+    void client
+      .autosave()
+      .then((path) => {
+        if (!cancelled) setAutosavedPath(path);
+      })
+      .catch((caught: unknown) => {
+        if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, recordCount, snapshot.mode, snapshot.reportAvailable]);
 
   const save = useCallback(async () => {
     setSaving(true);
@@ -132,6 +170,15 @@ export function useSessionReportController(client: SessionReportClient) {
     }
   }, [savedPath]);
 
+  const revealAutosaved = useCallback(async () => {
+    if (autosavedPath === null) return;
+    try {
+      await revealInFolder(autosavedPath);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught));
+    }
+  }, [autosavedPath]);
+
   return {
     snapshot,
     saving,
@@ -150,5 +197,7 @@ export function useSessionReportController(client: SessionReportClient) {
     saveDocument,
     savedPath,
     reveal,
+    autosavedPath,
+    revealAutosaved,
   };
 }

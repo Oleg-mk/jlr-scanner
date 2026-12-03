@@ -186,6 +186,13 @@ const uk: Record<string, string> = {
   "Save the session report": "Зберегти звіт сесії",
   "One file with everything recorded, for the tester programme.":
     "Один файл з усім записаним — для програми тестування.",
+  "Run a service operation": "Виконати сервісну операцію",
+  "Pick the module and read its codes: the clear and its self tests appear under them.":
+    "Оберіть модуль і прочитайте його коди: стирання і самотести з'являться під ними.",
+  "Saved by itself after every operation; press to save a copy where you choose.":
+    "Зберігається само після кожної операції; натисніть, щоб зберегти копію, де оберете.",
+  "Saved by itself after every operation: {path}":
+    "Зберігається само після кожної операції: {path}",
   "Adapter connected and board communication verified.":
     "Адаптер підключено, звʼязок із платою перевірено.",
   "Adapter detected.": "Адаптер виявлено.",
@@ -1556,6 +1563,13 @@ const ru: Record<string, string> = {
   "Save the session report": "Сохранить отчёт сеанса",
   "One file with everything recorded, for the tester programme.":
     "Один файл со всем записанным — для программы тестирования.",
+  "Run a service operation": "Выполнить сервисную операцию",
+  "Pick the module and read its codes: the clear and its self tests appear under them.":
+    "Выберите модуль и прочитайте его коды: стирание и самотесты появятся под ними.",
+  "Saved by itself after every operation; press to save a copy where you choose.":
+    "Сохраняется само после каждой операции; нажмите, чтобы сохранить копию, где выберете.",
+  "Saved by itself after every operation: {path}":
+    "Сохраняется само после каждой операции: {path}",
   "Adapter connected and board communication verified.":
     "Адаптер подключён, связь с платой проверена.",
   "Adapter detected.": "Адаптер обнаружен.",

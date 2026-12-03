@@ -754,6 +754,44 @@ async fn get_session_report_json(
     lock_session_report(&report_state).report_json(&adapter, &library, survey.as_ref())
 }
 
+/// The session's own copy of its report, written by the shell without a
+/// dialog after every recorded operation, into `ProwlOne` under Downloads
+/// (the folder the save dialog opens in). One file per session, replaced
+/// on every write; see `session_report_service::write_autosave` for why.
+/// Resolves to the path written, or `None` when there is nothing to write:
+/// an empty session, or the bench, which writes nothing to disk (ADR-0020).
+#[tauri::command]
+async fn autosave_session_report(
+    app: tauri::AppHandle,
+    adapter_state: State<'_, SharedAdapterService>,
+    session_state: State<'_, SharedSessionService>,
+    report_state: State<'_, SharedSessionReportService>,
+) -> Result<Option<String>, String> {
+    use tauri::Manager;
+    let (started, json) = {
+        let report = lock_session_report(&report_state);
+        if report.is_bench() || !report.snapshot().report_available {
+            return Ok(None);
+        }
+        let adapter = lock_service(&adapter_state).snapshot();
+        let (library, survey) = {
+            let session = lock_session(&session_state);
+            (session.library_snapshot(), session.last_survey())
+        };
+        (
+            report.started_unix_ms(),
+            report.report_json(&adapter, &library, survey.as_ref())?,
+        )
+    };
+    let base = app
+        .path()
+        .download_dir()
+        .or_else(|_| app.path().home_dir())
+        .map_err(|error| format!("no folder to keep the session in: {error}"))?;
+    session_report_service::write_autosave(&base, started, &json)
+        .map(|path| Some(path.display().to_string()))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 /// Save text where the user chooses. The shell opens the native dialog and
 /// writes the file itself; a webview's own download link is not something a
@@ -2547,6 +2585,7 @@ pub fn run() {
             stop_routine_run,
             get_session_report_state,
             get_session_report_json,
+            autosave_session_report,
             save_text_file,
             reveal_in_folder,
             pick_directory,

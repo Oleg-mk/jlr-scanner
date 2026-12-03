@@ -33,6 +33,12 @@ export interface SessionReportSnapshot {
 export interface SessionReportClient {
   getState(): Promise<SessionReportSnapshot>;
   getReportJson(): Promise<string>;
+  /**
+   * Ask the shell to write the session's own copy of the report, no
+   * dialog; resolves to the path, or null where nothing is written (an
+   * empty session, the bench, the browser preview).
+   */
+  autosave?(): Promise<string | null>;
 }
 
 export const createSessionReportSnapshot = (): SessionReportSnapshot => ({
@@ -59,6 +65,10 @@ class TauriSessionReportClient implements SessionReportClient {
 
   getReportJson() {
     return invoke<string>("get_session_report_json");
+  }
+
+  autosave() {
+    return invoke<string | null>("autosave_session_report");
   }
 }
 
@@ -113,6 +123,15 @@ export interface SessionProgress {
   reportAvailable: boolean;
   /** On the bench the last step is a look at the report, not a file. */
   bench?: boolean;
+  /**
+   * The service mode (ADR-0036) is on: the operations of stage 2 are a
+   * step of their own, after the read, so the flow says where they are.
+   */
+  serviceMode?: boolean;
+  /** Clears and routine runs recorded so far. */
+  serviceOperations?: number;
+  /** Where the shell last wrote the session's own copy, once it has. */
+  autosavedPath?: string | null;
 }
 
 /**
@@ -166,14 +185,26 @@ export function sessionSteps(progress: SessionProgress): SessionStep[] {
     optional: false,
     done: progress.moduleReads > 0,
   });
+  if (progress.serviceMode) {
+    push({
+      id: "service",
+      title: t("Run a service operation"),
+      hint: t("Pick the module and read its codes: the clear and its self tests appear under them."),
+      optional: false,
+      done: (progress.serviceOperations ?? 0) > 0,
+    });
+  }
+  const autosaved = (progress.autosavedPath ?? null) !== null;
   push({
     id: "save",
     title: progress.bench ? t("Review the report on screen") : t("Save the session report"),
     hint: progress.bench
       ? t("Bench: the report is shown on screen, never saved.")
-      : t("One file with everything recorded, for the tester programme."),
+      : autosaved
+        ? t("Saved by itself after every operation; press to save a copy where you choose.")
+        : t("One file with everything recorded, for the tester programme."),
     optional: false,
-    done: false,
+    done: autosaved,
   });
 
   let nextAssigned = false;

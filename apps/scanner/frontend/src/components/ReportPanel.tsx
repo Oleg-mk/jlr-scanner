@@ -27,6 +27,9 @@ interface ReportPanelProps {
   onSaveDocument?: () => void;
   savedPath?: string | null;
   onReveal?: () => void;
+  /** Where the shell keeps the session's own copy, written after every operation. */
+  autosavedPath?: string | null;
+  onRevealAutosaved?: () => void;
 }
 
 /** What the session has recorded so far, and the one file it becomes. */
@@ -48,6 +51,8 @@ export function ReportPanel({
   onSaveDocument,
   savedPath = null,
   onReveal,
+  autosavedPath = null,
+  onRevealAutosaved,
 }: ReportPanelProps) {
   useLanguage();
   return (
@@ -73,6 +78,14 @@ export function ReportPanel({
               "One file with the survey, every capture and every read of this session. Send it, with a few lines about the car and the adapter, through the channel you received the build from.",
             )}
       </p>
+      {autosavedPath === null ? null : (
+        <p className="button-hint" role="status">
+          {t("Saved by itself after every operation: {path}", { path: autosavedPath })}{" "}
+          <button className="button button--quiet" type="button" onClick={onRevealAutosaved}>
+            {t("Show in folder")}
+          </button>
+        </p>
+      )}
       <div className="diagnostic-actions">
         {bench ? (
           <button

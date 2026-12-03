@@ -10,6 +10,7 @@ use app_contracts::{
     AdapterSnapshot, LibrarySnapshot, SessionReportSnapshot, VehicleSurveySnapshot,
 };
 use serde_json::{json, Value};
+use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SESSION_REPORT_SCHEMA: &str = "jlr-scanner.session-report";
@@ -113,6 +114,11 @@ impl SessionReportService {
     /// may be written to disk.
     pub fn is_bench(&self) -> bool {
         self.mode.as_deref() == Some(SESSION_MODE_BENCH)
+    }
+
+    /// When this session began, the number that names its file on disk.
+    pub fn started_unix_ms(&self) -> u128 {
+        self.started_unix_ms
     }
 
     pub fn snapshot(&self) -> SessionReportSnapshot {
@@ -267,6 +273,38 @@ impl Default for SessionReportService {
     }
 }
 
+/// The folder the application keeps its own copy of every session in:
+/// `ProwlOne` inside the folder the caller names (Downloads, where the save
+/// dialog opens too).
+pub fn autosave_folder(base: &Path) -> PathBuf {
+    base.join("ProwlOne")
+}
+
+/// Where a session's own copy lives: one file per session, named by the
+/// moment the session began, so every write replaces the last.
+pub fn autosave_path(base: &Path, started_unix_ms: u128) -> PathBuf {
+    autosave_folder(base).join(format!("prowlone-session-{started_unix_ms}.json"))
+}
+
+/// Write the session's copy of itself. On 2026-12-03 a tester's laptop shut
+/// down instead of hibernating and a whole session went with it, because
+/// the report lived in the running application until the button was
+/// pressed. Now the shell writes the bundle after every recorded operation:
+/// to a temporary file first, then into place, so a crash mid-write leaves
+/// the last complete copy and not half a file. Resolves to the path written.
+pub fn write_autosave(base: &Path, started_unix_ms: u128, json: &str) -> Result<PathBuf, String> {
+    let folder = autosave_folder(base);
+    std::fs::create_dir_all(&folder)
+        .map_err(|error| format!("could not create {}: {error}", folder.display()))?;
+    let path = autosave_path(base, started_unix_ms);
+    let staging = path.with_extension("json.part");
+    std::fs::write(&staging, json)
+        .map_err(|error| format!("could not write {}: {error}", staging.display()))?;
+    std::fs::rename(&staging, &path)
+        .map_err(|error| format!("could not replace {}: {error}", path.display()))?;
+    Ok(path)
+}
+
 fn parse(json: &str) -> Result<Value, String> {
     serde_json::from_str(json).map_err(|error| format!("report is not JSON: {error}"))
 }
@@ -293,6 +331,26 @@ fn build_id() -> &'static str {
 mod tests {
     use super::*;
     use app_contracts::AdapterSnapshot;
+
+    #[test]
+    fn the_autosave_is_one_file_per_session_replaced_on_every_write() {
+        let base = std::env::temp_dir().join(format!("prowlone-autosave-test-{}", unix_ms()));
+        let first = write_autosave(&base, 1_796_281_506_891, "{\"a\":1}").unwrap();
+        assert_eq!(
+            first,
+            base.join("ProwlOne")
+                .join("prowlone-session-1796281506891.json")
+        );
+        assert_eq!(std::fs::read_to_string(&first).unwrap(), "{\"a\":1}");
+        let second = write_autosave(&base, 1_796_281_506_891, "{\"a\":2}").unwrap();
+        assert_eq!(first, second);
+        assert_eq!(std::fs::read_to_string(&second).unwrap(), "{\"a\":2}");
+        assert!(
+            !first.with_extension("json.part").exists(),
+            "no staging file is left behind"
+        );
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     #[test]
     fn an_empty_session_has_no_report_and_says_so() {
