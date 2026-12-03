@@ -729,3 +729,28 @@ The actuators of step 3 and the adaptations of step 4; the "… Exchanged"
 declarations; a meaning for any status byte; whether a reset the module
 refuses should be tried again in another session (it is not: the refusal
 is the record).
+
+## Amendment, 2026-12-03: step 1 confirmed on a car
+
+The first write of this product on a vehicle. The first tester, on build
+1.2.14, car standing, ignition on, engine off, cleared the fault codes of
+the instrument cluster of his Discovery 4 MY10 (L319, V8NA) through the
+service mode, exactly as decisions 2, 3, 5 and 9 lay it out: the mode
+switched on with its one acknowledgement, the module's codes read first
+(two, both confirmed: B1A85-96, U0121-00), the clear confirmed once,
+`14 FF FF FF` sent in the default session and answered `54`, the module
+read again by the application and found empty, the whole of it in one
+`dtc_clears` record. His Autel, run before and after as an independent
+witness, listed the same two codes and then none.
+
+**Validation: `VEHICLE_CONFIRMED`** — for step 1 over UDS `0x14` on that
+module of that car, over `hs-can`. The DS2 `0x05` and KWP2000 `0x14`
+clears of decision 9 remain `IMPLEMENTED` and untried on a car; the
+extended-session retry of the amendment of 2026-09-18 was not needed (the
+IPC accepted the clear in the default session) and remains
+`FIXTURE_TESTED`. Step 2 stays as its amendment of 2026-11-28 left it,
+`FIXTURE_TESTED`, the first car still ahead.
+
+What this amendment does not decide: anything about steps 3 and 4; the
+wake of a module through another (`VIM_CONNECT_01`), which is a decision
+of its own once the data says what the method sends.

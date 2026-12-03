@@ -1,4 +1,4 @@
-Status: **2026-12-01, night — build 1.2.14 released: the fault-code read asks as SDD's own read does, status mask `0xAF`, and the screen names each code's state beside its byte.** Prompted by the first tester's Autel list of his car's ten codes against our 1.2.12 file: nine code for code, the tenth — the BCM's B1B01-87, Autel "Historic" — a code the mask `0x08` does not ask for. On the owner's word («перевір, яку маску посилає SDD — і зробити так само»): SDD sends `0xAF`, every code that has failed, is pending or confirmed, or has the lamp requested, and none of its module documents for our cars sets another; the read now sends it (`19 02 AF`), and each code's state — present now, confirmed, pending, historic, the lamp — stands beside the byte in the three languages. `IMPLEMENTED` / `FIXTURE_TESTED`; the tester's next session decides it: the BCM should answer two codes, the second historic.**
+Status: **2026-12-03 — the first write of this product on a car, confirmed: the clear of a module's fault codes (`ADR-0036`, step 1) on the first tester's Discovery 4, witnessed by his Autel before and after. And the `0xAF` read of 1.2.14 confirmed in the same session.** His session on 1.2.14, car standing, ignition on, engine off: the instrument cluster read two confirmed codes (B1A85-96 at `0x28`, U0121-00 at `0x68`); the clear `14 FF FF FF` was answered `54`; the read right after found none; his Autel listed the same two codes, Intermittent, before, and "No fault codes detected" after. `VEHICLE_CONFIRMED` for the clear over UDS on that module of that car — and for nothing wider. Every fault-code record of the session sends `19 02 AF`, and the BCM answered two codes where 1.2.13 read one, the second (B1B01-87) at `0x20`, historic, as the previous entry predicted. The check of every module answered 28 of 39, the eleven silent ones the same as always, eight codes left on the car; the pass took 115 s against 82 s on 2026-12-01 (engine off this time, engine running then), cause not visible in the file, recorded as an observation. Nothing built; the next work is planned in this entry.**
 
 # Current State
 
@@ -7,6 +7,8 @@ order, including the owner-only gates. Keep both current; neither may live only
 in a chat session.
 
 Earlier — **2026-12-01, later — the first tester's session on 1.2.12, engine running: the narrow entry answers on a car, the adapter stays clear; the amendment of `ADR-0043` (decisions 10, 11, 13, 14) is `VEHICLE_CONFIRMED`, its recovery (decision 12) untouched because nothing needed it.** 39 modules in 82 s; 28 answered, every one behind its narrow entry, the PCM in 0.7 s where 1.2.11 had taken 134 s and 147 s; the 11 silent are the same 11 as in every session of his since 1.2.7, all `optional` on the fitment map — not fitted, each costing 2 s behind the narrow entry and 2 s behind the pass-all pair of decision 11, which answered nothing and choked nothing with the engine running. No `0x204`, no `0x0E`, no unanswered close, no dropped frame, the indications one `0x106` per transmit; 49 voltage reads, 14.57–14.92 V, all measured, and one 84 s gap in them where the check ran. On the owner's word the same day, decision 15 of `ADR-0043`: once a narrow entry has answered on the adapter, a silent module is not sent again behind the pass-all pair — the second wait that cost 22 s of his 82 s pass — built with its test, for the next build. Also today, on his ask: the head of the plate holds the top of the window below 1100 px, the voltage in view the whole time as SDD keeps it (commit b80a40f, for the next build).**
+
+Earlier — **2026-12-01, night — build 1.2.14 released: the fault-code read asks as SDD's own read does, status mask `0xAF`, and the screen names each code's state beside its byte.** Prompted by the first tester's Autel list of his car's ten codes against our 1.2.12 file: nine code for code, the tenth — the BCM's B1B01-87, Autel "Historic" — a code the mask `0x08` does not ask for. On the owner's word («перевір, яку маску посилає SDD — і зробити так само»): SDD sends `0xAF`, every code that has failed, is pending or confirmed, or has the lamp requested, and none of its module documents for our cars sets another; the read now sends it (`19 02 AF`), and each code's state — present now, confirmed, pending, historic, the lamp — stands beside the byte in the three languages. `IMPLEMENTED` / `FIXTURE_TESTED`; the tester's next session decides it: the BCM should answer two codes, the second historic.**
 
 Earlier — **2026-12-01, evening — build 1.2.13 released: the head of the plate pinned below 1100 px and the second wait dropped once a narrow entry has answered (`ADR-0043`, decision 15); and the first tester's Autel scan, sent as a screenshot, agrees with our 1.2.12 session on 27 of 29 modules.** The Autel lists 29 modules, Pass or Fault with a count: our 28 answers are its 29 less the VIM, and the fault counts agree on 27 — IPC 2, BCM 2, TCCM 1, ACM 2, IPMB 1, KVM 1, AAM 1 on the Autel against ours, which differ only on the BCM (1 against 2). His second screenshot, the Autel's own list of its ten codes, closes that: nine are ours code for code and status for status, decoded from the raw bytes in his file; the tenth, the BCM's B1B01-87 (key transponder), the Autel marks Historic, and our read asks for confirmed codes alone (mask `0x08`), which a historic code is not. Nothing missed, one class not asked for. On the owner's word («зробити так само») the read now asks as SDD's own read does, status mask `0xAF` — every code that has failed, is pending or confirmed, or has the lamp requested; not the untested — and the screen names each code's state (present now, confirmed, pending, historic, the lamp) beside the byte; for the next build. The VIM answers the Autel and not us: fitted, then, and as recorded on 2026-11-23 SDD wakes it through the BCM first (`VIM_CONNECT_01`), a write that stage 1 does not send; the Autel evidently does. The other ten silent modules are not on the Autel's list either — not fitted, confirmed from a second tool.**
 
@@ -187,6 +189,77 @@ On 2026-11-11 the tester received the 32-bit installer's name, the
 Discovery 4 copy by a private link, the step to load it, and a request for
 whatever happens — a crash included, his being the first run of this
 product on a real 32-bit machine. Waiting for his report.
+
+## 2026-12-03 — the first write on a car: the clear of the IPC's fault codes, confirmed
+
+**The session.** The first tester, on 1.2.14 (build cb4b65a) on his
+32-bit laptop, the car standing with the ignition on and the engine off,
+following a written procedure: a full Autel scan first; the library
+loaded, the survey, the adapter connected; the service mode switched on;
+the instrument cluster (IPC) picked on the map, its codes read, the clear
+pressed and confirmed; a check of every module; the report saved; the
+Autel again. The file is his `prowlone-session-1796282165657.json`,
+kept outside the repository with the others; the two Autel screens came
+as photographs.
+
+**The clear, record for record.**
+
+| step | time from session start | what the file holds |
+| --- | --- | --- |
+| read before | +438 s | `19 02 AF` → `59 02 7F 9A 85 96 28 C1 21 00 68`: B1A85-96 at `0x28`, U0121-00 at `0x68` — both confirmed, neither present now |
+| the clear | +480 s | `14 FF FF FF` → `54`, default session, state `CLEARED`, class `SERVICE_ROUTINE`, route `hs-can` `CAPTURE_VALIDATED` |
+| read after | +481 s | `19 02 AF` → `59 02 7F`: no codes |
+| Autel before | 08:48 | the same two codes, both "Intermittent" |
+| Autel after | 09:17 | "No fault codes detected" |
+
+The Autel's "Intermittent" is our "confirmed, not present now", code for
+code and state for state. The record is the one `ADR-0036` decision 5
+describes: the read that found the codes and the read after the clear
+travel inside `dtc_clears`, with the module's answer and the vehicle.
+**`VEHICLE_CONFIRMED`** — for the clear over UDS `0x14`, on the IPC of a
+Discovery 4 MY10, through the MongoosePro on `hs-can`. Not for the clear
+on another module, another bus, another car, or over DS2 or KWP2000: each
+of those is its own confirmation when it comes. `ADR-0036` carries the
+amendment; `SAFETY_BOUNDARIES.md` says it beside the row.
+
+**The `0xAF` read, confirmed the same hour.** All 39 fault-code records of
+the session send `19 02 AF`. The BCM answered `59 02 FF 9B 01 87 20 C2 41
+00 28`: B1B01-87 at `0x20` — bit 3 clear, bit 5 set, historic on the
+screen, the code the Autel listed as Historic and the `0x08` read never
+asked for — and U0241-00 at `0x28`. The other modules answered as on
+2026-12-01: TCCM P1806-00, ACM U2003-86 and U0159-00, IPMB B12C0-31, KVM
+B10C6-00, AAM B1A11-13 at `0x2F`. Eight codes on the car after the clear,
+none on the IPC.
+
+**The check of every module.** 28 of 39 answered; the eleven silent are the
+same eleven as in every session since 1.2.7 (CCM, OCS, VIM, AHCM, FCDIM,
+SPRM, DABM, DACMC, REM, SRM, TVM), the VIM among them, unwoken. The pass
+took 115 s from the first request to the last against 82 s on 2026-12-01,
+with several reads 7–16 s apart (DSM → FCDIM, FCDIM → FCIM, FCIM → FCIMB);
+that session had the engine running, this one not; the file does not say
+where the time went, and the cause is not guessed at. Connector voltage
+11.56–11.91 V, engine off, 103 reads over the session. No `0x204`, no
+`0x0E`, no recovery.
+
+**What the day showed about the product for a tester**, kept here because
+it is the next work and not a defect of the code: the tester asked twice
+which button came next, once lost a whole session when his laptop shut
+down instead of hibernating — the report lives in the running application
+until "Save session report" is pressed — and one earlier run, he said,
+"read up to IPC then didn't read anything else"; that session is gone with
+the laptop, and this one ran to the end, so nothing is said about it.
+
+**Planned next, in this order, on the owner's word (2026-12-03):** (1) this
+record; (2) step 2 of `ADR-0036` on the same car without new code — one
+on-demand self test `0x0202` on a module that declares it, the Autel as
+witness; (3) a build with two things: the wake of the VIM through the BCM
+(`VIM_CONNECT_01` — a knowledge step first, since only the method's name
+is known and not what it sends; an amendment to `ADR-0036` if it is a
+routine or write without a security level, unavailable if it is not) and
+the product for a tester (the report saved as the session goes, the steps
+visible on the screen); (4) step 3, the actuators (`0x2F`,
+`VOLATILE_CONTROL`), its amendment before its code; (5) step 4 later,
+the named procedures being knowledge the library does not hold.
 
 ## 2026-12-01, night — build 1.2.14: the fault-code read with SDD's own status mask
 

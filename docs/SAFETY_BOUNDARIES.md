@@ -49,6 +49,14 @@ confirmation, and is recorded with what it changed:
 | `dtc_clears` | `prowlone.dtc-clear`, operation `DTC_CLEAR` | one `ClearDiagnosticInformation` (UDS `0x14`, every group; DS2 `0x05`; KWP2000 `0x14`) to one module whose fault codes were read in this session — the read that found them and the read made after the clear travel with the record, so what was erased is kept; over UDS the clear is tried in the default session and, where the module asks, in the extended session opened for it and left after it | `ADR-0036`, step 1 |
 | `routine_runs` | `prowlone.routine-run`, operation `ROUTINE_RUN` | one run of a routine of the reviewed table of `ADR-0036` (amendment of 2026-11-28: the self test `0x0202` and twenty-four resets of learned values, counters and records, each matched by identifier and by the name the module's own index writes), on a module whose index declares it without a security level. The self test: only where the ODST pack gives this car the test with its time and timeout — the extended session opened first and held with `TesterPresent` while the test runs, `RoutineControl` start, the request for results once the data's time has run, the way back with whichever step ends the run (results, refusal, the person's stop, an error). A reset: no screen and no time, the extended session opened, `RoutineControl` start with no option record, the start's positive answer is the result, one request for results whose refusal by name ends nothing, the way back at once. In both: the result is the bytes the module answered with, every exchange is in the record, and once the run has ended the module's codes are read again — both reads in the record | `ADR-0036`, step 2, amended 2026-11-28 |
 
+Validation of these, as earned: the clear is `VEHICLE_CONFIRMED` since
+2026-12-03 — over UDS `0x14`, in the default session, on the instrument
+cluster of a Discovery 4 MY10 over `hs-can`, witnessed by a second tool
+before and after (`ADR-0036`, amendment of 2026-12-03) — and
+`IMPLEMENTED` / `FIXTURE_TESTED` over DS2 and KWP2000 and for the
+extended-session retry; the routine run is `IMPLEMENTED` /
+`FIXTURE_TESTED`, no car yet.
+
 ### `PERSISTENT_CHANGE`
 
 Adaptations or configuration changes. These are allowed only in the future Engineering level, with explicit user confirmation and a validated procedure.
