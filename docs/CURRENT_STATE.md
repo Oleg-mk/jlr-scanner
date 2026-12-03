@@ -1,4 +1,4 @@
-Status: **2026-12-03 — the first write of this product on a car, confirmed: the clear of a module's fault codes (`ADR-0036`, step 1) on the first tester's Discovery 4, witnessed by his Autel before and after. And the `0xAF` read of 1.2.14 confirmed in the same session.** His session on 1.2.14, car standing, ignition on, engine off: the instrument cluster read two confirmed codes (B1A85-96 at `0x28`, U0121-00 at `0x68`); the clear `14 FF FF FF` was answered `54`; the read right after found none; his Autel listed the same two codes, Intermittent, before, and "No fault codes detected" after. `VEHICLE_CONFIRMED` for the clear over UDS on that module of that car — and for nothing wider. Every fault-code record of the session sends `19 02 AF`, and the BCM answered two codes where 1.2.13 read one, the second (B1B01-87) at `0x20`, historic, as the previous entry predicted. The check of every module answered 28 of 39, the eleven silent ones the same as always, eight codes left on the car; the pass took 115 s against 82 s on 2026-12-01 (engine off this time, engine running then), cause not visible in the file, recorded as an observation. Nothing built; the next work is planned in this entry.**
+Status: **2026-12-03, afternoon — build 1.2.15 released: the session keeps its own copy, and the flow names the service operation.** After the first tester lost a whole session to a laptop that shut down instead of hibernating, the shell now writes the session report by itself after every recorded operation — `Downloads\ProwlOne`, one file per session, replaced on every write through a temporary file; the report panel says where, the save button stays for a copy elsewhere, the bench still writes nothing — and, while the service mode is on, the session's list of steps has "Run a service operation" after the read, with the save step done once the copy exists. `IMPLEMENTED` / `FIXTURE_TESTED`; three unsigned installers on the Releases page. The wake of the VIM is on hold: SDD's data holds only the method's name, its logic is in SDD's own program code, and the VIM is the immobilizer control module — nothing is guessed there.**
 
 # Current State
 
@@ -7,6 +7,8 @@ order, including the owner-only gates. Keep both current; neither may live only
 in a chat session.
 
 Earlier — **2026-12-01, later — the first tester's session on 1.2.12, engine running: the narrow entry answers on a car, the adapter stays clear; the amendment of `ADR-0043` (decisions 10, 11, 13, 14) is `VEHICLE_CONFIRMED`, its recovery (decision 12) untouched because nothing needed it.** 39 modules in 82 s; 28 answered, every one behind its narrow entry, the PCM in 0.7 s where 1.2.11 had taken 134 s and 147 s; the 11 silent are the same 11 as in every session of his since 1.2.7, all `optional` on the fitment map — not fitted, each costing 2 s behind the narrow entry and 2 s behind the pass-all pair of decision 11, which answered nothing and choked nothing with the engine running. No `0x204`, no `0x0E`, no unanswered close, no dropped frame, the indications one `0x106` per transmit; 49 voltage reads, 14.57–14.92 V, all measured, and one 84 s gap in them where the check ran. On the owner's word the same day, decision 15 of `ADR-0043`: once a narrow entry has answered on the adapter, a silent module is not sent again behind the pass-all pair — the second wait that cost 22 s of his 82 s pass — built with its test, for the next build. Also today, on his ask: the head of the plate holds the top of the window below 1100 px, the voltage in view the whole time as SDD keeps it (commit b80a40f, for the next build).**
+
+Earlier — **2026-12-03 — the first write of this product on a car, confirmed: the clear of a module's fault codes (`ADR-0036`, step 1) on the first tester's Discovery 4, witnessed by his Autel before and after. And the `0xAF` read of 1.2.14 confirmed in the same session.** His session on 1.2.14, car standing, ignition on, engine off: the instrument cluster read two confirmed codes (B1A85-96 at `0x28`, U0121-00 at `0x68`); the clear `14 FF FF FF` was answered `54`; the read right after found none; his Autel listed the same two codes, Intermittent, before, and "No fault codes detected" after. `VEHICLE_CONFIRMED` for the clear over UDS on that module of that car — and for nothing wider. Every fault-code record of the session sends `19 02 AF`, and the BCM answered two codes where 1.2.13 read one, the second (B1B01-87) at `0x20`, historic, as the previous entry predicted. The check of every module answered 28 of 39, the eleven silent ones the same as always, eight codes left on the car; the pass took 115 s against 82 s on 2026-12-01 (engine off this time, engine running then), cause not visible in the file, recorded as an observation. Nothing built; the next work is planned in this entry.**
 
 Earlier — **2026-12-01, night — build 1.2.14 released: the fault-code read asks as SDD's own read does, status mask `0xAF`, and the screen names each code's state beside its byte.** Prompted by the first tester's Autel list of his car's ten codes against our 1.2.12 file: nine code for code, the tenth — the BCM's B1B01-87, Autel "Historic" — a code the mask `0x08` does not ask for. On the owner's word («перевір, яку маску посилає SDD — і зробити так само»): SDD sends `0xAF`, every code that has failed, is pending or confirmed, or has the lamp requested, and none of its module documents for our cars sets another; the read now sends it (`19 02 AF`), and each code's state — present now, confirmed, pending, historic, the lamp — stands beside the byte in the three languages. `IMPLEMENTED` / `FIXTURE_TESTED`; the tester's next session decides it: the BCM should answer two codes, the second historic.**
 
@@ -189,6 +191,73 @@ On 2026-11-11 the tester received the 32-bit installer's name, the
 Discovery 4 copy by a private link, the step to load it, and a request for
 whatever happens — a crash included, his being the first run of this
 product on a real 32-bit machine. Waiting for his report.
+
+## 2026-12-03, afternoon — build 1.2.15: the session's own copy, the service step; the VIM wake on hold
+
+**What the tester's day asked for.** Two things from the morning's
+session, built the same afternoon on the owner's word («Так, 1.2.15»),
+nothing in the protocol, nothing in the library, no re-issue for anyone:
+
+- **The session keeps its own copy.** `autosave_session_report` in the
+  shell: after every recorded operation the interface asks the shell to
+  write the bundle — the same JSON "Save session report" writes — into
+  `ProwlOne` under the Downloads folder, named by the moment the session
+  began (`prowlone-session-<started>.json`), so every write replaces the
+  last; through a `.json.part` file renamed into place, so a crash
+  mid-write leaves the previous complete copy. The report panel shows the
+  path with "Show in folder"; the save button stays for a copy elsewhere;
+  the bench writes nothing (ADR-0020), an empty session writes nothing,
+  the browser preview has no shell to ask. Unit-tested on the write; the
+  real write is `IMPLEMENTED`, seen in no desktop run yet.
+- **The flow names the service operation.** While the service mode is on,
+  `sessionSteps` adds "Run a service operation" after "Read a module" —
+  "pick the module and read its codes: the clear and its self tests
+  appear under them" — done once a clear or a routine run is recorded;
+  and the last step, the save, is done once the shell holds the copy,
+  its hint saying so. Tested in the flow's own test.
+
+**Build 1.2.15:** commit 76ebfb7 "release: 1.2.15" on 7984a3b (the
+change), the first preflight red on `cargo fmt` alone (two long lines in
+the new test; both commits re-made on formatted code), the second green,
+tag `v1.2.15` pushed by name, run 47068146332 green on all five jobs the
+first time. Windows x64 ProwlOne_1.2.15_x64-setup.exe, 5,978,678 bytes,
+SHA-256 a69a37403d54afb090b8050069b9f126f4e9d989f7b0f808fdcfdecb4fc20c6b;
+Windows x86 ProwlOne_1.2.15_x86-setup.exe, 5,693,739 bytes, SHA-256
+21d58f1ea5730271af1d76d5a2957fa5dec6e65fef4196c75d79620c259931e6; macOS
+ProwlOne_1.2.15_universal.dmg, 16,260,667 bytes, SHA-256
+50716559868618d5ee8a9f1448bbaf3f94c6102450a46bc079eb0dd82bf7258a. All
+three in `Desktop\ProwlOne-1.2.15` beside the owner's library zip
+`CBBC-3BEE`; the 1.2.14 folder moved to
+`Downloads\prowlone-superseded\ProwlOne-1.2.14`. Published on the
+Releases page as a pre-release under the standing rule.
+
+**The wake of the VIM, looked for and put on hold.** The platform
+documents of twenty programmes (L319, L320, L322, L405, L494, L538, L550
+and their years) give the VIM `<method type="connect">VIM_CONNECT_01</method>`
+and a `VIM_DISCONNECT_01` to match, both through the BCM; no XML
+document of the corpus — not the BCM's, not the VIM's, not the profile —
+defines either. The definition is in SDD's own program code: its
+communications library carries a routine named for waking the VIM,
+"connect to VIM_SYSTEM_A", with the words "connect" and "prog" beside
+it and the sibling names `ISM_CONNECT_01..03` and `SCL_CONNECT_01`.
+What it sends is not read from that code and stays **UNKNOWN**. Two more
+facts weigh on it: SDD names the VIM "Vehicle immobilizer control
+module", so a write of unknown content on its way to the immobilizer is
+not a thing to try a byte of; and the BCM's own routines name nothing of
+the VIM (its `0x2027` "Power supply system service mode" is a name, not a
+link). The one honest route to the bytes is to see SDD send them — a
+J2534 log between SDD and the cable on a tester's SDD machine; SDD's own
+configuration knows a "PassThruLogger" device, excluded and not shipped,
+and the Mongoose driver on this machine shows no logging switch in the
+registry — and that is for the owner's word on another day. Until then
+the VIM stays drawn as "not woken", as it is.
+
+**Next:** the first tester's self test of the IPC (`0x0202`, "exercises
+all gauges, lamps, LCD, message centre and sounder", about 30 s, ignition
+on, engine off, standing), asked for the same morning on 1.2.14, no new
+build needed; his file will carry the first `routine_runs` record from a
+car. Then step 3 of `ADR-0036`, the actuators, its amendment before its
+code.
 
 ## 2026-12-03 — the first write on a car: the clear of the IPC's fault codes, confirmed
 
