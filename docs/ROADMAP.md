@@ -99,15 +99,14 @@ a tester's file, the owner's word — is waited for, not worked around.
 
 | # | Work | Starts when | Why here |
 | --- | --- | --- | --- |
-| 1 | A build from what is on `main`: the run loops in the shell, the mileage survey set against the car's own counts, the generated contract types, the window's content security policy. | The owner's word. | Items 2 and 3 should run on it. |
-| 2 | One task for the first tester that closes the reads no session has run: live values of the engine's own identifiers, the module passports, the battery read, legislated OBD, the mileage survey again. | The build of item 1 is in his hands. | Five rows of `CURRENT_STATE.md` without new code. One task that closes many questions, one reinstall (the owner's rule, 2026-11-15). |
-| 3 | Step 2 of stage 2 on a car: one on-demand self test on a module that declares it, the tester's own scan tool as witness. | His file. | No routine has run on a car in a recorded session. |
-| 4 | The second car: an L322 of 2012 behind an Apple-silicon Mac. | The tester's first session, expected in mid-December. | The second car, the first behind a Mac, and a reset the tester asked for. |
-| 5 | Step 3 of stage 2: the actuators (`0x2F`, `VOLATILE_CONTROL`). | A self test has run on a car once; the amendment to `ADR-0036` is written before the code. | One operation class at a time: not a third class of write before the second has met a car. |
-| 6 | A tester with a car of 2014 or later — L405 from MY14, L494, L538 from MY14, X760. | Such a person is found; this is not code. | The gateway-relay routes are a hypothesis no car has answered: the second half of the earlier roadmap's milestone M6. |
-| 7 | The library as one indexed file instead of a folder read whole into memory. | No tester is waiting for a build; its own ADR first. | About 4 GB while loading, a separate 32-bit build and hand-cut copies all come from reading everything; it is also what loading one model by its VIN needs. Every tester's copy is re-issued. |
+| 1 | One task for the first tester that closes the reads no session has run: live values of the engine's own identifiers, the module passports, the battery read, legislated OBD, the mileage survey again. | Build 1.2.16 is in his hands. | Five rows of `CURRENT_STATE.md` without new code. One task that closes many questions, one reinstall (the owner's rule, 2026-11-15). |
+| 2 | Step 2 of stage 2 on a car: one on-demand self test on a module that declares it, the tester's own scan tool as witness. | His file. | No routine has run on a car in a recorded session. |
+| 3 | The second car: an L322 of 2012 behind an Apple-silicon Mac. | The tester's first session, expected in mid-December. | The second car, the first behind a Mac, and a reset the tester asked for. |
+| 4 | Step 3 of stage 2: the actuators (`0x2F`, `VOLATILE_CONTROL`). | A self test has run on a car once; the amendment to `ADR-0036` is written before the code. | One operation class at a time: not a third class of write before the second has met a car. |
+| 5 | A tester with a car of 2014 or later — L405 from MY14, L494, L538 from MY14, X760. | Such a person is found; this is not code. | The gateway-relay routes are a hypothesis no car has answered: the second half of the earlier roadmap's milestone M6. |
+| 6 | The library as one indexed file instead of a folder read whole into memory. | No tester is waiting for a build; its own ADR first. | About 4 GB while loading, a separate 32-bit build and hand-cut copies all come from reading everything; it is also what loading one model by its VIN needs. Every tester's copy is re-issued. |
 
-Item 7 came out of the review of 2026-12-05 and entered the queue on the
+Item 6 came out of the review of 2026-12-05 and entered the queue on the
 owner's word that day. The review's other item, the interface's types
 generated from the core's contracts, was done the same day (`ADR-0045`).
 
@@ -118,7 +117,7 @@ generated from the core's contracts, was done the same day (`ADR-0045`).
 | A signed installer | The pipeline is written; the certificate is not being sought. | The owner, once results justify the certificate. |
 | A service that issues libraries | Not built; every copy is cut and stamped by hand (`ADR-0019`, amended 2026-10-12). | Real demand from testers. |
 | K-line on a car (`ADR-0029`) | Built; no K-line module has answered. | The first early L322 or L316 among the testers. |
-| The configuration of the gateway cars of 2014 and later | Not read; the reason is shown. | The car of item 6. |
+| The configuration of the gateway cars of 2014 and later | Not read; the reason is shown. | The car of item 5. |
 | The buses of the older Jaguars, SCP and NVJCOM | Not in the plan; the protocols are not written. | An owner's decision. |
 | Step 4 of stage 2, the adaptations | Not started: the named procedures are knowledge the library does not hold. | That knowledge, then its amendment to `ADR-0036`. |
 | Waking a module through another (`VIM_CONNECT_01`) | On hold; what the method sends is `UNKNOWN`. | Evidence of what it sends, and the owner's word. |

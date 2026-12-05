@@ -22,14 +22,12 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 1.2.15 (2026-12-03), a pre-release on the Releases page —
+- **Released:** 1.2.16 (2026-12-05), a pre-release on the Releases page —
   unsigned installers for Windows x64, Windows x86 and macOS (universal).
   The data library is never with it; it is issued to each tester by name.
-- **On `main` after 1.2.15, not released:** the run loops moved into the
-  shell (`be1e58c`); a captured session replayed as a test, and the bench
-  corrected by it (`d38095f`); the mileage survey set against the car's own
-  counts (`ADR-0024`, decision 10); the interface's contract types generated
-  from the core (`ADR-0045`); a content security policy on the window.
+  It carries the run loops in the shell, the mileage survey set against
+  the car's own counts, the generated contract types and the window's
+  content security policy. Nothing is on `main` beyond it.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
@@ -98,7 +96,8 @@ may live only in a chat session.
 
 1. **The first tester's next file:** step 2 of `ADR-0036` on a car — one
    on-demand self test on a module that declares it, his Autel as witness
-   (the plan of 2026-12-03). It is also the first file from 1.2.15.
+   (the plan of 2026-12-03). It will be the first file from 1.2.15 or
+   1.2.16.
 2. **The second tester's first car session** (L322, 2012, on a Mac),
    expected in mid-December: the second car, the first car behind a Mac.
    His gearbox's `Clear adaption values` is among the reviewed resets.
