@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { hasTauriRuntime, saveTextFile } from "./files";
+import { parameterNote } from "./i18n";
 import { withUnit } from "./units";
 
 /**
@@ -140,6 +141,8 @@ interface MileageSurvey {
     parameter?: string;
     value?: string | null;
     unit?: string | null;
+    /** What the survey says of a reading it set against the car's own counts (ADR-0024, amended 2026-12-05). */
+    note?: string | null;
     routeValidation?: string;
   }>;
   route_validation?: string;
@@ -387,7 +390,13 @@ export function buildReport(
       title: t("Mileage"),
       worth: worthOf(run.route_validation),
       columns: [t("Module"), t("Parameter"), t("Value")],
-      rows: rows.map((row) => [text(row.ecuFamily), text(row.parameter), withUnit(text(row.value), row.unit)]),
+      // A reading shown otherwise than the catalogue scales it says so on paper too.
+      rows: rows.map((row) => [
+        text(row.ecuFamily),
+        text(row.parameter),
+        withUnit(text(row.value), row.unit) +
+          (row.note === null || row.note === undefined ? "" : ` (${parameterNote(row.note)})`),
+      ]),
       note: t("Every module that keeps a distance, as it keeps it. No verdict is drawn from a difference."),
     });
   }

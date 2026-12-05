@@ -210,4 +210,61 @@ describe("the mileage survey", () => {
     expect(screen.getByText("Спершу підключи і перевір адаптер або стенд.")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Що кожен модуль каже про пробіг" })).toBeInTheDocument();
   });
+
+  it("says in the interface's language how a reading was set against the car's own counts (ADR-0024, amended 2026-12-05)", () => {
+    // The first tester's car, 2026-11-15: the ABS holds the count the other
+    // modules hold and the catalogue scales it by a tenth; the parking brake
+    // holds the lower part of it. The shell words the notes; the interface
+    // says them in the reader's language, the figure with its comma.
+    setCurrentLanguage("uk");
+    render(
+      <MileagePanel
+        snapshot={{
+          ...createMileageSnapshot(),
+          state: "FINISHED",
+          planned: 3,
+          asked: 3,
+          answered: 3,
+          highest: 150_134,
+          highestModule: "BCM",
+          unit: "km",
+          readings: [
+            reading({ ecuFamily: "BCM", value: "150134", number: 150_134, raw: 150_134 }),
+            reading({
+              ecuFamily: "ABS",
+              value: "150134",
+              number: 150_134,
+              raw: 150_134,
+              note: "the same count as 18 other module(s); SDD's data scales it to 15013.4 km for this module; shown as the others read it",
+            }),
+            reading({
+              ecuFamily: "PBM",
+              value: "19062",
+              number: 19_062,
+              raw: 19_062,
+              difference: null,
+              note: "equal to the lower part of the count 19 other module(s) hold, as a counter that begins again after 65,535 would be; not compared",
+            }),
+          ],
+        }}
+        running={false}
+        adapterReady
+        surveyed
+      />,
+    );
+    expect(
+      screen.getByText(
+        "те саме число, що й у 18 інших модулів; для цього модуля дані SDD масштабують його до 15013,4 km; показано так, як читають інші",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.getByText(
+        "дорівнює молодшій частині числа, яке зберігають 19 інших модулів, — як у лічильника, що після 65 535 починає спочатку; не порівнюється",
+      ),
+    ).toBeVisible();
+    // The part that is not compared carries no difference, and no verdict.
+    for (const verdict of [/rolled/i, /tamper/i, /fraud/i, /скруч/i]) {
+      expect(document.body.textContent).not.toMatch(verdict);
+    }
+  });
 });

@@ -126,6 +126,34 @@ describe("the readable report", () => {
     ).toBeVisible();
   });
 
+  it("prints beside a mileage how it was set against the car's own counts (ADR-0024, amended 2026-12-05)", () => {
+    const report = buildReport(
+      bundle({
+        mileage_surveys: [
+          {
+            route_validation: "SOURCE_BACKED",
+            readings: [
+              { ecuFamily: "BCM", parameter: "Total distance", value: "150134", unit: "km" },
+              {
+                ecuFamily: "ABS",
+                parameter: "Total distance",
+                value: "150134",
+                unit: "km",
+                note: "the same count as 18 other module(s); SDD's data scales it to 15013.4 km for this module; shown as the others read it",
+              },
+            ],
+          },
+        ],
+      }),
+      t,
+      false,
+    );
+    render(<PrintableReport report={report} />);
+    expect(
+      screen.getByText(/SDD's data scales it to 15013\.4 km for this module; shown as the others read it\)/),
+    ).toBeVisible();
+  });
+
   it("says a bench session is a bench session, on every table and across the head", () => {
     const report = buildReport(
       bundle({ session_mode: "bench", bench_scenario: 3 }),

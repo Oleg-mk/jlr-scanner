@@ -25,6 +25,7 @@ use diagnostic_session::decode::decode_parameters;
 use diagnostic_session::{mileage, vehicle_context, KnowledgeLibrary};
 use mongoose_jlr::{ExchangeTrace, MongooseUdsReadResult};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uds_execution::{decode_response, PreparedUdsTransaction, UdsReadOutcome};
@@ -71,6 +72,11 @@ struct Run {
     adapter: Option<AdapterInfo>,
     entries: Vec<Entry>,
     readings: Vec<MileageReading>,
+    /// Each reading as the catalogue's scaling gave it, in the order of
+    /// `readings`. The car's own counts may show a reading differently
+    /// (`read_by_the_cars_own_counts`); that is worked out afresh after
+    /// every read, from these.
+    as_scaled: Vec<AsScaled>,
     /// One record per read made, answered or not, in the shape a single read
     /// leaves — what the intake turns into evidence.
     records: Vec<ModuleReadReport>,
@@ -180,6 +186,7 @@ impl MileageService {
             adapter: adapter.cloned(),
             entries,
             readings: Vec::new(),
+            as_scaled: Vec::new(),
             records: Vec::new(),
             refused,
             asked: 0,
@@ -422,6 +429,7 @@ impl Run {
             }
         }
 
+        self.as_scaled.extend(rows.iter().map(AsScaled::of));
         self.readings.extend(rows);
         self.recompute_differences();
     }
@@ -433,7 +441,15 @@ impl Run {
     /// unit. A module answering in miles, or in a raw count the catalogue
     /// does not scale, is not subtracted from one answering in kilometres:
     /// its row carries no difference and says so.
+    ///
+    /// Before the arithmetic, the readings are set against the car's own
+    /// counts (`ADR-0024`, amended 2026-12-05): a count several modules hold
+    /// alike is one odometer, whatever scale the catalogue gives each.
     fn recompute_differences(&mut self) {
+        for (row, scaled) in self.readings.iter_mut().zip(&self.as_scaled) {
+            scaled.restore(row);
+        }
+        let not_compared = read_by_the_cars_own_counts(&mut self.readings);
         let Some((reference, unit)) = self
             .highest()
             .map(|(row, number)| (number, row.unit.clone()))
@@ -443,8 +459,11 @@ impl Run {
             }
             return;
         };
-        for row in self.readings.iter_mut() {
-            if row.unit == unit {
+        for (index, row) in self.readings.iter_mut().enumerate() {
+            if not_compared.contains(&index) {
+                // Its note says why: the count is a part of the others'.
+                row.difference = None;
+            } else if row.unit == unit {
                 row.difference = row.number.map(|value| value - reference);
             } else {
                 row.difference = None;
@@ -473,10 +492,18 @@ impl Run {
     /// The highest running total that carries a unit. A raw count the
     /// catalogue does not scale cannot be the reference, because nothing
     /// could be compared with it.
+    ///
+    /// A reading shown as the other modules read it (`ADR-0024`, amended
+    /// 2026-12-05) is never the one named: it holds the same number as
+    /// theirs, and the module named should be one that reads it so itself.
     fn highest(&self) -> Option<(&MileageReading, f64)> {
         self.readings
             .iter()
-            .filter(|row| row.kind == MileageKind::Current && row.unit.is_some())
+            .zip(&self.as_scaled)
+            .filter(|(row, scaled)| {
+                row.kind == MileageKind::Current && row.unit.is_some() && row.value == scaled.value
+            })
+            .map(|(row, _)| row)
             .filter_map(|row| row.number.map(|number| (row, number)))
             .fold(None, |best, (row, number)| match best {
                 Some((_, seen)) if seen >= number => best,
@@ -517,6 +544,150 @@ impl Run {
             report_available,
         }
     }
+}
+
+/// What the catalogue's scaling made of one reading.
+struct AsScaled {
+    value: Option<String>,
+    unit: Option<String>,
+    number: Option<f64>,
+    note: Option<String>,
+}
+
+impl AsScaled {
+    fn of(row: &MileageReading) -> Self {
+        Self {
+            value: row.value.clone(),
+            unit: row.unit.clone(),
+            number: row.number,
+            note: row.note.clone(),
+        }
+    }
+
+    fn restore(&self, row: &mut MileageReading) {
+        row.value = self.value.clone();
+        row.unit = self.unit.clone();
+        row.number = self.number;
+        row.note = self.note.clone();
+    }
+}
+
+/// The widest counter a module was seen to keep short: sixteen bits.
+const SHORT_COUNTER_MASK: u64 = 0xFFFF;
+
+/// The readings set against the car's own counts (`ADR-0024`, amended
+/// 2026-12-05), from what one survey of one car holds and nothing else.
+///
+/// Every module's running total is the same odometer, and most modules
+/// answer it with the same count. The catalogue scales that count module by
+/// module, and on a car it has been seen to scale one module's by a tenth
+/// where the module sent the very number the others sent (the first
+/// tester's ABS, 2026-11-15: 150,134 from eighteen modules, shown as
+/// 15,013.4 for one). So:
+///
+/// - the count most modules hold - at least two of them - is the car's;
+/// - a module holding that same count under another scale is shown as the
+///   majority of those modules read it, and its note says what the
+///   catalogue's scale would have made of it;
+/// - a module whose count is the lower sixteen bits of the car's is not
+///   compared, and its note says so: that is what a counter that begins
+///   again after 65,535 holds.
+///
+/// A count that is neither is left exactly as the catalogue scales it:
+/// nothing is inferred from a number no other module shares. Only running
+/// totals are looked at; the mileage at an event is another day's number.
+/// Returns the readings that are not to be compared.
+fn read_by_the_cars_own_counts(readings: &mut [MileageReading]) -> BTreeSet<usize> {
+    let mut not_compared = BTreeSet::new();
+    let current: Vec<usize> = readings
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| {
+            row.kind == MileageKind::Current && row.raw.is_some() && row.number.is_some()
+        })
+        .map(|(index, _)| index)
+        .collect();
+
+    // The count the most modules hold, if one count leads and two hold it.
+    let mut holders: BTreeMap<u64, BTreeSet<&str>> = BTreeMap::new();
+    for &index in &current {
+        if let Some(raw) = readings[index].raw {
+            holders
+                .entry(raw)
+                .or_default()
+                .insert(readings[index].ecu_family.as_str());
+        }
+    }
+    let most = holders.values().map(BTreeSet::len).max().unwrap_or(0);
+    let mut leading = holders.iter().filter(|(_, modules)| modules.len() == most);
+    let (Some((&count, _)), None) = (leading.next(), leading.next()) else {
+        return not_compared;
+    };
+    if most < 2 {
+        return not_compared;
+    }
+
+    // How those modules read it: the reading most of them give.
+    let same_count: Vec<usize> = current
+        .iter()
+        .copied()
+        .filter(|&index| readings[index].raw == Some(count))
+        .collect();
+    let mut readers: BTreeMap<(Option<String>, Option<String>), BTreeSet<&str>> = BTreeMap::new();
+    for &index in &same_count {
+        let row = &readings[index];
+        readers
+            .entry((row.value.clone(), row.unit.clone()))
+            .or_default()
+            .insert(row.ecu_family.as_str());
+    }
+    let widest = readers.values().map(BTreeSet::len).max().unwrap_or(0);
+    let mut agreed = readers
+        .iter()
+        .filter(|(_, modules)| modules.len() == widest);
+    let majority = match (agreed.next(), agreed.next()) {
+        (Some((reading, modules)), None) if widest >= 2 => Some((reading.clone(), modules.len())),
+        _ => None,
+    };
+    let holding = most;
+    drop(readers);
+    drop(holders);
+
+    if let Some(((value, unit), modules)) = majority {
+        let number = value.as_deref().and_then(|text| text.parse::<f64>().ok());
+        for &index in &same_count {
+            let row = &mut readings[index];
+            if row.value == value && row.unit == unit {
+                continue;
+            }
+            let theirs = match (&row.value, &row.unit) {
+                (Some(value), Some(unit)) => format!("{value} {unit}"),
+                (Some(value), None) => value.clone(),
+                _ => "nothing".to_string(),
+            };
+            row.note = Some(format!(
+                "the same count as {modules} other module(s); SDD's data scales it to {theirs} for this module; shown as the others read it"
+            ));
+            row.value = value.clone();
+            row.unit = unit.clone();
+            row.number = number;
+        }
+    }
+
+    // A count that is the lower sixteen bits of the car's.
+    if count > SHORT_COUNTER_MASK {
+        for &index in &current {
+            let row = &mut readings[index];
+            let Some(raw) = row.raw else { continue };
+            if raw != count && raw == count & SHORT_COUNTER_MASK {
+                row.note = Some(format!(
+                    "equal to the lower part of the count {holding} other module(s) hold, as a counter that begins again after 65,535 would be; not compared"
+                ));
+                not_compared.insert(index);
+            }
+        }
+    }
+    not_compared
 }
 
 fn set_reason(rows: &mut [MileageReading], reason: &str) {
@@ -597,4 +768,186 @@ fn hex(bytes: &[u8]) -> String {
         .map(|byte| format!("{byte:02X}"))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One running total as the catalogue's scaling gives it.
+    fn reading(family: &str, raw: u64, value: &str, unit: Option<&str>) -> MileageReading {
+        MileageReading {
+            ecu_family: family.into(),
+            identifier: "0xDD01".into(),
+            parameter: "Total distance".into(),
+            parameter_texts: BTreeMap::new(),
+            kind: MileageKind::Current,
+            state: ModuleReadState::Succeeded,
+            value: Some(value.into()),
+            unit: unit.map(str::to_string),
+            number: value.parse().ok(),
+            raw: Some(raw),
+            difference: None,
+            route_id: "hs-can".into(),
+            route_validation: "SOURCE_BACKED".into(),
+            raw_response_hex: None,
+            negative_response: None,
+            note: None,
+            reason: None,
+        }
+    }
+
+    fn by<'a>(readings: &'a [MileageReading], family: &str) -> &'a MileageReading {
+        readings
+            .iter()
+            .find(|row| row.ecu_family == family)
+            .expect("the module is in the survey")
+    }
+
+    /// The first tester's car, 2026-11-15: the count 150,134 from the
+    /// modules, the ABS's scaled by a tenth in the catalogue, the parking
+    /// brake's `00 4A 76` where the others sent `02 4A 76`.
+    fn the_car() -> Vec<MileageReading> {
+        vec![
+            reading("ABS", 150_134, "15013.4", Some("km")),
+            reading("APIM", 150_134, "150134", Some("km")),
+            reading("BCM", 150_134, "150134", Some("km")),
+            reading("IPC", 150_134, "150134", Some("km")),
+            reading("PBM", 19_062, "19062", Some("km")),
+        ]
+    }
+
+    #[test]
+    fn a_count_the_other_modules_hold_is_read_as_they_read_it() {
+        let mut readings = the_car();
+        let not_compared = read_by_the_cars_own_counts(&mut readings);
+
+        let abs = by(&readings, "ABS");
+        assert_eq!(abs.value.as_deref(), Some("150134"));
+        assert_eq!(abs.number, Some(150_134.0));
+        assert_eq!(abs.unit.as_deref(), Some("km"));
+        // The count itself is untouched, and the note keeps the catalogue's figure.
+        assert_eq!(abs.raw, Some(150_134));
+        assert_eq!(
+            abs.note.as_deref(),
+            Some("the same count as 3 other module(s); SDD's data scales it to 15013.4 km for this module; shown as the others read it")
+        );
+        // The modules that agree are left alone.
+        assert_eq!(by(&readings, "BCM").note, None);
+        assert!(!not_compared.contains(&0));
+    }
+
+    #[test]
+    fn a_count_that_is_the_lower_part_of_the_cars_is_not_compared() {
+        let mut readings = the_car();
+        let not_compared = read_by_the_cars_own_counts(&mut readings);
+
+        let brake = by(&readings, "PBM");
+        // 150,134 is 0x024A76; the module holds 0x4A76.
+        assert_eq!(brake.value.as_deref(), Some("19062"));
+        assert_eq!(
+            brake.note.as_deref(),
+            Some("equal to the lower part of the count 4 other module(s) hold, as a counter that begins again after 65,535 would be; not compared")
+        );
+        assert_eq!(not_compared, BTreeSet::from([4]));
+    }
+
+    #[test]
+    fn a_count_no_other_module_shares_stays_as_the_catalogue_scales_it() {
+        // A module a tenth behind in its own count is a different number:
+        // nothing is inferred from it, and the difference will say so.
+        let mut readings = the_car();
+        readings.push(reading("TCM", 149_000, "149000", Some("km")));
+        let before = readings[5].clone();
+        let not_compared = read_by_the_cars_own_counts(&mut readings);
+        assert_eq!(readings[5], before);
+        assert!(!not_compared.contains(&5));
+
+        // Two modules with two counts: no count leads, nothing is touched.
+        let mut two = vec![
+            reading("ABS", 150_134, "15013.4", Some("km")),
+            reading("PBM", 19_062, "19062", Some("km")),
+        ];
+        let untouched = two.clone();
+        assert!(read_by_the_cars_own_counts(&mut two).is_empty());
+        assert_eq!(two, untouched);
+
+        // One count, two scales, one module each: neither reading leads.
+        let mut split = vec![
+            reading("ABS", 150_134, "15013.4", Some("km")),
+            reading("BCM", 150_134, "150134", Some("km")),
+        ];
+        let untouched = split.clone();
+        assert!(read_by_the_cars_own_counts(&mut split).is_empty());
+        assert_eq!(split, untouched);
+    }
+
+    /// A survey as it stands after some of its reads, without the reads.
+    fn survey(readings: Vec<MileageReading>) -> Run {
+        let mut run = Run {
+            id: 1,
+            state: MileageSurveyState::Running,
+            started_unix_ms: 0,
+            context: VehicleContextInput::default(),
+            adapter: None,
+            entries: Vec::new(),
+            as_scaled: readings.iter().map(AsScaled::of).collect(),
+            readings,
+            records: Vec::new(),
+            refused: Vec::new(),
+            asked: 0,
+            answered: 0,
+            synthetic: false,
+            error: None,
+        };
+        run.recompute_differences();
+        run
+    }
+
+    #[test]
+    fn the_differences_follow_the_cars_counts_and_are_worked_out_afresh_after_every_read() {
+        // Two answers in: one count under two scales, and neither leads, so
+        // the catalogue's scale stands and the difference is what it makes.
+        let mut run = survey(the_car().into_iter().take(2).collect());
+        assert_eq!(by(&run.readings, "ABS").value.as_deref(), Some("15013.4"));
+        assert_eq!(
+            by(&run.readings, "ABS").difference,
+            Some(15_013.4 - 150_134.0)
+        );
+
+        // The rest of the car answers: the count is the car's, the ABS is
+        // read as the others read it, and the parking brake is not compared.
+        for row in the_car().into_iter().skip(2) {
+            run.as_scaled.push(AsScaled::of(&row));
+            run.readings.push(row);
+            run.recompute_differences();
+        }
+        assert_eq!(by(&run.readings, "ABS").value.as_deref(), Some("150134"));
+        assert_eq!(by(&run.readings, "ABS").difference, Some(0.0));
+        assert_eq!(by(&run.readings, "IPC").difference, Some(0.0));
+        assert_eq!(by(&run.readings, "PBM").difference, None);
+        assert!(by(&run.readings, "PBM").note.is_some());
+        // The highest is named after a module that reads it so itself.
+        assert_eq!(
+            run.highest()
+                .map(|(row, number)| (row.ecu_family.as_str(), number)),
+            Some(("APIM", 150_134.0))
+        );
+
+        // Worked out again, it comes out the same: the note is not stacked
+        // on a reading already rewritten.
+        let settled = run.readings.clone();
+        run.recompute_differences();
+        assert_eq!(run.readings, settled);
+    }
+
+    #[test]
+    fn the_mileage_at_an_event_is_never_set_against_the_running_totals() {
+        let mut readings = the_car();
+        let mut event = reading("RCM", 150_134, "15013.4", Some("km"));
+        event.kind = MileageKind::Event;
+        readings.push(event.clone());
+        read_by_the_cars_own_counts(&mut readings);
+        assert_eq!(readings[5], event);
+    }
 }

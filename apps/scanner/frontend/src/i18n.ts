@@ -698,6 +698,9 @@ const uk: Record<string, string> = {
   "the catalogue records no byte range for this parameter": "каталог не описує діапазон байтів для цього параметра",
   "wider than 64 bits; shown as bytes": "ширше за 64 біти; показано байтами",
   "the response holds {held} byte(s); the catalogue places this parameter at bytes {from}..{to}": "відповідь містить {held} байт(ів); каталог розміщує цей параметр у байтах {from}..{to}",
+  // What the mileage survey says of a reading it set against the car's own counts (ADR-0024, amended 2026-12-05)
+  "the same count as {modules} other module(s); SDD's data scales it to {scaled} for this module; shown as the others read it": "те саме число, що й у {modules} інших модулів; для цього модуля дані SDD масштабують його до {scaled}; показано так, як читають інші",
+  "equal to the lower part of the count {modules} other module(s) hold, as a counter that begins again after 65,535 would be; not compared": "дорівнює молодшій частині числа, яке зберігають {modules} інших модулів, — як у лічильника, що після 65 535 починає спочатку; не порівнюється",
   // Standard OBD-II (ADR-0022, decision 7)
   "engine (by convention)": "двигун (за угодою)",
   "transmission (usually)": "трансмісія (зазвичай)",
@@ -2075,6 +2078,9 @@ const ru: Record<string, string> = {
   "the catalogue records no byte range for this parameter": "каталог не описывает диапазон байтов для этого параметра",
   "wider than 64 bits; shown as bytes": "шире 64 бит; показано байтами",
   "the response holds {held} byte(s); the catalogue places this parameter at bytes {from}..{to}": "ответ содержит {held} байт(ов); каталог размещает этот параметр в байтах {from}..{to}",
+  // What the mileage survey says of a reading it set against the car's own counts (ADR-0024, amended 2026-12-05)
+  "the same count as {modules} other module(s); SDD's data scales it to {scaled} for this module; shown as the others read it": "то же число, что и у {modules} других модулей; для этого модуля данные SDD масштабируют его до {scaled}; показано так, как читают остальные",
+  "equal to the lower part of the count {modules} other module(s) hold, as a counter that begins again after 65,535 would be; not compared": "равно младшей части числа, которое хранят {modules} других модулей, — как у счётчика, который после 65 535 начинает сначала; не сравнивается",
   // Standard OBD-II (ADR-0022, decision 7)
   "engine (by convention)": "двигатель (по соглашению)",
   "transmission (usually)": "трансмиссия (обычно)",
@@ -2923,6 +2929,30 @@ export function parameterNote(note: string): string {
     return t(
       "the response holds {held} byte(s); the catalogue places this parameter at bytes {from}..{to}",
       { held: bytes[1], from: bytes[2], to: bytes[3] },
+    );
+  }
+  // The mileage survey's two notes carry the count of modules and, in one,
+  // the figure the catalogue's scale would have given (ADR-0024, amended
+  // 2026-12-05).
+  const same =
+    /^the same count as (\d+) other module\(s\); SDD's data scales it to (\S+)(?: (.+))? for this module; shown as the others read it$/.exec(
+      note,
+    );
+  if (same !== null) {
+    const scaled = decimalText(same[2]) + (same[3] === undefined ? "" : ` ${same[3]}`);
+    return t(
+      "the same count as {modules} other module(s); SDD's data scales it to {scaled} for this module; shown as the others read it",
+      { modules: same[1], scaled },
+    );
+  }
+  const lower =
+    /^equal to the lower part of the count (\d+) other module\(s\) hold, as a counter that begins again after 65,535 would be; not compared$/.exec(
+      note,
+    );
+  if (lower !== null) {
+    return t(
+      "equal to the lower part of the count {modules} other module(s) hold, as a counter that begins again after 65,535 would be; not compared",
+      { modules: lower[1] },
     );
   }
   return t(note);

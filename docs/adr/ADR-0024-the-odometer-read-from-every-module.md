@@ -143,3 +143,70 @@ not marked on the bench.
   a separate question that needs a source better than an assumption.
 - **A vehicle history.** One reading is one moment. Nothing here builds a
   timeline, and the report carries readings, not a story.
+
+## Amendment, 2026-12-05: the readings are set against the car's own counts
+
+### What a car showed
+
+The first mileage survey from a car — the first tester's L319 of MY10,
+2026-11-15, 46 reads — gave 20 running totals. Eighteen modules answered
+`0xDD01` with the same three bytes, `02 4A 76`, 150,134. Two rows stood
+apart, and neither was the car's doing:
+
+- **The ABS: 15,013.4 km**, a difference of −135,120.6. The module sent the
+  same `02 4A 76` as the others. SDD's data gives the ABS's `0xDD01` another
+  converter than theirs, `CVT_N_DIST_FLR_ODOMETER`, whose multiplier in
+  SDD's own definition is 0.1; the others have `CVT_N_KM_OFF_0_RES_1`. The
+  export is faithful and the decoder did what the data says. The data is
+  wrong for this module of this car. It gives that converter to the ABS's
+  `0xDD01` in sixteen programmes, and to a few other modules besides;
+  whether it is wrong there too is not known.
+- **The parking brake: 19,062 km**, a difference of −131,072. It answered
+  `00 4A 76`: the lower sixteen bits of the others' count, which is what a
+  counter that begins again after 65,535 holds.
+
+Under decision 3 both read as a module a hundred thousand kilometres
+behind the car — on a car whose every other module agrees.
+
+### Decision 10 — a count several modules hold alike is one odometer
+
+Accepted by the owner on 2026-12-05, after the question whose division it
+was had been answered from SDD's own definition: not this product's, so
+not simply undone. Within one survey of one car, and from nothing but that
+survey's own answers:
+
+1. The count that the most modules hold — at least two, and more than any
+   other count — is the car's.
+2. A running total whose module holds that same count under another scale
+   is shown as most of those modules read it. Its note says how many they
+   are and what the catalogue's scale would have made of it. The count and
+   the answer's bytes stay in the row as they came.
+3. A running total whose count is the lower sixteen bits of the car's is
+   not compared: it carries no difference, and its note says what it is.
+4. A count no other module shares is left exactly as the catalogue scales
+   it, and its difference is decision 3's. Nothing is inferred from a
+   number that stands alone; that is the case the survey exists for.
+5. The highest reading is named after a module that reads it so itself,
+   never after one shown as the others read it.
+6. The mileage at an event is not looked at: it is another day's number.
+
+No verdict is printed, as before: the notes say what the numbers are, not
+what anyone did. The catalogue is not corrected and the library is not
+re-exported; the same parameter read elsewhere — in the live read — is
+still scaled as SDD's data says. A correction of the data itself, for the
+modules a car has shown, is a question for the knowledge base and is not
+decided here.
+
+### Built, 2026-12-05 — `IMPLEMENTED` / `FIXTURE_TESTED`
+
+`mileage_service.rs`: each reading is kept as the catalogue scaled it, and
+the rule is worked out afresh from those after every read, so a reading
+that arrives late changes the outcome and no note is ever stacked on a
+rewritten row. Five tests on the car's own numbers: the same count read as
+the others read it; the lower part not compared; a lone count, two counts
+with no lead and one count split one to one all left alone; an event never
+touched; the differences followed read by read. The interface says both
+notes in English, Ukrainian and Russian, and the printed report carries
+them beside the value. Run once over the whole survey of 2026-11-15: two
+rows of 46 change, the ABS and the parking brake; nineteen of twenty
+running totals stand at the highest.
