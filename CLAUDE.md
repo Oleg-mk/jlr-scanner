@@ -15,15 +15,24 @@ is stage 1: full read-only diagnostics. See `docs/ROADMAP.md`.
 The repository is the store of record, not any chat session. Resume work by
 reading, in this order:
 
-1. `docs/CURRENT_STATE.md` — where the project is, per phase, with honest
-   validation states.
-2. `docs/ROADMAP.md` — what is next and why in that order, plus the owner-only
-   gates.
-3. The relevant `docs/F*.md` phase document.
-4. `docs/adr/` — why each architectural decision was taken.
+1. `docs/CURRENT_STATE.md` — where the project is: one table of functions
+   against their honest validation states, and what is waited for. Under 200
+   lines; read it whole.
+2. `docs/journal/` — what happened and why, by month, newest first. Read the
+   newest entries of the current month, and an older entry when a document
+   cites its date; never the whole folder.
+3. `docs/ROADMAP.md` — what is ahead: the owner's standing decisions, the queue
+   of work in his order with what each item waits for, and what is set aside.
+   Under 200 lines; an item that is done leaves it for the journal.
+4. The relevant `docs/F*.md` phase document.
+5. `docs/adr/` — why each architectural decision was taken.
 
 Never ask the owner to re-explain state that these documents already hold. If you
-learn something that matters tomorrow, write it into them today.
+learn something that matters tomorrow, write it into them today: the day's
+account as an entry at the top of the month's file in `docs/journal/`, and a
+state that changed in its row of `CURRENT_STATE.md`. That file is edited in
+place and is never a journal again: by 2026-12-05 it had grown to 317 KB, more
+than a session could read, and the entries were moved out of it that day.
 
 ## The invariant
 
