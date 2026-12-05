@@ -96,8 +96,12 @@ class TauriPassportClient implements PassportClient {
     });
   }
 
+  /**
+   * The run's state as it stands. The shell moves the run by itself
+   * (`run_driver`): asking here sends nothing to the car.
+   */
   step() {
-    return invoke<ModulePassportSnapshot>("module_passport_step");
+    return invoke<ModulePassportSnapshot>("get_passport_state");
   }
 
   finish() {

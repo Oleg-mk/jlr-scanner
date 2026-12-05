@@ -400,3 +400,14 @@ record `vehicle` and a module-only one `module`; the interface orders and
 labels, fills in order, starts the dials from `vehicle` alone and rests
 them where none qualifies. `VEHICLE_CONFIRMED` when the tester's next live
 run on the twelve answers.
+
+## Amendment, 2026-12-05: the shell keeps the cadence
+
+Decisions 3 and 4 gave the cadence a floor in the shell and left the timer
+in the interface. The timer is in the shell now (`run_driver.rs`): a run
+that has started is stepped on a thread at the same 60 ms, against the same
+floor and the same cap, whether or not the window is in front; the
+interface reads the state. The same holds for the reads that walk a list
+once — mileage, passport, configuration, battery. `FIXTURE_TESTED`: the
+driver by its tests, each of the five runs on the bench in the built
+application (`CURRENT_STATE.md`, 2026-12-05).

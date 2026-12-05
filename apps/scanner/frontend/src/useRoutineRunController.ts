@@ -20,10 +20,10 @@ function failed(error: unknown): RoutineRunSnapshot {
 }
 
 /**
- * A routine run as the interface drives it (ADR-0036, step 2): the start is
- * one request, then a step every second - the shell decides whether the
- * step is a keep-alive or the request for results, by its clock and the
- * data's time - until the shell says the run has ended. A stop is one
+ * A routine run as the interface sees it (ADR-0036, step 2): the start is
+ * one request, then the shell moves the run by itself (`run_driver`) - a
+ * keep-alive or the request for results, by its clock and the data's
+ * time - and this looks every second until the shell says the run has ended. A stop is one
  * request too, and gets through between two steps. The confirmation is the
  * caller's, before the start.
  */

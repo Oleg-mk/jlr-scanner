@@ -152,8 +152,12 @@ class TauriBatteryClient implements BatteryClient {
     });
   }
 
+  /**
+   * The run's state as it stands. The shell moves the run by itself
+   * (`run_driver`): asking here sends nothing to the car.
+   */
   step() {
-    return invoke<BatteryReadSnapshot>("battery_read_step");
+    return invoke<BatteryReadSnapshot>("get_battery_state");
   }
 
   finish() {

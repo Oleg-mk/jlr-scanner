@@ -13,6 +13,7 @@ mod module_read_service;
 mod passport_service;
 mod read_record;
 mod routine_run_service;
+mod run_driver;
 mod session_report_service;
 mod session_service;
 mod standard_obd_service;
@@ -22,11 +23,12 @@ use adapter_service::{
 };
 use app_contracts::{
     AdapterSnapshot, AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
-    BatteryReadSnapshot, CaptureSnapshot, CcfReadRequest, CcfReadSnapshot, DiagnosticError,
-    DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot, DtcClearState, LibrarySnapshot,
-    LiveReadRequest, LiveReadSnapshot, MileageSurveyRequest, MileageSurveySnapshot,
-    ModulePassportRequest, ModulePassportSnapshot, ModuleReadKind, ModuleReadRequest,
-    ModuleReadSnapshot, ModuleReadState, RoutineRunRequest, RoutineRunSnapshot,
+    BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CcfReadRequest, CcfReadSnapshot,
+    CcfReadState, DiagnosticError, DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot,
+    DtcClearState, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, LiveReadState,
+    MileageSurveyRequest, MileageSurveySnapshot, MileageSurveyState, ModulePassportRequest,
+    ModulePassportSnapshot, ModulePassportState, ModuleReadKind, ModuleReadRequest,
+    ModuleReadSnapshot, ModuleReadState, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState,
     SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot, VehicleCatalogueSnapshot,
     VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
@@ -49,6 +51,9 @@ use mongoose_jlr::bench::{share_bus, SharedBenchBus};
 use mongoose_jlr::{status_name, MongooseDiagnosticError, VehicleRouteId};
 use passport_service::{PassportService, PASSPORT_READ_TIMEOUT};
 use routine_run_service::{RoutineDue, RoutineRunService, ROUTINE_STEP_TIMEOUT};
+use run_driver::{
+    RunDrivers, RunKind, LIST_READ_STEP_EVERY, LIVE_READ_STEP_EVERY, ROUTINE_STEP_EVERY,
+};
 use session_report_service::SessionReportService;
 use session_report_service::{SESSION_MODE_BENCH, SESSION_MODE_REAL};
 use session_service::SessionService;
@@ -1509,9 +1514,12 @@ async fn get_routine_run_state(
 /// Start the on-demand self test of a module (`ADR-0036`, step 2). Refused
 /// before anything is sent unless the service mode is on, the module is in
 /// this session's survey, and its index and the ODST pack agree on the
-/// test; the interface steps the run afterwards.
+/// test; the shell steps the run afterwards, by itself, to its end - the
+/// keep-alive and the way back to the default session do not wait on the
+/// window (`run_driver`).
 #[tauri::command]
 async fn start_routine_run(
+    app: tauri::AppHandle,
     adapter_state: State<'_, SharedAdapterService>,
     session_state: State<'_, SharedSessionService>,
     module_read_state: State<'_, SharedModuleReadService>,
@@ -1519,31 +1527,32 @@ async fn start_routine_run(
     report_state: State<'_, SharedSessionReportService>,
     request: RoutineRunRequest,
 ) -> Result<RoutineRunSnapshot, String> {
-    Ok(start_routine_run_now(
+    let snapshot = start_routine_run_now(
         adapter_state,
         session_state,
         module_read_state,
         routine_state,
         report_state,
         request,
-    ))
-}
-
-#[tauri::command]
-async fn routine_run_step(
-    adapter_state: State<'_, SharedAdapterService>,
-    session_state: State<'_, SharedSessionService>,
-    module_read_state: State<'_, SharedModuleReadService>,
-    routine_state: State<'_, SharedRoutineRunService>,
-    report_state: State<'_, SharedSessionReportService>,
-) -> Result<RoutineRunSnapshot, String> {
-    Ok(routine_run_step_now(
-        adapter_state,
-        session_state,
-        module_read_state,
-        routine_state,
-        report_state,
-    ))
+    );
+    // The shell drives the run from here; the interface reads its state.
+    if snapshot.state == RoutineRunState::Running {
+        use tauri::Manager;
+        let drivers = app.state::<RunDrivers>();
+        let app = app.clone();
+        drivers.drive(RunKind::Routine, ROUTINE_STEP_EVERY, move || {
+            routine_run_step_now(
+                app.state(),
+                app.state(),
+                app.state(),
+                app.state(),
+                app.state(),
+            )
+            .state
+                == RoutineRunState::Running
+        });
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1838,28 +1847,30 @@ fn stop_live_read_now(
 
 #[tauri::command]
 async fn start_live_read(
+    app: tauri::AppHandle,
+    drivers: State<'_, RunDrivers>,
     adapter_state: State<'_, SharedAdapterService>,
     session_state: State<'_, SharedSessionService>,
     live_state: State<'_, SharedLiveReadService>,
     report_state: State<'_, SharedSessionReportService>,
     request: LiveReadRequest,
 ) -> Result<LiveReadSnapshot, String> {
-    Ok(start_live_read_now(
+    let snapshot = start_live_read_now(
         adapter_state,
         session_state,
         live_state,
         report_state,
         request,
-    ))
-}
-
-#[tauri::command]
-async fn live_read_step(
-    adapter_state: State<'_, SharedAdapterService>,
-    live_state: State<'_, SharedLiveReadService>,
-    report_state: State<'_, SharedSessionReportService>,
-) -> Result<LiveReadSnapshot, String> {
-    Ok(live_read_step_now(adapter_state, live_state, report_state))
+    );
+    // The shell drives the run from here; the interface reads its state.
+    if snapshot.state == LiveReadState::Running {
+        drivers.drive(RunKind::LiveRead, LIVE_READ_STEP_EVERY, move || {
+            use tauri::Manager;
+            live_read_step_now(app.state(), app.state(), app.state()).state
+                == LiveReadState::Running
+        });
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -1972,30 +1983,23 @@ fn mileage_survey_step_now(
 
 #[tauri::command]
 async fn start_mileage_survey(
+    app: tauri::AppHandle,
+    drivers: State<'_, RunDrivers>,
     adapter_state: State<'_, SharedAdapterService>,
     session_state: State<'_, SharedSessionService>,
     mileage_state: State<'_, SharedMileageService>,
     request: MileageSurveyRequest,
 ) -> Result<MileageSurveySnapshot, String> {
-    Ok(start_mileage_survey_now(
-        adapter_state,
-        session_state,
-        mileage_state,
-        request,
-    ))
-}
-
-#[tauri::command]
-async fn mileage_survey_step(
-    adapter_state: State<'_, SharedAdapterService>,
-    mileage_state: State<'_, SharedMileageService>,
-    report_state: State<'_, SharedSessionReportService>,
-) -> Result<MileageSurveySnapshot, String> {
-    Ok(mileage_survey_step_now(
-        adapter_state,
-        mileage_state,
-        report_state,
-    ))
+    let snapshot = start_mileage_survey_now(adapter_state, session_state, mileage_state, request);
+    // The shell drives the run from here; the interface reads its state.
+    if snapshot.state == MileageSurveyState::Running {
+        drivers.drive(RunKind::Mileage, LIST_READ_STEP_EVERY, move || {
+            use tauri::Manager;
+            mileage_survey_step_now(app.state(), app.state(), app.state()).state
+                == MileageSurveyState::Running
+        });
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -2116,30 +2120,23 @@ fn module_passport_step_now(
 
 #[tauri::command]
 async fn start_module_passport(
+    app: tauri::AppHandle,
+    drivers: State<'_, RunDrivers>,
     adapter_state: State<'_, SharedAdapterService>,
     session_state: State<'_, SharedSessionService>,
     passport_state: State<'_, SharedPassportService>,
     request: ModulePassportRequest,
 ) -> Result<ModulePassportSnapshot, String> {
-    Ok(start_module_passport_now(
-        adapter_state,
-        session_state,
-        passport_state,
-        request,
-    ))
-}
-
-#[tauri::command]
-async fn module_passport_step(
-    adapter_state: State<'_, SharedAdapterService>,
-    passport_state: State<'_, SharedPassportService>,
-    report_state: State<'_, SharedSessionReportService>,
-) -> Result<ModulePassportSnapshot, String> {
-    Ok(module_passport_step_now(
-        adapter_state,
-        passport_state,
-        report_state,
-    ))
+    let snapshot = start_module_passport_now(adapter_state, session_state, passport_state, request);
+    // The shell drives the run from here; the interface reads its state.
+    if snapshot.state == ModulePassportState::Running {
+        drivers.drive(RunKind::Passport, LIST_READ_STEP_EVERY, move || {
+            use tauri::Manager;
+            module_passport_step_now(app.state(), app.state(), app.state()).state
+                == ModulePassportState::Running
+        });
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -2242,26 +2239,22 @@ fn ccf_read_step_now(
 
 #[tauri::command]
 async fn start_ccf_read(
+    app: tauri::AppHandle,
+    drivers: State<'_, RunDrivers>,
     adapter_state: State<'_, SharedAdapterService>,
     session_state: State<'_, SharedSessionService>,
     ccf_state: State<'_, SharedCcfService>,
     request: CcfReadRequest,
 ) -> Result<CcfReadSnapshot, String> {
-    Ok(start_ccf_read_now(
-        adapter_state,
-        session_state,
-        ccf_state,
-        request,
-    ))
-}
-
-#[tauri::command]
-async fn ccf_read_step(
-    adapter_state: State<'_, SharedAdapterService>,
-    ccf_state: State<'_, SharedCcfService>,
-    report_state: State<'_, SharedSessionReportService>,
-) -> Result<CcfReadSnapshot, String> {
-    Ok(ccf_read_step_now(adapter_state, ccf_state, report_state))
+    let snapshot = start_ccf_read_now(adapter_state, session_state, ccf_state, request);
+    // The shell drives the run from here; the interface reads its state.
+    if snapshot.state == CcfReadState::Running {
+        drivers.drive(RunKind::Ccf, LIST_READ_STEP_EVERY, move || {
+            use tauri::Manager;
+            ccf_read_step_now(app.state(), app.state(), app.state()).state == CcfReadState::Running
+        });
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -2471,30 +2464,23 @@ fn battery_read_step_now(
 
 #[tauri::command]
 async fn start_battery_read(
+    app: tauri::AppHandle,
+    drivers: State<'_, RunDrivers>,
     adapter_state: State<'_, SharedAdapterService>,
     session_state: State<'_, SharedSessionService>,
     battery_state: State<'_, SharedBatteryService>,
     request: BatteryReadRequest,
 ) -> Result<BatteryReadSnapshot, String> {
-    Ok(start_battery_read_now(
-        adapter_state,
-        session_state,
-        battery_state,
-        request,
-    ))
-}
-
-#[tauri::command]
-async fn battery_read_step(
-    adapter_state: State<'_, SharedAdapterService>,
-    battery_state: State<'_, SharedBatteryService>,
-    report_state: State<'_, SharedSessionReportService>,
-) -> Result<BatteryReadSnapshot, String> {
-    Ok(battery_read_step_now(
-        adapter_state,
-        battery_state,
-        report_state,
-    ))
+    let snapshot = start_battery_read_now(adapter_state, session_state, battery_state, request);
+    // The shell drives the run from here; the interface reads its state.
+    if snapshot.state == BatteryReadState::Running {
+        drivers.drive(RunKind::Battery, LIST_READ_STEP_EVERY, move || {
+            use tauri::Manager;
+            battery_read_step_now(app.state(), app.state(), app.state()).state
+                == BatteryReadState::Running
+        });
+    }
+    Ok(snapshot)
 }
 
 #[tauri::command]
@@ -2530,6 +2516,7 @@ pub fn run() {
         .manage(Mutex::new(DtcClearService::new()))
         .manage(Mutex::new(RoutineRunService::new()))
         .manage(Mutex::new(SessionReportService::new()))
+        .manage(RunDrivers::default())
         .invoke_handler(tauri::generate_handler![
             get_adapter_state,
             discover_adapters,
@@ -2556,24 +2543,19 @@ pub fn run() {
             get_live_read_state,
             live_read_csv,
             start_live_read,
-            live_read_step,
             stop_live_read,
             get_mileage_state,
             start_mileage_survey,
-            mileage_survey_step,
             finish_mileage_survey,
             get_passport_state,
             start_module_passport,
-            module_passport_step,
             finish_module_passport,
             read_adapter_voltage,
             get_battery_state,
             start_battery_read,
-            battery_read_step,
             finish_battery_read,
             get_ccf_state,
             start_ccf_read,
-            ccf_read_step,
             finish_ccf_read,
             get_module_read_report_json,
             set_service_mode,
@@ -2581,7 +2563,6 @@ pub fn run() {
             clear_dtcs,
             get_routine_run_state,
             start_routine_run,
-            routine_run_step,
             stop_routine_run,
             get_session_report_state,
             get_session_report_json,

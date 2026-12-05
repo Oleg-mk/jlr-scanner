@@ -129,8 +129,12 @@ class TauriLiveReadClient implements LiveReadClient {
     return invoke<LiveReadSnapshot>("start_live_read", { request });
   }
 
+  /**
+   * The run's state as it stands. The shell moves the run by itself
+   * (`run_driver`): asking here sends nothing to the car.
+   */
   step() {
-    return invoke<LiveReadSnapshot>("live_read_step");
+    return invoke<LiveReadSnapshot>("get_live_read_state");
   }
 
   stop() {

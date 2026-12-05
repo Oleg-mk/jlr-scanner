@@ -6,7 +6,7 @@ import {
 } from "./battery";
 import type { VehicleDescription } from "./library";
 
-/** How often the interface asks for the next read; one request at a time. */
+/** How often the interface looks at the run; the shell moves it by itself (`run_driver`). */
 const STEP_INTERVAL_MS = 40;
 
 function failed(error: unknown): BatteryReadSnapshot {
@@ -24,8 +24,8 @@ function failed(error: unknown): BatteryReadSnapshot {
 
 /**
  * The run walks every read the shell planned, one request at a time. The
- * shell owns the plan and the decoding; this owns the timer and the stop, so
- * what was read stays when the run is abandoned.
+ * shell owns the plan, the decoding and the pace; this looks at the run and
+ * owns the stop, so what was read stays when the run is abandoned.
  */
 export function useBatteryController(
   client: BatteryClient,

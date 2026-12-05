@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { createCcfSnapshot, type CcfClient, type CcfReadSnapshot } from "./ccf";
 import type { VehicleDescription } from "./library";
 
-/** How often the interface asks for the next block; one request at a time. */
+/** How often the interface looks at the run; the shell moves it by itself (`run_driver`). */
 const STEP_INTERVAL_MS = 40;
 
 function failed(error: unknown): CcfReadSnapshot {
@@ -20,8 +20,8 @@ function failed(error: unknown): CcfReadSnapshot {
 
 /**
  * The run walks every block read the shell planned, one request at a time.
- * The shell owns the plan and the decoding; this owns the timer and the
- * stop, so what was read stays when the run is abandoned.
+ * The shell owns the plan, the decoding and the pace; this looks at the run
+ * and owns the stop, so what was read stays when the run is abandoned.
  */
 export function useCcfController(
   client: CcfClient,

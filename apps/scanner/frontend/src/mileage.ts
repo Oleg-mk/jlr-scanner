@@ -83,8 +83,12 @@ class TauriMileageClient implements MileageClient {
     return invoke<MileageSurveySnapshot>("start_mileage_survey", { request: { context } });
   }
 
+  /**
+   * The run's state as it stands. The shell moves the run by itself
+   * (`run_driver`): asking here sends nothing to the car.
+   */
   step() {
-    return invoke<MileageSurveySnapshot>("mileage_survey_step");
+    return invoke<MileageSurveySnapshot>("get_mileage_state");
   }
 
   finish() {

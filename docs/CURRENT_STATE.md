@@ -1,4 +1,6 @@
-Status: **2026-12-03, afternoon — build 1.2.15 released: the session keeps its own copy, and the flow names the service operation.** After the first tester lost a whole session to a laptop that shut down instead of hibernating, the shell now writes the session report by itself after every recorded operation — `Downloads\ProwlOne`, one file per session, replaced on every write through a temporary file; the report panel says where, the save button stays for a copy elsewhere, the bench still writes nothing — and, while the service mode is on, the session's list of steps has "Run a service operation" after the read, with the save step done once the copy exists. `IMPLEMENTED` / `FIXTURE_TESTED`; three unsigned installers on the Releases page. The wake of the VIM is on hold: SDD's data holds only the method's name, its logic is in SDD's own program code, and the VIM is the immobilizer control module — nothing is guessed there.**
+Status: **2026-12-05 — the loop of every stepped operation moved from the window into the shell; committed, not pushed, not released.** The live read, the mileage survey, the passport, the configuration read, the battery read and the routine run were each paced by a timer in the interface; the shell now drives each to its end on a thread of its own (`run_driver.rs`), at the same pace, and the interface only reads the state. The driver is `FIXTURE_TESTED` (three tests); its wiring into the six start commands was run the same day in the built application on the bench, each run reaching its end with nothing asked from the window, two of them with the window minimised — `FIXTURE_TESTED`, synthetic answers, no adapter and no car yet.**
+
+Earlier — **2026-12-03, afternoon — build 1.2.15 released: the session keeps its own copy, and the flow names the service operation.** After the first tester lost a whole session to a laptop that shut down instead of hibernating, the shell now writes the session report by itself after every recorded operation — `Downloads\ProwlOne`, one file per session, replaced on every write through a temporary file; the report panel says where, the save button stays for a copy elsewhere, the bench still writes nothing — and, while the service mode is on, the session's list of steps has "Run a service operation" after the read, with the save step done once the copy exists. `IMPLEMENTED` / `FIXTURE_TESTED`; three unsigned installers on the Releases page. The wake of the VIM is on hold: SDD's data holds only the method's name, its logic is in SDD's own program code, and the VIM is the immobilizer control module — nothing is guessed there.**
 
 # Current State
 
@@ -191,6 +193,53 @@ On 2026-11-11 the tester received the 32-bit installer's name, the
 Discovery 4 copy by a private link, the step to load it, and a request for
 whatever happens — a crash included, his being the first run of this
 product on a real 32-bit machine. Waiting for his report.
+
+## 2026-12-05 — the run loops moved into the shell
+
+**Why.** A review of the project on the owner's ask found that the pace of
+every stepped operation was a `setInterval` in the window: the interface
+asked the shell for each next request. For a routine run (`ADR-0036`,
+step 2) that put the keep-alive of the extended session and the way back to
+the default session behind a timer the system may slow down in a minimised
+window, and behind a script whose error branch stopped the timer without
+sending a stop. The owner's word the same day: do it.
+
+**What changed.** `apps/scanner/src-tauri/src/run_driver.rs`: a start
+command that returns a running run hands it to a thread, which calls the
+same `*_step_now` function the interface used to ask for — same locks, one
+request at a time, same pace (60 ms live read, 40 ms list reads, 1 s
+routine) — until the step says the run has ended; a newer run of the same
+kind takes over from the one before. The six `*_step` commands are gone
+from the shell; the interface's clients read `get_*_state` on their timers
+instead, so the screen and its tests are as they were. Nothing in a step,
+a request, a record or the library changed.
+
+**What it does not do.** A window closed in the middle of a routine still
+ends the process without a stop (the module leaves the extended session by
+its own timeout); an interface reloaded in the middle of a run does not
+pick the run's display up again. Neither is new, neither is built.
+
+**Validation.** The driver: `FIXTURE_TESTED` (three tests). The wiring:
+run the same day in the built application (`tauri build`, the release
+exe), bench connected, the owner's library loaded, X250 MY10 V8NA 5L
+surveyed (39 modules). Each start command was sent once from the window's
+own page and after it only `get_*_state` was read — no step asked:
+
+- mileage survey: `FINISHED`, 31 readings, 7.2 s; configuration read:
+  `FINISHED`, 4.7 s; battery read: `FINISHED`, 5.9 s; passport of three
+  modules: `FINISHED`, 54 of 54 answered, 13.5 s;
+- live read of three PCM identifiers with the window minimised and nothing
+  read for 12 s: still `RUNNING`, 36 rounds, 110 samples; a stop ended it
+  and the rounds stood still after;
+- routine run with the service mode off: refused; with it on, the ABS self
+  test and the DDM self test (5 s), the window minimised, nothing read
+  until the end: `COMPLETED`, the exchanges `10 03`, `31 01 02 02`, `3E 00`
+  (three of them on the DDM), `31 03 02 02`, `10 01`, the codes read again,
+  two routine runs in the session's record.
+
+`FIXTURE_TESTED`: every answer was the bench's. Not done: the same runs
+started by a click on the screen's own buttons (the commands were sent
+from the page, not through the buttons), an adapter, a car.
 
 ## 2026-12-03, afternoon — build 1.2.15: the session's own copy, the service step; the VIM wake on hold
 

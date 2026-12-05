@@ -464,7 +464,8 @@ bench end to end.
 - *The shell.* `RoutineRunService` prepares the three steps from the plan
   the read uses, refuses before anything is sent where the two records do
   not agree, and steps the run by its clock and the data's time; four
-  commands, `start_routine_run`, `routine_run_step`, `stop_routine_run`,
+  commands, `start_routine_run`, `routine_run_step` (gone since the amendment
+  of 2026-12-05), `stop_routine_run`,
   `get_routine_run_state`; the record `routine_runs` with every exchange
   and its answer by name; `report-intake` accepts it and takes nothing.
 - *The bench.* `SYNTHMOD` declares `0x0202` and, since this evening, has the
@@ -754,3 +755,19 @@ IPC accepted the clear in the default session) and remains
 What this amendment does not decide: anything about steps 3 and 4; the
 wake of a module through another (`VIM_CONNECT_01`), which is a decision
 of its own once the data says what the method sends.
+
+## Amendment, 2026-12-05: the shell steps a routine run by itself
+
+Decision 10 had the interface ask for every step of a run. The keep-alive
+and the way back to the default session therefore waited on a timer in the
+window. Since this amendment the start command hands a running run to a
+thread of the shell (`run_driver.rs`), which takes the same step at the
+same pace until the run has ended; `routine_run_step` is no longer a
+command, and the interface reads `get_routine_run_state`. The service
+mode's consent, the confirmation per operation, the three prepared steps,
+the record and the stop are unchanged.
+
+**Validation: `FIXTURE_TESTED`** — the driver by its tests, the wiring by
+two self tests on the bench in the built application, the window
+minimised and nothing asked of it until the end (`CURRENT_STATE.md`,
+2026-12-05). No adapter, no car.

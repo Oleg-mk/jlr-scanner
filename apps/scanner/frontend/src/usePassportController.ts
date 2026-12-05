@@ -6,7 +6,7 @@ import {
   type PassportClient,
 } from "./passport";
 
-/** How often the interface asks for the next identifier; one request at a time. */
+/** How often the interface looks at the run; the shell moves it by itself (`run_driver`). */
 const STEP_INTERVAL_MS = 40;
 
 function failed(error: unknown): ModulePassportSnapshot {
@@ -24,7 +24,7 @@ function failed(error: unknown): ModulePassportSnapshot {
 
 /**
  * The run walks every identifier the shell planned, one request at a time.
- * The shell owns the plan; this owns the timer and the stop, so a run over
+ * The shell owns the plan and the pace; this looks at the run and owns the stop, so a run over
  * forty modules can be abandoned at any point and what was read stays.
  */
 export function usePassportController(

@@ -107,8 +107,12 @@ class TauriCcfClient implements CcfClient {
     return invoke<CcfReadSnapshot>("start_ccf_read", { request: { context } });
   }
 
+  /**
+   * The run's state as it stands. The shell moves the run by itself
+   * (`run_driver`): asking here sends nothing to the car.
+   */
   step() {
-    return invoke<CcfReadSnapshot>("ccf_read_step");
+    return invoke<CcfReadSnapshot>("get_ccf_state");
   }
 
   finish() {

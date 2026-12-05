@@ -11,9 +11,9 @@ import {
 } from "./liveRead";
 
 /**
- * How often the interface asks for the next step. The shell refuses anything
- * sooner than its own floor, so asking a little faster than the floor costs
- * nothing and keeps the round tight (ADR-0022, decisions 3 and 4).
+ * How often the interface looks at the run. The shell moves the run by
+ * itself, at the pace of ADR-0022, decisions 3 and 4 (`run_driver`); this
+ * only decides how fresh the screen is.
  */
 const STEP_INTERVAL_MS = 60;
 
@@ -127,8 +127,8 @@ export function useLiveReadController(
     };
   }, [client]);
 
-  // A run never outlives the panel: the timer stops with it, and the shell's
-  // own cap stops the run.
+  // The timer stops with the panel. The run is the shell's: it ends at a
+  // stop or at the shell's own cap.
   useEffect(() => clearTimer, [clearTimer]);
 
   /** Add or remove one module-and-identifier pair; the set is capped at sixteen. */

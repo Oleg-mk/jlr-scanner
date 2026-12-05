@@ -120,8 +120,12 @@ class TauriRoutineRunClient implements RoutineRunClient {
     return invoke<RoutineRunSnapshot>("start_routine_run", { request });
   }
 
+  /**
+   * The run's state as it stands. The shell moves the run by itself
+   * (`run_driver`): asking here sends nothing to the car.
+   */
   step() {
-    return invoke<RoutineRunSnapshot>("routine_run_step");
+    return invoke<RoutineRunSnapshot>("get_routine_run_state");
   }
 
   stop() {

@@ -6,7 +6,7 @@ import {
   type MileageSurveySnapshot,
 } from "./mileage";
 
-/** How often the interface asks for the next module; one request at a time. */
+/** How often the interface looks at the run; the shell moves it by itself (`run_driver`). */
 const STEP_INTERVAL_MS = 40;
 
 function failed(error: unknown): MileageSurveySnapshot {
@@ -24,8 +24,8 @@ function failed(error: unknown): MileageSurveySnapshot {
 
 /**
  * The survey walks every module the shell planned, one request at a time.
- * The shell owns the plan and the arithmetic; this owns the timer and the
- * stop, so a survey of forty modules can be abandoned at any point and what
+ * The shell owns the plan, the arithmetic and the pace; this looks at the
+ * run and owns the stop, so a survey of forty modules can be abandoned at any point and what
  * was read stays.
  */
 export function useMileageController(
