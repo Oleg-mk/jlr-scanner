@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { hasTauriRuntime, saveTextFile } from "./files";
 import { parameterNote } from "./i18n";
+import reportStyles from "./printReport.css?raw";
 import { withUnit } from "./units";
 
 /**
@@ -585,28 +586,7 @@ export async function revealInFolder(path: string): Promise<void> {
   await invoke("reveal_in_folder", { path });
 }
 
-/** The document's own styles, inside the document: a saved page carries
- *  them with it and prints the same anywhere (ADR-0031). */
-export const REPORT_STYLES = `
-.print-report { font-family: system-ui, -apple-system, "Segoe UI", sans-serif; color: #14161a; background: #fff; max-width: 46rem; margin: 0 auto; padding: 1.5rem; line-height: 1.45; }
-.print-report h1 { font-size: 1.5rem; margin: 0 0 0.2rem; }
-.print-report h2 { font-size: 1rem; margin: 1.3rem 0 0.4rem; border-bottom: 1px solid #d9dde3; padding-bottom: 0.2rem; display: flex; justify-content: space-between; align-items: baseline; gap: 1rem; }
-.print-report .print-sub { margin: 0 0 0.8rem; font-size: 0.8rem; color: #5b6470; }
-.print-report .print-worth { font-size: 0.7rem; font-weight: 400; color: #5b6470; letter-spacing: 0.03em; }
-.print-report .print-bench { border: 2px solid #14161a; padding: 0.5rem 0.7rem; font-size: 0.8rem; margin: 0.6rem 0; }
-.print-report .print-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.15rem 1.2rem; margin: 0 0 0.6rem; }
-.print-report .print-facts > div { display: flex; justify-content: space-between; gap: 0.6rem; border-bottom: 1px dotted #e3e6ea; padding: 0.12rem 0; }
-.print-report .print-facts dt { color: #5b6470; font-size: 0.78rem; }
-.print-report .print-facts dd { margin: 0; font-size: 0.78rem; text-align: right; }
-.print-report table { width: 100%; border-collapse: collapse; font-size: 0.76rem; }
-.print-report th { text-align: left; border-bottom: 1px solid #b9c0c9; padding: 0.25rem 0.35rem; color: #5b6470; font-weight: 500; }
-.print-report td { border-bottom: 1px solid #eceff2; padding: 0.25rem 0.35rem; vertical-align: top; }
-.print-report .print-note { font-size: 0.72rem; color: #5b6470; margin: 0.35rem 0 0; }
-.print-report .print-foot { margin-top: 1.5rem; border-top: 1px solid #d9dde3; padding-top: 0.5rem; font-size: 0.72rem; color: #5b6470; }
-.print-report .print-section { break-inside: auto; }
-.print-report .print-section h2 { break-after: avoid; }
-.print-report tr { break-inside: avoid; }
-@media print {
-  .print-report { max-width: none; padding: 0; }
-}
-`;
+/** The document's own styles, as text: a saved page carries them with it
+ *  and prints the same anywhere (ADR-0031). The same file the application's
+ *  stylesheet takes in for the report on screen. */
+export const REPORT_STYLES: string = reportStyles;

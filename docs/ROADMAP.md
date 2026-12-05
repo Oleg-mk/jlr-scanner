@@ -99,7 +99,7 @@ a tester's file, the owner's word — is waited for, not worked around.
 
 | # | Work | Starts when | Why here |
 | --- | --- | --- | --- |
-| 1 | A build from what is on `main`: the run loops in the shell, the mileage survey set against the car's own counts, the generated contract types. | The owner's word. | Items 2 and 3 should run on it. |
+| 1 | A build from what is on `main`: the run loops in the shell, the mileage survey set against the car's own counts, the generated contract types, the window's content security policy. | The owner's word. | Items 2 and 3 should run on it. |
 | 2 | One task for the first tester that closes the reads no session has run: live values of the engine's own identifiers, the module passports, the battery read, legislated OBD, the mileage survey again. | The build of item 1 is in his hands. | Five rows of `CURRENT_STATE.md` without new code. One task that closes many questions, one reinstall (the owner's rule, 2026-11-15). |
 | 3 | Step 2 of stage 2 on a car: one on-demand self test on a module that declares it, the tester's own scan tool as witness. | His file. | No routine has run on a car in a recorded session. |
 | 4 | The second car: an L322 of 2012 behind an Apple-silicon Mac. | The tester's first session, expected in mid-December. | The second car, the first behind a Mac, and a reset the tester asked for. |

@@ -2,7 +2,7 @@ import { render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { PrintableReport } from "./components/PrintableReport";
 import { LANGUAGE_STORAGE_KEY, setCurrentLanguage, t } from "./i18n";
-import { buildReport, maskTail, type SessionBundle } from "./printableReport";
+import { REPORT_STYLES, buildReport, maskTail, type SessionBundle } from "./printableReport";
 
 /**
  * The readable report (ADR-0031): the session as a document, every section
@@ -152,6 +152,17 @@ describe("the readable report", () => {
     expect(
       screen.getByText(/SDD's data scales it to 15013\.4 km for this module; shown as the others read it\)/),
     ).toBeVisible();
+  });
+
+  it("carries no style of its own in the page: the application's policy allows none inline", () => {
+    // The window's content security policy is `style-src 'self'`: a style
+    // element rendered into the page would be refused and the report would
+    // lose its face. The styles are a file - the stylesheet takes it in for
+    // the screen, and a saved page gets the same text in its head.
+    const { container } = render(<PrintableReport report={buildReport(bundle(), t, false)} />);
+    expect(container.querySelector("style")).toBeNull();
+    expect(container.querySelector("[style]")).toBeNull();
+    expect(REPORT_STYLES).toContain(".print-report h1");
   });
 
   it("says a bench session is a bench session, on every table and across the head", () => {

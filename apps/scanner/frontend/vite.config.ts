@@ -27,5 +27,9 @@ export default defineConfig({
     // run beside the app, Docker and a build froze the machine (2026-11-27).
     // The cap lives here so that it does not depend on who types the command.
     maxWorkers: 2,
+    // Tests skip stylesheets, and hand back an empty text for one read as
+    // text. The readable report's styles are read as text for the saved
+    // page (ADR-0031), so that one file is let through.
+    css: { include: [/printReport\.css/] },
   },
 });

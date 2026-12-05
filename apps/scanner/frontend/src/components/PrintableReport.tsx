@@ -1,9 +1,9 @@
 import { t, useLanguage } from "../i18n";
 import {
-  REPORT_STYLES,
   type PrintableReport as ReportModel,
   type ReportSection,
 } from "../printableReport";
+import "../printReport.css";
 
 interface PrintableReportProps {
   report: ReportModel;
@@ -64,7 +64,6 @@ export function PrintableReport({ report }: PrintableReportProps) {
   useLanguage();
   return (
     <article className="print-report" id="printable-report">
-      <style>{REPORT_STYLES}</style>
       <header className="print-head">
         <h1>{t("Diagnostic session report")}</h1>
         <p className="print-sub">

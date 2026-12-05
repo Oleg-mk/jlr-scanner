@@ -29,7 +29,7 @@ may live only in a chat session.
   shell (`be1e58c`); a captured session replayed as a test, and the bench
   corrected by it (`d38095f`); the mileage survey set against the car's own
   counts (`ADR-0024`, decision 10); the interface's contract types generated
-  from the core (`ADR-0045`).
+  from the core (`ADR-0045`); a content security policy on the window.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
@@ -91,6 +91,7 @@ may live only in a chat session.
 | A captured session replayed (`fixtures/captured/`) | in use | The first tester's session of 2026-12-03, 42 exchanges, identity removed, with his consent. It holds the modules' answers and the adapter's counts, not the adapter's bytes. `scripts/session_to_fixture.py` makes the next one. |
 | Installers: Windows x64, Windows x86, macOS universal | built by CI, unsigned | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |
 | The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Cut and stamped by hand for each tester; no issuing service is built. |
+| The window's content security policy | set, 2026-12-05 | Only the application's own script, stylesheet and font, and the shell's channel; nothing inline. Seen holding in the built application on Windows, no violation over a bench session; not seen on a Mac. |
 | Interface languages: English, Ukrainian, Russian | built | SDD's own text exists in English and Russian only. |
 
 ## Open, and waited for

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { t } from "./i18n";
 import {
+  REPORT_STYLES,
   buildReport,
   revealInFolder,
   saveReportHtml,
@@ -150,6 +151,9 @@ export function useSessionReportController(client: SessionReportClient) {
       "<!doctype html>",
       '<html><head><meta charset="utf-8">',
       `<title>${t("Diagnostic session report")}</title>`,
+      // The page's own styles travel in its head; in the application they
+      // come from the stylesheet, since its policy allows no inline style.
+      `<style>${REPORT_STYLES}</style>`,
       "</head><body>",
       node.outerHTML,
       "</body></html>",
