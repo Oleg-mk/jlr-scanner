@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { browserDemoEnabled } from "./adapter";
-import type { DiagnosticError } from "./diagnostic";
 import { hasTauriRuntime } from "./files";
 import type { VehicleDescription } from "./library";
 import type { ModuleReadState } from "./moduleRead";
+import type { BatteryReadSnapshot, BatteryReading, ModuleRefusal } from "./contracts.generated";
 
 /**
  * The battery (ADR-0030): what the battery monitor holds, read from the
@@ -15,7 +15,9 @@ import type { ModuleReadState } from "./moduleRead";
  * describes; a value it does not is the bytes it is. Where a band appears
  * behind a voltage it is SDD's own band, named as SDD's.
  */
-export type BatteryReadState = "IDLE" | "RUNNING" | "FINISHED";
+
+// The core's own types, generated from its contract crate: not written here.
+export type { BatteryReadSnapshot, BatteryReadState, BatteryReading } from "./contracts.generated";
 
 /** What a parameter is for; the card groups by this. */
 export type BatteryRole =
@@ -42,54 +44,8 @@ export const BATTERY_ROLES: BatteryRole[] = [
   "HYBRID",
 ];
 
-export interface BatteryReading {
-  ecuFamily: string;
-  identifier: string;
-  /** SDD's own name for the parameter: the row's identity. */
-  parameter: string;
-  /** The same name in SDD's other languages, by SDD's code (ADR-0034, amended). */
-  parameterTexts?: Record<string, string>;
-  role: BatteryRole;
-  /** Whether the reading belongs on the card's face. */
-  headline: boolean;
-  state: ModuleReadState;
-  value: string | null;
-  /** The unit the data states, never one inferred from a name. */
-  unit: string | null;
-  routeId: string;
-  routeValidation: string;
-  rawResponseHex: string | null;
-  negativeResponse: string | null;
-  note: string | null;
-  reason: string | null;
-}
-
-export interface BatteryRefusal {
-  ecuFamily: string;
-  reason: string;
-}
-
-export interface BatteryReadSnapshot {
-  state: BatteryReadState;
-  readings: BatteryReading[];
-  planned: number;
-  asked: number;
-  answered: number;
-  modules: number;
-  routeValidation: string;
-  /** When the run began, so an old reading is not mistaken for a fresh one. */
-  readUnixMs: number | null;
-  /**
-   * The upper edge of SDD's own low voltage band, in millivolts, from its
-   * battery monitor's configuration (ADR-0030, 2026-09-19). The shell
-   * carries it so that the interface holds no number of its own; zero means
-   * no band is known and nothing is said.
-   */
-  sddLowVoltageMaxMv: number;
-  refused: BatteryRefusal[];
-  error: DiagnosticError | null;
-  reportAvailable: boolean;
-}
+/** A module the read could not plan, with the reason: the core's `ModuleRefusal`. */
+export type BatteryRefusal = ModuleRefusal;
 
 export interface BatteryClient {
   getState(): Promise<BatteryReadSnapshot>;

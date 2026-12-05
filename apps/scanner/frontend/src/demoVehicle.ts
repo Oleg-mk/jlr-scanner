@@ -356,7 +356,7 @@ export function demoReadOutcome(request: ModuleReadRequest, base: ModuleReadSnap
         category: "NO_RESPONSE_FROM_ECU",
         message: "No response within 1000 ms",
         technicalDetails: null,
-        stage: "RESPONSE",
+        stage: "RESPONSE_RECEPTION",
       },
       reportAvailable: true,
     };

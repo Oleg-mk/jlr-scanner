@@ -187,7 +187,7 @@ class ScriptedModuleReadClient implements ModuleReadClient {
           category: "NO_RESPONSE_FROM_ECU",
           message: "No answer from BCM",
           technicalDetails: null,
-          stage: "TRANSPORT",
+          stage: "RESPONSE_RECEPTION",
         },
       });
     }
@@ -330,7 +330,7 @@ describe("network check", () => {
         category: "NO_RESPONSE_FROM_ECU",
         message: `No answer from ${ecuFamily}`,
         technicalDetails: null,
-        stage: "TRANSPORT",
+        stage: "RESPONSE_RECEPTION",
       },
     });
     // The CCM of an L319 of MY10: optional in its platform document.

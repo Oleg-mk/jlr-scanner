@@ -28,7 +28,8 @@ may live only in a chat session.
 - **On `main` after 1.2.15, not released:** the run loops moved into the
   shell (`be1e58c`); a captured session replayed as a test, and the bench
   corrected by it (`d38095f`); the mileage survey set against the car's own
-  counts (`ADR-0024`, decision 10).
+  counts (`ADR-0024`, decision 10); the interface's contract types generated
+  from the core (`ADR-0045`).
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
@@ -86,6 +87,7 @@ may live only in a chat session.
 | Function | State | Where it was earned, and what was not |
 | --- | --- | --- |
 | The bench: a virtual vehicle behind a stand-in adapter (`ADR-0020`) | in use | Never evidence about a car. Its adapter is a model; the replay below is what checks the model. |
+| The interface's contract types generated from the core (`ADR-0045`) | in use | 95 types written by `app-contracts`; a test fails while the committed file differs. The commands' names and arguments are still written on both sides. |
 | A captured session replayed (`fixtures/captured/`) | in use | The first tester's session of 2026-12-03, 42 exchanges, identity removed, with his consent. It holds the modules' answers and the adapter's counts, not the adapter's bytes. `scripts/session_to_fixture.py` makes the next one. |
 | Installers: Windows x64, Windows x86, macOS universal | built by CI, unsigned | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |
 | The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Cut and stamped by hand for each tester; no issuing service is built. |

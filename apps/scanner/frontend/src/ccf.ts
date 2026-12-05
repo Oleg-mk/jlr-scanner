@@ -1,9 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { browserDemoEnabled } from "./adapter";
-import type { DiagnosticError } from "./diagnostic";
 import { hasTauriRuntime } from "./files";
 import type { VehicleDescription } from "./library";
-import type { ModuleReadState } from "./moduleRead";
+import type { CcfReadSnapshot, CcfReading } from "./contracts.generated";
 
 /**
  * The car configuration file (ADR-0028): what the car is fitted with and how
@@ -11,69 +10,15 @@ import type { ModuleReadState } from "./moduleRead";
  * keeper and from the modules holding copies, decoded with the data's own
  * layout. Every value is what its type says; nothing here judges it.
  */
-export type CcfReadState = "IDLE" | "RUNNING" | "FINISHED";
 
-export interface CcfReading {
-  ecuFamily: string;
-  role: string;
-  block: string;
-  /** SDD's name for the parameter: the row's identity. */
-  parameter: string;
-  group: string;
-  groupTitleEn: string;
-  groupTitleRu: string;
-  titleEn: string;
-  titleRu: string;
-  kind: string;
-  /** Whether SDD's editor shows this row. */
-  display: boolean;
-  scope: string;
-  valueEn: string | null;
-  valueRu: string | null;
-  optionName: string | null;
-  optionCode: string | null;
-  raw: number | null;
-  hex: string | null;
-  note: string | null;
-}
-
-export interface CcfDifference {
-  block: string;
-  parameter: string;
-  masterModule: string;
-  masterValue: string | null;
-  copyModule: string;
-  copyValue: string | null;
-}
-
-export interface CcfBlockRead {
-  ecuFamily: string;
-  role: string;
-  identifier: string;
-  blocks: string[];
-  state: ModuleReadState;
-  bytes: number | null;
-  routeValidation: string;
-  rawResponseHex: string | null;
-  negativeResponse: string | null;
-  reason: string | null;
-}
-
-export interface CcfReadSnapshot {
-  state: CcfReadState;
-  scheme: string | null;
-  masterModule: string | null;
-  reads: CcfBlockRead[];
-  readings: CcfReading[];
-  differences: CcfDifference[];
-  planned: number;
-  asked: number;
-  answered: number;
-  hidden: number;
-  routeValidation: string;
-  error: DiagnosticError | null;
-  reportAvailable: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type {
+  CcfBlockRead,
+  CcfDifference,
+  CcfReadSnapshot,
+  CcfReadState,
+  CcfReading,
+} from "./contracts.generated";
 
 export interface CcfClient {
   getState(): Promise<CcfReadSnapshot>;

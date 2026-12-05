@@ -2,33 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { browserDemoState } from "./browserDemoState";
 import { saveTextFile } from "./files";
 import { t } from "./i18n";
+import type { SessionReportSnapshot } from "./contracts.generated";
 
-export interface SessionReportSnapshot {
-  captures: number;
-  moduleReads: number;
-  calibrationReads: number;
-  /** Legislated OBD-II reads (ADR-0022, decision 7). */
-  standardObdReads: number;
-  /** Live read runs, each recorded whole with its series (ADR-0022). */
-  liveReadRuns: number;
-  /** Mileage surveys, each recorded whole (ADR-0024). */
-  mileageSurveys: number;
-  /** Module passports, each recorded whole (ADR-0027). */
-  modulePassports: number;
-  /** Configuration reads, each recorded whole (ADR-0028). */
-  ccfReads: number;
-  /** Battery readings, each recorded whole (ADR-0030). */
-  batteryReads: number;
-  /** Clears of fault codes, each recorded with what it erased (ADR-0036). */
-  dtcClears: number;
-  /** Runs of a routine - the self tests - each recorded whole (ADR-0036, step 2). */
-  routineRuns: number;
-  /** Whether the service mode is on for this session (ADR-0036). */
-  serviceMode: boolean;
-  reportAvailable: boolean;
-  /** "bench" or "real" once the session holds records of either kind (ADR-0020). */
-  mode: "bench" | "real" | null;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type { SessionReportSnapshot } from "./contracts.generated";
 
 export interface SessionReportClient {
   getState(): Promise<SessionReportSnapshot>;

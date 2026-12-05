@@ -2,36 +2,10 @@ import { invoke } from "@tauri-apps/api/core";
 import { saveTextFile } from "./files";
 import { browserDemoEnabled } from "./adapter";
 import type { VehicleDescription } from "./library";
+import type { CaptureSnapshot } from "./contracts.generated";
 
-export type CaptureState = "IDLE" | "COMPLETED" | "FAILED";
-
-export interface CaptureIdCount {
-  id: string;
-  extended: boolean;
-  count: number;
-}
-
-export interface CaptureSnapshot {
-  state: CaptureState;
-  routeId: string;
-  pins: string;
-  bitrateBps: number | null;
-  requestedSeconds: number;
-  listenedMs: number;
-  frames: number;
-  framesPerSecond: number;
-  distinctIds: number;
-  standardFrames: number;
-  extendedFrames: number;
-  droppedFrames: number;
-  truncated: boolean;
-  topIds: CaptureIdCount[];
-  verdict: string;
-  error: string | null;
-  captureAvailable: boolean;
-  /** Heard on the bench (ADR-0020): synthetic, never evidence. */
-  synthetic: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type { CaptureIdCount, CaptureSnapshot, CaptureState } from "./contracts.generated";
 
 export interface CaptureClient {
   getState(): Promise<CaptureSnapshot>;

@@ -3,7 +3,11 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+#[cfg(test)]
+mod typescript;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AdapterState {
     #[default]
@@ -15,6 +19,7 @@ pub enum AdapterState {
 }
 
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum BoardCommunicationState {
     #[default]
@@ -25,6 +30,7 @@ pub enum BoardCommunicationState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum InterfaceImplementationState {
     Available,
@@ -35,6 +41,7 @@ pub enum InterfaceImplementationState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum VehicleValidationState {
     NotYetValidated,
@@ -42,6 +49,7 @@ pub enum VehicleValidationState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AdapterErrorCode {
     AdapterNotFound,
@@ -60,9 +68,14 @@ pub enum AdapterErrorCode {
     /// rather than waited out: waiting held the adapter with it, and the
     /// panel stood empty for the length of the survey (2026-09-18).
     SessionBusy,
+    /// The interface's own: the call to connect the bench failed before the
+    /// shell answered. The shell never sends it; it is here so that every
+    /// code the panel can show is declared in one place.
+    BenchFailed,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterSummary {
     pub name: String,
@@ -74,6 +87,7 @@ pub struct AdapterSummary {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BoardInfoEvidence {
     pub response_command: String,
@@ -81,6 +95,7 @@ pub struct BoardInfoEvidence {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterInfo {
     pub name: String,
@@ -96,6 +111,7 @@ pub struct AdapterInfo {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleInterfaceCapability {
     pub id: String,
@@ -109,6 +125,7 @@ pub struct VehicleInterfaceCapability {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct UserFacingError {
     pub code: AdapterErrorCode,
@@ -117,6 +134,7 @@ pub struct UserFacingError {
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterSnapshot {
     pub state: AdapterState,
@@ -132,15 +150,18 @@ pub struct AdapterSnapshot {
     /// this application speaks to. Reported so that a person is told what is
     /// plugged in rather than told nothing; never opened, never connected.
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
     pub other_vendor_devices: Vec<AdapterSummary>,
     /// The bench scenario the session is connected on (ADR-0020): `0` is the
     /// healthy vehicle, any other number a picture of faults that number
     /// always paints. Absent unless the bench is what is connected.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub bench_scenario: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SupportedVehicleProfile {
     pub make: String,
@@ -153,6 +174,7 @@ pub struct SupportedVehicleProfile {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DiagnosticState {
     Unavailable,
@@ -163,6 +185,7 @@ pub enum DiagnosticState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DiagnosticErrorCategory {
     AdapterNotFound,
@@ -176,6 +199,7 @@ pub enum DiagnosticErrorCategory {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DiagnosticExecutionStage {
     Preparation,
@@ -186,9 +210,14 @@ pub enum DiagnosticExecutionStage {
     IsoTpReassembly,
     DiagnosticDecode,
     Completed,
+    /// The interface's own: the command to the shell failed, so no stage of
+    /// the shell's is named. The shell never sends it; it is here so that
+    /// every stage an error can carry is declared in one place.
+    FrontendCommand,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticError {
     pub category: DiagnosticErrorCategory,
@@ -217,6 +246,7 @@ impl DiagnosticError {
 /// adapter delivered, what it said on its own, and how the close went. The
 /// first two real-car sessions (2026-11-12) could show none of this.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterTrace {
     /// Outbound records the adapter acknowledged.
@@ -230,8 +260,10 @@ pub struct AdapterTrace {
     /// The firmware's words after that status, when it gave any.
     pub acknowledgement_message: Option<String>,
     /// From the write to the acknowledgement, in milliseconds.
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub acknowledgement_wait_ms: Option<u64>,
     /// Inbound records the adapter delivered while the route was open.
+    #[cfg_attr(test, ts(type = "number"))]
     pub inbound_frames: u64,
     /// The adapter's own indications, and the last of them in words.
     pub indications: u32,
@@ -239,7 +271,9 @@ pub struct AdapterTrace {
     /// Answers to earlier commands that arrived late, and the last of them.
     pub stale_frames: u32,
     pub last_stale_frame: Option<String>,
+    #[cfg_attr(test, ts(type = "number"))]
     pub dropped_frames: u64,
+    #[cfg_attr(test, ts(type = "number"))]
     pub dropped_bytes: u64,
     /// The close's failure in words, when the route's close failed.
     pub close_error: Option<String>,
@@ -267,16 +301,21 @@ pub struct AdapterTrace {
     /// Milliseconds per stage (decision 13): the open, the entries, the
     /// wait for the module after the transmit was acknowledged, the close.
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub stage_open_ms: Option<u64>,
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub stage_entries_ms: Option<u64>,
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub stage_wait_ms: Option<u64>,
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub stage_close_ms: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticSnapshot {
     pub profile: SupportedVehicleProfile,
@@ -288,12 +327,14 @@ pub struct DiagnosticSnapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DiagnosticReport {
     pub schema_version: u16,
     pub application_version: String,
     pub os_name: String,
     pub os_version: String,
+    #[cfg_attr(test, ts(type = "number"))]
     pub timestamp_unix_ms: u64,
     pub session_id: String,
     pub execution_source: String,
@@ -325,6 +366,7 @@ pub struct DiagnosticReport {
 
 /// How much of the diagnostic data library the application holds.
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum LibraryState {
     /// Only the manifests built into the application.
@@ -336,6 +378,7 @@ pub enum LibraryState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ManifestFailure {
     pub file: String,
@@ -343,6 +386,7 @@ pub struct ManifestFailure {
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LibrarySnapshot {
     pub state: LibraryState,
@@ -364,6 +408,7 @@ pub struct LibrarySnapshot {
 /// only when `integrity` is `Matches`; otherwise the state is `Failed` and
 /// this says why. The session report carries the issue of a loaded copy.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LibraryIssue {
     pub issued_to: String,
@@ -374,6 +419,7 @@ pub struct LibraryIssue {
     pub valid_until: String,
     /// Days from today to `valid_until`; negative once expired or unknown.
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
     pub days_left: i64,
     #[serde(default)]
     pub issuer: String,
@@ -381,6 +427,7 @@ pub struct LibraryIssue {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum LibraryIssueIntegrity {
     /// Every bundle's hash is the one the stamp names.
@@ -402,6 +449,7 @@ pub enum LibraryIssueIntegrity {
 /// What the user states about the vehicle, in the terms the SDD-derived
 /// knowledge is qualified by. Until VIN decoding exists this is typed in.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleContextInput {
     pub vehicle_program: String,
@@ -414,6 +462,7 @@ pub struct VehicleContextInput {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RouteStatus {
     Reachable,
@@ -426,6 +475,7 @@ pub enum RouteStatus {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ModuleApplicability {
     Applicable,
@@ -434,6 +484,7 @@ pub enum ModuleApplicability {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RouteSummary {
     pub status: RouteStatus,
@@ -447,6 +498,7 @@ pub struct RouteSummary {
 /// engine or a sub-type; `Module` when every record names the module type
 /// alone. Older session files carry no mark and read as `Module`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "lowercase")]
 pub enum IdentifierQualification {
     #[default]
@@ -459,6 +511,7 @@ pub enum IdentifierQualification {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ReadableIdentifierSummary {
     pub identifier: String,
@@ -467,6 +520,7 @@ pub struct ReadableIdentifierSummary {
     /// list the length and order of `parameters`, English where the pack
     /// lacks a name (`ADR-0034`, amended 2026-10-03).
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<crate::typescript::StringListMap>", optional))]
     pub parameter_texts: BTreeMap<String, Vec<String>>,
     /// Whether the catalogue reads this identifier as a quantity: a parameter
     /// with a real unit (not `int`), a scaling, and no enumerated states - a
@@ -474,14 +528,17 @@ pub struct ReadableIdentifierSummary {
     /// switch reading Inactive/Active is a state. States, raw counts, texts
     /// and blocks are offered too, under "everything" (2026-09-19).
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
     pub quantity: bool,
     /// Who SDD qualified it to: the car, or the module type alone
     /// (ADR-0022, amended 2026-11-15).
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
     pub qualification: IdentifierQualification,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleSurveyEntry {
     pub ecu_family: String,
@@ -491,6 +548,7 @@ pub struct ModuleSurveyEntry {
     /// The same name in every language the loaded data has, by SDD's
     /// language code (`eng`, `rus`, `deu`, …).
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub names: BTreeMap<String, String>,
     pub applicability: ModuleApplicability,
     pub logical_network: Option<String>,
@@ -514,22 +572,26 @@ pub struct ModuleSurveyEntry {
     /// (`ADR-0035`): identifiers it takes a value for, identifiers it lets
     /// be driven, routines it can run. Listed, never sent.
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
     pub accepted_operations: Vec<AcceptedOperationSummary>,
     /// The gateway in front of the module's sub-network, as SDD states it
     /// (`ADR-0039`); none for a module on a main bus.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub gateway: Option<GatewaySummary>,
     /// The platform document's `<fitment>` for this module on this car,
     /// verbatim: `mandatory`, `optional` or `dealer`; none where the data
     /// states none or its rows disagree. SDD draws a silent `optional`
     /// module as not fitted, not as a fault.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub fitment: Option<String>,
     /// The module SDD connects this one through before it reads it, and the
     /// method it runs there (`<method type="connect">`): the VIM through the
     /// BCM, for one. This read-only stage sends no such command, so the
     /// module's silence is expected and is not drawn as a fault.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub wake: Option<WakeSummary>,
 }
 
@@ -537,6 +599,7 @@ pub struct ModuleSurveyEntry {
 /// connects it (`<method type="connect">`): knowledge about why it is
 /// silent, never an instruction to wake it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct WakeSummary {
     /// The module SDD runs the method through, as SDD names it: `BCM_SYSTEM_A`.
@@ -549,6 +612,7 @@ pub struct WakeSummary {
 /// it (`ADR-0039`): knowledge about why a module is or is not reached,
 /// never an instruction to reach it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct GatewaySummary {
     /// The main bus the sub-network hangs off, such as `CAN_MS`.
@@ -571,6 +635,7 @@ pub struct GatewaySummary {
 /// them. Every field is SDD's own, and the safety class is the one the
 /// operation would carry if a later decision ever allowed it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AcceptedOperationSummary {
     /// `WRITE` for a value the module takes, `CONTROL` for an output it
@@ -594,6 +659,7 @@ pub struct AcceptedOperationSummary {
     /// the product runs it inside the service mode. None where it does
     /// not; the self test is offered through its own list.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub runnable: Option<String>,
     /// For a routine: how long SDD says it may run, and whether it may be
     /// restarted while it is running.
@@ -609,6 +675,7 @@ pub struct AcceptedOperationSummary {
 /// It is knowledge, not an operation: this product lists these and runs
 /// none of them.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SelfTestSummary {
     /// SDD's own identifier for the test, as it writes it.
@@ -627,6 +694,7 @@ pub struct SelfTestSummary {
     /// until the ODST pack in another language is ingested; the words are
     /// SDD's own either way.
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "Record<string, Array<string>>"))]
     pub description_texts: BTreeMap<String, Vec<String>>,
     /// SDD's own model-year markers for this test, as the data writes them
     /// (`MY10`, `MY02_5`, `BASE`). Shown rather than matched: the marker
@@ -640,6 +708,7 @@ pub struct SelfTestSummary {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleSurveySnapshot {
     pub context: VehicleContextInput,
@@ -651,6 +720,7 @@ pub struct VehicleSurveySnapshot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum CaptureState {
     Idle,
@@ -659,6 +729,7 @@ pub enum CaptureState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureIdCount {
     pub id: String,
@@ -669,6 +740,7 @@ pub struct CaptureIdCount {
 /// What a listen-only capture established: counts, never an inference about
 /// which vehicle bus was heard. The verdict says so in words.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CaptureSnapshot {
     pub state: CaptureState,
@@ -676,12 +748,14 @@ pub struct CaptureSnapshot {
     pub pins: String,
     pub bitrate_bps: Option<u32>,
     pub requested_seconds: u32,
+    #[cfg_attr(test, ts(type = "number"))]
     pub listened_ms: u64,
     pub frames: u32,
     pub frames_per_second: u32,
     pub distinct_ids: u32,
     pub standard_frames: u32,
     pub extended_frames: u32,
+    #[cfg_attr(test, ts(type = "number"))]
     pub dropped_frames: u64,
     pub truncated: bool,
     pub top_ids: Vec<CaptureIdCount>,
@@ -694,6 +768,7 @@ pub struct CaptureSnapshot {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ModuleReadState {
     Idle,
@@ -702,6 +777,7 @@ pub enum ModuleReadState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ModuleReadKind {
     FaultCodes,
@@ -709,6 +785,7 @@ pub enum ModuleReadKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleReadRequest {
     pub ecu_family: String,
@@ -723,6 +800,7 @@ pub struct ModuleReadRequest {
 /// only in the service mode, for a module whose codes were read in this
 /// session, after the person's confirmation.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DtcClearRequest {
     pub ecu_family: String,
@@ -730,6 +808,7 @@ pub struct DtcClearRequest {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum DtcClearState {
     Idle,
@@ -743,6 +822,7 @@ pub enum DtcClearState {
 
 /// What the clear came to, for the panel and the record (`ADR-0036`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DtcClearSnapshot {
     pub state: DtcClearState,
@@ -775,6 +855,7 @@ pub struct DtcClearSnapshot {
 /// on-demand self test first. The request names the module, the test as
 /// the ODST pack names it, and the car.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RoutineRunRequest {
     pub ecu_family: String,
@@ -785,11 +866,13 @@ pub struct RoutineRunRequest {
     /// 2026-11-28): the routine identifier as the index writes it,
     /// `0x4013`. None for the self test.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub routine: Option<String>,
     pub context: VehicleContextInput,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum RoutineRunState {
     Idle,
@@ -808,6 +891,7 @@ pub enum RoutineRunState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct RoutineRunSnapshot {
     pub state: RoutineRunState,
@@ -838,7 +922,9 @@ pub struct RoutineRunSnapshot {
     /// How long the data says the test runs, and the longest it waits.
     pub time_ms: u32,
     pub timeout_ms: u32,
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub started_unix_ms: Option<u64>,
+    #[cfg_attr(test, ts(type = "number"))]
     pub elapsed_ms: u64,
     /// The routine status record the module answered with, as bytes.
     pub result_hex: Option<String>,
@@ -863,6 +949,7 @@ pub struct RoutineRunSnapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DtcSummary {
     pub code: String,
@@ -878,16 +965,19 @@ pub struct DtcSummary {
     /// The same wording in every language the loaded data has, by SDD's
     /// language code.
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub failure_type_texts: BTreeMap<String, String>,
     /// Our own wording for the codes the standard defines, by interface
     /// language code; the English stays in `description`. Empty when the
     /// code has no wording of ours.
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub description_texts: BTreeMap<String, String>,
     /// SDD's own description in its other languages, by SDD's language code
     /// (`rus`), with the same scope as `description` (`ADR-0034`, amended).
     /// Empty for a library issued without the Russian pack.
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "Record<string, string>"))]
     pub description_data_texts: BTreeMap<String, String>,
     /// The help for this code on this car: possible causes, actions
     /// required, monitoring conditions, line by line as the screen shows it,
@@ -899,6 +989,7 @@ pub struct DtcSummary {
     /// language's screen lacks keeps the English. Empty for a library issued
     /// without the Russian pack.
     #[serde(default)]
+    #[cfg_attr(test, ts(type = "Record<string, Array<string>>"))]
     pub help_texts: BTreeMap<String, Vec<String>>,
     /// Why there is no help, when the reason is worth saying.
     #[serde(default)]
@@ -907,13 +998,16 @@ pub struct DtcSummary {
 
 /// One decoded parameter of an identifier read.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DecodedParameterSummary {
     pub name: String,
     /// The name in SDD's other languages, by SDD's code (`ADR-0034`,
     /// amended 2026-10-03).
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<crate::typescript::StringMap>", optional))]
     pub name_texts: BTreeMap<String, String>,
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub raw: Option<u64>,
     pub value: Option<String>,
     pub unit: Option<String>,
@@ -922,11 +1016,13 @@ pub struct DecodedParameterSummary {
     /// The same state named in SDD's other languages (`ADR-0034`, amended
     /// 2026-10-03).
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<crate::typescript::StringMap>", optional))]
     pub state_texts: BTreeMap<String, String>,
     pub note: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MarkerEntry {
     pub marker: String,
@@ -935,6 +1031,7 @@ pub struct MarkerEntry {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ProgrammeEntry {
     pub program: String,
@@ -951,11 +1048,13 @@ pub struct ProgrammeEntry {
     /// tester, 2026-11-12). One entry per engine, empty where the data
     /// splits that engine into nothing.
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
     pub variants_by_powertrain: Vec<PowertrainVariants>,
 }
 
 /// The variants SDD's data pairs with one engine of a programme.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PowertrainVariants {
     pub powertrain: String,
@@ -964,6 +1063,7 @@ pub struct PowertrainVariants {
 
 /// What one session has recorded so far and whether a report can be saved.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct SessionReportSnapshot {
     pub captures: u32,
@@ -1005,6 +1105,7 @@ pub struct SessionReportSnapshot {
 
 /// One attribute SDD's VIN tables read off a VIN, by the table's own name.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct DecodedAttribute {
     pub name: String,
@@ -1013,6 +1114,7 @@ pub struct DecodedAttribute {
 
 /// What SDD's VIN tables say about a VIN, and what they do not.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VinDecodeSnapshot {
     /// The VIN as decoded: upper case, without spaces or hyphens.
@@ -1032,10 +1134,12 @@ pub struct VinDecodeSnapshot {
     /// it points at exactly one of them; the person confirms it on the card.
     /// Never a choice between two.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub suggested_powertrain: Option<String>,
     /// Likewise the variant, where the data splits that engine and the
     /// text names the displacement.
     #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
     pub suggested_variant: Option<String>,
 }
 
@@ -1043,12 +1147,14 @@ pub struct VinDecodeSnapshot {
 /// breakpoint markers with derived model years, and the engines their data
 /// is qualified by. Empty until a library with vehicle data is loaded.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct VehicleCatalogueSnapshot {
     pub programmes: Vec<ProgrammeEntry>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleReadSnapshot {
     pub state: ModuleReadState,
@@ -1071,10 +1177,12 @@ pub struct ModuleReadSnapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleReadReport {
     pub schema_version: u16,
     pub application_version: String,
+    #[cfg_attr(test, ts(type = "number"))]
     pub timestamp_unix_ms: u64,
     pub session_id: String,
     pub execution_source: String,
@@ -1184,6 +1292,7 @@ mod tests {
 /// absent by design: clearing codes (04) changes the vehicle, and control of
 /// on-board systems (08) is not a read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum StandardObdReadKind {
     /// Mode 01: the PIDs given, or the support map when none is given.
@@ -1203,6 +1312,7 @@ pub enum StandardObdReadKind {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct StandardObdRequest {
     pub kind: StandardObdReadKind,
@@ -1220,6 +1330,7 @@ pub struct StandardObdRequest {
 
 /// One value of a legislated answer, as the standard decodes it.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct StandardObdValue {
     pub pid: String,
@@ -1236,6 +1347,7 @@ pub struct StandardObdValue {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct StandardObdMonitor {
     pub mid: String,
@@ -1253,6 +1365,7 @@ pub struct StandardObdMonitor {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LabelledValue {
     pub label: String,
@@ -1260,6 +1373,7 @@ pub struct LabelledValue {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct StandardObdSnapshot {
     pub state: ModuleReadState,
@@ -1295,6 +1409,7 @@ pub struct StandardObdSnapshot {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LiveReadEntryRequest {
     pub ecu_family: String,
@@ -1303,6 +1418,7 @@ pub struct LiveReadEntryRequest {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LiveReadRequest {
     pub entries: Vec<LiveReadEntryRequest>,
@@ -1310,6 +1426,7 @@ pub struct LiveReadRequest {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum LiveReadState {
     Idle,
@@ -1319,6 +1436,7 @@ pub enum LiveReadState {
 
 /// One entry of the running set, and what has become of it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LiveReadEntryStatus {
     pub ecu_family: String,
@@ -1337,9 +1455,11 @@ pub struct LiveReadEntryStatus {
 
 /// One moment of a run: how far into it, and what the parameter read.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LiveReadPoint {
     /// Milliseconds since the run began.
+    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     pub value: f64,
 }
@@ -1347,34 +1467,41 @@ pub struct LiveReadPoint {
 /// One parameter as the run has seen it: the latest value the catalogue
 /// decodes, and the smallest and largest of the run (ADR-0022, decision 6).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LiveReadValue {
     pub ecu_family: String,
     pub identifier: String,
     pub name: String,
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<crate::typescript::StringMap>", optional))]
     pub name_texts: BTreeMap<String, String>,
     pub value: Option<String>,
     pub unit: Option<String>,
     /// SDD's name for the raw-count range, when the catalogue names it.
     pub state: Option<String>,
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<crate::typescript::StringMap>", optional))]
     pub state_texts: BTreeMap<String, String>,
     pub note: Option<String>,
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub raw: Option<u64>,
     pub minimum: Option<f64>,
     pub maximum: Option<f64>,
     pub samples: u32,
     /// Milliseconds since the run began, at the last sample.
+    #[cfg_attr(test, ts(type = "number"))]
     pub at_ms: u64,
     /// The run so far, oldest first, for a line on screen: the most recent
     /// readings that were numbers, capped in the service. The whole run
     /// stays in the report and the spreadsheet.
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
     pub series: Vec<LiveReadPoint>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct LiveReadSnapshot {
     pub state: LiveReadState,
@@ -1383,11 +1510,15 @@ pub struct LiveReadSnapshot {
     /// Complete passes over the set.
     pub rounds: u32,
     pub samples: u32,
+    #[cfg_attr(test, ts(type = "number"))]
     pub elapsed_ms: u64,
     /// The round time the run actually achieves, shown beside the values so a
     /// parameter that refreshes every two seconds is shown to (decision 3).
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub round_ms: Option<u64>,
+    #[cfg_attr(test, ts(type = "number"))]
     pub cadence_floor_ms: u64,
+    #[cfg_attr(test, ts(type = "number"))]
     pub time_cap_ms: u64,
     /// `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
     pub route_validation: String,
@@ -1403,6 +1534,7 @@ pub struct LiveReadSnapshot {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum MileageKind {
     /// The module's own running total.
@@ -1412,6 +1544,7 @@ pub enum MileageKind {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum MileageSurveyState {
     Idle,
@@ -1426,6 +1559,7 @@ pub enum MileageSurveyState {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ModulePassportState {
     Idle,
@@ -1434,6 +1568,7 @@ pub enum ModulePassportState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ModulePassportRequest {
     pub context: VehicleContextInput,
@@ -1444,6 +1579,7 @@ pub struct ModulePassportRequest {
 
 /// One identifier's answer from one module, or its silence.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct PassportReading {
     pub ecu_family: String,
@@ -1453,6 +1589,7 @@ pub struct PassportReading {
     /// The same name in SDD's other languages, by SDD's code (`ADR-0034`,
     /// amended 2026-10-03); empty where the loaded data has none.
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<crate::typescript::StringMap>", optional))]
     pub parameter_texts: BTreeMap<String, String>,
     pub state: ModuleReadState,
     /// The text the module holds, padding trimmed; bytes when not text.
@@ -1477,6 +1614,7 @@ pub struct PassportReading {
 /// One number a module reported, set against JLR's IVS part lineage
 /// (`ADR-0033`).
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CatalogueComparison {
     /// `AGREES`, `DIFFERS`, `NOT_NAMED` — the catalogue carries this
@@ -1495,6 +1633,7 @@ pub struct CatalogueComparison {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ModulePassportSnapshot {
     pub state: ModulePassportState,
@@ -1519,6 +1658,7 @@ pub struct ModulePassportSnapshot {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum BatteryReadState {
     Idle,
@@ -1527,6 +1667,7 @@ pub enum BatteryReadState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BatteryReadRequest {
     pub context: VehicleContextInput,
@@ -1537,6 +1678,7 @@ pub struct BatteryReadRequest {
 
 /// One battery parameter as one module answered it, or its silence.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BatteryReading {
     pub ecu_family: String,
@@ -1546,6 +1688,7 @@ pub struct BatteryReading {
     /// The same name in SDD's other languages, by SDD's code (`ADR-0034`,
     /// amended 2026-10-03); empty where the loaded data has none.
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<crate::typescript::StringMap>", optional))]
     pub parameter_texts: BTreeMap<String, String>,
     /// What the parameter is for: `CHARGE`, `VOLTAGE`, `CURRENT`,
     /// `TEMPERATURE`, `DRAIN`, `HEALTH`, `HISTORY`, `CONFIGURATION`,
@@ -1573,6 +1716,7 @@ pub struct BatteryReading {
 /// What became of one ask for the voltage at the connector (ADR-0030,
 /// amended 2026-11-15).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum AdapterVoltageState {
     /// No adapter is connected.
@@ -1595,6 +1739,7 @@ pub enum AdapterVoltageState {
 /// (ADR-0030, amended 2026-11-15): the answer to one `cGetValue`, value id
 /// 3, asked between operations.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct AdapterVoltageSnapshot {
     pub state: AdapterVoltageState,
@@ -1608,12 +1753,14 @@ pub struct AdapterVoltageSnapshot {
     /// The word at body +8 of the answer, recorded because its meaning is
     /// unknown.
     pub word: Option<String>,
+    #[cfg_attr(test, ts(type = "number"))]
     pub read_unix_ms: u64,
     /// The bench answered, not an adapter on a car.
     pub synthetic: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct BatteryReadSnapshot {
     pub state: BatteryReadState,
@@ -1628,6 +1775,7 @@ pub struct BatteryReadSnapshot {
     pub route_validation: String,
     /// When the run began, so a reading taken minutes ago is not mistaken
     /// for a fresh one. Milliseconds since the epoch.
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub read_unix_ms: Option<u64>,
     /// The upper edge of SDD's own *low* voltage band, in millivolts, from
     /// its battery monitor's configuration (`ADR-0030`, amendment of
@@ -1644,6 +1792,7 @@ pub struct BatteryReadSnapshot {
 
 /// A module the run could not plan, with the reason as the resolver gave it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct ModuleRefusal {
     pub ecu_family: String,
@@ -1657,6 +1806,7 @@ pub struct ModuleRefusal {
 // ---------------------------------------------------------------------------
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum CcfReadState {
     Idle,
@@ -1665,6 +1815,7 @@ pub enum CcfReadState {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CcfReadRequest {
     pub context: VehicleContextInput,
@@ -1672,6 +1823,7 @@ pub struct CcfReadRequest {
 
 /// One parameter of the configuration as one module holds it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CcfReading {
     /// The module the value was read from.
@@ -1696,6 +1848,7 @@ pub struct CcfReading {
     pub value_ru: Option<String>,
     pub option_name: Option<String>,
     pub option_code: Option<String>,
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub raw: Option<u64>,
     pub hex: Option<String>,
     pub note: Option<String>,
@@ -1704,6 +1857,7 @@ pub struct CcfReading {
 /// A parameter a copy holds differently from the master: two readings side
 /// by side, and nothing said about which is right.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CcfDifference {
     pub block: String,
@@ -1716,6 +1870,7 @@ pub struct CcfDifference {
 
 /// One block read from one module, answered or not.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CcfBlockRead {
     pub ecu_family: String,
@@ -1731,6 +1886,7 @@ pub struct CcfBlockRead {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct CcfReadSnapshot {
     pub state: CcfReadState,
@@ -1756,6 +1912,7 @@ pub struct CcfReadSnapshot {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MileageSurveyRequest {
     pub context: VehicleContextInput,
@@ -1763,6 +1920,7 @@ pub struct MileageSurveyRequest {
 
 /// One module's answer, or its silence.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MileageReading {
     pub ecu_family: String,
@@ -1772,12 +1930,14 @@ pub struct MileageReading {
     /// The same name in SDD's other languages, by SDD's code (`ADR-0034`,
     /// amended 2026-10-03); empty where the loaded data has none.
     #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<crate::typescript::StringMap>", optional))]
     pub parameter_texts: BTreeMap<String, String>,
     pub kind: MileageKind,
     pub state: ModuleReadState,
     pub value: Option<String>,
     pub unit: Option<String>,
     pub number: Option<f64>,
+    #[cfg_attr(test, ts(type = "number | null"))]
     pub raw: Option<u64>,
     /// How far this reading is from the highest running total found on the
     /// car. Arithmetic over two numbers this product read itself — never a
@@ -1795,6 +1955,7 @@ pub struct MileageReading {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct MileageSurveySnapshot {
     pub state: MileageSurveyState,

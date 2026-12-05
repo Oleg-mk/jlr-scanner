@@ -1,49 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
 import { saveTextFile } from "./files";
 import { browserDemoEnabled } from "./adapter";
+import type {
+  DiagnosticSnapshot,
+  DiagnosticState,
+  SupportedVehicleProfile,
+} from "./contracts.generated";
 
-export interface SupportedVehicleProfile {
-  make: string;
-  model: string;
-  vehicleProgram: string;
-  modelYear: number;
-  powertrain: string;
-  module: string;
-  ecuTarget: string;
-}
-
-export type DiagnosticState =
-  | "UNAVAILABLE"
-  | "READY"
-  | "RUNNING"
-  | "SUCCEEDED"
-  | "FAILED";
-
-export type DiagnosticErrorCategory =
-  | "ADAPTER_NOT_FOUND"
-  | "ADAPTER_COMMUNICATION_FAILED"
-  | "UNSUPPORTED_VEHICLE_PROFILE"
-  | "CAN_CONNECTION_FAILED"
-  | "NO_RESPONSE_FROM_ECU"
-  | "UNEXPECTED_RESPONDER"
-  | "MALFORMED_DIAGNOSTIC_RESPONSE"
-  | "INTERNAL_FAILURE";
-
-export interface DiagnosticError {
-  category: DiagnosticErrorCategory;
-  message: string;
-  technicalDetails: string | null;
-  stage: string;
-}
-
-export interface DiagnosticSnapshot {
-  profile: SupportedVehicleProfile;
-  operationName: string;
-  state: DiagnosticState;
-  calibrationId: string | null;
-  error: DiagnosticError | null;
-  reportAvailable: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type {
+  DiagnosticError,
+  DiagnosticErrorCategory,
+  DiagnosticSnapshot,
+  DiagnosticState,
+  SupportedVehicleProfile,
+} from "./contracts.generated";
 
 export interface DiagnosticClient {
   getState(): Promise<DiagnosticSnapshot>;

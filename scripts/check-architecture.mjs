@@ -250,6 +250,17 @@ for (const [path, forbidden] of manifestRules) {
 const frontendRoot = fileURLToPath(new URL("apps/scanner/frontend/src/", root));
 for (const file of await sourceFiles(frontendRoot)) {
   const source = (await readFile(file, "utf8")).toLowerCase();
+  // The contract types the core generates for the interface (ADR-0045). Its
+  // text is the core's own - a test in `app-contracts` fails while the file
+  // differs from what the types declare - so a word of a field's name or of
+  // its documentation is not an import (`acknowledgement` holds `knowledge`).
+  // What it may never do is import anything at all.
+  if (file.endsWith("contracts.generated.ts")) {
+    if (/^\s*import\b|\brequire\(|\bfrom\s+["']/m.test(source)) {
+      failures.push(`${file} must declare types only: it imports`);
+    }
+    continue;
+  }
   for (const forbidden of [
     "crates/",
     "src-tauri",

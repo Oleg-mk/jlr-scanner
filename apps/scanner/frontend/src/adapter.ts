@@ -1,116 +1,20 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { AdapterSnapshot, AdapterVoltageSnapshot } from "./contracts.generated";
 
-export type AdapterState =
-  | "NO_ADAPTER"
-  | "ADAPTER_DETECTED"
-  | "CONNECTING"
-  | "CONNECTED"
-  | "ERROR";
-
-export type BoardCommunicationState =
-  | "UNAVAILABLE"
-  | "PENDING"
-  | "VERIFIED"
-  | "FAILED";
-
-export type AdapterErrorCode =
-  | "ADAPTER_NOT_FOUND"
-  | "ADAPTER_SELECTION_REQUIRED"
-  | "ADAPTER_ALREADY_IN_USE"
-  | "UNABLE_TO_OPEN_ADAPTER"
-  | "ADAPTER_DISCONNECTED"
-  | "BOARD_COMMUNICATION_FAILED"
-  | "DISCOVERY_FAILED"
-  | "DISCONNECT_FAILED"
-  | "SESSION_MODE_MISMATCH"
-  // The module survey is running, and it is what the bench is built from.
-  | "SESSION_BUSY"
-  // The interface's own: the call to connect the bench failed before the shell answered.
-  | "BENCH_FAILED";
-
-export interface AdapterSummary {
-  name: string;
-  port: string;
-  usbVid: number;
-  usbPid: number;
-  serialNumber: string | null;
-  driver: string | null;
-}
-
-export interface BoardInfoEvidence {
-  responseCommand: string;
-  rawResponseHex: string;
-}
-
-export interface AdapterInfo extends AdapterSummary {
-  connectionStatus: string;
-  transport: string;
-  backend: string;
-  boardInfo: BoardInfoEvidence;
-}
-
-export interface VehicleInterfaceCapability {
-  id: string;
-  name: string;
-  pins: string;
-  nominalBitrate: number | null;
-  hardwareConfirmed: boolean;
-  fixtureTested: boolean;
-  implementation: "AVAILABLE" | "UNSUPPORTED_BY_ADAPTER" | "HYPOTHESIS";
-  vehicleValidation: "NOT_YET_VALIDATED" | "NOT_APPLICABLE";
-}
-
-export interface UserFacingError {
-  code: AdapterErrorCode;
-  message: string;
-  technicalDetails: string | null;
-}
-
-export interface AdapterSnapshot {
-  state: AdapterState;
-  adapters: AdapterSummary[];
-  selectedAdapterPort: string | null;
-  adapter: AdapterInfo | null;
-  boardCommunication: BoardCommunicationState;
-  capabilities: VehicleInterfaceCapability[];
-  selectionRequired: boolean;
-  error: UserFacingError | null;
-  vehicleMessage: string;
-  /**
-   * Serial devices of the adapter's own vendor that are not the adapter this
-   * application speaks to — an older Mongoose JLR, say, where a MongoosePro
-   * was expected. Named so the person is told what is plugged in rather than
-   * told nothing; never opened.
-   */
-  otherVendorDevices?: AdapterSummary[];
-  /**
-   * The bench scenario in force (ADR-0020): 0 is the healthy vehicle, any
-   * other number a picture of faults that number always repeats. Null unless
-   * the bench is what is connected.
-   */
-  benchScenario?: number | null;
-}
-
-/** What became of one ask for the voltage at the connector (ADR-0030, amended 2026-11-15). */
-export type AdapterVoltageState =
-  | "NO_ADAPTER"
-  | "BUSY"
-  | "MEASURED"
-  | "REFUSED"
-  | "UNSUPPORTED"
-  | "FAILED";
-
-/** The battery voltage at the connector, as the adapter measures it. */
-export interface AdapterVoltageSnapshot {
-  state: AdapterVoltageState;
-  millivolts: number | null;
-  status: string | null;
-  statusName: string | null;
-  message: string | null;
-  word: string | null;
-  readUnixMs: number;
-  synthetic: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type {
+  AdapterErrorCode,
+  AdapterInfo,
+  AdapterSnapshot,
+  AdapterState,
+  AdapterSummary,
+  AdapterVoltageSnapshot,
+  AdapterVoltageState,
+  BoardCommunicationState,
+  BoardInfoEvidence,
+  UserFacingError,
+  VehicleInterfaceCapability,
+} from "./contracts.generated";
 
 export interface AdapterClient {
   getState(): Promise<AdapterSnapshot>;

@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { browserDemoEnabled } from "./adapter";
-import type { DiagnosticError } from "./diagnostic";
 import { hasTauriRuntime } from "./files";
 import type { VehicleDescription } from "./library";
 import type { ModuleReadState } from "./moduleRead";
+import type { CatalogueComparison, ModulePassportSnapshot } from "./contracts.generated";
 
 /**
  * The module passport (ADR-0027): what a module says it is — the part numbers
@@ -14,56 +14,14 @@ import type { ModuleReadState } from "./moduleRead";
  * Since ADR-0033 each number is also set against JLR's own IVS part lineage
  * where the library carries it — a comparison, never a verdict.
  */
-export type ModulePassportState = "IDLE" | "RUNNING" | "FINISHED";
 
-export interface PassportReading {
-  ecuFamily: string;
-  identifier: string;
-  /** SDD's own name for the identifier, in its own English: the row's identity. */
-  parameter: string;
-  /** The same name in SDD's other languages, by SDD's code (ADR-0034, amended). */
-  parameterTexts?: Record<string, string>;
-  state: ModuleReadState;
-  /** The text the module holds, padding trimmed; bytes when not text. */
-  value: string | null;
-  routeId: string;
-  routeValidation: string;
-  rawResponseHex: string | null;
-  negativeResponse: string | null;
-  note: string | null;
-  reason: string | null;
-  /**
-   * What JLR's catalogue names for this number (ADR-0033), where the
-   * catalogue carries the module. `null` when it does not, or when the
-   * module answered nothing to compare.
-   */
-  catalogue: CatalogueComparison | null;
-}
-
-export interface CatalogueComparison {
-  /** `AGREES`, `DIFFERS`, `NOT_NAMED` or `NO_ASSEMBLY`. */
-  state: string;
-  /** The number the catalogue names, where it names one. */
-  expected: string | null;
-  /** SDD's own part type: `Strategy`, `Calibration`, `Hardware`, … */
-  partType: string | null;
-  /** The assembly the comparison was made against. */
-  assembly: string | null;
-  /** The date the catalogue itself carries. */
-  dated: string | null;
-}
-
-export interface ModulePassportSnapshot {
-  state: ModulePassportState;
-  readings: PassportReading[];
-  planned: number;
-  asked: number;
-  answered: number;
-  modules: number;
-  routeValidation: string;
-  error: DiagnosticError | null;
-  reportAvailable: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type {
+  CatalogueComparison,
+  ModulePassportSnapshot,
+  ModulePassportState,
+  PassportReading,
+} from "./contracts.generated";
 
 export interface PassportClient {
   getState(): Promise<ModulePassportSnapshot>;

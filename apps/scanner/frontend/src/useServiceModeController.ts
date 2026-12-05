@@ -125,10 +125,12 @@ export function useServiceModeController(
               state: "FAILED",
               ecuFamily,
               error: {
-                category: "ADAPTER",
+                // The command itself failed: the same words every other
+                // controller uses, and ones the core declares.
+                category: "INTERNAL_FAILURE",
                 message: caught instanceof Error ? caught.message : String(caught),
                 technicalDetails: null,
-                stage: "EXECUTION",
+                stage: "FRONTEND_COMMAND",
               },
             });
           }

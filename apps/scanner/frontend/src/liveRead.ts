@@ -1,83 +1,31 @@
 import { invoke } from "@tauri-apps/api/core";
 import { saveTextFile } from "./files";
 import { browserDemoEnabled } from "./adapter";
-import type { DiagnosticError } from "./diagnostic";
 import { hasTauriRuntime } from "./files";
-import type { VehicleDescription } from "./library";
+import type {
+  LiveReadEntryRequest,
+  LiveReadRequest,
+  LiveReadSnapshot,
+  LiveReadValue,
+} from "./contracts.generated";
 
 /**
  * Live reading (ADR-0022): the same read-only reads, repeated until stopped.
  * The set is modules and identifiers the loaded library lists; the shell owns
- * the floor, the cap and the failure counting, and this side owns only the
- * timer that asks for the next step.
+ * the floor, the cap, the failure counting and the pace (`run_driver`), and
+ * this side only looks at the run.
  */
-export type LiveReadState = "IDLE" | "RUNNING" | "STOPPED";
 
-export interface LiveReadEntryRequest {
-  ecuFamily: string;
-  identifier: string;
-}
-
-export interface LiveReadRequest {
-  entries: LiveReadEntryRequest[];
-  context: VehicleDescription;
-}
-
-export interface LiveReadEntryStatus {
-  ecuFamily: string;
-  identifier: string;
-  routeId: string;
-  routeValidation: string;
-  reads: number;
-  failures: number;
-  dropped: boolean;
-  reason: string | null;
-  lastResponseHex: string | null;
-  negativeResponse: string | null;
-}
-
-export interface LiveReadValue {
-  ecuFamily: string;
-  identifier: string;
-  name: string;
-  /** The name in SDD's other languages, by SDD's code (ADR-0034, amended). */
-  nameTexts?: Record<string, string>;
-  value: string | null;
-  unit: string | null;
-  state: string | null;
-  /** The same state named in SDD's other languages (ADR-0034, amended). */
-  stateTexts?: Record<string, string>;
-  note: string | null;
-  raw: number | null;
-  minimum: number | null;
-  maximum: number | null;
-  samples: number;
-  atMs: number;
-  /** The run so far, oldest first, for a line on screen. */
-  series?: LiveReadPoint[];
-}
-
-/** One moment of a run: how far into it, and what was read. */
-export interface LiveReadPoint {
-  atMs: number;
-  value: number;
-}
-
-export interface LiveReadSnapshot {
-  state: LiveReadState;
-  entries: LiveReadEntryStatus[];
-  values: LiveReadValue[];
-  rounds: number;
-  samples: number;
-  elapsedMs: number;
-  roundMs: number | null;
-  cadenceFloorMs: number;
-  timeCapMs: number;
-  routeValidation: string;
-  stoppedReason: string | null;
-  error: DiagnosticError | null;
-  reportAvailable: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type {
+  LiveReadEntryRequest,
+  LiveReadEntryStatus,
+  LiveReadPoint,
+  LiveReadRequest,
+  LiveReadSnapshot,
+  LiveReadState,
+  LiveReadValue,
+} from "./contracts.generated";
 
 export interface LiveReadClient {
   /**

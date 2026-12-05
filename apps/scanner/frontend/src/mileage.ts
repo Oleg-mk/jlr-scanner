@@ -1,9 +1,9 @@
 import { invoke } from "@tauri-apps/api/core";
 import { browserDemoEnabled } from "./adapter";
-import type { DiagnosticError } from "./diagnostic";
 import { hasTauriRuntime } from "./files";
 import type { VehicleDescription } from "./library";
 import type { ModuleReadState } from "./moduleRead";
+import type { MileageKind, MileageSurveySnapshot } from "./contracts.generated";
 
 /**
  * The odometer read from every module (ADR-0024). A car keeps its mileage in
@@ -11,47 +11,14 @@ import type { ModuleReadState } from "./moduleRead";
  * could reach, so every module is asked once and the answers are put side by
  * side. The difference is arithmetic over two readings — never a verdict.
  */
-export type MileageSurveyState = "IDLE" | "RUNNING" | "FINISHED";
 
-/** A module's running total, or the odometer as it stood at a recorded event. */
-export type MileageKind = "CURRENT" | "EVENT";
-
-export interface MileageReading {
-  ecuFamily: string;
-  identifier: string;
-  /** SDD's own name for the parameter, in its own English. */
-  parameter: string;
-  /** The same name in SDD's other languages, by SDD's code (ADR-0034, amended). */
-  parameterTexts?: Record<string, string>;
-  kind: MileageKind;
-  state: ModuleReadState;
-  value: string | null;
-  unit: string | null;
-  number: number | null;
-  raw: number | null;
-  /** From the highest running total on the car; null while there is none. */
-  difference: number | null;
-  routeId: string;
-  routeValidation: string;
-  rawResponseHex: string | null;
-  negativeResponse: string | null;
-  note: string | null;
-  reason: string | null;
-}
-
-export interface MileageSurveySnapshot {
-  state: MileageSurveyState;
-  readings: MileageReading[];
-  planned: number;
-  asked: number;
-  answered: number;
-  highest: number | null;
-  highestModule: string | null;
-  unit: string | null;
-  routeValidation: string;
-  error: DiagnosticError | null;
-  reportAvailable: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type {
+  MileageKind,
+  MileageReading,
+  MileageSurveySnapshot,
+  MileageSurveyState,
+} from "./contracts.generated";
 
 export interface MileageClient {
   getState(): Promise<MileageSurveySnapshot>;

@@ -2,80 +2,17 @@ import { invoke } from "@tauri-apps/api/core";
 import { demoReadOutcome } from "./demoVehicle";
 import { saveTextFile } from "./files";
 import { browserDemoEnabled } from "./adapter";
-import type { DiagnosticError } from "./diagnostic";
-import type { VehicleDescription } from "./library";
+import type { ModuleReadRequest, ModuleReadSnapshot } from "./contracts.generated";
 
-export type ModuleReadState = "IDLE" | "SUCCEEDED" | "FAILED";
-export type ModuleReadKind = "FAULT_CODES" | "IDENTIFIER";
-
-export interface ModuleReadRequest {
-  ecuFamily: string;
-  kind: ModuleReadKind;
-  identifier: string | null;
-  context: VehicleDescription;
-}
-
-export interface DtcSummary {
-  code: string;
-  failureType: string;
-  status: string;
-  description: string | null;
-  descriptionScope: string | null;
-  failureTypeText: string | null;
-  /** The failure type wording by SDD language code, when the data has it. */
-  failureTypeTexts: Record<string, string>;
-  /** Our own wording for the code in the interface's languages; English stays in `description`. */
-  descriptionTexts: Record<string, string>;
-  /**
-   * SDD's own description in its other languages, by SDD's language code
-   * (`rus`), with the same scope as `description` (ADR-0034, amended).
-   */
-  descriptionDataTexts: Record<string, string>;
-  /**
-   * What the loaded data says about this code on this car — possible causes,
-   * actions required, monitoring conditions — line by line, in its own English.
-   */
-  help: string[];
-  /**
-   * The same screen in SDD's other languages, by SDD's language code — `rus`
-   * from the Russian pack (ADR-0034). Each list is the same length and order
-   * as `help`; a line the other pack lacks stands in English inside it.
-   */
-  helpTexts: Record<string, string[]>;
-  /** Why there is no help, when the reason is worth saying. */
-  helpNote: string | null;
-}
-
-export interface DecodedParameterSummary {
-  name: string;
-  /** The name in SDD's other languages, by SDD's code (`rus`), from the same catalogue in that language (ADR-0034, amended). */
-  nameTexts?: Record<string, string>;
-  raw: number | null;
-  value: string | null;
-  unit: string | null;
-  state: string | null;
-  /** The same state named in SDD's other languages (ADR-0034, amended). */
-  stateTexts?: Record<string, string>;
-  note: string | null;
-}
-
-export interface ModuleReadSnapshot {
-  state: ModuleReadState;
-  ecuFamily: string;
-  operation: string;
-  routeId: string;
-  routeValidation: string;
-  requestHex: string;
-  responder: string | null;
-  rawResponseHex: string | null;
-  dataHex: string | null;
-  parameters: DecodedParameterSummary[];
-  dtcs: DtcSummary[];
-  negativeResponse: string | null;
-  pendingResponses: number;
-  error: DiagnosticError | null;
-  reportAvailable: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type {
+  DecodedParameterSummary,
+  DtcSummary,
+  ModuleReadKind,
+  ModuleReadRequest,
+  ModuleReadSnapshot,
+  ModuleReadState,
+} from "./contracts.generated";
 
 /**
  * The reads that bring a module's fault codes, by the shell's own names for

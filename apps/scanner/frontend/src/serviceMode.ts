@@ -1,9 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { browserDemoState } from "./browserDemoState";
 import { browserDemoEnabled } from "./adapter";
-import type { VehicleDescription } from "./library";
-import type { DtcSummary } from "./moduleRead";
 import type { SessionReportSnapshot } from "./sessionReport";
+import type { DtcClearRequest, DtcClearSnapshot } from "./contracts.generated";
 
 /**
  * The service mode and its first operation (ADR-0036, stage 2 step 1).
@@ -16,41 +15,8 @@ import type { SessionReportSnapshot } from "./sessionReport";
  * what it erased and what the module answered afterwards.
  */
 
-export type DtcClearState = "IDLE" | "CLEARED" | "REFUSED" | "FAILED";
-
-export interface DtcClearRequest {
-  ecuFamily: string;
-  context: VehicleDescription;
-}
-
-export interface DtcClearSnapshot {
-  state: DtcClearState;
-  ecuFamily: string;
-  /** `DTC_CLEAR`. */
-  operation: string;
-  /** `SERVICE_ROUTINE`. */
-  safetyClass: string;
-  routeId: string;
-  routeValidation: string;
-  protocol: string;
-  /** The diagnostic session the module answered in, or null on a serial line. */
-  session: string | null;
-  requestHex: string;
-  rawResponseHex: string | null;
-  /** The module's refusal, in the protocol's own word for it. */
-  refusal: string | null;
-  /** The codes the module held before the clear, as read in this session. */
-  codesBefore: DtcSummary[];
-  /** What the module answered when read again after the clear; null until then. */
-  codesAfter: DtcSummary[] | null;
-  error: {
-    category: string;
-    message: string;
-    technicalDetails: string | null;
-    stage: string;
-  } | null;
-  reportAvailable: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type { DtcClearRequest, DtcClearSnapshot, DtcClearState } from "./contracts.generated";
 
 export interface ServiceClient {
   /** Switch the service mode for this session; the shell keeps the state. */

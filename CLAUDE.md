@@ -100,6 +100,16 @@ That covers every F4–F8 golden test, including the F8 transport-fake Mongoose
 exchange. Only `transport-serial` and `prowlone-shell` genuinely require
 Windows. See `docs/F3_1_WINDOWS_SIGNING.md` for the Smart App Control details.
 
+The types the interface shares with the shell are declared once, in
+`crates/app-contracts`, and the frontend's copy is generated (`ADR-0045`).
+After changing a contract type, write the file anew and commit it with the
+change; `cargo test` fails until you do, and never write such a type by hand
+in the frontend:
+
+```bash
+cargo test -p app-contracts write_the_interfaces_contract_types -- --ignored
+```
+
 ## Working discipline
 
 Taken from `docs/DEVELOPMENT_PRINCIPLES.md`; these are not style preferences.

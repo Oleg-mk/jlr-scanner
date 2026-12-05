@@ -1,9 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
 import { browserDemoEnabled } from "./adapter";
-import type { DiagnosticError } from "./diagnostic";
 import { hasTauriRuntime } from "./files";
-import type { VehicleDescription } from "./library";
-import type { DtcSummary, ModuleReadState } from "./moduleRead";
+import type {
+  StandardObdRequest,
+  StandardObdSnapshot,
+  StandardObdValue,
+} from "./contracts.generated";
 
 /**
  * The legislated OBD-II services (ADR-0022, decision 7): what every OBD-II car
@@ -11,75 +13,16 @@ import type { DtcSummary, ModuleReadState } from "./moduleRead";
  * are absent by design — clearing codes changes the vehicle, and control of
  * on-board systems is not a read.
  */
-export type StandardObdReadKind =
-  | "CURRENT_DATA"
-  | "FREEZE_FRAME"
-  | "STORED_DTCS"
-  | "PENDING_DTCS"
-  | "PERMANENT_DTCS"
-  | "MONITOR_RESULTS"
-  | "VEHICLE_INFORMATION";
 
-export interface StandardObdRequest {
-  kind: StandardObdReadKind;
-  /** Which of the standard's eight responders, 0–7; 0 is the engine controller. */
-  responder: number;
-  /** Hexadecimal bytes such as `0x0C`; empty asks for the support map. */
-  items: string[];
-  context: VehicleDescription;
-}
-
-export interface StandardObdValue {
-  pid: string;
-  name: string;
-  unit: string;
-  value: string | null;
-  number: number | null;
-  rawHex: string;
-  /** `number`, `text`, `flag`, `supported` or `raw`. */
-  kind: string;
-}
-
-export interface StandardObdMonitor {
-  mid: string;
-  monitor: string;
-  tid: string;
-  uas: string;
-  unit: string;
-  value: number | null;
-  minimum: number | null;
-  maximum: number | null;
-  rawValue: number;
-  rawMinimum: number;
-  rawMaximum: number;
-  passed: boolean;
-}
-
-export interface LabelledValue {
-  label: string;
-  value: string;
-}
-
-export interface StandardObdSnapshot {
-  state: ModuleReadState;
-  kind: StandardObdReadKind | null;
-  responder: string;
-  operation: string;
-  routeValidation: string;
-  requestHex: string;
-  rawResponseHex: string | null;
-  supported: string[];
-  values: StandardObdValue[];
-  dtcKind: string | null;
-  dtcs: DtcSummary[];
-  freezeFrame: number | null;
-  monitors: StandardObdMonitor[];
-  information: LabelledValue[];
-  negativeResponse: string | null;
-  pendingResponses: number;
-  error: DiagnosticError | null;
-  reportAvailable: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type {
+  LabelledValue,
+  StandardObdMonitor,
+  StandardObdReadKind,
+  StandardObdRequest,
+  StandardObdSnapshot,
+  StandardObdValue,
+} from "./contracts.generated";
 
 export interface StandardObdClient {
   getState(): Promise<StandardObdSnapshot>;

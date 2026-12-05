@@ -1,81 +1,22 @@
 import { invoke } from "@tauri-apps/api/core";
 import { browserDemoEnabled } from "./adapter";
-import type { VehicleDescription } from "./library";
-import type { DtcSummary } from "./moduleRead";
+import type { RoutineRunRequest, RoutineRunSnapshot } from "./contracts.generated";
 
 /**
  * A run of a routine a module declares (ADR-0036, step 2): the on-demand
  * self test, `0x0202`. The shell owns the run - the session it opens and
  * holds, the keep-alive between steps, the request for results once the
- * data's time has run, the way back - and the interface steps it, one
- * request at a time, as it steps a live read. The result is the bytes the
+ * data's time has run, the way back, and the pace of it (`run_driver`) -
+ * and the interface looks at it as it goes. The result is the bytes the
  * module answered with; nothing is read into them.
  */
-export type RoutineRunState =
-  | "IDLE"
-  | "RUNNING"
-  | "COMPLETED"
-  | "REFUSED"
-  | "STOPPED"
-  | "TIMED_OUT"
-  | "FAILED";
 
-export interface RoutineRunRequest {
-  ecuFamily: string;
-  /** The test's identifier in the ODST pack: `202` for the self test; empty for a reset. */
-  testId: string;
-  /**
-   * A reset of the reviewed table (ADR-0036, amendment of 2026-11-28): the
-   * routine identifier as the module's index writes it, `0x4013`. Absent
-   * for the self test.
-   */
-  routine?: string | null;
-  context: VehicleDescription;
-}
-
-export interface RoutineRunSnapshot {
-  state: RoutineRunState;
-  ecuFamily: string;
-  /** `0x0202` for the self test, the reset's identifier otherwise. */
-  routine: string;
-  testId: string;
-  /** SDD's own name for the test or the reset. */
-  testName: string;
-  /** What the routine does, by the reviewed table: SELF_TEST, LEARNED_VALUES, COUNTER or RECORD. */
-  kind: string;
-  /** Whether the data gives the routine a screen with a time; a reset has none, and the start's answer is its result. */
-  screen: boolean;
-  /** `ROUTINE_RUN`. */
-  operation: string;
-  /** `SERVICE_ROUTINE`. */
-  safetyClass: string;
-  routeId: string;
-  routeValidation: string;
-  session: string | null;
-  /** How long the data says the test runs, and the longest the tool waits. */
-  timeMs: number;
-  timeoutMs: number;
-  startedUnixMs: number | null;
-  elapsedMs: number;
-  /** The routine status record the module answered with, as bytes. */
-  resultHex: string | null;
-  refusal: string | null;
-  /** The codes the module held before the run, as read in this session. */
-  codesBefore: DtcSummary[];
-  /** What the module answered when read again once the run had ended; null until then. */
-  codesAfter: DtcSummary[] | null;
-  /** The codes after the run that were not there before: what the test logged. */
-  codesFound: DtcSummary[];
-  /** Every exchange so far, request then answer, in hex. */
-  exchanges: [string, string][];
-  error: {
-    category: string;
-    message: string;
-    technicalDetails: string | null;
-    stage: string;
-  } | null;
-  reportAvailable: boolean;
-}
+// The core's own types, generated from its contract crate: not written here.
+export type {
+  RoutineRunRequest,
+  RoutineRunSnapshot,
+  RoutineRunState,
+} from "./contracts.generated";
 
 export interface RoutineRunClient {
   getState(): Promise<RoutineRunSnapshot>;

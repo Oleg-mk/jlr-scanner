@@ -1,0 +1,1230 @@
+// GENERATED from the core's contract crate, app-contracts - do not edit.
+// The types that cross between the core and the interface, as the core
+// declares them. Changed there, this file is written anew with:
+//   cargo test -p app-contracts write_the_interfaces_contract_types -- --ignored
+// `cargo test` fails while the two differ.
+
+export type AdapterState = "NO_ADAPTER" | "ADAPTER_DETECTED" | "CONNECTING" | "CONNECTED" | "ERROR";
+
+export type BoardCommunicationState = "UNAVAILABLE" | "PENDING" | "VERIFIED" | "FAILED";
+
+export type InterfaceImplementationState = "AVAILABLE" | "UNSUPPORTED_BY_ADAPTER" | "HYPOTHESIS";
+
+export type VehicleValidationState = "NOT_YET_VALIDATED" | "NOT_APPLICABLE";
+
+export type AdapterErrorCode = "ADAPTER_NOT_FOUND" | "ADAPTER_SELECTION_REQUIRED" | "ADAPTER_ALREADY_IN_USE" | "UNABLE_TO_OPEN_ADAPTER" | "ADAPTER_DISCONNECTED" | "BOARD_COMMUNICATION_FAILED" | "DISCOVERY_FAILED" | "DISCONNECT_FAILED" | "SESSION_MODE_MISMATCH" | "SESSION_BUSY" | "BENCH_FAILED";
+
+export type AdapterSummary = { name: string, port: string, usbVid: number, usbPid: number, serialNumber: string | null, driver: string | null, };
+
+export type BoardInfoEvidence = { responseCommand: string, rawResponseHex: string, };
+
+export type AdapterInfo = { name: string, connectionStatus: string, port: string, usbVid: number, usbPid: number, serialNumber: string | null, transport: string, driver: string | null, backend: string, boardInfo: BoardInfoEvidence, };
+
+export type VehicleInterfaceCapability = { id: string, name: string, pins: string, nominalBitrate: number | null, hardwareConfirmed: boolean, fixtureTested: boolean, implementation: InterfaceImplementationState, vehicleValidation: VehicleValidationState, };
+
+export type UserFacingError = { code: AdapterErrorCode, message: string, technicalDetails: string | null, };
+
+export type AdapterSnapshot = { state: AdapterState, adapters: Array<AdapterSummary>, selectedAdapterPort: string | null, adapter: AdapterInfo | null, boardCommunication: BoardCommunicationState, capabilities: Array<VehicleInterfaceCapability>, selectionRequired: boolean, error: UserFacingError | null, vehicleMessage: string, 
+/**
+ * Serial devices of the adapter's own vendor that are not the adapter
+ * this application speaks to. Reported so that a person is told what is
+ * plugged in rather than told nothing; never opened, never connected.
+ */
+otherVendorDevices?: Array<AdapterSummary>, 
+/**
+ * The bench scenario the session is connected on (ADR-0020): `0` is the
+ * healthy vehicle, any other number a picture of faults that number
+ * always paints. Absent unless the bench is what is connected.
+ */
+benchScenario?: number | null, };
+
+export type SupportedVehicleProfile = { make: string, model: string, vehicleProgram: string, modelYear: number, powertrain: string, module: string, ecuTarget: string, };
+
+export type DiagnosticState = "UNAVAILABLE" | "READY" | "RUNNING" | "SUCCEEDED" | "FAILED";
+
+export type DiagnosticErrorCategory = "ADAPTER_NOT_FOUND" | "ADAPTER_COMMUNICATION_FAILED" | "UNSUPPORTED_VEHICLE_PROFILE" | "CAN_CONNECTION_FAILED" | "NO_RESPONSE_FROM_ECU" | "UNEXPECTED_RESPONDER" | "MALFORMED_DIAGNOSTIC_RESPONSE" | "INTERNAL_FAILURE";
+
+export type DiagnosticExecutionStage = "PREPARATION" | "ADAPTER_VALIDATION" | "CAN_CONNECTION" | "REQUEST_TRANSMISSION" | "RESPONSE_RECEPTION" | "ISO_TP_REASSEMBLY" | "DIAGNOSTIC_DECODE" | "COMPLETED" | "FRONTEND_COMMAND";
+
+export type DiagnosticError = { category: DiagnosticErrorCategory, message: string, technicalDetails: string | null, stage: DiagnosticExecutionStage, };
+
+/**
+ * What the adapter did around one read (`ADR-0042`), written into every
+ * read's record so a session file says how far a request got: whether the
+ * transmit was acknowledged and with which status word, how many frames the
+ * adapter delivered, what it said on its own, and how the close went. The
+ * first two real-car sessions (2026-11-12) could show none of this.
+ */
+export type AdapterTrace = { 
+/**
+ * Outbound records the adapter acknowledged.
+ */
+transmits: number, 
+/**
+ * The status word of the last acknowledgement, as `0x00000100`.
+ */
+acknowledgementStatus: string | null, 
+/**
+ * That word's name in the vendor library's table (`ADR-0043`), as
+ * `eMsgQueued`; absent for a word the table does not have.
+ */
+acknowledgementStatusName: string | null, 
+/**
+ * The firmware's words after that status, when it gave any.
+ */
+acknowledgementMessage: string | null, 
+/**
+ * From the write to the acknowledgement, in milliseconds.
+ */
+acknowledgementWaitMs: number | null, 
+/**
+ * Inbound records the adapter delivered while the route was open.
+ */
+inboundFrames: number, 
+/**
+ * The adapter's own indications, and the last of them in words.
+ */
+indications: number, lastIndication: string | null, 
+/**
+ * Answers to earlier commands that arrived late, and the last of them.
+ */
+staleFrames: number, lastStaleFrame: string | null, droppedFrames: number, droppedBytes: number, 
+/**
+ * The close's failure in words, when the route's close failed.
+ */
+closeError: string | null, 
+/**
+ * The pass entries the channel got before it listened (`ADR-0043`), in
+ * words: format, status word and name, the word the answer carried.
+ */
+receiveFilters: Array<string>, 
+/**
+ * The indications counted by their status word, in words
+ * (`ADR-0043`): `45 with 0x00000106 iMsgTxDone`.
+ */
+indicationsByStatus: Array<string>, 
+/**
+ * Which entries the channel listened behind (`ADR-0043`, amended
+ * 2026-11-30): `narrow` - the module's own identifier - or
+ * `everything`.
+ */
+receiveFilterMode: string | null, 
+/**
+ * Why the pass-all pair was used after the narrow entry: refused, or
+ * no answer behind it. Absent when the narrow entry stood.
+ */
+narrowFallback: string | null, 
+/**
+ * What was done to bring the adapter back and what it answered, step
+ * by step (`ADR-0043`, amended 2026-11-30, decision 12).
+ */
+recovery: Array<string>, 
+/**
+ * Milliseconds per stage (decision 13): the open, the entries, the
+ * wait for the module after the transmit was acknowledged, the close.
+ */
+stageOpenMs: number | null, stageEntriesMs: number | null, stageWaitMs: number | null, stageCloseMs: number | null, };
+
+export type DiagnosticSnapshot = { profile: SupportedVehicleProfile, operationName: string, state: DiagnosticState, calibrationId: string | null, error: DiagnosticError | null, reportAvailable: boolean, };
+
+export type DiagnosticReport = { schemaVersion: number, applicationVersion: string, osName: string, osVersion: string, timestampUnixMs: number, sessionId: string, executionSource: string, adapterModel: string, usbVid: string, usbPid: string, adapterBoardInfoResult: string, selectedVehicleProfile: SupportedVehicleProfile, ecuTarget: string, logicalBus: string, physicalRoute: string, bitrateBps: number, protocol: string, requestId: string, expectedResponseId: string, capability: string, requestPayload: string, actualResponder: string | null, rawDiagnosticResponse: string | null, decodedResult: string | null, timeoutOrErrorCategory: DiagnosticErrorCategory | null, 
+/**
+ * The error in words — the adapter's own status among them — where the
+ * read brought no answer; the category alone told the first real-car
+ * report nothing (2026-11-12).
+ */
+errorMessage: string | null, executionStage: DiagnosticExecutionStage, };
+
+/**
+ * How much of the diagnostic data library the application holds.
+ */
+export type LibraryState = "NOT_LOADED" | "LOADED" | "PARTIALLY_LOADED" | "FAILED";
+
+export type ManifestFailure = { file: string, message: string, };
+
+export type LibrarySnapshot = { state: LibraryState, directory: string | null, manifestsLoaded: number, manifestsFailed: number, sources: number, records: number, failures: Array<ManifestFailure>, message: string, 
+/**
+ * Whose copy of the library this is, when it carries the owner's stamp.
+ */
+issue: LibraryIssue | null, };
+
+/**
+ * The stamp the owner puts on every library copy he hands out (`G4`): who
+ * it was issued to, when, until when, a short code, and whether the copy
+ * is what the owner signed. Since ADR-0019 the application loads a copy
+ * only when `integrity` is `Matches`; otherwise the state is `Failed` and
+ * this says why. The session report carries the issue of a loaded copy.
+ */
+export type LibraryIssue = { issuedTo: string, issuedOn: string, issueCode: string, 
+/**
+ * Inclusive last day of validity, `YYYY-MM-DD` UTC; empty on old stamps.
+ */
+validUntil: string, 
+/**
+ * Days from today to `valid_until`; negative once expired or unknown.
+ */
+daysLeft: number, issuer: string, integrity: LibraryIssueIntegrity, };
+
+export type LibraryIssueIntegrity = "MATCHES" | "MISMATCH" | "STAMP_REMOVED" | "NO_STAMP" | "UNSIGNED" | "BAD_SIGNATURE" | "EXPIRED";
+
+/**
+ * What the user states about the vehicle, in the terms the SDD-derived
+ * knowledge is qualified by. Until VIN decoding exists this is typed in.
+ */
+export type VehicleContextInput = { vehicleProgram: string, modelYear: number | null, powertrain: string | null, variant: string | null, market: string | null, 
+/**
+ * SDD's own model-year breakpoint marker, such as `MY10`.
+ */
+yearBreakpoint: string | null, };
+
+export type RouteStatus = "REACHABLE" | "HYPOTHESIS" | "INDETERMINATE" | "CONFLICT" | "NOT_APPLICABLE";
+
+export type ModuleApplicability = "APPLICABLE" | "INSUFFICIENT_CONTEXT" | "INSUFFICIENT_EVIDENCE";
+
+export type RouteSummary = { status: RouteStatus, 
+/**
+ * Why the route is not usable, one line per unresolved or conflicting
+ * fact, in the resolver's words. Empty when reachable.
+ */
+reasons: Array<string>, };
+
+/**
+ * Who SDD qualified a readable identifier to (ADR-0022, amended 2026-11-15):
+ * `Vehicle` when a record behind it names a programme, a year marker, an
+ * engine or a sub-type; `Module` when every record names the module type
+ * alone. Older session files carry no mark and read as `Module`.
+ */
+export type IdentifierQualification = "module" | "vehicle" | "generic";
+
+export type ReadableIdentifierSummary = { identifier: string, parameters: Array<string>, 
+/**
+ * The same names in SDD's other languages, by SDD's code (`rus`): each
+ * list the length and order of `parameters`, English where the pack
+ * lacks a name (`ADR-0034`, amended 2026-10-03).
+ */
+parameterTexts?: Record<string, Array<string>>, 
+/**
+ * Whether the catalogue reads this identifier as a quantity: a parameter
+ * with a real unit (not `int`), a scaling, and no enumerated states - a
+ * number a person watches, as engine speed or a voltage is, where a
+ * switch reading Inactive/Active is a state. States, raw counts, texts
+ * and blocks are offered too, under "everything" (2026-09-19).
+ */
+quantity?: boolean, 
+/**
+ * Who SDD qualified it to: the car, or the module type alone
+ * (ADR-0022, amended 2026-11-15).
+ */
+qualification?: IdentifierQualification, };
+
+export type ModuleSurveyEntry = { ecuFamily: string, 
+/**
+ * SDD's own name for the module family in English, when the loaded
+ * data has one.
+ */
+name: string | null, 
+/**
+ * The same name in every language the loaded data has, by SDD's
+ * language code (`eng`, `rus`, `deu`, …).
+ */
+names: Record<string, string>, applicability: ModuleApplicability, logicalNetwork: string | null, requestId: string | null, responseId: string | null, backendRoute: string | null, pins: string | null, bitrateBps: number | null, protocol: string | null, 
+/**
+ * Weakest validation state of the route's facts, as the resolver reports
+ * it, such as `SOURCE_BACKED` or `UNVERIFIED`.
+ */
+routeValidation: string, identifierRead: RouteSummary, dtcRead: RouteSummary, readableIdentifiers: Array<ReadableIdentifierSummary>, 
+/**
+ * The self tests the data declares for this module on this car
+ * (`ADR-0032`); listed, never run.
+ */
+selfTests: Array<SelfTestSummary>, 
+/**
+ * What the data declares this module will accept on this car
+ * (`ADR-0035`): identifiers it takes a value for, identifiers it lets
+ * be driven, routines it can run. Listed, never sent.
+ */
+acceptedOperations?: Array<AcceptedOperationSummary>, 
+/**
+ * The gateway in front of the module's sub-network, as SDD states it
+ * (`ADR-0039`); none for a module on a main bus.
+ */
+gateway?: GatewaySummary | null, 
+/**
+ * The platform document's `<fitment>` for this module on this car,
+ * verbatim: `mandatory`, `optional` or `dealer`; none where the data
+ * states none or its rows disagree. SDD draws a silent `optional`
+ * module as not fitted, not as a fault.
+ */
+fitment?: string | null, 
+/**
+ * The module SDD connects this one through before it reads it, and the
+ * method it runs there (`<method type="connect">`): the VIM through the
+ * BCM, for one. This read-only stage sends no such command, so the
+ * module's silence is expected and is not drawn as a fault.
+ */
+wake?: WakeSummary | null, };
+
+/**
+ * How SDD reaches a module that answers nothing until another module
+ * connects it (`<method type="connect">`): knowledge about why it is
+ * silent, never an instruction to wake it.
+ */
+export type WakeSummary = { 
+/**
+ * The module SDD runs the method through, as SDD names it: `BCM_SYSTEM_A`.
+ */
+module: string, 
+/**
+ * The method's name, verbatim: `VIM_CONNECT_01`.
+ */
+method: string, };
+
+/**
+ * The gateway in front of a sub-network, as the platform document states
+ * it (`ADR-0039`): knowledge about why a module is or is not reached,
+ * never an instruction to reach it.
+ */
+export type GatewaySummary = { 
+/**
+ * The main bus the sub-network hangs off, such as `CAN_MS`.
+ */
+mainNet: string | null, 
+/**
+ * The sub-network's own name, such as `SUB_MOST`.
+ */
+subNet: string | null, 
+/**
+ * The module that fronts it, as SDD names it: `ACM_SYSTEM_A`.
+ */
+module: string, 
+/**
+ * SDD's way through it: `NETWORK_ADDRESSED`, `ROUTINE_CONTROL` or
+ * `NGI_NETWORK_ADDRESSED`.
+ */
+accessMethod: string, 
+/**
+ * The numbers of an `enhanced` 29-bit layout where the bus declares
+ * one — `prefix=0x6F;main_net_mask=3;…` — and nothing where it does
+ * not. Recorded, not composed.
+ */
+layout: string | null, };
+
+/**
+ * One operation a module declares it will accept (`ADR-0035`). It is
+ * knowledge, not an offer: this product lists these and sends none of
+ * them. Every field is SDD's own, and the safety class is the one the
+ * operation would carry if a later decision ever allowed it.
+ */
+export type AcceptedOperationSummary = { 
+/**
+ * `WRITE` for a value the module takes, `CONTROL` for an output it
+ * lets be driven, `ROUTINE` for a procedure it runs itself.
+ */
+kind: string, 
+/**
+ * The identifier, as SDD writes it: `0x0200`.
+ */
+identifier: string, 
+/**
+ * SDD's own name for it, where the data carries one.
+ */
+name: string | null, 
+/**
+ * The diagnostic service that would carry it — `0x2E`, `0x2F`, `0x31`.
+ */
+service: string | null, 
+/**
+ * The diagnostic sessions it requires, as bare numbers: `03`.
+ */
+sessions: Array<string>, 
+/**
+ * The security level standing in front of it, where SDD names one.
+ * Absent means SDD names none, not that none exists on the car.
+ */
+security: string | null, 
+/**
+ * For a routine: the kind of the reviewed table's line this
+ * declaration matches by identifier and name (`ADR-0036`, amendment
+ * of 2026-11-28) - `LEARNED_VALUES`, `COUNTER` or `RECORD` - and so
+ * the product runs it inside the service mode. None where it does
+ * not; the self test is offered through its own list.
+ */
+runnable?: string | null, 
+/**
+ * For a routine: how long SDD says it may run, and whether it may be
+ * restarted while it is running.
+ */
+maxRunTime: string | null, restartWhileRunning: string | null, 
+/**
+ * The class this operation would carry: `PERSISTENT_CHANGE` for a
+ * write, `VOLATILE_CONTROL` for a control, `SERVICE_ROUTINE` for a
+ * routine. Stage 1 sends none of the three, and the row says so.
+ */
+safetyClass: string, };
+
+/**
+ * One on-demand self test a module declares for this car (`ADR-0032`).
+ * It is knowledge, not an operation: this product lists these and runs
+ * none of them.
+ */
+export type SelfTestSummary = { 
+/**
+ * SDD's own identifier for the test, as it writes it.
+ */
+testId: string, 
+/**
+ * SDD's own name for the test.
+ */
+name: string, 
+/**
+ * How long the test runs, and how long the tester waits, in
+ * milliseconds, where SDD states them.
+ */
+timeMs: number | null, timeoutMs: number | null, 
+/**
+ * What SDD tells whoever runs it, line by line, for this car. Empty
+ * when the data carries no screen for it.
+ */
+description: Array<string>, 
+/**
+ * The same lines in SDD's other languages, by SDD's language code, each
+ * list the same length and order as `description` (`ADR-0034`). Empty
+ * until the ODST pack in another language is ingested; the words are
+ * SDD's own either way.
+ */
+descriptionTexts: Record<string, Array<string>>, 
+/**
+ * SDD's own model-year markers for this test, as the data writes them
+ * (`MY10`, `MY02_5`, `BASE`). Shown rather than matched: the marker
+ * sits on a dimension this session does not state, so the list is what
+ * the data does not rule out for this car, not what it confirms.
+ */
+modelYears: Array<string>, 
+/**
+ * The class every one of these carries: `SERVICE_ROUTINE`. Stage 1
+ * runs none of them, and the row says so.
+ */
+safetyClass: string, };
+
+export type VehicleSurveySnapshot = { context: VehicleContextInput, modules: Array<ModuleSurveyEntry>, reachable: number, hypothesis: number, unreachable: number, message: string, };
+
+export type CaptureState = "IDLE" | "COMPLETED" | "FAILED";
+
+export type CaptureIdCount = { id: string, extended: boolean, count: number, };
+
+/**
+ * What a listen-only capture established: counts, never an inference about
+ * which vehicle bus was heard. The verdict says so in words.
+ */
+export type CaptureSnapshot = { state: CaptureState, routeId: string, pins: string, bitrateBps: number | null, requestedSeconds: number, listenedMs: number, frames: number, framesPerSecond: number, distinctIds: number, standardFrames: number, extendedFrames: number, droppedFrames: number, truncated: boolean, topIds: Array<CaptureIdCount>, verdict: string, error: string | null, captureAvailable: boolean, 
+/**
+ * Heard on the bench, not on a car (ADR-0020): every count is synthetic.
+ */
+synthetic: boolean, };
+
+export type ModuleReadState = "IDLE" | "SUCCEEDED" | "FAILED";
+
+export type ModuleReadKind = "FAULT_CODES" | "IDENTIFIER";
+
+export type ModuleReadRequest = { ecuFamily: string, kind: ModuleReadKind, 
+/**
+ * Hexadecimal identifier such as `0x1945`; only for `Identifier` reads.
+ */
+identifier: string | null, context: VehicleContextInput, };
+
+/**
+ * The clear of one module's fault codes (`ADR-0036`, stage 2 step 1): the
+ * first operation of this product that changes what a module holds. Offered
+ * only in the service mode, for a module whose codes were read in this
+ * session, after the person's confirmation.
+ */
+export type DtcClearRequest = { ecuFamily: string, context: VehicleContextInput, };
+
+export type DtcClearState = "IDLE" | "CLEARED" | "REFUSED" | "FAILED";
+
+/**
+ * What the clear came to, for the panel and the record (`ADR-0036`).
+ */
+export type DtcClearSnapshot = { state: DtcClearState, ecuFamily: string, 
+/**
+ * `DTC_CLEAR`.
+ */
+operation: string, 
+/**
+ * `SERVICE_ROUTINE`.
+ */
+safetyClass: string, routeId: string, routeValidation: string, protocol: string, 
+/**
+ * The diagnostic session the module answered in - `0x01` or `0x03` -
+ * or none on a serial line, which has no sessions.
+ */
+session: string | null, requestHex: string, rawResponseHex: string | null, 
+/**
+ * The module's refusal, in the protocol's own word for it.
+ */
+refusal: string | null, 
+/**
+ * The codes the module held when they were read in this session,
+ * before the clear: what the clear erased, kept.
+ */
+codesBefore: Array<DtcSummary>, 
+/**
+ * What the module answered when its codes were read again after the
+ * clear; `None` until that read has happened.
+ */
+codesAfter: Array<DtcSummary> | null, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * A run of a routine a module declares (`ADR-0036`, step 2): the
+ * on-demand self test first. The request names the module, the test as
+ * the ODST pack names it, and the car.
+ */
+export type RoutineRunRequest = { ecuFamily: string, 
+/**
+ * The test's identifier in the ODST pack: `202` for the self test;
+ * empty for a reset.
+ */
+testId: string, 
+/**
+ * A reset of the reviewed table (`ADR-0036`, amendment of
+ * 2026-11-28): the routine identifier as the index writes it,
+ * `0x4013`. None for the self test.
+ */
+routine?: string | null, context: VehicleContextInput, };
+
+export type RoutineRunState = "IDLE" | "RUNNING" | "COMPLETED" | "REFUSED" | "STOPPED" | "TIMED_OUT" | "FAILED";
+
+export type RoutineRunSnapshot = { state: RoutineRunState, ecuFamily: string, 
+/**
+ * The routine: `0x0202` for the self test, the reset's identifier
+ * otherwise.
+ */
+routine: string, testId: string, 
+/**
+ * SDD's own name for the test or the reset.
+ */
+testName: string, 
+/**
+ * What the routine does, by the reviewed table: `SELF_TEST`,
+ * `LEARNED_VALUES`, `COUNTER` or `RECORD`.
+ */
+kind: string, 
+/**
+ * Whether the data gives the routine a screen with a time: the self
+ * test has one and is held and polled; a reset has none, and the
+ * start's answer is its result.
+ */
+screen: boolean, 
+/**
+ * `ROUTINE_RUN`.
+ */
+operation: string, 
+/**
+ * `SERVICE_ROUTINE`.
+ */
+safetyClass: string, routeId: string, routeValidation: string, 
+/**
+ * The diagnostic session the run was answered in.
+ */
+session: string | null, 
+/**
+ * How long the data says the test runs, and the longest it waits.
+ */
+timeMs: number, timeoutMs: number, startedUnixMs: number | null, elapsedMs: number, 
+/**
+ * The routine status record the module answered with, as bytes.
+ */
+resultHex: string | null, 
+/**
+ * The module's refusal, in the protocol's own word for it.
+ */
+refusal: string | null, 
+/**
+ * The codes the module held before the run, as read in this session;
+ * none where none was read.
+ */
+codesBefore: Array<DtcSummary>, 
+/**
+ * What the module answered when read again once the run had ended;
+ * null until then.
+ */
+codesAfter: Array<DtcSummary> | null, 
+/**
+ * The codes after the run that were not there before: what the test
+ * logged.
+ */
+codesFound: Array<DtcSummary>, 
+/**
+ * Every exchange so far, request then answer, in hex.
+ */
+exchanges: Array<[string, string]>, error: DiagnosticError | null, reportAvailable: boolean, };
+
+export type DtcSummary = { code: string, failureType: string, status: string, 
+/**
+ * SDD's wording for the code, when the library holds it.
+ */
+description: string | null, 
+/**
+ * `module` when the wording is scoped to the module read, `generic`
+ * when it is the programme-independent entry.
+ */
+descriptionScope: string | null, 
+/**
+ * SDD's wording for the failure type byte, when the library holds it.
+ */
+failureTypeText: string | null, 
+/**
+ * The same wording in every language the loaded data has, by SDD's
+ * language code.
+ */
+failureTypeTexts: Record<string, string>, 
+/**
+ * Our own wording for the codes the standard defines, by interface
+ * language code; the English stays in `description`. Empty when the
+ * code has no wording of ours.
+ */
+descriptionTexts: Record<string, string>, 
+/**
+ * SDD's own description in its other languages, by SDD's language code
+ * (`rus`), with the same scope as `description` (`ADR-0034`, amended).
+ * Empty for a library issued without the Russian pack.
+ */
+descriptionDataTexts: Record<string, string>, 
+/**
+ * The help for this code on this car: possible causes, actions
+ * required, monitoring conditions, line by line as the screen shows it,
+ * in SDD's own English (`ADR-0034`).
+ */
+help: Array<string>, 
+/**
+ * The same screen in SDD's other languages, by SDD's language code
+ * (`rus`), each the same length and order as `help`; a line the other
+ * language's screen lacks keeps the English. Empty for a library issued
+ * without the Russian pack.
+ */
+helpTexts: Record<string, Array<string>>, 
+/**
+ * Why there is no help, when the reason is worth saying.
+ */
+helpNote: string | null, };
+
+/**
+ * One decoded parameter of an identifier read.
+ */
+export type DecodedParameterSummary = { name: string, 
+/**
+ * The name in SDD's other languages, by SDD's code (`ADR-0034`,
+ * amended 2026-10-03).
+ */
+nameTexts?: Record<string, string>, raw: number | null, value: string | null, unit: string | null, 
+/**
+ * SDD's name for the raw-count range, when the catalogue names it.
+ */
+state: string | null, 
+/**
+ * The same state named in SDD's other languages (`ADR-0034`, amended
+ * 2026-10-03).
+ */
+stateTexts?: Record<string, string>, note: string | null, };
+
+export type MarkerEntry = { marker: string, modelYearFrom: number | null, modelYearTo: number | null, };
+
+export type ProgrammeEntry = { program: string, markers: Array<MarkerEntry>, powertrains: Array<string>, 
+/**
+ * What SDD splits an engine into where it does — the naturally aspirated
+ * V8 of an X250 by displacement, for one — because those halves answer at
+ * different addresses. Empty when the programme's data splits nothing.
+ */
+variants: Array<string>, 
+/**
+ * The variants paired with each engine of the programme, so a card can
+ * offer the halves of the chosen engine and not another's: the 2.7 and
+ * 3.0 diesels of a Discovery 4 are no variants of its V8 (the first
+ * tester, 2026-11-12). One entry per engine, empty where the data
+ * splits that engine into nothing.
+ */
+variantsByPowertrain?: Array<PowertrainVariants>, };
+
+/**
+ * The variants SDD's data pairs with one engine of a programme.
+ */
+export type PowertrainVariants = { powertrain: string, variants: Array<string>, };
+
+/**
+ * What one session has recorded so far and whether a report can be saved.
+ */
+export type SessionReportSnapshot = { captures: number, moduleReads: number, calibrationReads: number, 
+/**
+ * Legislated OBD-II reads (ADR-0022, decision 7).
+ */
+standardObdReads: number, 
+/**
+ * Live read runs recorded whole, with their series (ADR-0022).
+ */
+liveReadRuns: number, 
+/**
+ * Mileage surveys recorded whole (ADR-0024).
+ */
+mileageSurveys: number, 
+/**
+ * Module passports recorded whole (ADR-0027).
+ */
+modulePassports: number, 
+/**
+ * Configuration reads recorded whole (ADR-0028).
+ */
+ccfReads: number, 
+/**
+ * Battery readings recorded in this session (ADR-0030).
+ */
+batteryReads: number, 
+/**
+ * Clears of fault codes recorded in this session (`ADR-0036`).
+ */
+dtcClears: number, 
+/**
+ * Routine runs recorded in this session (`ADR-0036`, step 2).
+ */
+routineRuns: number, 
+/**
+ * Whether the service mode is on for this session (`ADR-0036`): the
+ * operations of stage 2 exist in the interface only while it is.
+ */
+serviceMode: boolean, reportAvailable: boolean, 
+/**
+ * `bench` or `real`, once an adapter of either kind took part; a session
+ * is one or the other, never both (ADR-0020).
+ */
+mode: string | null, };
+
+/**
+ * One attribute SDD's VIN tables read off a VIN, by the table's own name.
+ */
+export type DecodedAttribute = { name: string, value: string, };
+
+/**
+ * What SDD's VIN tables say about a VIN, and what they do not.
+ */
+export type VinDecodeSnapshot = { 
+/**
+ * The VIN as decoded: upper case, without spaces or hyphens.
+ */
+vin: string, 
+/**
+ * Whether it is a VIN by format at all.
+ */
+valid: boolean, message: string, decodeModel: number | null, 
+/**
+ * Every decode model whose rules claim the VIN, in SDD's order.
+ */
+candidates: Array<number>, 
+/**
+ * The programme, when the tables name it (`Model`).
+ */
+program: string | null, modelYear: number | null, attributes: Array<DecodedAttribute>, tableVersion: string | null, 
+/**
+ * The programme's engine code the decoded engine text points at, when
+ * it points at exactly one of them; the person confirms it on the card.
+ * Never a choice between two.
+ */
+suggestedPowertrain?: string | null, 
+/**
+ * Likewise the variant, where the data splits that engine and the
+ * text names the displacement.
+ */
+suggestedVariant?: string | null, };
+
+/**
+ * What the loaded library can describe: the programmes SDD knows, their
+ * breakpoint markers with derived model years, and the engines their data
+ * is qualified by. Empty until a library with vehicle data is loaded.
+ */
+export type VehicleCatalogueSnapshot = { programmes: Array<ProgrammeEntry>, };
+
+export type ModuleReadSnapshot = { state: ModuleReadState, ecuFamily: string, operation: string, routeId: string, routeValidation: string, requestHex: string, responder: string | null, rawResponseHex: string | null, dataHex: string | null, parameters: Array<DecodedParameterSummary>, dtcs: Array<DtcSummary>, 
+/**
+ * The negative response code, when the module declined; a completed
+ * read, not a failure of the application.
+ */
+negativeResponse: string | null, pendingResponses: number, error: DiagnosticError | null, reportAvailable: boolean, };
+
+export type ModuleReadReport = { schemaVersion: number, applicationVersion: string, timestampUnixMs: number, sessionId: string, executionSource: string, adapterModel: string, usbVid: string, usbPid: string, adapterBoardInfoResult: string, vehicle: VehicleContextInput, ecuFamily: string, operation: string, logicalBus: string, backendRoute: string, physicalRoute: string, bitrateBps: number | null, routeValidation: string, protocol: string, requestId: string, expectedResponseId: string, capability: string, requestPayload: string, actualResponder: string | null, rawDiagnosticResponse: string | null, decodedResult: string | null, pendingResponses: number, timeoutOrErrorCategory: DiagnosticErrorCategory | null, 
+/**
+ * The error in words — the adapter's own status among them — where the
+ * read brought no answer; the category alone told the first real-car
+ * report nothing (2026-11-12).
+ */
+errorMessage: string | null, 
+/**
+ * What the adapter did around the read (`ADR-0042`), answered or not.
+ */
+adapterTrace: AdapterTrace | null, executionStage: DiagnosticExecutionStage, };
+
+/**
+ * Which legislated service to ask for. Two of the standard's services are
+ * absent by design: clearing codes (04) changes the vehicle, and control of
+ * on-board systems (08) is not a read.
+ */
+export type StandardObdReadKind = "CURRENT_DATA" | "FREEZE_FRAME" | "STORED_DTCS" | "PENDING_DTCS" | "PERMANENT_DTCS" | "MONITOR_RESULTS" | "VEHICLE_INFORMATION";
+
+export type StandardObdRequest = { kind: StandardObdReadKind, 
+/**
+ * Which of the standard's eight responders, 0–7; 0 is the engine
+ * controller on nearly every car.
+ */
+responder: number, 
+/**
+ * Hexadecimal bytes such as `0x0C`: PIDs for current data and the freeze
+ * frame, MIDs for monitors, the InfoType for vehicle information. Empty
+ * asks for the support map where the service has one.
+ */
+items: Array<string>, 
+/**
+ * The car the tester described, for the report; the request itself does
+ * not depend on it.
+ */
+context: VehicleContextInput, };
+
+/**
+ * One value of a legislated answer, as the standard decodes it.
+ */
+export type StandardObdValue = { pid: string, name: string, unit: string, 
+/**
+ * The value as text; `None` for a PID whose layout the codec does not
+ * carry, whose bytes are in `raw_hex`.
+ */
+value: string | null, 
+/**
+ * The same value as a number, for a gauge or a trend, when it is one.
+ */
+number: number | null, rawHex: string, 
+/**
+ * `number`, `text`, `flag`, `supported` or `raw`.
+ */
+kind: string, };
+
+export type StandardObdMonitor = { mid: string, monitor: string, tid: string, uas: string, unit: string, value: number | null, minimum: number | null, maximum: number | null, rawValue: number, rawMinimum: number, rawMaximum: number, passed: boolean, };
+
+export type LabelledValue = { label: string, value: string, };
+
+export type StandardObdSnapshot = { state: ModuleReadState, kind: StandardObdReadKind | null, 
+/**
+ * `0x7E0 → 0x7E8`: the responder asked and the one that answers.
+ */
+responder: string, operation: string, 
+/**
+ * `SOURCE_BACKED` for a live answer — the standard is the source — or
+ * `SYNTHETIC` on the bench.
+ */
+routeValidation: string, requestHex: string, rawResponseHex: string | null, 
+/**
+ * From a support map: the PIDs, MIDs or InfoTypes the module answers.
+ */
+supported: Array<string>, values: Array<StandardObdValue>, 
+/**
+ * `stored`, `pending` or `permanent` when `dtcs` is a list.
+ */
+dtcKind: string | null, dtcs: Array<DtcSummary>, freezeFrame: number | null, monitors: Array<StandardObdMonitor>, information: Array<LabelledValue>, 
+/**
+ * The module's refusal, code and meaning; an answer, not a failure.
+ */
+negativeResponse: string | null, pendingResponses: number, error: DiagnosticError | null, reportAvailable: boolean, };
+
+export type LiveReadEntryRequest = { ecuFamily: string, 
+/**
+ * Hexadecimal identifier such as `0x1945`, chosen from the survey.
+ */
+identifier: string, };
+
+export type LiveReadRequest = { entries: Array<LiveReadEntryRequest>, context: VehicleContextInput, };
+
+export type LiveReadState = "IDLE" | "RUNNING" | "STOPPED";
+
+/**
+ * One entry of the running set, and what has become of it.
+ */
+export type LiveReadEntryStatus = { ecuFamily: string, identifier: string, routeId: string, routeValidation: string, reads: number, 
+/**
+ * Failures in a row; three drops the entry (ADR-0022, decision 4).
+ */
+failures: number, dropped: boolean, 
+/**
+ * Why it was dropped, or why it never entered the set.
+ */
+reason: string | null, lastResponseHex: string | null, negativeResponse: string | null, };
+
+/**
+ * One moment of a run: how far into it, and what the parameter read.
+ */
+export type LiveReadPoint = { 
+/**
+ * Milliseconds since the run began.
+ */
+atMs: number, value: number, };
+
+/**
+ * One parameter as the run has seen it: the latest value the catalogue
+ * decodes, and the smallest and largest of the run (ADR-0022, decision 6).
+ */
+export type LiveReadValue = { ecuFamily: string, identifier: string, name: string, nameTexts?: Record<string, string>, value: string | null, unit: string | null, 
+/**
+ * SDD's name for the raw-count range, when the catalogue names it.
+ */
+state: string | null, stateTexts?: Record<string, string>, note: string | null, raw: number | null, minimum: number | null, maximum: number | null, samples: number, 
+/**
+ * Milliseconds since the run began, at the last sample.
+ */
+atMs: number, 
+/**
+ * The run so far, oldest first, for a line on screen: the most recent
+ * readings that were numbers, capped in the service. The whole run
+ * stays in the report and the spreadsheet.
+ */
+series?: Array<LiveReadPoint>, };
+
+export type LiveReadSnapshot = { state: LiveReadState, entries: Array<LiveReadEntryStatus>, values: Array<LiveReadValue>, 
+/**
+ * Complete passes over the set.
+ */
+rounds: number, samples: number, elapsedMs: number, 
+/**
+ * The round time the run actually achieves, shown beside the values so a
+ * parameter that refreshes every two seconds is shown to (decision 3).
+ */
+roundMs: number | null, cadenceFloorMs: number, timeCapMs: number, 
+/**
+ * `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
+ */
+routeValidation: string, stoppedReason: string | null, error: DiagnosticError | null, reportAvailable: boolean, };
+
+export type MileageKind = "CURRENT" | "EVENT";
+
+export type MileageSurveyState = "IDLE" | "RUNNING" | "FINISHED";
+
+export type ModulePassportState = "IDLE" | "RUNNING" | "FINISHED";
+
+export type ModulePassportRequest = { context: VehicleContextInput, 
+/**
+ * The modules to ask; `None` asks every module the survey reaches.
+ */
+ecuFamilies: Array<string> | null, };
+
+/**
+ * One identifier's answer from one module, or its silence.
+ */
+export type PassportReading = { ecuFamily: string, identifier: string, 
+/**
+ * SDD's own name for the identifier, in English: the row's identity.
+ */
+parameter: string, 
+/**
+ * The same name in SDD's other languages, by SDD's code (`ADR-0034`,
+ * amended 2026-10-03); empty where the loaded data has none.
+ */
+parameterTexts?: Record<string, string>, state: ModuleReadState, 
+/**
+ * The text the module holds, padding trimmed; bytes when not text.
+ */
+value: string | null, routeId: string, routeValidation: string, rawResponseHex: string | null, 
+/**
+ * The module's refusal: an answer, not a failure of the application.
+ */
+negativeResponse: string | null, 
+/**
+ * What the decoder says about a value it shows as bytes.
+ */
+note: string | null, 
+/**
+ * Why the module said nothing.
+ */
+reason: string | null, 
+/**
+ * What JLR's own catalogue names for this number (`ADR-0033`), where
+ * the catalogue carries the module at all. A comparison, never a
+ * verdict: nothing here says a module should be programmed, and
+ * nothing in this product could.
+ */
+catalogue: CatalogueComparison | null, };
+
+/**
+ * One number a module reported, set against JLR's IVS part lineage
+ * (`ADR-0033`).
+ */
+export type CatalogueComparison = { 
+/**
+ * `AGREES`, `DIFFERS`, `NOT_NAMED` — the catalogue carries this
+ * assembly and names no part for this identifier — or `NO_ASSEMBLY`,
+ * the catalogue does not carry the assembly the module reports.
+ */
+state: string, 
+/**
+ * The number the catalogue names, where it names one.
+ */
+expected: string | null, 
+/**
+ * SDD's own part type: `Strategy`, `Calibration`, `Hardware`, …
+ */
+partType: string | null, 
+/**
+ * The assembly the comparison was made against, as the catalogue
+ * writes it.
+ */
+assembly: string | null, 
+/**
+ * The date the catalogue itself carries, so its age is visible.
+ */
+dated: string | null, };
+
+export type ModulePassportSnapshot = { state: ModulePassportState, readings: Array<PassportReading>, 
+/**
+ * Reads planned, attempted and answered.
+ */
+planned: number, asked: number, answered: number, 
+/**
+ * Modules the run covers.
+ */
+modules: number, 
+/**
+ * `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+export type BatteryReadState = "IDLE" | "RUNNING" | "FINISHED";
+
+export type BatteryReadRequest = { context: VehicleContextInput, 
+/**
+ * The modules to ask; `None` asks every module the survey reaches.
+ */
+ecuFamilies: Array<string> | null, };
+
+/**
+ * One battery parameter as one module answered it, or its silence.
+ */
+export type BatteryReading = { ecuFamily: string, identifier: string, 
+/**
+ * SDD's own name for the parameter, in English: the row's identity.
+ */
+parameter: string, 
+/**
+ * The same name in SDD's other languages, by SDD's code (`ADR-0034`,
+ * amended 2026-10-03); empty where the loaded data has none.
+ */
+parameterTexts?: Record<string, string>, 
+/**
+ * What the parameter is for: `CHARGE`, `VOLTAGE`, `CURRENT`,
+ * `TEMPERATURE`, `DRAIN`, `HEALTH`, `HISTORY`, `CONFIGURATION`,
+ * `HYBRID` (`ADR-0030`).
+ */
+role: string, 
+/**
+ * Whether the reading belongs on the card's face.
+ */
+headline: boolean, state: ModuleReadState, 
+/**
+ * The decoded value where the loaded data describes the bytes, the
+ * bytes themselves where it does not.
+ */
+value: string | null, 
+/**
+ * The unit the data states, never one inferred from a name.
+ */
+unit: string | null, routeId: string, routeValidation: string, rawResponseHex: string | null, 
+/**
+ * The module's refusal: an answer, not a failure of the application.
+ */
+negativeResponse: string | null, 
+/**
+ * What the decoder says about a value it shows as bytes.
+ */
+note: string | null, 
+/**
+ * Why the module said nothing.
+ */
+reason: string | null, };
+
+/**
+ * What became of one ask for the voltage at the connector (ADR-0030,
+ * amended 2026-11-15).
+ */
+export type AdapterVoltageState = "NO_ADAPTER" | "BUSY" | "MEASURED" | "REFUSED" | "UNSUPPORTED" | "FAILED";
+
+/**
+ * The battery voltage at the connector, as the adapter measures it
+ * (ADR-0030, amended 2026-11-15): the answer to one `cGetValue`, value id
+ * 3, asked between operations.
+ */
+export type AdapterVoltageSnapshot = { state: AdapterVoltageState, millivolts: number | null, 
+/**
+ * The firmware's status word, `0x00000000` for a value.
+ */
+status: string | null, 
+/**
+ * Its name from the library's table, where the table has one.
+ */
+statusName: string | null, 
+/**
+ * The firmware's words, or why the ask failed.
+ */
+message: string | null, 
+/**
+ * The word at body +8 of the answer, recorded because its meaning is
+ * unknown.
+ */
+word: string | null, readUnixMs: number, 
+/**
+ * The bench answered, not an adapter on a car.
+ */
+synthetic: boolean, };
+
+export type BatteryReadSnapshot = { state: BatteryReadState, readings: Array<BatteryReading>, 
+/**
+ * Reads planned, attempted and answered.
+ */
+planned: number, asked: number, answered: number, 
+/**
+ * Modules the run covers.
+ */
+modules: number, 
+/**
+ * `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
+ */
+routeValidation: string, 
+/**
+ * When the run began, so a reading taken minutes ago is not mistaken
+ * for a fresh one. Milliseconds since the epoch.
+ */
+readUnixMs: number | null, 
+/**
+ * The upper edge of SDD's own *low* voltage band, in millivolts, from
+ * its battery monitor's configuration (`ADR-0030`, amendment of
+ * 2026-09-19). Carried here so that the interface can say a reading
+ * is low in SDD's terms without holding a number of its own. Zero
+ * means no band is known and nothing is said.
+ */
+sddLowVoltageMaxMv: number, 
+/**
+ * Modules asked for but not planned, each with the resolver's reason.
+ */
+refused: Array<ModuleRefusal>, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * A module the run could not plan, with the reason as the resolver gave it.
+ */
+export type ModuleRefusal = { ecuFamily: string, reason: string, };
+
+export type CcfReadState = "IDLE" | "RUNNING" | "FINISHED";
+
+export type CcfReadRequest = { context: VehicleContextInput, };
+
+/**
+ * One parameter of the configuration as one module holds it.
+ */
+export type CcfReading = { 
+/**
+ * The module the value was read from.
+ */
+ecuFamily: string, 
+/**
+ * `sync` for the keeper of the master copy, `copy` otherwise.
+ */
+role: string, block: string, 
+/**
+ * SDD's name for the parameter: the row's identity.
+ */
+parameter: string, group: string, 
+/**
+ * SDD's texts, English and Russian; empty when SDD has none.
+ */
+groupTitleEn: string, groupTitleRu: string, titleEn: string, titleRu: string, 
+/**
+ * `ENUM`, `BOOL`, `BIN`, `ASCII`, `BCD`, `UNDEF`.
+ */
+kind: string, 
+/**
+ * Whether SDD's editor shows this row.
+ */
+display: boolean, scope: string, valueEn: string | null, valueRu: string | null, optionName: string | null, optionCode: string | null, raw: number | null, hex: string | null, note: string | null, };
+
+/**
+ * A parameter a copy holds differently from the master: two readings side
+ * by side, and nothing said about which is right.
+ */
+export type CcfDifference = { block: string, parameter: string, masterModule: string, masterValue: string | null, copyModule: string, copyValue: string | null, };
+
+/**
+ * One block read from one module, answered or not.
+ */
+export type CcfBlockRead = { ecuFamily: string, role: string, identifier: string, blocks: Array<string>, state: ModuleReadState, bytes: number | null, routeValidation: string, rawResponseHex: string | null, negativeResponse: string | null, reason: string | null, };
+
+export type CcfReadSnapshot = { state: CcfReadState, 
+/**
+ * `did` when the car's configuration is read block by block; `vdf` when
+ * it is paged and this product does not read it; absent when the data
+ * says nothing.
+ */
+scheme: string | null, 
+/**
+ * The module keeping the master copy, when the data names one.
+ */
+masterModule: string | null, reads: Array<CcfBlockRead>, 
+/**
+ * The master's configuration, every parameter of every block read.
+ */
+readings: Array<CcfReading>, 
+/**
+ * Where a copy differs from the master.
+ */
+differences: Array<CcfDifference>, planned: number, asked: number, answered: number, 
+/**
+ * Rows SDD's editor hides, counted so the switch can say how many.
+ */
+hidden: number, routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+export type MileageSurveyRequest = { context: VehicleContextInput, };
+
+/**
+ * One module's answer, or its silence.
+ */
+export type MileageReading = { ecuFamily: string, identifier: string, 
+/**
+ * SDD's own name for the parameter.
+ */
+parameter: string, 
+/**
+ * The same name in SDD's other languages, by SDD's code (`ADR-0034`,
+ * amended 2026-10-03); empty where the loaded data has none.
+ */
+parameterTexts?: Record<string, string>, kind: MileageKind, state: ModuleReadState, value: string | null, unit: string | null, number: number | null, raw: number | null, 
+/**
+ * How far this reading is from the highest running total found on the
+ * car. Arithmetic over two numbers this product read itself — never a
+ * verdict about anyone.
+ */
+difference: number | null, routeId: string, routeValidation: string, rawResponseHex: string | null, 
+/**
+ * The module's refusal: an answer, not a failure of the application.
+ */
+negativeResponse: string | null, 
+/**
+ * What the decoder says about a value it could not scale.
+ */
+note: string | null, 
+/**
+ * Why the module said nothing.
+ */
+reason: string | null, };
+
+export type MileageSurveySnapshot = { state: MileageSurveyState, readings: Array<MileageReading>, 
+/**
+ * Reads planned, attempted and answered.
+ */
+planned: number, asked: number, answered: number, 
+/**
+ * The highest running total found, the module that holds it, and the
+ * unit the catalogue gives it.
+ */
+highest: number | null, highestModule: string | null, unit: string | null, 
+/**
+ * `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
