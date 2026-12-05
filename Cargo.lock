@@ -2058,6 +2058,7 @@ dependencies = [
  "jlr-profiles",
  "kline-execution",
  "obd-j1979",
+ "serde_json",
  "transport-api",
  "uds",
  "uds-execution",

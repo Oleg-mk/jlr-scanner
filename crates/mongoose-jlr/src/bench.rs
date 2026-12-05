@@ -80,6 +80,10 @@ impl Channel {
     }
 }
 
+/// `iMsgTxDone` in the firmware's own status table: the indication that
+/// follows a transmit the bus has taken.
+const TRANSMIT_DONE_STATUS: u32 = 0x106;
+
 /// Faults the bench can be told to show, for the fallback and the recovery
 /// of ADR-0043's amendment of 2026-11-30 to be run end to end: a firmware
 /// that reads a narrow entry in another byte order and so passes nothing
@@ -179,13 +183,21 @@ impl BenchTransport {
         self.emit(passive::outbound_acknowledgement(route, sequence, tick));
     }
 
-    /// The one frame both real-car sessions showed after an acknowledgement,
-    /// read as `cIndication` carrying the transmit's sequence — the hypothesis
-    /// of ADR-0042 made executable, so the code above the transport is run on
-    /// it. Status zero: no fault is known to have been reported.
+    /// The frame every transmit on a car has been followed by: `cIndication`
+    /// carrying the transmit's sequence and the status `0x106`, iMsgTxDone -
+    /// the transmit completed on the bus. Until 2026-12-05 the bench sent
+    /// status zero, the hypothesis of ADR-0042 written before a car had
+    /// answered; the replay of a captured session
+    /// (`tests/captured_session_replay.rs`) showed the difference, and the
+    /// bench now says what the adapter said, one indication per transmit.
     fn indicate_transmit(&mut self, route: u16, sequence: u16) {
         let tick = self.tick();
-        self.emit(passive::indication(route, sequence, 0, tick));
+        self.emit(passive::indication(
+            route,
+            sequence,
+            TRANSMIT_DONE_STATUS,
+            tick,
+        ));
     }
 
     fn handle(&mut self, frame: &Frame) {
@@ -1012,7 +1024,10 @@ mod tests {
             transport.write_all(&bytes).unwrap();
         }
         let words = drain(&mut transport);
-        assert!(words.contains(&(passive::INDICATION, 0)), "{words:?}");
+        assert!(
+            words.contains(&(passive::INDICATION, TRANSMIT_DONE_STATUS)),
+            "{words:?}"
+        );
         assert!(
             !words
                 .iter()

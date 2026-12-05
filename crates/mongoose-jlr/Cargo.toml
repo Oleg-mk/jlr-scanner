@@ -18,3 +18,4 @@ uds-execution.workspace = true
 [dev-dependencies]
 diagnostic-environment.workspace = true
 jlr-profiles.workspace = true
+serde_json.workspace = true

@@ -1,4 +1,6 @@
-Status: **2026-12-05 — the loop of every stepped operation moved from the window into the shell; committed, not pushed, not released.** The live read, the mileage survey, the passport, the configuration read, the battery read and the routine run were each paced by a timer in the interface; the shell now drives each to its end on a thread of its own (`run_driver.rs`), at the same pace, and the interface only reads the state. The driver is `FIXTURE_TESTED` (three tests); its wiring into the six start commands was run the same day in the built application on the bench, each run reaching its end with nothing asked from the window, two of them with the window minimised — `FIXTURE_TESTED`, synthetic answers, no adapter and no car yet.**
+Status: **2026-12-05, later — a session a car answered is a test now, and it corrected the bench.** The first tester's session of 2026-12-03 (1.2.14: a read, the clear, the read after, the pass over 39 modules), its identity removed and with his consent, is `fixtures/captured/l319_my10_fault_code_pass_and_clear_2026-12-03.json`; `crates/mongoose-jlr/tests/captured_session_replay.rs` sends the same 42 requests through the adapter stack over the bench transport to a vehicle that answers with the car's bytes, and requires every answer, every code and every count of the adapter's trace to come out as on the car. Its first run found one difference, in the bench: the indication after a transmit carried status zero where the adapter has said `0x106` on every transmit since 2026-11-14 — corrected, the replay green. `FIXTURE_TESTED`, the answers `captured`; the adapter's own bytes are not in a session report and are still the bench's model.**
+
+Earlier — **2026-12-05 — the loop of every stepped operation moved from the window into the shell; pushed as be1e58c, not released.** The live read, the mileage survey, the passport, the configuration read, the battery read and the routine run were each paced by a timer in the interface; the shell now drives each to its end on a thread of its own (`run_driver.rs`), at the same pace, and the interface only reads the state. The driver is `FIXTURE_TESTED` (three tests); its wiring into the six start commands was run the same day in the built application on the bench, each run reaching its end with nothing asked from the window, two of them with the window minimised — `FIXTURE_TESTED`, synthetic answers, no adapter and no car yet.**
 
 Earlier — **2026-12-03, afternoon — build 1.2.15 released: the session keeps its own copy, and the flow names the service operation.** After the first tester lost a whole session to a laptop that shut down instead of hibernating, the shell now writes the session report by itself after every recorded operation — `Downloads\ProwlOne`, one file per session, replaced on every write through a temporary file; the report panel says where, the save button stays for a copy elsewhere, the bench still writes nothing — and, while the service mode is on, the session's list of steps has "Run a service operation" after the read, with the save step done once the copy exists. `IMPLEMENTED` / `FIXTURE_TESTED`; three unsigned installers on the Releases page. The wake of the VIM is on hold: SDD's data holds only the method's name, its logic is in SDD's own program code, and the VIM is the immobilizer control module — nothing is guessed there.**
 
@@ -193,6 +195,52 @@ On 2026-11-11 the tester received the 32-bit installer's name, the
 Discovery 4 copy by a private link, the step to load it, and a request for
 whatever happens — a crash included, his being the first run of this
 product on a real 32-bit machine. Waiting for his report.
+
+## 2026-12-05, later — a captured session replayed, and the bench corrected by it
+
+**Why.** The second point of the day's review, on the owner's word and with
+the tester's consent: the three faults of November were found by the car
+because the bench answered as the adapter had been imagined. A session
+report holds what the car's modules answered and what the adapter's trace
+counted; nothing tested the code against it.
+
+**What a session report holds, and does not.** The modules' answers byte
+for byte, the identifiers, the route, the pending answers, and per
+exchange the trace's counts and status words. Not the bytes between the
+application and the cable: the adapter in the replay is the bench's model,
+checked against the car's counts and not against its stream.
+
+**What was built.** The fixture (42 exchanges, `captured`; what was removed
+is in `fixtures/captured/README.md`) and the test in `mongoose-jlr`: each
+request prepared as the application prepares it and compared with the one
+sent to the car, executed through `MongooseJlrDevice` over `BenchTransport`
+against a vehicle whose framing is written in the test, not taken from
+`isotp`; 30 answers and 11 silences as on the car, the clear `54` in the
+default session, eight codes in the pass, and for every read the receive
+entry (`narrow`), the acknowledgement (`0x100`), the transmits, the
+indications by status, the frames delivered, the stale and dropped frames,
+the note of `ADR-0043` decision 15, the recovery and the close.
+
+**How the next one is made.** `scripts/session_to_fixture.py` turns a
+session report into such a fixture in one command and makes this one again
+byte for byte. It refuses a bench session, stops with nothing written if
+any private value of the report - serial, port, folder, issue, session
+identifier - is in the fixture's text, and lists what it did not convert:
+today it takes the UDS fault-code reads and the one-exchange clears, and
+leaves identifier reads, live runs and routines out by count. Tried on the
+sessions of 2026-11-30 (1.2.11) and 2026-12-01 (1.2.12) as well: 55 and 39
+exchanges, the earlier one with fewer counts in its trace, null where the
+report has none. Those two are not in the repository.
+
+**What it found.** One difference on every exchange: the bench's
+indication after a transmit carried status zero - written on 2026-11-13 as
+`ADR-0042`'s hypothesis, before a car had answered - where the adapter has
+sent `0x106` iMsgTxDone since the session of 2026-11-14. The bench now
+sends `0x106`; its own test that expected zero moved with it. Nothing else
+differed.
+
+**Validation.** `FIXTURE_TESTED`. The fixture's answers are `captured`;
+no state of any operation changes by this.
 
 ## 2026-12-05 — the run loops moved into the shell
 

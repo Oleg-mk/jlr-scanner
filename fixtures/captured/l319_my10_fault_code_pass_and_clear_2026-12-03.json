@@ -1,0 +1,1322 @@
+{
+  "schema": "prowlone.captured-session-replay",
+  "schema_version": 1,
+  "fixture_class": "captured",
+  "name": "l319-my10-fault-code-pass-and-clear-2026-12-03",
+  "metadata": {
+    "vehicle_program": "L319",
+    "model_year": 2010,
+    "year_breakpoint": "MY10",
+    "powertrain": "V8NA",
+    "captured_on": "2026-12-03",
+    "application_version": "1.2.14",
+    "adapter_model": "MongoosePro JLR",
+    "evidence": "a tester's session report, with his consent: every request the application sent and every answer the vehicle's modules gave, with what the adapter's trace counted around each; car standing, ignition on, engine off",
+    "removed": "the tester, his machine, the adapter's serial number and port, the library's folder and issue, the session's identifier, the wording of the codes",
+    "validation": "captured_module_answers_adapter_trace_summarised_not_raw_adapter_bytes"
+  },
+  "exchanges": [
+    {
+      "order": 1,
+      "offset_ms": 0,
+      "kind": "read_fault_codes",
+      "ecu_family": "IPC",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x720",
+      "response_id": "0x728",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F 9A 85 96 28 C1 21 00 68",
+      "outcome": "ANSWERED",
+      "fault_codes": [
+        {
+          "code": "B1A85",
+          "failure_type": "96",
+          "status": "0x28"
+        },
+        {
+          "code": "U0121",
+          "failure_type": "00",
+          "status": "0x68"
+        }
+      ],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 2,
+        "indications": 2,
+        "indications_by_status": [
+          "2 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 2,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 2,
+      "offset_ms": 42089,
+      "kind": "clear_fault_codes",
+      "ecu_family": "IPC",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x720",
+      "response_id": "0x728",
+      "request": "14 FF FF FF",
+      "pending_responses": 0,
+      "response": "54",
+      "outcome": "ANSWERED",
+      "session": "0x01"
+    },
+    {
+      "order": 3,
+      "offset_ms": 42804,
+      "kind": "read_fault_codes",
+      "ecu_family": "IPC",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x720",
+      "response_id": "0x728",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 4,
+      "offset_ms": 79381,
+      "kind": "read_fault_codes",
+      "ecu_family": "ABS",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x760",
+      "response_id": "0x768",
+      "request": "19 02 AF",
+      "pending_responses": 1,
+      "response": "59 02 FB",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 2,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 5,
+      "offset_ms": 79589,
+      "kind": "read_fault_codes",
+      "ecu_family": "ATCM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x792",
+      "response_id": "0x79A",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 6,
+      "offset_ms": 80339,
+      "kind": "read_fault_codes",
+      "ecu_family": "BCM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x726",
+      "response_id": "0x72E",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 FF 9B 01 87 20 C2 41 00 28",
+      "outcome": "ANSWERED",
+      "fault_codes": [
+        {
+          "code": "B1B01",
+          "failure_type": "87",
+          "status": "0x20"
+        },
+        {
+          "code": "U0241",
+          "failure_type": "00",
+          "status": "0x28"
+        }
+      ],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 2,
+        "indications": 2,
+        "indications_by_status": [
+          "2 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 2,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 7,
+      "offset_ms": 82778,
+      "kind": "read_fault_codes",
+      "ecu_family": "CCM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x764",
+      "response_id": "0x76C",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 8,
+      "offset_ms": 82956,
+      "kind": "read_fault_codes",
+      "ecu_family": "HCM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x734",
+      "response_id": "0x73C",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 FF",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 9,
+      "offset_ms": 84072,
+      "kind": "read_fault_codes",
+      "ecu_family": "IPC",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x720",
+      "response_id": "0x728",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 10,
+      "offset_ms": 87088,
+      "kind": "read_fault_codes",
+      "ecu_family": "OCS",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x765",
+      "response_id": "0x76D",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 11,
+      "offset_ms": 88683,
+      "kind": "read_fault_codes",
+      "ecu_family": "PBM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x756",
+      "response_id": "0x75E",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7B",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 12,
+      "offset_ms": 92635,
+      "kind": "read_fault_codes",
+      "ecu_family": "PCM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x7E0",
+      "response_id": "0x7E8",
+      "request": "19 02 AF",
+      "pending_responses": 1,
+      "response": "59 02 FF",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 2,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 13,
+      "offset_ms": 96691,
+      "kind": "read_fault_codes",
+      "ecu_family": "RCM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x737",
+      "response_id": "0x73F",
+      "request": "19 02 AF",
+      "pending_responses": 1,
+      "response": "59 02 FF",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 2,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 14,
+      "offset_ms": 98124,
+      "kind": "read_fault_codes",
+      "ecu_family": "RDCM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x795",
+      "response_id": "0x79D",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 15,
+      "offset_ms": 102050,
+      "kind": "read_fault_codes",
+      "ecu_family": "RLM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x7D3",
+      "response_id": "0x7DB",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 FF",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 16,
+      "offset_ms": 104716,
+      "kind": "read_fault_codes",
+      "ecu_family": "SASM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x797",
+      "response_id": "0x79F",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 17,
+      "offset_ms": 109916,
+      "kind": "read_fault_codes",
+      "ecu_family": "TCCM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x761",
+      "response_id": "0x769",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F 18 06 00 28",
+      "outcome": "ANSWERED",
+      "fault_codes": [
+        {
+          "code": "P1806",
+          "failure_type": "00",
+          "status": "0x28"
+        }
+      ],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 18,
+      "offset_ms": 112444,
+      "kind": "read_fault_codes",
+      "ecu_family": "TCM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x7E1",
+      "response_id": "0x7E9",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 FF",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 19,
+      "offset_ms": 114778,
+      "kind": "read_fault_codes",
+      "ecu_family": "VIM",
+      "logical_bus": "CAN_HS",
+      "route": "hs-can",
+      "request_id": "0x722",
+      "response_id": "0x72A",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 20,
+      "offset_ms": 118674,
+      "kind": "read_fault_codes",
+      "ecu_family": "ACM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x727",
+      "response_id": "0x72F",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 FB E0 03 86 28 C1 59 00 68",
+      "outcome": "ANSWERED",
+      "fault_codes": [
+        {
+          "code": "U2003",
+          "failure_type": "86",
+          "status": "0x28"
+        },
+        {
+          "code": "U0159",
+          "failure_type": "00",
+          "status": "0x68"
+        }
+      ],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 2,
+        "indications": 2,
+        "indications_by_status": [
+          "2 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 2,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 21,
+      "offset_ms": 122569,
+      "kind": "read_fault_codes",
+      "ecu_family": "AHCM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x7E3",
+      "response_id": "0x7EB",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 22,
+      "offset_ms": 129771,
+      "kind": "read_fault_codes",
+      "ecu_family": "DDM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x740",
+      "response_id": "0x748",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 23,
+      "offset_ms": 135614,
+      "kind": "read_fault_codes",
+      "ecu_family": "DSM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x744",
+      "response_id": "0x74C",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 24,
+      "offset_ms": 151694,
+      "kind": "read_fault_codes",
+      "ecu_family": "FCDIM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x7A5",
+      "response_id": "0x7AD",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 25,
+      "offset_ms": 159194,
+      "kind": "read_fault_codes",
+      "ecu_family": "FCIM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x7A7",
+      "response_id": "0x7AF",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 26,
+      "offset_ms": 169322,
+      "kind": "read_fault_codes",
+      "ecu_family": "FCIMB",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x7A0",
+      "response_id": "0x7A8",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 27,
+      "offset_ms": 169775,
+      "kind": "read_fault_codes",
+      "ecu_family": "HCMB",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x7C3",
+      "response_id": "0x7CB",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 28,
+      "offset_ms": 171017,
+      "kind": "read_fault_codes",
+      "ecu_family": "HVAC",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x733",
+      "response_id": "0x73B",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 29,
+      "offset_ms": 171542,
+      "kind": "read_fault_codes",
+      "ecu_family": "IPMB",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x7B1",
+      "response_id": "0x7B9",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 FA 92 C0 31 28",
+      "outcome": "ANSWERED",
+      "fault_codes": [
+        {
+          "code": "B12C0",
+          "failure_type": "31",
+          "status": "0x28"
+        }
+      ],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 30,
+      "offset_ms": 172132,
+      "kind": "read_fault_codes",
+      "ecu_family": "KVM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x731",
+      "response_id": "0x739",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7A 90 C6 00 68",
+      "outcome": "ANSWERED",
+      "fault_codes": [
+        {
+          "code": "B10C6",
+          "failure_type": "00",
+          "status": "0x68"
+        }
+      ],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 31,
+      "offset_ms": 173198,
+      "kind": "read_fault_codes",
+      "ecu_family": "PAM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x736",
+      "response_id": "0x73E",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 FF",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 32,
+      "offset_ms": 174598,
+      "kind": "read_fault_codes",
+      "ecu_family": "PDM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x741",
+      "response_id": "0x749",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 33,
+      "offset_ms": 178398,
+      "kind": "read_fault_codes",
+      "ecu_family": "SPRM",
+      "logical_bus": "CAN_MS",
+      "route": "ms-can",
+      "request_id": "0x772",
+      "response_id": "0x77A",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 34,
+      "offset_ms": 178922,
+      "kind": "read_fault_codes",
+      "ecu_family": "AAM",
+      "logical_bus": "SUB_MOST",
+      "route": "ms-can",
+      "request_id": "0x7A4",
+      "response_id": "0x7AC",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F 9A 11 13 2F",
+      "outcome": "ANSWERED",
+      "fault_codes": [
+        {
+          "code": "B1A11",
+          "failure_type": "13",
+          "status": "0x2F"
+        }
+      ],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 35,
+      "offset_ms": 180166,
+      "kind": "read_fault_codes",
+      "ecu_family": "APIM",
+      "logical_bus": "SUB_MOST",
+      "route": "ms-can",
+      "request_id": "0x7D0",
+      "response_id": "0x7D8",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7B",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 36,
+      "offset_ms": 182944,
+      "kind": "read_fault_codes",
+      "ecu_family": "DABM",
+      "logical_bus": "SUB_MOST",
+      "route": "ms-can",
+      "request_id": "0x7D6",
+      "response_id": "0x7DE",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 37,
+      "offset_ms": 185035,
+      "kind": "read_fault_codes",
+      "ecu_family": "DACMC",
+      "logical_bus": "SUB_MOST",
+      "route": "ms-can",
+      "request_id": "0x7D5",
+      "response_id": "0x7DD",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 38,
+      "offset_ms": 185203,
+      "kind": "read_fault_codes",
+      "ecu_family": "FEM",
+      "logical_bus": "SUB_MOST",
+      "route": "ms-can",
+      "request_id": "0x784",
+      "response_id": "0x78C",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 7F",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 39,
+      "offset_ms": 188265,
+      "kind": "read_fault_codes",
+      "ecu_family": "REM",
+      "logical_bus": "SUB_MOST",
+      "route": "ms-can",
+      "request_id": "0x771",
+      "response_id": "0x779",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 40,
+      "offset_ms": 190996,
+      "kind": "read_fault_codes",
+      "ecu_family": "SRM",
+      "logical_bus": "SUB_MOST",
+      "route": "ms-can",
+      "request_id": "0x782",
+      "response_id": "0x78A",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 41,
+      "offset_ms": 191172,
+      "kind": "read_fault_codes",
+      "ecu_family": "TEL",
+      "logical_bus": "SUB_MOST",
+      "route": "ms-can",
+      "request_id": "0x781",
+      "response_id": "0x789",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": "59 02 FF",
+      "outcome": "ANSWERED",
+      "fault_codes": [],
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": null,
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 1,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    },
+    {
+      "order": 42,
+      "offset_ms": 194018,
+      "kind": "read_fault_codes",
+      "ecu_family": "TVM",
+      "logical_bus": "SUB_MOST",
+      "route": "ms-can",
+      "request_id": "0x707",
+      "response_id": "0x70F",
+      "request": "19 02 AF",
+      "pending_responses": 0,
+      "response": null,
+      "outcome": "NO_RESPONSE_FROM_ECU",
+      "fault_codes": null,
+      "adapter_trace": {
+        "receive_filter_mode": "narrow",
+        "narrow_fallback": "no answer behind the narrow entry; not sent again: a narrow entry has answered on this adapter",
+        "acknowledgement_status": "0x00000100",
+        "transmits": 1,
+        "indications": 1,
+        "indications_by_status": [
+          "1 with 0x00000106 iMsgTxDone"
+        ],
+        "inbound_frames": 0,
+        "stale_frames": 0,
+        "dropped_frames": 0,
+        "recovery": [],
+        "close_error": null
+      }
+    }
+  ]
+}
