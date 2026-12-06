@@ -43,6 +43,9 @@ describe("the owner's picture of a model", () => {
     expect(vehicleImageUrl("x250", null, null)).toBe("/vehicles/X250.webp");
     expect(vehicleImageUrl("L319", 2006, "large-suv")).toBe("/vehicles/L319.webp");
     expect(vehicleImageUrl("L319", 2012, "large-suv")).toBe("/vehicles/L319-from2010.webp");
+    expect(vehicleImageUrl("L319", 2013, "large-suv")).toBe("/vehicles/L319-from2010.webp");
+    expect(vehicleImageUrl("L319", 2014, "large-suv")).toBe("/vehicles/L319-from2014.webp");
+    expect(vehicleImageUrl("L319", 2016, "large-suv")).toBe("/vehicles/L319-from2014.webp");
     expect(vehicleImageUrl("X204", 2006, "sedan")).toBe("/vehicles/X202.webp");
     expect(vehicleImageUrl("X350", 2007, "sedan")).toBe("/vehicles/X350.webp");
     expect(vehicleImageUrl("X350", 2008, "sedan")).toBe("/vehicles/X358.webp");

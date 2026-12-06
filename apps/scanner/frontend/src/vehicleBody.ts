@@ -99,9 +99,10 @@ interface ProgrammeArt {
 }
 
 /**
- * The owner's pictures, 2026-09-06, one per model by SDD programme, and the
- * four bodies added 2026-12-06 (the XK8 convertible, the X-Type estate, the
- * XF Sportbrake, the Evoque convertible); 38 files.
+ * The owner's pictures, 2026-09-06, one per model by SDD programme, and
+ * those added 2026-12-06: four bodies (the XK8 convertible, the X-Type
+ * estate, the XF Sportbrake, the Evoque convertible) and the Discovery 4
+ * before and after its 2014 face; 39 files.
  */
 const PROGRAMME_ART: Record<string, ProgrammeArt[]> = {
   // Jaguar
@@ -138,7 +139,7 @@ const PROGRAMME_ART: Record<string, ProgrammeArt[]> = {
   L538JV: [{ file: "L538" }],
   L551: [{ file: "L551" }],
   L560: [{ file: "L560" }],
-  L319: [{ file: "L319" }, { file: "L319-from2010", from: 2010 }],
+  L319: [{ file: "L319" }, { file: "L319-from2010", from: 2010 }, { file: "L319-from2014", from: 2014 }],
   L462: [{ file: "L462" }],
   L359: [{ file: "L359" }],
   L550: [{ file: "L550" }],
