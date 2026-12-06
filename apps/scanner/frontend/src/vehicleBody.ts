@@ -15,11 +15,16 @@ export type BodyType =
   | "compact-suv"
   | "defender";
 
-/** The typical body of each SDD programme; the VIN decode refines it. */
+/**
+ * The typical body of each SDD programme; the VIN decode refines it. X103,
+ * X356, X358 and X404 are the names of SDD's platform documents for a later
+ * model year of X100, X350 and X400 (F9: X103 is X100 MY03, X404 is X400
+ * MY04), not other bodies.
+ */
 const PROGRAMME_BODY: Record<string, BodyType> = {
   // Jaguar
   X100: "coupe",
-  X103: "cabrio",
+  X103: "coupe",
   X200: "sedan",
   X150: "coupe",
   X152: "coupe",
@@ -33,7 +38,7 @@ const PROGRAMME_BODY: Record<string, BodyType> = {
   X358: "sedan",
   X351: "sedan",
   X400: "sedan",
-  X404: "wagon",
+  X404: "sedan",
   X760: "sedan",
   X761: "large-suv",
   // Land Rover
@@ -61,14 +66,15 @@ const PROGRAMME_BODY: Record<string, BodyType> = {
 /**
  * The body type for a programme, refined by what the VIN decode says about
  * the body when it says anything: an estate is a wagon whatever the
- * programme, a convertible a cabrio, a coupé a coupe.
+ * programme, a convertible a cabrio, a coupé a coupe. The decoder spells the
+ * XF's estate "Sports Brake"; the brochures write "Sportbrake".
  */
 export function bodyFor(programme: string, decoded: DecodedAttribute[] = []): BodyType | null {
   const fromVin = decoded
     .map((attribute) => attribute.value.toLowerCase())
     .reduce<BodyType | null>((found, value) => {
       if (found) return found;
-      if (/sportbrake|estate|wagon|універсал|универсал/.test(value)) return "wagon";
+      if (/sports?\s*brake|estate|wagon|універсал|универсал/.test(value)) return "wagon";
       if (/convertible|cabrio|roadster|кабріолет|кабриолет/.test(value)) return "cabrio";
       if (/coup[eé]|купе/.test(value)) return "coupe";
       return null;
@@ -92,24 +98,30 @@ interface ProgrammeArt {
   body?: BodyType;
 }
 
-/** The owner's pictures, 2026-09-06: one per model, by SDD programme; 34 files. */
+/**
+ * The owner's pictures, 2026-09-06, one per model by SDD programme, and the
+ * four bodies added 2026-12-06 (the XK8 convertible, the X-Type estate, the
+ * XF Sportbrake, the Evoque convertible); 38 files.
+ */
 const PROGRAMME_ART: Record<string, ProgrammeArt[]> = {
   // Jaguar
-  X100: [{ file: "X100" }],
+  X100: [{ file: "X100" }, { file: "X100-cabrio", body: "cabrio" }],
+  X103: [{ file: "X100" }, { file: "X100-cabrio", body: "cabrio" }],
   X200: [{ file: "X202" }],
   X202: [{ file: "X202" }],
   X204: [{ file: "X202" }],
   X206: [{ file: "X202" }],
-  X250: [{ file: "X250" }, { file: "X250-from2012", from: 2012 }],
+  X250: [{ file: "X250" }, { file: "X250-from2012", from: 2012 }, { file: "X250-wagon", body: "wagon" }],
   X260: [{ file: "X260" }, { file: "X260-from2021", from: 2021 }, { file: "X260-wagon", body: "wagon" }],
-  X350: [{ file: "X350" }],
+  // SDD's X358 platform document is the X350 of model year 2008 on.
+  X350: [{ file: "X350" }, { file: "X358", from: 2008 }],
   X356: [{ file: "X350" }],
   X358: [{ file: "X358" }],
   X351: [{ file: "X351" }, { file: "X351-from2016", from: 2016 }],
   X150: [{ file: "X150-coupe" }, { file: "X150-cabrio", body: "cabrio" }],
   X152: [{ file: "X152-coupe" }, { file: "X152-cabrio", body: "cabrio" }],
-  X400: [{ file: "X400" }],
-  X404: [{ file: "X400" }],
+  X400: [{ file: "X400" }, { file: "X400-wagon", body: "wagon" }],
+  X404: [{ file: "X400" }, { file: "X400-wagon", body: "wagon" }],
   X760: [{ file: "X760" }],
   X761: [{ file: "X761" }],
   // Land Rover
@@ -121,8 +133,8 @@ const PROGRAMME_ART: Record<string, ProgrammeArt[]> = {
   L320: [{ file: "L320" }],
   L494: [{ file: "L494" }],
   L461: [{ file: "L461" }],
-  L538: [{ file: "L538" }],
-  L538C: [{ file: "L538" }],
+  L538: [{ file: "L538" }, { file: "L538C", body: "cabrio" }],
+  L538C: [{ file: "L538C" }],
   L538JV: [{ file: "L538" }],
   L551: [{ file: "L551" }],
   L560: [{ file: "L560" }],

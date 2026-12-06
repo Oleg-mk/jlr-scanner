@@ -114,8 +114,15 @@ cargo test -p app-contracts write_the_interfaces_contract_types -- --ignored
 
 Taken from `docs/DEVELOPMENT_PRINCIPLES.md`; these are not style preferences.
 
-- Write an ADR **before** an architectural change, never after. Do not redesign
-  architecture silently.
+- Work in this order: agree with the owner in conversation, build, verify,
+  then write a short record of what was done and proved. Never change the
+  architecture silently: the owner's agreement in conversation is the
+  permission, and the record (an ADR for an architectural change, a journal
+  entry for the rest) follows the work, not the other way round. An old
+  record that stands in the goal's way is changed together with the work,
+  not presented to the owner as an obstacle. The one exception is a new
+  operation that writes to a car (see Safety boundaries below): its
+  amendment, its row and its guard rule come in the commit that adds it.
 - Unknown stays `UNKNOWN`. Never let an assumption become a recorded fact, and
   never generalize vehicle knowledge speculatively.
 - Validation states are independent and not interchangeable: `IMPLEMENTED`,

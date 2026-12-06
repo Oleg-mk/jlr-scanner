@@ -216,7 +216,8 @@ protocol crates of their own beside `uds`, the resolver's plan carries a CAN
 identifier format only under a CAN addressing, and the K-line execution path
 of the second slice will sit beside `uds-execution`, not inside it.
 
-Architectural changes require an ADR before code changes.
+Architectural changes are agreed with the owner first, then built and verified, and then
+recorded in an ADR (`DEVELOPMENT_PRINCIPLES.md`, principle 10).
 
 ## F8 typed live application boundary
 
