@@ -282,6 +282,14 @@ fn the_layout_is_recorded_as_a_layout_with_texts_and_nothing_is_decoded() {
     );
     let heated = &layout[3].1;
     assert!(heated.contains(";bits=0..0;mask=0x01;type=BOOL;display=true;edit=true;scope=personalisation;group=GROUP_SYNTH_FLAGS;group_title=Comfort flags;group_title_ru=;title=Heated seats;title_ru=Подогрев сидений;options=0x00=FALSE==Not fitted=Не установлено|0x01=TRUE==Fitted=Установлено"), "{heated}");
+    // What each option tells SDD about the car, after the other keys: the
+    // stray space SDD writes is trimmed, an empty value says nothing and is
+    // left out, and a parameter with no maps carries no key.
+    assert!(
+        heated.ends_with(";qualifiers=0x00:CM_QUAL_SYNTH_HEATER=VAL_N_SYNTH_HEATER|0x01:CM_QUAL_SYNTH_HEATER=VAL_SYNTH_HEATER"),
+        "{heated}"
+    );
+    assert!(!brand.contains("qualifiers="), "{brand}");
     let trim = &layout[5].1;
     assert!(
         trim.contains("bytes=1..1;bits=1..2;mask=0x06;type=ENUM;display=false"),

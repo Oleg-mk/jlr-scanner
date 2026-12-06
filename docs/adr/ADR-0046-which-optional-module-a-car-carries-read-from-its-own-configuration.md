@@ -1,0 +1,121 @@
+# ADR-0046: which optional module a car carries, read from its own configuration
+
+- Status: **Accepted, 2026-12-06**, on the owner's word: his rule of the
+  day - after the VIN, every module SDD knows for the model and year; each
+  optional module's presence decided by the car's configuration; then which
+  answered - the plan built on it («Yes, build it», with the three
+  recommendations below), and the library re-issued to everyone («бібліотеку
+  для всіх перевидаємо»).
+- Scope: what the library carries and what a configuration read says with
+  it. `READ_ONLY` throughout: the configuration is read by the existing
+  `CCF_READ` (`ADR-0028`); nothing is sent that was not sent before. This is
+  the part of the "describing the vehicle from its configuration" that
+  `ADR-0028` deferred, for the modules alone.
+
+## Context
+
+The platform document marks every module `mandatory`, `optional` or
+`dealer` (2026-11-23); `optional` says the car may be built without the
+module, not which car is. Since then a silent optional module has been
+drawn as SDD draws it, "Optional, not fitted?", and the question mark
+stayed: on the first tester's L319 of MY10 eleven modules are silent in
+every session, all optional, and nothing said which of them the car lacks.
+The entry of 2026-11-14 recorded that "which parameter governs which module
+is not stated in the data".
+
+It is stated, in the qualifiers. A choice in the configuration sets one:
+`PARAM_CCF_TV = TV_NO` sets `CM_QUAL_TV = VAL_N_TV` (`<qualifier_map>` on
+the option, `CCF_DATA_<PROGRAM>[_<YEAR>].xml`). Two other documents speak
+in the same words:
+
+- **The module's definitions**, `<PROGRAM>_<YEAR>/<MODULE>.xml`: every
+  `<ECU>` carries the qualifier SDD selects that definition by. The
+  television module of the L319 of 2010 has one, selected by
+  `CM_QUAL_TV = VAL_TV`; a car with `VAL_N_TV` gets no definition of it.
+- **The configuration menu**, `CONFIG_MENU_<PROGRAM>[_<YEAR>].xml`: SDD
+  offers to configure a new or an existing module (the children of items
+  40000 and 50000) only under the item's qualifier - the auxiliary heater
+  under `CM_QUAL_AUXH = VAL_AUXH`, the DAB module under
+  `CM_QUAL_DAB = VAL_DAB`.
+
+Counted over the 45 programme-years that have a configuration description,
+there are 960 pairs of a programme-year and a module the platform marks
+optional. For 169 the module's own definitions name a value the
+configuration can set that rules the module out; with the menu, 814; for
+146 nothing in the configuration decides. The qualifiers that never decide
+are the ones SDD sets itself: `CM_QUAL_HARDWARE_ID` and its kind are set
+from the module's own answer (`MDX_PROFILE`, `cfg_set` after reading
+`0xF111`, "for correct software selection").
+
+## Decision
+
+1. **The library carries the three statements as SDD makes them.** Each
+   configuration option its qualifier maps (a `qualifiers=` key on the
+   parameter's layout, which a build that does not know it passes by); each
+   module definition the qualifier it is selected by
+   (`sdd_definition_condition`), its engine narrowing it as the platform's
+   rows are narrowed; each configure-module procedure the qualifier it is
+   offered under (`sdd_menu_condition`); and the platform's module code
+   (`sdd_module_code`), because one programme-year can hold definitions of
+   two codes under one name (`FEM_SYSTEM_A` beside `FEM_SYSTEM_B`) and only
+   the platform's is the car's. The two statements go in a bundle of their
+   own, `module_presence.json.gz`.
+2. **The verdict, per optional module, from the configuration the master
+   holds** (`diagnostic-session`'s `presence`):
+   - *not fitted*: a qualifier every one of the module's definitions asks
+     for is set by this car to a value none of them accepts - or, where the
+     definitions say nothing of the configuration, the same of every
+     configure-module procedure;
+   - *fitted*: one of the module's definitions is selected by values the car
+     holds, every one. Only a definition says this; a procedure offered is
+     not a module fitted;
+   - *undetermined*: everything else - no statement, a definition for every
+     car, a qualifier the configuration does not set, two parameters setting
+     one qualifier two ways, no configuration read.
+   A qualifier that picks a variant - by year, series, hardware, software
+   download - neither rules a module out nor selects it.
+3. **The configuration read carries the verdicts** (`presence` on its
+   snapshot and in its record in the session report), with the rows that
+   decided: parameter, option, qualifier, value.
+4. **The check of all modules reads the configuration first** when the
+   session has none, and still asks every module. A module that answers
+   where the configuration rules it out is shown as a finding - the
+   configuration may not match the car, as after a retrofit (the owner's
+   first decision).
+5. **The map.** A silent optional module the configuration rules out is
+   "Not fitted", SDD's grey square, with the rows in SDD's words ("TV
+   screen: Without TV"). A silent optional module the definitions select is
+   "Fitted, no answer", amber and not SDD's red, and only by a definition,
+   never by the menu (the owner's second decision). Undetermined stays
+   "Optional, not fitted?". A mandatory module, a `dealer` one and one SDD
+   wakes through another (the VIM) are drawn as before.
+6. **Every issued library is re-issued** with the statements (the owner's
+   third decision).
+
+## What this does not decide
+
+- The gateway cars of 2014 and later: their configuration is not read
+  (`ADR-0028`), so every verdict there is undetermined until it is.
+- The Jaguars older than the configuration descriptions (only X206 and X356
+  of those have one).
+- Which of two parameters SDD trusts when they set one qualifier two ways
+  (`PARAM_CCF_MICROPHONE` and `PARAM_CCF_VOICE` on the first tester's car):
+  `UNKNOWN`, and undetermined here.
+- The FCDIM of the L319 of 2010: the menu offers it on a car with premium
+  audio, the first tester's car has premium audio, and neither this product
+  nor his SDD has heard it. The menu alone never says "fitted", so it stays
+  undetermined; why it is silent is `UNKNOWN`.
+- Conditions on mandatory modules (the RCM by armour) are not read.
+- Filling the vehicle picker from a read configuration stays deferred.
+
+## Built, 2026-12-06 - `IMPLEMENTED` / `FIXTURE_TESTED`
+
+Synthetic fixtures in SDD's shape for the three statements and a synthetic
+configuration for the verdict; the interface's tests draw both new states
+and check that the configuration is read before the first module. The
+first tester's configuration of 2026-11-15, replayed offline against the
+re-exported library: nine modules ruled out - TVM, SRM, REM, OCS, CCM,
+AHCM, DABM, DACMC, SPRM - all silent in his session; seven selected - AAM,
+ACM, APIM, FEM, HCMB, IPMB, RDCM - all answered; nine undetermined, seven
+of them answered, FCDIM and VIM silent. A replay is not a car: no session
+has run this build.

@@ -142,6 +142,9 @@ recorded and not read.
   `CM_QUAL_CCF_MODEL_YEAR`, the engine byte to the engine qualifier. This
   is how SDD knows a car from its CCF, and it is the deferred "digital car"
   of `ROADMAP.md`: a read CCF could fill the picker. A separate ADR.
+  **In part decided 2026-12-06** (`ADR-0046`): which optional module the
+  car carries is read from its configuration through these maps; filling
+  the picker stays deferred.
 - The VDF read scheme of the 2014-and-later gateway cars.
 - ~~The product's own words for the configuration texts.~~ **Decided by
   the owner later the same day:** the texts are this project's own in both

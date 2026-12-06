@@ -18,6 +18,11 @@ pub struct CcfOption {
     pub code: String,
     pub text_en: String,
     pub text_ru: String,
+    /// What choosing the option tells SDD about the car, `(CM_QUAL_TV,
+    /// VAL_N_TV)`: the qualifiers SDD selects a module's definition and
+    /// offers its procedures by. Empty where SDD maps none, or where the
+    /// library predates the maps.
+    pub qualifiers: Vec<(String, String)>,
 }
 
 /// One parameter of the configuration: where it sits and what it is.
@@ -112,7 +117,7 @@ pub fn parse_parameter(entity_id: &str, encoded: &str) -> Option<CcfParameter> {
     let (start_byte, stop_byte) = range(fields.get("bytes")?)?;
     let (start_bit, stop_bit) = range(fields.get("bits")?)?;
     let mask = parse_hex(fields.get("mask")?)?;
-    let options = fields
+    let options: Vec<CcfOption> = fields
         .get("options")
         .map(|text| {
             text.split('|')
@@ -126,11 +131,22 @@ pub fn parse_parameter(entity_id: &str, encoded: &str) -> Option<CcfParameter> {
                         code: unescape(parts.next().unwrap_or_default()),
                         text_en: unescape(parts.next().unwrap_or_default()),
                         text_ru: unescape(parts.next().unwrap_or_default()),
+                        qualifiers: Vec::new(),
                     })
                 })
                 .collect()
         })
         .unwrap_or_default();
+    let mut options = options;
+    for (value, maps) in fields
+        .get("qualifiers")
+        .map(|text| option_qualifiers(text))
+        .unwrap_or_default()
+    {
+        if let Some(option) = options.iter_mut().find(|option| option.value == value) {
+            option.qualifiers = maps;
+        }
+    }
     let text = |key: &str| unescape(fields.get(key).copied().unwrap_or_default());
     Some(CcfParameter {
         block,
@@ -317,6 +333,30 @@ fn parse_hex(text: &str) -> Option<u64> {
     u64::from_str_radix(digits, 16).ok()
 }
 
+/// `0x01:CM_QUAL_TV=VAL_TV,CM_QUAL_JAPAN_TV=VAL_N_JAPAN_TV|0x03:…`: per
+/// option value, the qualifiers choosing it sets. A part that does not read
+/// is left out rather than guessed.
+fn option_qualifiers(text: &str) -> Vec<(u64, Vec<(String, String)>)> {
+    text.split('|')
+        .filter_map(|option| {
+            let (value, maps) = option.split_once(':')?;
+            let value = parse_hex(&unescape(value))?;
+            let maps: Vec<(String, String)> = maps
+                .split(',')
+                .filter_map(|map| {
+                    let (id, value) = map.split_once('=')?;
+                    let (id, value) = (
+                        unescape(id).trim().to_string(),
+                        unescape(value).trim().to_string(),
+                    );
+                    (!id.is_empty() && !value.is_empty()).then_some((id, value))
+                })
+                .collect();
+            (!maps.is_empty()).then_some((value, maps))
+        })
+        .collect()
+}
+
 fn unescape(text: &str) -> String {
     text.replace("%3D", "=")
         .replace("%7C", "|")
@@ -362,6 +402,31 @@ mod tests {
         assert_eq!(brand.options[1].text_en, "Alpha; edition=1|first");
         assert_eq!(brand.options[1].code, "VS_A");
         assert_eq!(brand.options[2].text_en, "");
+        // A library from before the qualifier maps: no option carries any.
+        assert!(brand
+            .options
+            .iter()
+            .all(|option| option.qualifiers.is_empty()));
+    }
+
+    #[test]
+    fn an_options_qualifiers_read_back_and_a_part_that_does_not_read_is_left_out() {
+        let encoded = format!(
+            "{BRAND};qualifiers=0x01:CM_QUAL_SYNTH=VAL_A,CM_QUAL_OTHER=VAL_B|0x02:CM_QUAL_SYNTH=VAL_N_A|0x09:CM_QUAL_SYNTH=VAL_X|junk|0x00:=VAL_EMPTY_ID"
+        );
+        let brand = parse_parameter("CCF-CCF-PARAM_SYNTH_BRAND", &encoded).unwrap();
+        assert_eq!(brand.options[0].qualifiers, Vec::<(String, String)>::new());
+        assert_eq!(
+            brand.options[1].qualifiers,
+            vec![
+                ("CM_QUAL_SYNTH".to_string(), "VAL_A".to_string()),
+                ("CM_QUAL_OTHER".to_string(), "VAL_B".to_string())
+            ]
+        );
+        assert_eq!(
+            brand.options[2].qualifiers,
+            vec![("CM_QUAL_SYNTH".to_string(), "VAL_N_A".to_string())]
+        );
     }
 
     #[test]

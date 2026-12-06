@@ -20,10 +20,11 @@ use knowledge::{
     SourceRecord, SourceType,
 };
 use sdd_ingest::{
-    is_text_item_id, BatteryFormatting, CanLinkMonitorAdapter, CcfAdapter, ConverterCatalogue,
-    DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter,
-    IvsLineageAdapter, ModelYearTimeline, ModuleAccessAdapter, ModuleTextAdapter, OdstInfoAdapter,
-    PlatformAdapter, TextLookup, VinDecodeAdapter, DTC_HELP_LANGUAGE_RUSSIAN,
+    ccf_document_qualification, is_text_item_id, BatteryFormatting, CanLinkMonitorAdapter,
+    CcfAdapter, ConfigurationMenuAdapter, ConverterCatalogue, DidFormattingAdapter,
+    DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, IvsLineageAdapter,
+    ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleTextAdapter,
+    OdstInfoAdapter, PlatformAdapter, TextLookup, VinDecodeAdapter, DTC_HELP_LANGUAGE_RUSSIAN,
     PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +64,12 @@ struct Corpus {
     /// The per-module indexes: what each module declares it will accept
     /// (ADR-0035). One file per module per programme-year.
     mdx: Vec<Found>,
+    /// The module definitions of one programme-year, `<PROGRAM>_<YEAR>/
+    /// <MODULE>.xml`: the qualifier each definition is selected by.
+    module_definitions: Vec<Found>,
+    /// SDD's configuration menus, `CONFIG_MENU_*.xml`: the qualifier each
+    /// configure-module procedure is offered under.
+    menus: Vec<Found>,
     /// Every item of SDD's text database, for the configuration's titles
     /// and options.
     texts: Vec<Found>,
@@ -185,6 +192,10 @@ fn walk(root: &Path, dir: &Path, corpus: &mut Corpus) -> std::io::Result<()> {
             corpus.ccf.push(found);
         } else if name.starts_with("MDX_") {
             corpus.mdx.push(found);
+        } else if name.starts_with("CONFIG_MENU_") {
+            corpus.menus.push(found);
+        } else if is_programme_year_directory(&parent) {
+            corpus.module_definitions.push(found);
         } else if is_text_item_id(name.trim_end_matches(".xml")) {
             corpus.module_text.push(found);
         } else if name.starts_with('@') && parent.starts_with('@') {
@@ -252,6 +263,31 @@ fn mdx_qualification(found: &Found) -> Option<(String, String)> {
         return None;
     }
     Some((program.to_string(), format!("MY{}", &year[2..4])))
+}
+
+/// A directory named as SDD names a programme-year, `L319_201000`: what the
+/// module definitions sit in.
+fn is_programme_year_directory(directory: &str) -> bool {
+    match directory.rsplit_once('_') {
+        Some((program, year)) => {
+            !program.is_empty()
+                && program.bytes().all(|b| b.is_ascii_alphanumeric())
+                && year.len() == 6
+                && year.bytes().all(|b| b.is_ascii_digit())
+        }
+        None => false,
+    }
+}
+
+/// The configuration description beside a configuration menu, with the
+/// same suffix: `CONFIG_MENU_L319_201000.xml` and `CCF_DATA_L319_201000.xml`.
+/// It states the programme and marker the menu does not.
+fn menu_qualification(found: &Found) -> Option<(String, String)> {
+    let name = found.path.file_name()?.to_str()?;
+    let suffix = name.strip_prefix("CONFIG_MENU_")?;
+    let beside = found.path.with_file_name(format!("CCF_DATA_{suffix}"));
+    let text = std::fs::read_to_string(beside).ok()?;
+    ccf_document_qualification(&text).ok()
 }
 
 fn source_in(
@@ -938,6 +974,51 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &mut rejections,
         )?;
     }
+    summary.push(bundle.finish()?);
+
+    // Which optional module a car carries, as SDD qualifies it: the
+    // definitions it selects a module's by, and the configure-module
+    // procedures it offers under a qualifier. A menu with no configuration
+    // description beside it has no programme-year to stand under and is
+    // left out; so is every car without one.
+    let mut bundle = Bundle::create(out, "module_presence.json")?;
+    for found in &corpus.module_definitions {
+        let text = read(found)?;
+        let adapter = ModuleDefinitionAdapter::new(mdx_source(found, &text)?)?
+            .with_timeline(timeline.clone());
+        export(
+            &mut store,
+            &mut bundle,
+            &adapter,
+            &text,
+            "module definition",
+            &mut rejections,
+        )?;
+    }
+    let mut menus_without_ccf = 0usize;
+    for found in &corpus.menus {
+        let Some((program, marker)) = menu_qualification(found) else {
+            menus_without_ccf += 1;
+            continue;
+        };
+        let text = read(found)?;
+        let adapter = ConfigurationMenuAdapter::new(source(found, &text)?, program, marker)?
+            .with_timeline(timeline.clone());
+        export(
+            &mut store,
+            &mut bundle,
+            &adapter,
+            &text,
+            "configuration menu",
+            &mut rejections,
+        )?;
+    }
+    println!(
+        "  presence: {} module definition files, {} configuration menus ({} with no configuration description beside them, left out)",
+        corpus.module_definitions.len(),
+        corpus.menus.len(),
+        menus_without_ccf
+    );
     summary.push(bundle.finish()?);
 
     println!("\nwritten to {}:", out.display());

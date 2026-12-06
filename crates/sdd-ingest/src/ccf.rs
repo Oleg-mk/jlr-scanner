@@ -30,7 +30,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 pub const CCF_PARSER_ID: &str = "sdd-ccf-data";
-const PARSER_VERSION: &str = "1.0.0";
+const PARSER_VERSION: &str = "1.1.0";
 
 /// Claim on the programme: how its configuration is read — `did` when every
 /// block is one identifier, an offset and a length; `vdf` when the document
@@ -397,12 +397,26 @@ impl CcfAdapter {
                     .and_then(|tm| tm.attribute("id"));
                 let (title_en, title_ru) = self.text(title);
                 let mut options = Vec::new();
+                let mut option_qualifiers = Vec::new();
                 if let Some(select) = child_element(parameter, "select") {
                     for option in select
                         .children()
                         .filter(|node| node.is_element() && node.tag_name().name() == "option")
                     {
                         let value = require_attribute(option, "value")?.trim().to_string();
+                        // What choosing this option tells SDD about the car:
+                        // `<qualifier_map id="CM_QUAL_TV" id_value="VAL_N_TV"/>`.
+                        // SDD selects a module's definition and offers its
+                        // procedures by these values; an empty value says
+                        // nothing and is left out.
+                        let maps = option_qualifier_maps(option);
+                        if !maps.is_empty() {
+                            option_qualifiers.push(format!(
+                                "{}:{}",
+                                escape(&value),
+                                maps.join(",")
+                            ));
+                        }
                         let option_name = option
                             .attribute("name")
                             .map(str::trim)
@@ -425,7 +439,7 @@ impl CcfAdapter {
                         ));
                     }
                 }
-                let encoded = format!(
+                let mut encoded = format!(
                     "block={};bytes={}..{};bits={}..{};mask={};type={};display={};edit={};scope={};group={};group_title={};group_title_ru={};title={};title_ru={};options={}",
                     escape(block),
                     span.0,
@@ -444,6 +458,11 @@ impl CcfAdapter {
                     escape(&title_ru),
                     options.join("|")
                 );
+                // A key of its own, after the others: a build that does not
+                // know it reads the fields into a map and passes it by.
+                if !option_qualifiers.is_empty() {
+                    encoded.push_str(&format!(";qualifiers={}", option_qualifiers.join("|")));
+                }
                 // A name reused inside one block is kept apart by its span,
                 // so neither row silently overwrites the other. The record
                 // id is a digest for the same reason as the identifiers'.
@@ -484,6 +503,15 @@ impl CcfAdapter {
         }
         Ok(())
     }
+}
+
+/// The programme and model-year marker a configuration description states
+/// for itself, for a document beside it that states neither — SDD's
+/// configuration menu of the same programme-year (`presence.rs`).
+pub fn ccf_document_qualification(input: &str) -> Result<(String, String), KnowledgeError> {
+    let document = roxmltree::Document::parse(input)
+        .map_err(|error| KnowledgeError::Parse(error.to_string()))?;
+    ccf_qualification(document.root_element())
 }
 
 /// Vehicle program and model-year marker of a configuration document, from
@@ -553,6 +581,23 @@ fn parse_span(id: &str) -> Option<(u32, u32, u32, u32)> {
 /// segment that is stable, short and distinct for distinct words.
 fn digest(text: &str) -> String {
     knowledge::sha256_bytes(text.as_bytes())[..12].to_string()
+}
+
+/// An option's `qualifier_map` entries as `ID=VALUE`, each part escaped and
+/// trimmed (SDD writes a few values with a leading space, `" VAL_TV"`), an
+/// entry with an empty value or with a separator of this encoding in it
+/// left out.
+fn option_qualifier_maps(option: roxmltree::Node<'_, '_>) -> Vec<String> {
+    option
+        .children()
+        .filter(|node| node.is_element() && node.tag_name().name() == "qualifier_map")
+        .filter_map(|map| {
+            let id = map.attribute("id")?.trim();
+            let value = map.attribute("id_value")?.trim();
+            let clean = |part: &str| !part.is_empty() && !part.contains([':', ',']);
+            (clean(id) && clean(value)).then(|| format!("{}={}", escape(id), escape(value)))
+        })
+        .collect()
 }
 
 /// The separators of the encoded layout, escaped inside a text.

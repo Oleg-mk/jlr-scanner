@@ -47,11 +47,11 @@ import { StatusBadge } from "./components/StatusBadge";
 import { VehicleCard } from "./components/VehicleCard";
 import type { DiagnosticClient } from "./diagnostic";
 import { defaultDiagnosticClient } from "./diagnostic";
-import type { LibraryClient } from "./library";
+import type { LibraryClient, ModuleSurveyEntry } from "./library";
 import { defaultLibraryClient, markerLabel } from "./library";
 import type { ModuleReadClient, ModuleReadSnapshot } from "./moduleRead";
 import { defaultModuleReadClient } from "./moduleRead";
-import { checkableModules, lanes } from "./networkMap";
+import { checkableModules, configurationWord, lanes } from "./networkMap";
 import { startNewSession } from "./newSession";
 import type { SessionReportClient } from "./sessionReport";
 import type { SessionStep } from "./sessionReport";
@@ -326,6 +326,20 @@ export function App({
     });
   }, [routine.snapshot]);
   const check = useNetworkCheckController(moduleReadClient, library.vehicle, recordResult);
+  // The network check reads the car's configuration first when this session
+  // has none, so every optional module's silence is read against it
+  // (ADR-0046): the owner's order - the car's blocks, then which of them its
+  // configuration says it has, then which answered.
+  const runCcfToEnd = ccf.runToEnd;
+  const ccfReadings = ccf.snapshot.readings.length;
+  const runCheck = check.run;
+  const checkAll = useCallback(
+    async (modules: ModuleSurveyEntry[]) => {
+      if (ccfReadings === 0) await runCcfToEnd();
+      await runCheck(modules);
+    },
+    [ccfReadings, runCcfToEnd, runCheck],
+  );
   // The voltage at the connector, the whole time an adapter is connected
   // (ADR-0030, amended 2026-11-15): never during a live run, a capture or
   // the network check (ADR-0043, amended 2026-11-30, decision 14 - an
@@ -706,7 +720,7 @@ export function App({
                       checkable={checkable.length}
                       includeHypothesis={check.includeHypothesis}
                       onSelect={selectModule}
-                      onCheckAll={() => void check.run(checkable)}
+                      onCheckAll={() => void checkAll(checkable)}
                       onCancelCheck={check.stop}
                       onIncludeHypothesisChange={check.setIncludeHypothesis}
                       mileageRunning={mileage.running}
@@ -721,6 +735,8 @@ export function App({
                       ccfBusy={ccf.busy}
                       onReadCcf={() => void ccf.start()}
                       onStopCcf={() => void ccf.stop()}
+                      presence={ccf.snapshot.presence}
+                      ccfReadings={ccf.snapshot.readings}
                     />
                     {/* What the check found, in one place: the codes used to
                         live only inside whichever module was clicked, so a
@@ -740,6 +756,11 @@ export function App({
                     <ModuleDetails
                       module={selected}
                       outcome={selected !== null ? results[selected.ecuFamily] : undefined}
+                      configuration={
+                        selected !== null
+                          ? configurationWord(selected.ecuFamily, ccf.snapshot.presence, ccf.snapshot.readings)
+                          : undefined
+                      }
                       kind={moduleRead.kind}
                       identifier={moduleRead.identifier}
                       adapterReady={adapterReady}

@@ -27,6 +27,12 @@ pub const FITMENT_CLAIM: &str = "sdd_fitment";
 /// through the other one before it reads it; a read-only stage sends no
 /// such command, so the module's silence is expected, not a fault.
 pub const CONNECT_METHOD_CLAIM: &str = "sdd_connect_method";
+/// Claim key under which a module's code name is recorded verbatim, the
+/// text of `<module_code_name>` (`TVM_SYSTEM_A`): which of SDD's module
+/// definitions (`presence.rs`) are this module's. A programme-year can hold
+/// definitions of two codes under one acronym, `FEM_SYSTEM_A` beside
+/// `FEM_SYSTEM_B`, and only the one the platform names is the car's.
+pub const MODULE_CODE_CLAIM: &str = "sdd_module_code";
 /// The gateway in front of a module's sub-network, as the platform document
 /// states it (`ADR-0039`): `main_net`, `sub_net`, `gateway`, `access` and, for
 /// an `enhanced` bus, the `prefix`, the masks and the network addresses of
@@ -1090,6 +1096,27 @@ impl PlatformAdapter {
                     },
                     KnowledgeValue::Text {
                         value: fitment.to_string(),
+                    },
+                    base.clone(),
+                    evidence,
+                    records,
+                )?;
+            }
+            if let Some(code) = code_name
+                .text()
+                .map(str::trim)
+                .filter(|text| !text.is_empty())
+            {
+                self.push(
+                    format!("{}.module.{segment}.code{suffix}", self.source.id.0),
+                    format!("module_fitment/module[module_code_name/@acronym='{acronym}']/module_code_name"),
+                    format!("{program} {acronym} is SDD's module {code}"),
+                    entity.clone(),
+                    ClaimKey::Custom {
+                        name: MODULE_CODE_CLAIM.to_string(),
+                    },
+                    KnowledgeValue::Text {
+                        value: code.to_string(),
                     },
                     base.clone(),
                     evidence,

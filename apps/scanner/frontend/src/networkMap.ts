@@ -1,4 +1,5 @@
-import { t } from "./i18n";
+import { currentLanguage, t } from "./i18n";
+import type { CcfReading, ConfigurationPresence } from "./contracts.generated";
 import type { GatewaySummary, ModuleSurveyEntry } from "./library";
 import type { ModuleReadSnapshot } from "./moduleRead";
 
@@ -28,6 +29,8 @@ export type NodeState =
   | "declined"
   | "silent"
   | "optional_silent"
+  | "not_fitted"
+  | "fitted_silent"
   | "needs_wakeup"
   | "failed";
 
@@ -48,6 +51,49 @@ export function isOptional(module: ModuleSurveyEntry): boolean {
  */
 export function needsWakeup(module: ModuleSurveyEntry): boolean {
   return module.wake !== undefined && module.wake !== null;
+}
+
+/**
+ * What the car's own configuration says of one optional module (ADR-0046):
+ * SDD's verdict for it, and the configuration rows that decided, in the
+ * reader's language — "TV screen: Without TV".
+ */
+export interface ConfigurationWord {
+  presence: ConfigurationPresence;
+  because: string;
+}
+
+/** SDD's text in the interface's language where SDD has it (Russian or English). */
+function sddWords(english: string, russian: string, fallback: string): string {
+  if (currentLanguage() === "ru" && russian !== "") return russian;
+  if (english !== "") return english;
+  if (russian !== "") return russian;
+  return fallback;
+}
+
+/**
+ * The configuration's word on a module, from the read's verdicts and its
+ * readings; none where the configuration was not read or does not decide.
+ */
+export function configurationWord(
+  ecuFamily: string,
+  presence: ConfigurationPresence[] | undefined,
+  readings: CcfReading[],
+): ConfigurationWord | undefined {
+  const found = presence?.find((entry) => entry.ecuFamily === ecuFamily);
+  if (found === undefined || found.verdict === "UNDETERMINED") return undefined;
+  const rows = new Map<string, string>();
+  for (const cause of found.causes) {
+    if (rows.has(cause.parameter)) continue;
+    const row = readings.find((reading) => reading.parameter === cause.parameter);
+    const title =
+      row === undefined
+        ? cause.parameter
+        : sddWords(row.titleEn, row.titleRu, sddWords(row.groupTitleEn, row.groupTitleRu, row.parameter));
+    const value = row === undefined ? cause.option : sddWords(row.valueEn ?? "", row.valueRu ?? "", cause.option);
+    rows.set(cause.parameter, `${title}: ${value}`);
+  }
+  return { presence: found, because: Array.from(rows.values()).join("; ") };
 }
 
 export interface NodeStatus {
@@ -71,7 +117,9 @@ export function nodeStatus(
   module: ModuleSurveyEntry,
   outcome: ModuleReadSnapshot | undefined,
   reading: boolean,
+  configuration?: ConfigurationWord,
 ): NodeStatus {
+  const verdict = configuration?.presence.verdict;
   if (reading) {
     return { state: "reading", label: t("Reading…"), detail: t("A read-only request is in flight.") };
   }
@@ -87,14 +135,23 @@ export function nodeStatus(
     }
     const faults = outcome.dtcs.length;
     const who = outcome.responder ?? t("the module");
+    const answered =
+      faults > 0
+        ? t("Answered from {who} with {count} fault code(s).", { who, count: faults })
+        : t("Answered from {who}; no fault codes.", { who });
     return {
       state: "answered",
       label:
         faults === 0 ? t("Answered") : faults === 1 ? t("1 fault code") : t("{count} fault codes", { count: faults }),
+      // A module that answers where the configuration says it is not fitted
+      // is a finding: the configuration was not updated after a retrofit.
       detail:
-        faults > 0
-          ? t("Answered from {who} with {count} fault code(s).", { who, count: faults })
-          : t("Answered from {who}; no fault codes.", { who }),
+        verdict === "NOT_FITTED" && configuration !== undefined
+          ? `${answered} ${t(
+              "The car's configuration says it is not fitted ({because}): the configuration may not match the car.",
+              { because: configuration.because },
+            )}`
+          : answered,
     };
   }
   if (outcome !== undefined && outcome.state === "FAILED") {
@@ -107,6 +164,24 @@ export function nodeStatus(
             "No answer. SDD connects this module through {module} ({method}) before reading it; this read-only stage sends no such command, so its silence is expected.",
             { module: module.wake.module, method: module.wake.method },
           ),
+        };
+      }
+      if (isOptional(module) && verdict === "NOT_FITTED" && configuration !== undefined) {
+        return {
+          state: "not_fitted",
+          label: t("Not fitted"),
+          detail: t("No answer, as the car's configuration says: {because}.", {
+            because: configuration.because,
+          }),
+        };
+      }
+      if (isOptional(module) && verdict === "FITTED" && configuration !== undefined) {
+        return {
+          state: "fitted_silent",
+          label: t("Fitted, no answer"),
+          detail: t("No answer, though the car's configuration says this module is fitted: {because}.", {
+            because: configuration.because,
+          }),
         };
       }
       if (isOptional(module)) {

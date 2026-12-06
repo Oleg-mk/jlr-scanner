@@ -1885,6 +1885,63 @@ pub struct CcfBlockRead {
     pub reason: Option<String>,
 }
 
+/// Whether the car's configuration says an optional module is fitted
+/// (ADR-0046), in SDD's own words: a qualifier the configuration sets, read
+/// against the qualifier SDD selects the module's definitions by or offers
+/// its configure-module procedures under.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ConfigurationPresenceVerdict {
+    /// The configuration chose what the module needs against it: no
+    /// definition of the module is selected for this car, or no procedure
+    /// for it is offered.
+    NotFitted,
+    /// One of the module's definitions is selected by what the
+    /// configuration chose. Only a definition says this, never a procedure.
+    Fitted,
+    /// Nothing the configuration holds decides it.
+    Undetermined,
+}
+
+/// Which of SDD's statements decided.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ConfigurationPresenceStatement {
+    /// The qualifier SDD selects the module's definitions by.
+    ModuleDefinition,
+    /// The qualifier SDD offers to configure the module under.
+    ConfigurationMenu,
+}
+
+/// A row of the configuration that decided, as the car holds it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigurationPresenceCause {
+    /// SDD's name for the parameter, the readings' row identity.
+    pub parameter: String,
+    /// SDD's name for the option the car holds.
+    pub option: String,
+    /// The qualifier the option sets, and its value.
+    pub qualifier: String,
+    pub value: String,
+}
+
+/// One optional module of the car, as its configuration speaks of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ConfigurationPresence {
+    pub ecu_family: String,
+    pub verdict: ConfigurationPresenceVerdict,
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub statement: Option<ConfigurationPresenceStatement>,
+    pub causes: Vec<ConfigurationPresenceCause>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -1901,6 +1958,12 @@ pub struct CcfReadSnapshot {
     pub readings: Vec<CcfReading>,
     /// Where a copy differs from the master.
     pub differences: Vec<CcfDifference>,
+    /// Every optional module of the car the configuration speaks of, as the
+    /// master's configuration decides it (ADR-0046); empty before a read and
+    /// with a library from before SDD's statements were exported.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
+    pub presence: Vec<ConfigurationPresence>,
     pub planned: u32,
     pub asked: u32,
     pub answered: u32,

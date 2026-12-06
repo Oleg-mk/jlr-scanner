@@ -11,6 +11,12 @@
 //! compared with the master's parameter by parameter, and a difference is two
 //! readings side by side.
 //!
+//! From the master's configuration the run also says, for every optional
+//! module, whether the car's configuration rules it out or selects it, in
+//! SDD's own words (ADR-0046): the qualifier the configuration sets against
+//! the qualifier SDD selects the module's definitions by or offers its
+//! procedures under.
+//!
 //! The shape is the passport's: the shell owns the plan, the interface steps
 //! and can stop between any two reads, every read leaves the record a single
 //! read leaves, and the whole run joins the session bundle as `ccf_reads`.
@@ -19,10 +25,13 @@ use crate::module_read_service::{ModuleReadService, PreparedModuleRead};
 use crate::read_record::{read_record, ReadIdentity, ReadOutcome};
 use app_contracts::{
     AdapterInfo, CcfBlockRead, CcfDifference, CcfReadSnapshot, CcfReadState, CcfReading,
-    DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage, ModuleReadKind,
-    ModuleReadReport, ModuleReadRequest, ModuleReadState, VehicleContextInput,
+    ConfigurationPresence, ConfigurationPresenceCause, ConfigurationPresenceStatement,
+    ConfigurationPresenceVerdict, DiagnosticError, DiagnosticErrorCategory,
+    DiagnosticExecutionStage, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadState,
+    VehicleContextInput,
 };
 use diagnostic_session::ccf::{decode, CcfBlockRef, CcfParameter, CcfValue};
+use diagnostic_session::presence::{self, PresenceRules, Statement, Verdict};
 use diagnostic_session::{vehicle_context, KnowledgeLibrary};
 use mongoose_jlr::{ExchangeTrace, MongooseUdsReadResult};
 use serde_json::{json, Value};
@@ -65,6 +74,9 @@ struct Run {
     scheme: Option<String>,
     master: Option<String>,
     layout: Vec<CcfParameter>,
+    /// What SDD's data states about the car's optional modules, in the
+    /// configuration's words (ADR-0046).
+    rules: PresenceRules,
     entries: Vec<Entry>,
     block_reads: Vec<CcfBlockRead>,
     /// The bytes of each block each module answered with.
@@ -122,6 +134,7 @@ impl CcfService {
         let scheme = library.ccf_scheme(&resolved);
         let sources = library.ccf_sources(&resolved);
         let layout = library.ccf_layout(&resolved);
+        let rules = library.presence_rules(&resolved);
         let master = sources
             .iter()
             .find(|(_, role)| role == "sync")
@@ -213,6 +226,7 @@ impl CcfService {
             scheme,
             master,
             layout,
+            rules,
             entries,
             block_reads: Vec::new(),
             blocks: BTreeMap::new(),
@@ -509,9 +523,54 @@ impl Run {
         found
     }
 
+    /// Every optional module the configuration speaks of, decided by the
+    /// option the master holds in each parameter; none before the master's
+    /// configuration is read.
+    fn presence(&self, readings: &[CcfReading]) -> Vec<ConfigurationPresence> {
+        let options: BTreeMap<String, String> = readings
+            .iter()
+            .filter_map(|row| {
+                row.option_name
+                    .clone()
+                    .map(|option| (row.parameter.clone(), option))
+            })
+            .collect();
+        if options.is_empty() {
+            return Vec::new();
+        }
+        presence::evaluate(&self.rules, &self.layout, &options)
+            .into_iter()
+            .map(|found| ConfigurationPresence {
+                ecu_family: found.ecu_family,
+                verdict: match found.verdict {
+                    Verdict::NotFitted => ConfigurationPresenceVerdict::NotFitted,
+                    Verdict::Fitted => ConfigurationPresenceVerdict::Fitted,
+                    Verdict::Undetermined => ConfigurationPresenceVerdict::Undetermined,
+                },
+                statement: found.statement.map(|statement| match statement {
+                    Statement::ModuleDefinition => ConfigurationPresenceStatement::ModuleDefinition,
+                    Statement::ConfigurationMenu => {
+                        ConfigurationPresenceStatement::ConfigurationMenu
+                    }
+                }),
+                causes: found
+                    .causes
+                    .into_iter()
+                    .map(|cause| ConfigurationPresenceCause {
+                        parameter: cause.parameter,
+                        option: cause.option,
+                        qualifier: cause.qualifier,
+                        value: cause.value,
+                    })
+                    .collect(),
+            })
+            .collect()
+    }
+
     fn snapshot(&self, report_available: bool) -> CcfReadSnapshot {
         let readings = self.readings();
         let hidden = readings.iter().filter(|row| !row.display).count() as u32;
+        let presence = self.presence(&readings);
         CcfReadSnapshot {
             state: self.state,
             scheme: self.scheme.clone(),
@@ -529,6 +588,7 @@ impl Run {
                 .collect(),
             readings,
             differences: self.differences(),
+            presence,
             planned: self.entries.len() as u32,
             asked: self.asked,
             answered: self.answered,
@@ -618,6 +678,9 @@ fn build_report(run: &Run) -> Value {
         "readings": run.readings(),
         "copy_readings": copies,
         "differences": run.differences(),
+        // Which optional module the configuration rules out or selects, in
+        // SDD's words (ADR-0046); a statement of the data, not of the car.
+        "presence": run.presence(&run.readings()),
         // Every read as a single read records it, for the intake.
         "reads": run.records.iter().cloned().map(|mut record| {
             if run.synthetic {
@@ -640,6 +703,7 @@ fn idle(report_available: bool) -> CcfReadSnapshot {
         reads: Vec::new(),
         readings: Vec::new(),
         differences: Vec::new(),
+        presence: Vec::new(),
         planned: 0,
         asked: 0,
         answered: 0,

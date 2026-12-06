@@ -23,7 +23,9 @@ import {
   type ModuleReadRequest,
   type ModuleReadSnapshot,
 } from "./moduleRead";
-import { checkableModules, lanes, moduleReasons, nodeStatus } from "./networkMap";
+import { checkableModules, configurationWord, lanes, moduleReasons, nodeStatus } from "./networkMap";
+import { createCcfSnapshot, type CcfClient, type CcfReadSnapshot, type CcfReading } from "./ccf";
+import type { ConfigurationPresence } from "./contracts.generated";
 
 const connectedSnapshot = (): AdapterSnapshot => ({
   ...createEmptySnapshot(),
@@ -205,6 +207,100 @@ class ScriptedModuleReadClient implements ModuleReadClient {
   }
 }
 
+/** A configuration row as the shell decodes it: SDD's title and option text. */
+const tvReading: CcfReading = {
+  ecuFamily: "BCM",
+  role: "sync",
+  block: "CCF",
+  parameter: "PARAM_CCF_TV",
+  group: "GROUP_CCF_TV",
+  groupTitleEn: "TV screen",
+  groupTitleRu: "Экран ТВ",
+  titleEn: "",
+  titleRu: "",
+  kind: "ENUM",
+  display: false,
+  scope: "base",
+  valueEn: "Without TV",
+  valueRu: "Без ТВ",
+  optionName: "TV_NO",
+  optionCode: null,
+  raw: 3,
+  hex: null,
+  note: null,
+};
+
+const tvNotFitted: ConfigurationPresence = {
+  ecuFamily: "TVM",
+  verdict: "NOT_FITTED",
+  statement: "MODULE_DEFINITION",
+  causes: [{ parameter: "PARAM_CCF_TV", option: "TV_NO", qualifier: "CM_QUAL_TV", value: "VAL_N_TV" }],
+};
+
+/** Reads the configuration in one step and says the TVM is not fitted. */
+class ScriptedCcfClient implements CcfClient {
+  private snapshot: CcfReadSnapshot = createCcfSnapshot();
+  constructor(private readonly log: string[]) {}
+  getState() {
+    return Promise.resolve(this.snapshot);
+  }
+  start() {
+    this.log.push("configuration");
+    this.snapshot = { ...createCcfSnapshot(), state: "RUNNING", scheme: "did", masterModule: "BCM", planned: 1 };
+    return Promise.resolve(this.snapshot);
+  }
+  step() {
+    this.snapshot = {
+      ...this.snapshot,
+      state: "FINISHED",
+      asked: 1,
+      answered: 1,
+      readings: [tvReading],
+      presence: [tvNotFitted],
+    };
+    return Promise.resolve(this.snapshot);
+  }
+  finish() {
+    return this.step();
+  }
+}
+
+/** The optional TVM is silent, as is the BCM; everything else answers. */
+class LoggingModuleReadClient extends ScriptedModuleReadClient {
+  constructor(private readonly log: string[]) {
+    super();
+  }
+  read(request: ModuleReadRequest): Promise<ModuleReadSnapshot> {
+    this.log.push(request.ecuFamily);
+    if (request.ecuFamily !== "TVM") return super.read(request);
+    this.requests.push(request);
+    return Promise.resolve({
+      ...createModuleReadSnapshot(),
+      ecuFamily: "TVM",
+      state: "FAILED",
+      error: {
+        category: "NO_RESPONSE_FROM_ECU",
+        message: "No answer from TVM",
+        technicalDetails: null,
+        stage: "RESPONSE_RECEPTION",
+      },
+    });
+  }
+}
+
+class SurveyingWithTelevisionClient extends SurveyingLibraryClient {
+  surveyVehicle(vehicle: VehicleDescription): Promise<VehicleSurveySnapshot> {
+    return Promise.resolve({
+      context: vehicle,
+      modules: [...surveyed, { ...documented("TVM", "CAN_HS"), fitment: "optional" }],
+      reachable: 3,
+      hypothesis: 1,
+      unreachable: 1,
+      message: "",
+    });
+  }
+}
+
 function renderApp(client: ScriptedModuleReadClient) {
   return render(
     <App
@@ -245,6 +341,39 @@ describe("network check", () => {
 
     fireEvent.click(screen.getByLabelText("Also try unverified routes"));
     expect(screen.getByRole("button", { name: "Check all modules (2)" })).toBeEnabled();
+  });
+
+  it("reads the car's configuration first and draws an optional module it rules out as not fitted (ADR-0046)", async () => {
+    const log: string[] = [];
+    const client = new LoggingModuleReadClient(log);
+    render(
+      <App
+        client={new FixedAdapterClient(connectedSnapshot())}
+        diagnosticClient={new IdleDiagnosticClient()}
+        libraryClient={new SurveyingWithTelevisionClient()}
+        moduleReadClient={client}
+        ccfClient={new ScriptedCcfClient(log)}
+        pollIntervalMs={60_000}
+      />,
+    );
+    await screen.findByRole("button", { name: "Read" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L319" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    await screen.findByRole("button", { name: "TVM: Reachable" });
+
+    fireEvent.click(screen.getByRole("button", { name: "Check all modules (4)" }));
+    expect(await screen.findByRole("button", { name: "TVM: Not fitted" })).toBeVisible();
+    await waitFor(() => expect(client.requests).toHaveLength(4));
+    // The configuration before any module; every module still asked.
+    expect(log[0]).toBe("configuration");
+    expect(log.slice(1).sort()).toEqual(["ABS", "BCM", "PCM", "TVM"]);
+    // The BCM is not optional: its silence is still its own state.
+    expect(screen.getByRole("button", { name: "BCM: No answer" })).toBeVisible();
+    // The reason, in the configuration's own words.
+    expect(screen.getByRole("button", { name: "TVM: Not fitted" })).toHaveAttribute(
+      "title",
+      "No answer, as the car's configuration says: TV screen: Without TV.",
+    );
   });
 
   it("names the gateway and the way through it from the data (ADR-0039)", () => {
@@ -359,5 +488,58 @@ describe("network check", () => {
     expect(status.state).toBe("needs_wakeup");
     expect(status.detail).toContain("BCM_SYSTEM_A");
     expect(status.detail).toContain("VIM_CONNECT_01");
+  });
+
+  it("reads an optional module's silence against the car's configuration (ADR-0046)", () => {
+    const silent: ModuleReadSnapshot = {
+      ...createModuleReadSnapshot(),
+      state: "FAILED",
+      ecuFamily: "TVM",
+      error: {
+        category: "NO_RESPONSE_FROM_ECU",
+        message: "No answer from TVM",
+        technicalDetails: null,
+        stage: "RESPONSE_RECEPTION",
+      },
+    };
+    const tvm: ModuleSurveyEntry = { ...documented("TVM", "SUB_MOST"), fitment: "optional" };
+    const notFitted = configurationWord("TVM", [tvNotFitted], [tvReading]);
+    expect(notFitted?.because).toBe("TV screen: Without TV");
+    expect(nodeStatus(tvm, silent, false, notFitted)).toMatchObject({ state: "not_fitted", label: "Not fitted" });
+
+    // Fitted by the module's own definition, and silent: amber, not red.
+    const fitted = configurationWord(
+      "TVM",
+      [{ ...tvNotFitted, verdict: "FITTED", causes: [{ ...tvNotFitted.causes[0], option: "DIGITAL", value: "VAL_TV" }] }],
+      [{ ...tvReading, valueEn: "Digital", optionName: "DIGITAL" }],
+    );
+    expect(nodeStatus(tvm, silent, false, fitted)).toMatchObject({
+      state: "fitted_silent",
+      label: "Fitted, no answer",
+    });
+
+    // Nothing decided, or no configuration read: SDD's own square, as before.
+    expect(configurationWord("TVM", [{ ...tvNotFitted, verdict: "UNDETERMINED", causes: [] }], [])).toBeUndefined();
+    expect(configurationWord("TVM", undefined, [])).toBeUndefined();
+    expect(nodeStatus(tvm, silent, false, undefined).state).toBe("optional_silent");
+
+    // A row the readings do not carry still names itself.
+    expect(configurationWord("TVM", [tvNotFitted], [])?.because).toBe("PARAM_CCF_TV: TV_NO");
+
+    // Answering where the configuration rules the module out is a finding.
+    const answered: ModuleReadSnapshot = {
+      ...createModuleReadSnapshot(),
+      state: "SUCCEEDED",
+      ecuFamily: "TVM",
+      responder: "0x70F",
+      rawResponseHex: "59 02 FF",
+    };
+    const status = nodeStatus(tvm, answered, false, notFitted);
+    expect(status.state).toBe("answered");
+    expect(status.detail).toContain("the configuration may not match the car");
+
+    // A mandatory module keeps its fault whatever the word.
+    const bcm: ModuleSurveyEntry = { ...documented("BCM", "CAN_HS"), fitment: "mandatory" };
+    expect(nodeStatus(bcm, { ...silent, ecuFamily: "BCM" }, false, notFitted).state).toBe("silent");
   });
 });

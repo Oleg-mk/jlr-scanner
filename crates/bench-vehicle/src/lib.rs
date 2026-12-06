@@ -1377,6 +1377,7 @@ mod tests {
             code: String::new(),
             text_en: String::new(),
             text_ru: String::new(),
+            qualifiers: Vec::new(),
         };
         let parameter = |block: &str,
                          name: &str,

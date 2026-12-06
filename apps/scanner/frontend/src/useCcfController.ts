@@ -97,11 +97,39 @@ export function useCcfController(
     }
   }, [clearTimer, client, stepIntervalMs, vehicle]);
 
+  /**
+   * The whole read, awaited: what the network check runs first, so that each
+   * optional module's silence is read against the car's own configuration
+   * (ADR-0046). It ends when the shell's run ends - finished, refused for a
+   * car whose configuration is paged, or stopped from the button.
+   */
+  const runToEnd = useCallback(async (): Promise<CcfReadSnapshot> => {
+    clearTimer();
+    setBusy(true);
+    try {
+      let next = await client.start(vehicle);
+      setSnapshot(next);
+      while (next.state === "RUNNING") {
+        await new Promise((resolve) => setTimeout(resolve, stepIntervalMs));
+        next = await client.step();
+        setSnapshot(next);
+      }
+      return next;
+    } catch (error) {
+      const result = failed(error);
+      setSnapshot(result);
+      return result;
+    } finally {
+      setBusy(false);
+    }
+  }, [clearTimer, client, stepIntervalMs, vehicle]);
+
   return {
     snapshot,
     busy,
     running: snapshot.state === "RUNNING",
     start,
+    runToEnd,
     stop,
   };
 }

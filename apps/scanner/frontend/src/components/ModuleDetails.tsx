@@ -14,7 +14,7 @@ import {
 import type { DtcClearSnapshot } from "../serviceMode";
 import { SELF_TEST_IDS, SELF_TEST_ROUTINE, type RoutineRunSnapshot } from "../routineRun";
 import { RoutineOutcome } from "./RoutineOutcome";
-import { moduleReasons, moduleRoute, nodeStatus, routeText } from "../networkMap";
+import { moduleReasons, moduleRoute, nodeStatus, routeText, type ConfigurationWord } from "../networkMap";
 import { parameterName, parameterTexts, stateName } from "../parameterNames";
 import { withUnit } from "../units";
 import { StatusBadge } from "./StatusBadge";
@@ -22,6 +22,8 @@ import { StatusBadge } from "./StatusBadge";
 interface ModuleDetailsProps {
   module: ModuleSurveyEntry | null;
   outcome: ModuleReadSnapshot | undefined;
+  /** What the car's configuration says of this module (ADR-0046), if it speaks of it. */
+  configuration?: ConfigurationWord;
   kind: ModuleReadKind;
   identifier: string;
   adapterReady: boolean;
@@ -165,6 +167,7 @@ function tone(state: string): "positive" | "pending" | "negative" | "neutral" {
 export function ModuleDetails({
   module,
   outcome,
+  configuration,
   kind,
   identifier,
   adapterReady,
@@ -215,7 +218,7 @@ export function ModuleDetails({
   }
 
   const route = moduleRoute(module);
-  const status = nodeStatus(module, outcome, busy);
+  const status = nodeStatus(module, outcome, busy, configuration);
   const readable = route !== "none";
   // A module on a K-line is read over its own protocol (ADR-0029): the
   // operations are that protocol's, and there is no identifier to choose.

@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Synthetic configuration menu in the shape of SDD's CONFIG_MENU_<PROGRAM>[_<YEAR>].xml.
+  It reproduces the element shape only: the two configure-module parents; one
+  child per way SDD names the module it serves - by its title, by its software
+  download, by its job list (two modules at once), by the fault codes it clears
+  last; one child under a qualifier with two tests; one with no qualifier; one
+  naming no module; and an item of another parent under a qualifier, which is
+  not a configure-module procedure.
+-->
+<configmenu>
+	<menuitem id="40000" parentid="0">
+		<tm id="@J_M_CfgNewModule" />
+	</menuitem>
+	<menuitem id="50000" parentid="0">
+		<tm id="@J_M_CfgExistModule" />
+	</menuitem>
+	<menuitem id="42100" parentid="40000">
+		<tm id="@J_14229_M_DESC_SYNTHTV" />
+		<qualifier>
+			<qual type="CM_QUAL_SYNTH_TV" value="VAL_SYNTH_TV" />
+		</qualifier>
+		<job_list>
+			<job id="J_00" target="80" type="PC_BATTERY_CHECK" operation_type="1" />
+		</job_list>
+	</menuitem>
+	<menuitem id="41850" parentid="40000">
+		<tm id="@Hot$SYNTHSOD" />
+		<qualifier>
+			<qual type="CM_QUAL_SYNTH_SOD" value="VAL_SYNTH_SOD" />
+			<qual type="CM_QUAL_SYNTH_MARKET" value=" VAL_SYNTH_ROW" />
+		</qualifier>
+		<job_list>
+			<job id="J_01" target="12.5" type="GA_BatteryVoltageCheck_01" operation_type="3" module_type="" />
+			<job id="J_03" target="" type="SWDL_ST" operation_type="1" module_type="SYNTHSOD" />
+		</job_list>
+	</menuitem>
+	<menuitem id="53470" parentid="50000">
+		<tm id="@MCP_SYNTHTCU" />
+		<job_list module="SYNTHTCU, SYNTHIMC">
+			<job id="J_02" target="50" type="PC_BATTERY_CHECK" operation_type="1" />
+		</job_list>
+	</menuitem>
+	<menuitem id="52850" parentid="50000">
+		<tm id="@SYNTH_HEATER_ITEM" />
+		<qualifier>
+			<qual type="CM_QUAL_SYNTH_HEATER" value="VAL_SYNTH_HEATER" />
+		</qualifier>
+		<job_list>
+			<job id="J_50" target="" type="SA_DTCClearRead_04" operation_type="0" module_type="SYNTHHTR" />
+		</job_list>
+	</menuitem>
+	<menuitem id="42200" parentid="40000">
+		<tm id="@SYNTH_NOTHING" />
+	</menuitem>
+	<menuitem id="77040" parentid="77000">
+		<tm id="@J_14229_M_DESC_SYNTHTV" />
+		<qualifier>
+			<qual type="CM_QUAL_SYNTH_TV" value="VAL_SYNTH_TV" />
+		</qualifier>
+	</menuitem>
+</configmenu>

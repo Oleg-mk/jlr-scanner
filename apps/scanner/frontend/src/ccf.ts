@@ -34,6 +34,7 @@ export const createCcfSnapshot = (): CcfReadSnapshot => ({
   reads: [],
   readings: [],
   differences: [],
+  presence: [],
   planned: 0,
   asked: 0,
   answered: 0,

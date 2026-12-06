@@ -18,6 +18,7 @@ pub mod issue;
 pub mod manifest_stream;
 pub mod mileage;
 pub mod parameter_text;
+pub mod presence;
 pub mod vin;
 
 pub use issue::ISSUE_STAMP_FILE;
@@ -98,6 +99,12 @@ const FITMENT_CLAIM: &str = "sdd_fitment";
 /// The module SDD connects another through before reading it (`sdd-ingest`'s
 /// `CONNECT_METHOD_CLAIM`): `module=BCM_SYSTEM_A;method=VIM_CONNECT_01`.
 const CONNECT_METHOD_CLAIM: &str = "sdd_connect_method";
+/// The platform document's `<module_code_name>` per module (`sdd-ingest`'s
+/// `MODULE_CODE_CLAIM`), and SDD's two statements of which optional module
+/// a car carries (`sdd-ingest`'s `presence.rs`, ADR-0046).
+const MODULE_CODE_CLAIM: &str = "sdd_module_code";
+const DEFINITION_CONDITION_CLAIM: &str = "sdd_definition_condition";
+const MENU_CONDITION_CLAIM: &str = "sdd_menu_condition";
 
 /// Manifests that ship with the application: the documented adapter route
 /// bindings (ADR-0013), the X250 CCP connector route, the relayed-route
@@ -1112,6 +1119,104 @@ impl KnowledgeLibrary {
                 .then(a.name.cmp(&b.name))
         });
         layout
+    }
+
+    /// What SDD's data states about each optional module of this car in
+    /// the configuration's words (ADR-0046): the qualifier each of its
+    /// definitions is selected by, and each configure-module procedure is
+    /// offered under. Only modules the platform marks `optional`, and only
+    /// definitions of the module code the platform names for them; a
+    /// library from before these statements yields none.
+    pub fn presence_rules(&self, context: &VehicleContext) -> presence::PresenceRules {
+        let optional: BTreeSet<String> = module_facts_for(&self.store, context)
+            .fitments
+            .into_iter()
+            .filter(|(_, fitment)| fitment == "optional")
+            .map(|(family, _)| family)
+            .collect();
+        let result = self
+            .store
+            .query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
+        let mut codes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+        let mut definitions: Vec<(String, String, presence::Alternative)> = Vec::new();
+        let mut rules = presence::PresenceRules::default();
+        for entry in &result.records {
+            if entry.applicability_resolution == ApplicabilityResolution::NotApplicable
+                || entry.record.entity.kind != EntityKind::EcuFamily
+                || !optional.contains(&entry.record.entity.id)
+            {
+                continue;
+            }
+            let (ClaimKey::Custom { name }, KnowledgeValue::Text { value }) =
+                (&entry.record.key, &entry.record.value)
+            else {
+                continue;
+            };
+            let family = entry.record.entity.id.clone();
+            let fields: BTreeMap<&str, &str> = value
+                .split(';')
+                .filter_map(|part| part.split_once('='))
+                .map(|(key, value)| (key.trim(), value.trim()))
+                .collect();
+            let conditions = fields
+                .get("when")
+                .map(|text| presence::parse_condition(text))
+                .unwrap_or_default();
+            let text = |key: &str| {
+                fields
+                    .get(key)
+                    .map(|value| {
+                        value
+                            .replace("%3D", "=")
+                            .replace("%26", "&")
+                            .replace("%3B", ";")
+                            .replace("%25", "%")
+                    })
+                    .unwrap_or_default()
+            };
+            match name.as_str() {
+                MODULE_CODE_CLAIM => {
+                    codes
+                        .entry(family)
+                        .or_default()
+                        .insert(value.trim().to_string());
+                }
+                DEFINITION_CONDITION_CLAIM => definitions.push((
+                    family,
+                    text("code"),
+                    presence::Alternative {
+                        label: text("ecu"),
+                        conditions,
+                    },
+                )),
+                MENU_CONDITION_CLAIM => {
+                    let statements = rules.families.entry(family).or_default();
+                    let alternative = presence::Alternative {
+                        label: text("item"),
+                        conditions,
+                    };
+                    if !statements.procedures.contains(&alternative) {
+                        statements.procedures.push(alternative);
+                    }
+                }
+                _ => {}
+            }
+        }
+        for (family, code, alternative) in definitions {
+            // A definition of another code under the same acronym is another
+            // module's; where the platform names no code, all are taken.
+            if codes
+                .get(&family)
+                .is_some_and(|known| !known.contains(&code))
+            {
+                continue;
+            }
+            let statements = rules.families.entry(family).or_default();
+            if !statements.definitions.contains(&alternative) {
+                statements.definitions.push(alternative);
+            }
+        }
+        rules
     }
 
     /// The configuration blocks a module answers, per identifier: from its

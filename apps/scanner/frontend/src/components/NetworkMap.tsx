@@ -1,7 +1,8 @@
 import { dataText, t, useLanguage } from "../i18n";
+import type { CcfReading, ConfigurationPresence } from "../contracts.generated";
 import type { ModuleSurveyEntry, VehicleSurveySnapshot } from "../library";
 import type { ModuleReadSnapshot } from "../moduleRead";
-import { lanes, nodeStatus, type NodeState } from "../networkMap";
+import { configurationWord, lanes, nodeStatus, type NodeState } from "../networkMap";
 
 /**
  * The one line under the map, in the reader's own language.
@@ -57,6 +58,12 @@ interface NetworkMapProps {
   ccfBusy: boolean;
   onReadCcf: () => void;
   onStopCcf: () => void;
+  /**
+   * What the car's configuration says of each optional module (ADR-0046),
+   * and the rows it was read from; empty until the configuration is read.
+   */
+  presence?: ConfigurationPresence[];
+  ccfReadings?: CcfReading[];
 }
 
 function NodeIcon({ state }: { state: NodeState }) {
@@ -99,7 +106,17 @@ function NodeIcon({ state }: { state: NodeState }) {
           <path d="M6.5 6.5l7 7M13.5 6.5l-7 7" fill="none" strokeWidth="2.2" strokeLinecap="round" />
         </svg>
       );
+    case "fitted_silent":
+      // Silent where the configuration says the module is fitted: worth a
+      // look, not SDD's red fault.
+      return (
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <rect x="2" y="2" width="16" height="16" rx="2" />
+          <path d="M10 5.5v6M10 14.5v.5" fill="none" strokeWidth="2.2" strokeLinecap="round" />
+        </svg>
+      );
     case "optional_silent":
+    case "not_fitted":
     case "needs_wakeup":
       // SDD's own square for an optional module that did not answer; the
       // same neutral square for one SDD would have woken first.
@@ -126,6 +143,8 @@ const legend: Array<{ state: NodeState; text: string }> = [
   { state: "answered", text: "answered a read-only request" },
   { state: "silent", text: "no answer within the timeout" },
   { state: "optional_silent", text: "optional on this car and silent: likely not fitted" },
+  { state: "not_fitted", text: "silent, and the car's configuration says it is not fitted" },
+  { state: "fitted_silent", text: "silent, though the car's configuration says it is fitted" },
   { state: "needs_wakeup", text: "silent until another module connects it, which this stage does not do" },
   { state: "declined", text: "negative response or failed read" },
 ];
@@ -155,6 +174,8 @@ export function NetworkMap({
   ccfBusy,
   onReadCcf,
   onStopCcf,
+  presence,
+  ccfReadings = [],
 }: NetworkMapProps) {
   const language = useLanguage();
   const modules: ModuleSurveyEntry[] = survey?.modules ?? [];
@@ -278,6 +299,7 @@ export function NetworkMap({
                       module,
                       results[module.ecuFamily],
                       readingModule === module.ecuFamily,
+                      configurationWord(module.ecuFamily, presence, ccfReadings),
                     );
                     const isSelected = selected === module.ecuFamily;
                     return (

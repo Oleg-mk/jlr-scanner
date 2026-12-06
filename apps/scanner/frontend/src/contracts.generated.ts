@@ -1156,6 +1156,41 @@ export type CcfDifference = { block: string, parameter: string, masterModule: st
  */
 export type CcfBlockRead = { ecuFamily: string, role: string, identifier: string, blocks: Array<string>, state: ModuleReadState, bytes: number | null, routeValidation: string, rawResponseHex: string | null, negativeResponse: string | null, reason: string | null, };
 
+/**
+ * Whether the car's configuration says an optional module is fitted
+ * (ADR-0046), in SDD's own words: a qualifier the configuration sets, read
+ * against the qualifier SDD selects the module's definitions by or offers
+ * its configure-module procedures under.
+ */
+export type ConfigurationPresenceVerdict = "NOT_FITTED" | "FITTED" | "UNDETERMINED";
+
+/**
+ * Which of SDD's statements decided.
+ */
+export type ConfigurationPresenceStatement = "MODULE_DEFINITION" | "CONFIGURATION_MENU";
+
+/**
+ * A row of the configuration that decided, as the car holds it.
+ */
+export type ConfigurationPresenceCause = { 
+/**
+ * SDD's name for the parameter, the readings' row identity.
+ */
+parameter: string, 
+/**
+ * SDD's name for the option the car holds.
+ */
+option: string, 
+/**
+ * The qualifier the option sets, and its value.
+ */
+qualifier: string, value: string, };
+
+/**
+ * One optional module of the car, as its configuration speaks of it.
+ */
+export type ConfigurationPresence = { ecuFamily: string, verdict: ConfigurationPresenceVerdict, statement?: ConfigurationPresenceStatement | null, causes: Array<ConfigurationPresenceCause>, };
+
 export type CcfReadSnapshot = { state: CcfReadState, 
 /**
  * `did` when the car's configuration is read block by block; `vdf` when
@@ -1174,7 +1209,13 @@ readings: Array<CcfReading>,
 /**
  * Where a copy differs from the master.
  */
-differences: Array<CcfDifference>, planned: number, asked: number, answered: number, 
+differences: Array<CcfDifference>, 
+/**
+ * Every optional module of the car the configuration speaks of, as the
+ * master's configuration decides it (ADR-0046); empty before a read and
+ * with a library from before SDD's statements were exported.
+ */
+presence?: Array<ConfigurationPresence>, planned: number, asked: number, answered: number, 
 /**
  * Rows SDD's editor hides, counted so the switch can say how many.
  */

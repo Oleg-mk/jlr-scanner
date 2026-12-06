@@ -1252,13 +1252,21 @@ summary:focus-visible {
 .node--unreachable .node-icon svg,
 .node--not_applicable .node-icon svg,
 .node--optional_silent .node-icon svg,
+.node--not_fitted .node-icon svg,
 .node--needs_wakeup .node-icon svg {
   stroke: var(--border-strong);
 }
 
 .node.node--optional_silent,
+.node.node--not_fitted,
 .node.node--needs_wakeup {
   opacity: 0.75;
+}
+
+/* Silent where the car's configuration says the module is fitted (ADR-0046):
+   amber, not SDD's red fault. */
+.node--fitted_silent .node-icon svg {
+  stroke: var(--pending);
 }
 
 .node--not_applicable {

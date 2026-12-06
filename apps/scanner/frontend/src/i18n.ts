@@ -280,6 +280,18 @@ const uk: Record<string, string> = {
   "optional on this car and silent: likely not fitted":
     "опційний на цьому авто й мовчить: імовірно, не встановлений",
   "Optional, not fitted?": "Опційний, не встановлений?",
+  "Not fitted": "Не встановлений",
+  "Fitted, no answer": "Встановлений, не відповідає",
+  "No answer, as the car's configuration says: {because}.":
+    "Немає відповіді, як і каже конфігурація авто: {because}.",
+  "No answer, though the car's configuration says this module is fitted: {because}.":
+    "Немає відповіді, хоча конфігурація авто каже, що цей модуль встановлений: {because}.",
+  "The car's configuration says it is not fitted ({because}): the configuration may not match the car.":
+    "Конфігурація авто каже, що його не встановлено ({because}): конфігурація може не відповідати авто.",
+  "silent, and the car's configuration says it is not fitted":
+    "мовчить, і конфігурація авто каже, що його не встановлено",
+  "silent, though the car's configuration says it is fitted":
+    "мовчить, хоча конфігурація авто каже, що його встановлено",
   "{count} of the silent are optional on this car: SDD shows them as not fitted, not as faults.":
     "З тих, що мовчать, {count} — опційні на цьому авто: SDD показує їх як не встановлені, а не як несправні.",
   "No answer. SDD lists this module as optional on this car, and shows it silent as not fitted rather than as a fault.":
@@ -1660,6 +1672,18 @@ const ru: Record<string, string> = {
   "optional on this car and silent: likely not fitted":
     "опциональный на этом авто и молчит: вероятно, не установлен",
   "Optional, not fitted?": "Опциональный, не установлен?",
+  "Not fitted": "Не установлен",
+  "Fitted, no answer": "Установлен, не отвечает",
+  "No answer, as the car's configuration says: {because}.":
+    "Нет ответа, как и говорит конфигурация авто: {because}.",
+  "No answer, though the car's configuration says this module is fitted: {because}.":
+    "Нет ответа, хотя конфигурация авто говорит, что этот модуль установлен: {because}.",
+  "The car's configuration says it is not fitted ({because}): the configuration may not match the car.":
+    "Конфигурация авто говорит, что он не установлен ({because}): конфигурация может не соответствовать авто.",
+  "silent, and the car's configuration says it is not fitted":
+    "молчит, и конфигурация авто говорит, что он не установлен",
+  "silent, though the car's configuration says it is fitted":
+    "молчит, хотя конфигурация авто говорит, что он установлен",
   "{count} of the silent are optional on this car: SDD shows them as not fitted, not as faults.":
     "Из молчащих {count} — опциональные на этом авто: SDD показывает их как не установленные, а не как неисправные.",
   "No answer. SDD lists this module as optional on this car, and shows it silent as not fitted rather than as a fault.":

@@ -1,6 +1,6 @@
 # Current State
 
-**As of 2026-12-05.** Where the product is, in one table. What happened and
+**As of 2026-12-06.** Where the product is, in one table. What happened and
 why, day by day, is in `docs/journal/`. What is ahead — the queue of work
 in the owner's order, and his standing decisions — is in `ROADMAP.md`. None
 may live only in a chat session.
@@ -61,6 +61,7 @@ may live only in a chat session.
 | Survey, network map, fitment, vehicle picker, VIN decoding | `FIXTURE_TESTED` | The map drew the tester's car as his SDD draws it (2026-11-30); the open last breakpoint worked in the second tester's hands (2026-11-28). |
 | Live reading of identifiers (`ADR-0022`, `ADR-0044`) | `FIXTURE_TESTED` | On the car the PCM answered and declined the two identifiers the dials had chosen (2026-11-14); the choice was corrected (2026-11-15). No value has been read from a car in a recorded session. |
 | Car configuration file (`ADR-0028`) | `FIXTURE_TESTED` | One read from the tester's car (2026-11-15) was replayed to correct the decoder (2026-11-23); no state was recorded for the read itself. Gateway cars of 2014 and later are not read. |
+| Which optional module the car carries, from its configuration (`ADR-0046`) | `FIXTURE_TESTED` | Built 2026-12-06: the configuration read says of every optional module not fitted, fitted or undetermined, in SDD's qualifiers; the check reads the configuration first. Replayed offline on the first tester's L319 MY10 configuration of 2026-11-15: the nine it rules out are nine of his silent modules, the seven it selects answered. No session has run it; gateway cars of 2014 and later get no verdict. |
 | Mileage from every module (`ADR-0024`) | `FIXTURE_TESTED` | Read from the tester's car once (2026-11-15): 20 running totals, eighteen modules on the same count. Not promoted — his own odometer was not recorded beside it. Since 2026-12-05 the survey sets its readings against the car's own counts (decision 10), tested on that survey's numbers; no session has run it. |
 | Module passport (`ADR-0027`, `ADR-0033`) | `FIXTURE_TESTED` | Bench only. |
 | Battery read (`ADR-0030`) | `FIXTURE_TESTED` | Bench only; the connector voltage above is a separate source. |

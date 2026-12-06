@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Synthetic module definitions in the shape of SDD's <PROGRAM>_<YEAR>/<MODULE>.xml
+  documents. It reproduces the element shape only: a definition selected by one
+  configuration qualifier (its value written with SDD's stray leading space); a
+  definition selected by the engine, its capacity written as SDD writes it
+  (`subtype=`), and a configuration qualifier together, beside a second
+  qualifier of the same definition that names the programme and year alone; a
+  definition with no qualifier; and one with no id.
+-->
+<ECUs>
+	<ECU type="WDS" id="SYNTHTV_SYSTEM_A_4" moduletype="SYNTHTV">
+		<qualifier model="SYNTHA" year="MY10">
+			<qual type="CM_QUAL_SYNTH_TV" value=" VAL_SYNTH_TV" />
+		</qualifier>
+		<VSI />
+	</ECU>
+	<ECU type="WDS" id="SYNTHAUD_SYSTEM_A_2" moduletype="SYNTHAUD">
+		<qualifier model="SYNTHA" year="MY10">
+			<qual type="type" value="SYNTHENGINE" />
+			<qual subtype="subtype" value="3L" />
+			<qual type="CM_QUAL_SYNTH_AUDIO" value="VAL_SYNTH_HIGH" />
+		</qualifier>
+		<qualifier model="SYNTHA" year="MY10" />
+	</ECU>
+	<ECU type="WDS" id="SYNTHBARE_SYSTEM_A_1" moduletype="SYNTHBARE">
+		<VSI />
+	</ECU>
+	<ECU type="WDS" moduletype="SYNTHNOID">
+		<qualifier model="SYNTHA" year="MY10" />
+	</ECU>
+</ECUs>

@@ -7,7 +7,9 @@
   engine qualifier and one naming the factory file; a padding block read with
   no service; two blocks answered by the same identifier at different
   offsets; and one parameter of every type SDD uses, with options that carry
-  a name, a sales code and a text id the lookup may or may not know.
+  a name, a sales code and a text id the lookup may or may not know, and on
+  the boolean the qualifier maps a chosen option sets - one value written
+  with SDD's stray leading space, one empty.
 -->
 <configuration_data type="CCF">
 	<version>
@@ -68,9 +70,12 @@
 				<select>
 					<option value="0x00" name="FALSE">
 						<tm id="@SYNTH_NO"/>
+						<qualifier_map id="CM_QUAL_SYNTH_HEATER" id_value="VAL_N_SYNTH_HEATER"/>
 					</option>
 					<option value="0x01" name="TRUE">
 						<tm id="@SYNTH_YES"/>
+						<qualifier_map id="CM_QUAL_SYNTH_HEATER" id_value=" VAL_SYNTH_HEATER"/>
+						<qualifier_map id="CM_QUAL_SYNTH_COMFORT" id_value=""/>
 					</option>
 				</select>
 			</parameter>
