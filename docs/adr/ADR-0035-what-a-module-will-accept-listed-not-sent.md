@@ -167,3 +167,45 @@ bench says the vehicle was never asked. It now runs on every commit. The
 interface is held to the rule `ADR-0032` set for the self tests — everything
 declared is shown with what it would cost, and nothing on the screen can set
 it going — and a test of the panel says so.
+
+## Amended 2026-12-09: whose document it is, and which engine's
+
+On the owner's word («Пункти 1–3»), from two findings of 2026-12-08 read
+against the issued library and SDD's own data.
+
+**Whose.** The adapter took the module from the document's header,
+`<SHORTNAME>`, alone. In 72 of 1,764 documents SDD's header names another
+module than the file. In 59 of them SDD's own module list for that
+programme-year names the file's module: the petrol engine controller's
+`MDX_PCM_P` and `MDX_PCM_P_GTDI` headed `PDM` in 23 documents, the right
+blind-spot module's headed `SODL` in 27, and seven more of the kind. So in
+stage 2's service mode the passenger door module of 22 programme-years
+offered the reviewed `0x4024 Oil Change Reset` and `0x0406 Reset All
+Adaptions`. Now the file's module stands where the programme-year's module
+list names it and the header names another; elsewhere the header stands -
+the 13 `MDX_SCR` documents, headed `PCM`, stay the PCM's, since no SCR
+module exists in any module list. The evidence of every moved record says
+what the header said.
+
+**Which engine.** The engine controller's documents are split by fuel in
+SDD's file names, and nothing carried the split: the diesel document's
+resets - `High pressure fuel system adaption clear`, `Reset water in fuel
+level` - were offered on the first tester's petrol V8. The contents agree
+with the names (particulate filter and driving-style counters in `_D`, the
+direct-injection fuel pump in `_P`), and so does SDD's configuration menu:
+every item that runs a `_D` routine is qualified by a diesel engine. It
+runs `_P` routines on diesels in three programme-years too (L320 and L322
+of 2010, X250 of 2008: fuel prime, lift pump, adaption clear). So a
+`MDX_PCM_D…` document serves the programme-year's diesel engines (from its
+PCM definitions), a `MDX_PCM_P…` one its other engines, and each also every
+engine the menu runs its routines under. That D is diesel and P is petrol
+is this product's reading of SDD's file names, held against the two
+sources above; it is not a statement of SDD's.
+
+**What runs.** A declaration narrowed to engines is listed whatever the
+car's description says, and runs only on a car whose engine is stated and
+is one of them: with no engine stated it is shown and not run, and the run
+guard of stage 2 refuses it in the same words. The plain `MDX_PCM` and
+every other module's documents serve every engine, as before.
+
+Built and checked the same day; see the journal entry of 2026-12-09.

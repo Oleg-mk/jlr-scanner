@@ -8,6 +8,14 @@
 //! claims is reported as such, and an attribute whose characters the table
 //! does not list stays absent.
 //!
+//! A few rows serve two programmes in one line, each part labelled with
+//! its programme: SDD's Jaguar tables write engine `J` as "X200(2.5L AJ-V6)
+//! or X351(5.0L SC AJ-133)" and plant `B` as "X400(Hw) or X300(BL)". Read
+//! whole, such a row mixes two cars - an XJ of 2013 with the 5.0 V8 would
+//! have been offered a V6 - so the part labelled with the decoded
+//! programme is the value; where no part names it, the row stays as SDD
+//! wrote it and says nothing about this car (`programme_parts`).
+//!
 //! The format check — seventeen characters, digits and capital letters
 //! without I, O and Q — is ISO 3779's, not JLR's, and is applied before the
 //! tables so a mistyped VIN is named as one rather than "not in the tables".
@@ -219,6 +227,17 @@ impl VinTables {
             }
         }
 
+        // The decoded programme picks its own part of a row SDD wrote for
+        // two programmes; the attributes are read before the programme is
+        // known, so this is done once all of them are.
+        if let Some(program) = snapshot.program.clone() {
+            for attribute in &mut snapshot.attributes {
+                if let Some(part) = programme_part(&attribute.value, &program) {
+                    attribute.value = part;
+                }
+            }
+        }
+
         let mut message = match (&snapshot.program, snapshot.model_year) {
             (Some(program), Some(year)) => format!("SDD's VIN tables read this as {program}, model year {year}."),
             (Some(program), None) => format!("SDD's VIN tables read this as {program}; the model year letter is not in the table."),
@@ -243,6 +262,39 @@ impl VinTables {
         snapshot.message = message;
         snapshot
     }
+}
+
+/// The parts of a row SDD labelled by programme, `X200(2.5L AJ-V6) or
+/// X351(5.0L SC AJ-133)` as `[("X200", "2.5L AJ-V6"), ("X351", "5.0L SC
+/// AJ-133")]`; none unless there are two parts or more and every one is
+/// labelled, so a row that merely says "or" ("with cDPF or TSS") is never
+/// split.
+pub fn programme_parts(text: &str) -> Option<Vec<(String, String)>> {
+    let parts: Vec<&str> = text.split(" or ").map(str::trim).collect();
+    if parts.len() < 2 {
+        return None;
+    }
+    parts
+        .iter()
+        .map(|part| {
+            let (label, rest) = part.split_once('(')?;
+            let inner = rest.strip_suffix(')')?;
+            let label = label.trim();
+            let programme = label.len() >= 4
+                && label.starts_with(['L', 'X'])
+                && label[1..4].bytes().all(|b| b.is_ascii_digit())
+                && label[4..].bytes().all(|b| b.is_ascii_uppercase());
+            programme.then(|| (label.to_string(), inner.trim().to_string()))
+        })
+        .collect()
+}
+
+/// This programme's part of a row labelled by programme, if it has one.
+fn programme_part(text: &str, program: &str) -> Option<String> {
+    programme_parts(text)?
+        .into_iter()
+        .find(|(label, _)| label == program)
+        .map(|(_, inner)| inner)
 }
 
 #[cfg(test)]
@@ -316,6 +368,58 @@ mod tests {
             .message
             .contains("Not in the table for this VIN: Model, ModelName, ModelYear"));
         assert_eq!(decoded.model_year, None);
+    }
+
+    #[test]
+    fn a_row_written_for_two_programmes_gives_each_car_its_own_part() {
+        // Synthetic programme codes in SDD's shape: X998 shares a row with
+        // X999, as SDD's X200 shares engine J with the X351.
+        let mut tables = tables();
+        let one = tables.attributes.get_mut(&1).unwrap();
+        one.insert(
+            "Model".to_string(),
+            parse_attribute("chars=6..7;01=X999|02=X999").unwrap(),
+        );
+        one.insert(
+            "Engine".to_string(),
+            parse_attribute(
+                "chars=11..11;J=X998(2.5L AJ-V6) or X999(5.0L SC AJ-133)|K=X997(2.2L AJD-I4) or X996(4.0L AJ26)|F=306DT V6 3.0 Diesel with cDPF or TSS",
+            )
+            .unwrap(),
+        );
+        let engine = |vin: &str| {
+            tables
+                .decode(vin)
+                .attributes
+                .into_iter()
+                .find(|attribute| attribute.name == "Engine")
+                .map(|attribute| attribute.value)
+        };
+        // This car's part, and only it.
+        assert_eq!(
+            engine("SYNA102VBBJC12345").as_deref(),
+            Some("5.0L SC AJ-133")
+        );
+        // A row with no part for this car stays as SDD wrote it.
+        assert_eq!(
+            engine("SYNA102VBBKC12345").as_deref(),
+            Some("X997(2.2L AJD-I4) or X996(4.0L AJ26)")
+        );
+        // A row that only says "or" is one engine, never split.
+        assert_eq!(
+            engine("SYNA102VBBFC12345").as_deref(),
+            Some("306DT V6 3.0 Diesel with cDPF or TSS")
+        );
+        assert_eq!(
+            programme_parts("X998(2.5L AJ-V6) or X999(5.0L SC AJ-133)"),
+            Some(vec![
+                ("X998".to_string(), "2.5L AJ-V6".to_string()),
+                ("X999".to_string(), "5.0L SC AJ-133".to_string())
+            ])
+        );
+        // A label must be a programme code.
+        assert_eq!(programme_parts("SYNTHA(5.0L SC) or X998(2.5L)"), None);
+        assert_eq!(programme_part("X998(2.5L) or X999(5.0L SC)", "X997"), None);
     }
 
     #[test]

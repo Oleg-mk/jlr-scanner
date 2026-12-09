@@ -265,6 +265,199 @@ fn mdx_qualification(found: &Found) -> Option<(String, String)> {
     Some((program.to_string(), format!("MY{}", &year[2..4])))
 }
 
+/// The module SDD's header names, `<SHORTNAME>`.
+fn header_module(text: &str) -> Option<String> {
+    let document = roxmltree::Document::parse(text).ok()?;
+    document
+        .descendants()
+        .find(|node| node.has_tag_name("SHORTNAME"))
+        .and_then(|node| node.text())
+        .map(|text| text.trim().to_string())
+        .filter(|text| !text.is_empty())
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fuel {
+    Diesel,
+    Petrol,
+}
+
+/// The fuel an engine-controller document is of, from SDD's file name:
+/// `MDX_PCM_D…` diesel, `MDX_PCM_P…` petrol, the plain `MDX_PCM` neither.
+fn pcm_fuel(stem: &str) -> Option<Fuel> {
+    if stem.starts_with("MDX_PCM_D") {
+        Some(Fuel::Diesel)
+    } else if stem.starts_with("MDX_PCM_P") {
+        Some(Fuel::Petrol)
+    } else {
+        None
+    }
+}
+
+/// What one programme-year says of its engines: the engine of every PCM
+/// definition (`<PROGRAM>_<YEAR>/PCM.xml`), and the engines under which
+/// its configuration menu runs each document's routines (the profile names
+/// a routine's document, the menu item that runs it its engine).
+#[derive(Default)]
+struct PcmEngines {
+    engines: BTreeSet<String>,
+    by_document: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl PcmEngines {
+    fn read(directory: &Path) -> Self {
+        let mut found = Self::default();
+        if let Ok(text) = std::fs::read_to_string(directory.join("PCM.xml")) {
+            if let Ok(document) = roxmltree::Document::parse(&text) {
+                for qual in document
+                    .descendants()
+                    .filter(|node| node.has_tag_name("qual"))
+                {
+                    if qual
+                        .attribute("type")
+                        .is_some_and(|kind| kind.eq_ignore_ascii_case("type"))
+                    {
+                        if let Some(value) = qual
+                            .attribute("value")
+                            .map(str::trim)
+                            .filter(|v| !v.is_empty())
+                        {
+                            found.engines.insert(value.to_string());
+                        }
+                    }
+                }
+            }
+        }
+        let (Some(parent), Some(folder)) = (
+            directory.parent(),
+            directory.file_name().and_then(|value| value.to_str()),
+        ) else {
+            return found;
+        };
+        let (Some(profile), Some(menu)) = (
+            paired_document(parent, "MDX_PROFILE", folder),
+            paired_document(parent, "CONFIG_MENU", folder),
+        ) else {
+            return found;
+        };
+        let (Ok(profile), Ok(menu)) = (
+            std::fs::read_to_string(profile),
+            std::fs::read_to_string(menu),
+        ) else {
+            return found;
+        };
+        let (Ok(profile), Ok(menu)) = (
+            roxmltree::Document::parse(&profile),
+            roxmltree::Document::parse(&menu),
+        ) else {
+            return found;
+        };
+        let mut documents: BTreeMap<String, String> = BTreeMap::new();
+        for routine in profile
+            .descendants()
+            .filter(|node| node.has_tag_name("run_routine"))
+        {
+            let definition = routine
+                .descendants()
+                .find(|node| node.has_tag_name("definition"))
+                .and_then(|node| node.text())
+                .map(|text| text.trim().trim_end_matches(".xml").to_string());
+            if let (Some(id), Some(definition)) = (routine.attribute("id"), definition) {
+                documents.insert(id.to_string(), definition);
+            }
+        }
+        for item in menu
+            .descendants()
+            .filter(|node| node.has_tag_name("menuitem"))
+        {
+            let engines: Vec<String> = item
+                .children()
+                .filter(|node| node.has_tag_name("qualifier"))
+                .flat_map(|qualifier| {
+                    qualifier
+                        .children()
+                        .filter(|node| node.has_tag_name("qual"))
+                })
+                .filter(|qual| {
+                    qual.attribute("type")
+                        .is_some_and(|kind| kind.eq_ignore_ascii_case("type"))
+                })
+                .filter_map(|qual| {
+                    qual.attribute("value")
+                        .map(str::trim)
+                        .filter(|v| !v.is_empty())
+                })
+                .map(str::to_string)
+                .collect();
+            if engines.is_empty() {
+                continue;
+            }
+            for job in item.descendants().filter(|node| node.has_tag_name("job")) {
+                if let Some(document) = job
+                    .attribute("target")
+                    .and_then(|target| documents.get(target))
+                {
+                    found
+                        .by_document
+                        .entry(document.clone())
+                        .or_default()
+                        .extend(engines.iter().cloned());
+                }
+            }
+        }
+        found
+    }
+
+    /// The engines a document of this fuel serves: the programme-year's
+    /// engines of that fuel, and any its menu runs the document's routines
+    /// under. Empty when the year names no engine at all.
+    fn served(&self, fuel: Fuel, stem: &str) -> BTreeSet<String> {
+        let mut served: BTreeSet<String> = self
+            .engines
+            .iter()
+            .filter(|engine| {
+                engine.to_ascii_uppercase().contains("DIESEL") == (fuel == Fuel::Diesel)
+            })
+            .cloned()
+            .collect();
+        if let Some(engines) = self.by_document.get(stem) {
+            served.extend(engines.iter().cloned());
+        }
+        served
+    }
+}
+
+/// The document of a programme-year's folder among the documents beside the
+/// folders: `MDX_PROFILE_L319_201000.xml` for `L319_201000`, or the bare
+/// `MDX_PROFILE_L319.xml` for the earliest folder of the programme that has
+/// no document of its own.
+fn paired_document(parent: &Path, prefix: &str, folder: &str) -> Option<PathBuf> {
+    let exact = parent.join(format!("{prefix}_{folder}.xml"));
+    if exact.exists() {
+        return Some(exact);
+    }
+    let (program, _) = folder.rsplit_once('_')?;
+    let base = parent.join(format!("{prefix}_{program}.xml"));
+    if !base.exists() {
+        return None;
+    }
+    let mut folders: Vec<String> = std::fs::read_dir(parent)
+        .ok()?
+        .filter_map(|entry| entry.ok())
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| entry.file_name().to_str().map(str::to_string))
+        .filter(|name| {
+            name.rsplit_once('_')
+                .is_some_and(|(prefix_program, year)| prefix_program == program && year.len() == 6)
+        })
+        .collect();
+    folders.sort();
+    let first = folders
+        .into_iter()
+        .find(|name| !parent.join(format!("{prefix}_{name}.xml")).exists())?;
+    (first == folder).then_some(base)
+}
+
 /// A directory named as SDD names a programme-year, `L319_201000`: what the
 /// module definitions sit in.
 fn is_programme_year_directory(directory: &str) -> bool {
@@ -677,6 +870,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut summary = Vec::new();
 
     let mut bundle = Bundle::create(out, "platform.json")?;
+    // SDD's module list per programme-year, for the module documents whose
+    // header names another module than their file (below).
+    let mut platform_modules: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
     for found in &corpus.platforms {
         let text = read(found)?;
         let adapter = PlatformAdapter::new(source(found, &text)?)?
@@ -684,6 +880,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_derived_normal_fixed_identifiers()
             .with_derived_eleven_bit_identifiers()
             .with_battery_formatting(battery_formatting.clone());
+        if let Ok(batch) = adapter.parse(&text) {
+            for record in &batch.records {
+                if record.entity.kind != knowledge::EntityKind::EcuFamily {
+                    continue;
+                }
+                let one = |constraint: Option<&DimensionConstraint>| match constraint {
+                    Some(DimensionConstraint::OneOf { values }) if values.len() == 1 => {
+                        Some(values[0].clone())
+                    }
+                    _ => None,
+                };
+                if let (Some(program), Some(marker)) = (
+                    one(Some(&record.applicability.vehicle_program)),
+                    one(record.applicability.other.get(YEAR_BREAKPOINT_DIMENSION)),
+                ) {
+                    platform_modules
+                        .entry((program, marker))
+                        .or_default()
+                        .insert(record.entity.id.clone());
+                }
+            }
+        }
         export(
             &mut store,
             &mut bundle,
@@ -699,14 +917,55 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // and nothing in the product sends any of it.
     let mut bundle = Bundle::create(out, "module_access.json")?;
     let mut without_qualification = 0usize;
+    let mut refiled = 0usize;
+    let mut by_engine = 0usize;
+    let mut engines_cache: BTreeMap<PathBuf, PcmEngines> = BTreeMap::new();
     for found in &corpus.mdx {
         let Some((program, marker)) = mdx_qualification(found) else {
             without_qualification += 1;
             continue;
         };
         let text = read(found)?;
-        let adapter = ModuleAccessAdapter::new(mdx_source(found, &text)?, program, marker)?
-            .with_model_year_timeline(timeline.clone());
+        let stem = found
+            .path
+            .file_stem()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default()
+            .to_string();
+        let file_module = stem
+            .strip_prefix("MDX_")
+            .and_then(|rest| rest.split('_').next())
+            .unwrap_or_default()
+            .to_string();
+        let listed = platform_modules
+            .get(&(program.clone(), marker.clone()))
+            .is_some_and(|modules| modules.contains(&file_module));
+        let header = header_module(&text);
+        if listed
+            && header
+                .as_deref()
+                .is_some_and(|header| header != file_module)
+        {
+            refiled += 1;
+        }
+        let mut adapter = ModuleAccessAdapter::new(mdx_source(found, &text)?, program, marker)?
+            .with_model_year_timeline(timeline.clone())
+            .with_file_module(file_module, listed);
+        if let Some(kind) = pcm_fuel(&stem) {
+            let directory = found
+                .path
+                .parent()
+                .map(Path::to_path_buf)
+                .unwrap_or_default();
+            let engines = engines_cache
+                .entry(directory.clone())
+                .or_insert_with(|| PcmEngines::read(&directory));
+            let served = engines.served(kind, &stem);
+            if !served.is_empty() {
+                by_engine += 1;
+                adapter = adapter.with_powertrains(served);
+            }
+        }
         export(
             &mut store,
             &mut bundle,
@@ -721,6 +980,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "  {without_qualification} module indexes sat in a directory that names no programme-year and were skipped"
         );
     }
+    println!(
+        "  module indexes: {refiled} filed under the module of their file name, not their header; {by_engine} engine-controller documents narrowed to the engines they serve"
+    );
     summary.push(bundle.finish()?);
 
     let mut bundle = Bundle::create(out, "did_catalogue.json")?;

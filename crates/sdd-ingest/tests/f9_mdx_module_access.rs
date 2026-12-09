@@ -178,3 +178,78 @@ fn the_programme_and_the_marker_are_required_because_the_document_names_neither(
     assert!(ModuleAccessAdapter::new(source("f9-mdx"), "", "MY10").is_err());
     assert!(ModuleAccessAdapter::new(source("f9-mdx"), "SYNTHA", "  ").is_err());
 }
+
+#[test]
+fn a_document_whose_header_names_another_module_is_filed_under_its_file_where_sdd_lists_that_module(
+) {
+    // SDD's petrol engine documents are headed PDM in 23 programme-years;
+    // the file and the programme-year's module list say PCM.
+    let mut store = KnowledgeStore::new();
+    store
+        .ingest(
+            &adapter("f9-mdx").with_file_module("SYNTHPCM", true),
+            MODULE,
+        )
+        .unwrap();
+    assert!(store.get_record("f9-mdx.synthpcm.ro.0400").is_some());
+    assert!(store.get_record("f9-mdx.synthmod.ro.0400").is_none());
+    assert_eq!(
+        store
+            .get_record("f9-mdx.synthpcm.ro.0400")
+            .unwrap()
+            .applicability
+            .ecu_family,
+        DimensionConstraint::one_of(["SYNTHPCM".to_string()]).unwrap()
+    );
+
+    // Where the list does not name the file's module (SDD's MDX_SCR: no
+    // SCR module exists), the header stands.
+    let mut store = KnowledgeStore::new();
+    store
+        .ingest(
+            &adapter("f9-mdx").with_file_module("SYNTHSCR", false),
+            MODULE,
+        )
+        .unwrap();
+    assert!(store.get_record("f9-mdx.synthmod.ro.0400").is_some());
+    assert!(store.get_record("f9-mdx.synthscr.ro.0400").is_none());
+
+    // And where they agree nothing moves.
+    let mut store = KnowledgeStore::new();
+    store
+        .ingest(
+            &adapter("f9-mdx").with_file_module("SYNTHMOD", true),
+            MODULE,
+        )
+        .unwrap();
+    assert!(store.get_record("f9-mdx.synthmod.ro.0400").is_some());
+}
+
+#[test]
+fn one_engines_document_applies_to_the_engines_it_serves_and_no_other() {
+    let mut store = KnowledgeStore::new();
+    store
+        .ingest(
+            &adapter("f9-mdx").with_powertrains(["V6DIESEL".to_string(), " V8DIESEL".to_string()]),
+            MODULE,
+        )
+        .unwrap();
+    for id in ["f9-mdx.synthmod.ro.0400", "f9-mdx.synthmod.wr.0200"] {
+        assert_eq!(
+            store.get_record(id).unwrap().applicability.powertrain,
+            DimensionConstraint::one_of(["V6DIESEL".to_string(), "V8DIESEL".to_string()]).unwrap(),
+            "{id}"
+        );
+    }
+    // Without engines the document serves every engine, as before.
+    let mut store = KnowledgeStore::new();
+    store.ingest(&adapter("f9-mdx"), MODULE).unwrap();
+    assert_eq!(
+        store
+            .get_record("f9-mdx.synthmod.ro.0400")
+            .unwrap()
+            .applicability
+            .powertrain,
+        DimensionConstraint::Any
+    );
+}

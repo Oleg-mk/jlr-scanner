@@ -1,6 +1,6 @@
 # Current State
 
-**As of 2026-12-06.** Where the product is, in one table. What happened and
+**As of 2026-12-09.** Where the product is, in one table. What happened and
 why, day by day, is in `docs/journal/`. What is ahead — the queue of work
 in the owner's order, and his standing decisions — is in `ROADMAP.md`. None
 may live only in a chat session.
@@ -76,7 +76,7 @@ may live only in a chat session.
 | Service mode: off on every start, one consent, one confirmation per operation | `FIXTURE_TESTED` | Used on the car for the clear below. The refusal is in the shell, not in a button. |
 | Clear of a module's fault codes — UDS `0x14` | `VEHICLE_CONFIRMED` | The IPC of the L319 MY10 on `hs-can`, default session, the Autel as witness before and after (2026-12-03). Not another module, bus or car. The extended-session retry: `FIXTURE_TESTED`. |
 | The same over DS2 and KWP2000; the collective clear | `IMPLEMENTED` / `FIXTURE_TESTED` | Untried on a car. |
-| Routine run: the on-demand self test `0x0202`, and the 24 resets of the reviewed table | `FIXTURE_TESTED` | No routine has run on a car in a recorded session. |
+| Routine run: the on-demand self test `0x0202`, and the 24 resets of the reviewed table | `FIXTURE_TESTED` | No routine has run on a car in a recorded session. Since 2026-12-09 (`ADR-0035` amended) a reset is offered under the module whose document it is, and one engine's reset only on a car of that engine, stated. |
 | The shell steps every run by itself (`run_driver`) | `FIXTURE_TESTED` | Each of the six runs on the bench in the built application, the live read and two self tests with the window minimised (2026-12-05). Not started from the screen's own buttons, no adapter, no car. |
 | Step 3, actuators (`0x2F`); step 4, adaptations | not built | Each needs its amendment to `ADR-0036` before its code. |
 | Waking a module through another (`VIM_CONNECT_01`) | on hold | What the method sends is `UNKNOWN`: SDD's data holds its name only. The VIM is the immobilizer's module; nothing is guessed. |

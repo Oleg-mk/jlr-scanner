@@ -630,11 +630,15 @@ impl KnowledgeLibrary {
     /// displacement the words carry.
     pub fn decode_vin(&self, vin: &str) -> VinDecodeSnapshot {
         let mut decoded = self.indexes.vin_tables.decode(vin);
+        // A row SDD wrote for two programmes that has no part for this one
+        // (`vin::programme_parts`) speaks of other cars: nothing is
+        // suggested from it.
         let engine = decoded
             .attributes
             .iter()
             .find(|attribute| attribute.name == "Engine")
-            .map(|attribute| attribute.value.clone());
+            .map(|attribute| attribute.value.clone())
+            .filter(|value| vin::programme_parts(value).is_none());
         if let (Some(program), Some(engine)) = (decoded.program.as_deref(), engine) {
             if let Some(entry) = self
                 .indexes
@@ -1883,6 +1887,7 @@ fn accepted_operations_for(
 ) -> Vec<AcceptedOperationSummary> {
     let mut context = context.clone();
     context.ecu_family = Some(ecu_family.to_string());
+    let engine_stated = context.powertrain.is_some();
     // Named, so the store drops every record that belongs to another module
     // before it copies one or traces its evidence. Each of these records
     // names its module, so nothing is lost by asking for one; without it a
@@ -1921,7 +1926,16 @@ fn accepted_operations_for(
         // identifier and name, with no security level in front of it, is
         // the one kind of declaration the product runs; the self test has
         // its own list and its own rule.
-        let runnable = (kind == "ROUTINE" && field("security").is_none())
+        // A declaration of one engine's document (the diesel or the petrol
+        // engine controller's, ADR-0035 amended 2026-12-09) whose engine
+        // this car's description does not settle stays a declaration: it
+        // is listed, and nothing runs it until the engine is stated.
+        let engine_unsettled = !engine_stated
+            && matches!(
+                entry.record.applicability.powertrain,
+                DimensionConstraint::OneOf { .. }
+            );
+        let runnable = (kind == "ROUTINE" && field("security").is_none() && !engine_unsettled)
             .then(|| {
                 let number = identifier.trim_start_matches("0x");
                 u16::from_str_radix(number, 16).ok()

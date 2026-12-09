@@ -15,6 +15,22 @@
 //! and `SAFETY_BOUNDARIES.md` is unchanged. A declaration here is SDD
 //! saying a module accepts something; whether a car answers is a different
 //! state, and no car has answered yet.
+//!
+//! Which module a document is of: SDD's header (`<SHORTNAME>`) as a rule,
+//! but in 72 of the corpus's 1,764 documents the header names another
+//! module than the file - the petrol engine's `MDX_PCM_P` headed `PDM`, the
+//! right blind-spot module's headed `SODL` - and in 59 of them SDD's own
+//! module list for the programme-year names the file's module, not the
+//! header's. The exporter gives the adapter the file's module and whether
+//! the platform lists it; the file wins then, and the header otherwise
+//! (`MDX_SCR` stays the PCM's: no SCR module exists anywhere).
+//!
+//! Which engine a document is of: the engine controller's documents are
+//! split by fuel in SDD's file names, `MDX_PCM_D…` diesel and `MDX_PCM_P…`
+//! petrol, and SDD's configuration menu runs the routines of each under
+//! those engines - with three programme-years where it runs the petrol
+//! document's routines on a diesel too. The exporter gives the adapter the
+//! engines a document serves; its records apply to those engines only.
 
 use crate::platform::{parse_hex, slug};
 use crate::{
@@ -81,6 +97,11 @@ pub struct ModuleAccessAdapter {
     program: String,
     marker: String,
     timeline: Option<ModelYearTimeline>,
+    /// The module the file name gives, and whether the platform of this
+    /// programme-year lists it.
+    file_module: Option<(String, bool)>,
+    /// The engines the document serves; empty for every engine.
+    powertrains: Vec<String>,
 }
 
 impl ModuleAccessAdapter {
@@ -102,11 +123,34 @@ impl ModuleAccessAdapter {
             program,
             marker,
             timeline: None,
+            file_module: None,
+            powertrains: Vec::new(),
         })
     }
 
     pub fn with_model_year_timeline(mut self, timeline: ModelYearTimeline) -> Self {
         self.timeline = Some(timeline);
+        self
+    }
+
+    /// The module the file's name gives (`MDX_PCM_P_GTDI.xml` is the PCM's),
+    /// and whether SDD's module list for this programme-year names it. Where
+    /// it does and the header names another module, the file is believed.
+    pub fn with_file_module(mut self, module: impl Into<String>, listed: bool) -> Self {
+        self.file_module = Some((module.into(), listed));
+        self
+    }
+
+    /// The engines (`V8NA`, `V6DIESEL`, ...) this document serves.
+    pub fn with_powertrains(mut self, powertrains: impl IntoIterator<Item = String>) -> Self {
+        let mut powertrains: Vec<String> = powertrains
+            .into_iter()
+            .map(|code| code.trim().to_string())
+            .filter(|code| !code.is_empty())
+            .collect();
+        powertrains.sort();
+        powertrains.dedup();
+        self.powertrains = powertrains;
         self
     }
 
@@ -122,6 +166,9 @@ impl ModuleAccessAdapter {
             if let Some(range) = timeline.range_for(&self.program, &self.marker)? {
                 applicability.model_year = range;
             }
+        }
+        if !self.powertrains.is_empty() {
+            applicability.powertrain = DimensionConstraint::one_of(self.powertrains.clone())?;
         }
         applicability.validate()?;
         Ok(applicability)
@@ -247,11 +294,21 @@ impl IngestionAdapter for ModuleAccessAdapter {
         }
         let administration = child_element(root, "ADMINISTRATION")
             .ok_or_else(|| KnowledgeError::Parse("<MDX> has no <ADMINISTRATION>".into()))?;
-        let module = child_text(administration, "SHORTNAME")
+        let header = child_text(administration, "SHORTNAME")
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .ok_or_else(|| KnowledgeError::Parse("<ADMINISTRATION> names no <SHORTNAME>".into()))?
             .to_string();
+        let (module, mut note) = match &self.file_module {
+            Some((file, true)) if file != &header => (
+                file.clone(),
+                format!(" (SDD's header names {header}; the file and the programme-year's module list name {file})"),
+            ),
+            _ => (header, String::new()),
+        };
+        if !self.powertrains.is_empty() {
+            note.push_str(&format!(" (engines {})", self.powertrains.join(", ")));
+        }
         let applicability = self.applicability(&module)?;
         let module_slug = slug(&module);
 
@@ -320,7 +377,7 @@ impl IngestionAdapter for ModuleAccessAdapter {
                             self.source.id.0,
                             access.slug()
                         ),
-                        format!("{module} {} {identifier_text}", access.element()),
+                        format!("{module} {} {identifier_text}{note}", access.element()),
                         excerpt(did),
                         KnowledgeEntity {
                             kind: EntityKind::IdentifierParameter,
@@ -382,7 +439,7 @@ impl IngestionAdapter for ModuleAccessAdapter {
                 ]);
                 self.push(
                     format!("{}.{module_slug}.ro.{identifier:04x}", self.source.id.0),
-                    format!("{module} ROUTINE {identifier_text}"),
+                    format!("{module} ROUTINE {identifier_text}{note}"),
                     excerpt(routine),
                     KnowledgeEntity {
                         kind: EntityKind::DiagnosticCapability,

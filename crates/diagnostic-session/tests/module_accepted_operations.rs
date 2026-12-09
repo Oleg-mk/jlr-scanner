@@ -110,3 +110,72 @@ fn a_module_of_another_name_is_given_nothing() {
         .accepted_operations(&context(), "OTHERMOD")
         .is_empty());
 }
+
+/// The same index, given as one engine's document (ADR-0035, amended
+/// 2026-12-09): the diesel engine controller's, say.
+fn diesel_library() -> diagnostic_session::KnowledgeLibrary {
+    let source = SourceRecord {
+        id: SourceId::new("mdx-test-diesel").unwrap(),
+        title: "Module index fixture, one engine's".into(),
+        source_type: SourceType::Synthetic,
+        origin: "diagnostic-session test".into(),
+        source_locator: "fixtures/knowledge/synthetic".into(),
+        content_fingerprint: Some(
+            ContentFingerprint::sha256(sha256_bytes(MODULE.as_bytes())).unwrap(),
+        ),
+        acquired_on: None,
+        declared_vehicle_programs: vec![],
+        provenance: "Synthetic fixture reproducing the SDD element shape only".into(),
+        redistribution_status: RedistributionStatus::Permitted,
+        notes: None,
+    };
+    let batch = ModuleAccessAdapter::new(source, "SYNTHA", "MY10")
+        .unwrap()
+        .with_powertrains(["V6DIESEL".to_string()])
+        .parse(MODULE)
+        .unwrap();
+    let manifest = serde_json::to_string(&batch).unwrap();
+    diagnostic_session::KnowledgeLibrary::from_manifests([(
+        "module_access.json",
+        manifest.as_str(),
+    )])
+}
+
+#[test]
+fn one_engines_reset_runs_only_on_that_engine_and_waits_while_the_engine_is_unstated() {
+    let library = diesel_library();
+    let reset = |powertrain: Option<&str>| {
+        let mut context = context();
+        context.powertrain = powertrain.map(str::to_string);
+        library
+            .accepted_operations(&context, "SYNTHMOD")
+            .into_iter()
+            .find(|row| row.identifier == "0x0406")
+    };
+    // The engine it serves: listed and run, as the reviewed table says.
+    assert_eq!(
+        reset(Some("V6DIESEL"))
+            .and_then(|row| row.runnable)
+            .as_deref(),
+        Some("LEARNED_VALUES")
+    );
+    // Another engine: not this car's at all.
+    assert!(reset(Some("V8NA")).is_none());
+    // No engine stated: SDD's declaration is shown, and nothing runs it.
+    let unstated = reset(None).expect("listed");
+    assert_eq!(unstated.runnable, None);
+
+    // The index of every engine runs it whatever the description says.
+    let every = library_runnable(None);
+    assert_eq!(every.as_deref(), Some("LEARNED_VALUES"));
+}
+
+fn library_runnable(powertrain: Option<&str>) -> Option<String> {
+    let mut context = context();
+    context.powertrain = powertrain.map(str::to_string);
+    library()
+        .accepted_operations(&context, "SYNTHMOD")
+        .into_iter()
+        .find(|row| row.identifier == "0x0406")
+        .and_then(|row| row.runnable)
+}

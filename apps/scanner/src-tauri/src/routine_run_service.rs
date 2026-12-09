@@ -213,6 +213,14 @@ impl RoutineRunService {
                         "this routine, under the name the module's index gives it, is not in the reviewed table of ADR-0036",
                     ));
                 };
+                // Reviewed, and still not offered: the declaration is one
+                // engine's and this car's engine is not stated (ADR-0035,
+                // amended 2026-12-09).
+                if declared.runnable.is_none() {
+                    return Err(not_offered(
+                        "the module's index declares this routine for one engine, and this car's engine is not stated",
+                    ));
+                }
                 (routine, name, false, 0, 0)
             }
             None => {
