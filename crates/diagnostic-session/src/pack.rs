@@ -10,13 +10,19 @@
 //!
 //! The pieces:
 //!
+//! - `overview`: what the application shows before a car is known and could
+//!   otherwise build only from every programme - the model choice and the
+//!   module names - worked out by the packer from the whole library;
 //! - `global`: the VIN tables, needed before the car is known;
 //! - `common`: what is tied to no programme;
 //! - `programme/<P>`: what is tied to programme `P` (a record naming two
 //!   programmes is in both);
-//! - `help/<MODULE>/<language>`: SDD's fault-code help for one module family
-//!   in one language (`_ANY` for help tied to no single module) - the bulk of
-//!   the library, 502 of its 846 MB.
+//! - `help/<language>/<XX>`: SDD's fault-code help screens - which screen a
+//!   code is given, and what the screen says - for the codes whose first two
+//!   hex digits are `XX`, in one language: the bulk of the library, 502 of its
+//!   846 MB, read only when a code is shown. They go by code, not by module,
+//!   because SDD's Russian help carries no module. The rest of what the help
+//!   bundle holds (a code's own names) goes by programme like everything else.
 //!
 //! The server hands out the same pieces as files (`ADR-0047`, ProwlOne
 //! Cloud). File layout: the eight bytes `PROWLONE`, the format version and
@@ -24,8 +30,9 @@
 //! then the pieces, at offsets counted from the end of the contents.
 
 use crate::manifest_stream;
+use app_contracts::VehicleCatalogueSnapshot;
 use flate2::{read::GzDecoder, write::GzEncoder, Compression};
-use knowledge::{manifest_file, DimensionConstraint, IngestionBatch, KnowledgeRecord};
+use knowledge::{manifest_file, ClaimKey, DimensionConstraint, IngestionBatch, KnowledgeRecord};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -49,13 +56,14 @@ const HEADER_BYTES: u64 = 20;
 const MAX_CONTENTS_BYTES: u64 = 64 << 20;
 /// Sources of SDD's Russian packs are named `<stem>-rus` by the exporter.
 const RUSSIAN_SOURCE_SUFFIX: &str = "-rus";
-/// The help piece of help tied to no single module.
-pub const ANY_MODULE: &str = "_ANY";
+/// The help piece of help claims about no fault code.
+pub const OTHER_BUCKET: &str = "other";
 
 /// What a piece covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum PieceKind {
+    Overview,
     Global,
     Common,
     Programme,
@@ -69,8 +77,9 @@ pub struct Piece {
     pub kind: PieceKind,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub programme: Option<String>,
+    /// A help piece's codes: the first two hex digits they share.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub module: Option<String>,
+    pub bucket: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub language: Option<String>,
     /// From the end of the contents.
@@ -80,6 +89,51 @@ pub struct Piece {
     pub sha256: String,
     pub manifests: u64,
     pub records: u64,
+}
+
+/// A code's wordings: each with the module it is scoped to, when it is.
+pub type ScopedWordings = Vec<(Option<String>, String)>;
+
+/// What the `overview` piece holds: worked out from the whole library by the
+/// packer, and used in place of what a load of only some programmes would
+/// work out.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Overview {
+    pub catalogue: VehicleCatalogueSnapshot,
+    /// Module family → language code → SDD's name.
+    pub module_names: BTreeMap<String, BTreeMap<String, String>>,
+    /// `DTC-<code>` → each wording of the code and the module it is scoped
+    /// to: a code is worded from whichever programme's data names it, as a
+    /// folder's whole load words it, so the wording cannot wait for one car's
+    /// programme.
+    #[serde(default)]
+    pub descriptions: BTreeMap<String, ScopedWordings>,
+    /// `DTC-<code>` → language code → the same in that language.
+    #[serde(default)]
+    pub descriptions_in: BTreeMap<String, BTreeMap<String, ScopedWordings>>,
+    /// `FTB-<n>` → SDD's name of the failure type.
+    #[serde(default)]
+    pub failure_types: BTreeMap<String, String>,
+    /// `FTB-<n>` → language code → its wording.
+    #[serde(default)]
+    pub failure_type_texts: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+/// The help piece a fault code's help is in: `DTC-0x1A2B` → `1A`.
+pub fn help_bucket(entity_id: &str) -> String {
+    let hex = entity_id
+        .strip_prefix("DTC-0x")
+        .or_else(|| entity_id.strip_prefix("DTC-0X"));
+    match hex {
+        Some(hex) if hex.len() >= 2 && hex.is_char_boundary(2) => hex[..2].to_ascii_uppercase(),
+        _ => OTHER_BUCKET.to_string(),
+    }
+}
+
+/// Whether a claim is one of SDD's fault-code help: which screen a code is
+/// given (`sdd_help`), and what a screen says (`sdd_help_screen…`).
+pub fn is_help_claim(key: &ClaimKey) -> bool {
+    matches!(key, ClaimKey::Custom { name } if name == "sdd_help" || name.starts_with("sdd_help_screen"))
 }
 
 /// The table of contents.
@@ -181,6 +235,31 @@ impl PackFile {
         }
         Ok(bytes)
     }
+
+    /// The pieces of one kind.
+    pub fn pieces_of(&self, kind: PieceKind) -> impl Iterator<Item = &Piece> {
+        self.contents
+            .pieces
+            .iter()
+            .filter(move |piece| piece.kind == kind)
+    }
+
+    /// The piece of this name, if the file has one.
+    pub fn piece(&self, name: &str) -> Option<&Piece> {
+        self.contents.pieces.iter().find(|piece| piece.name == name)
+    }
+
+    /// The `overview` piece, if the file has one, checked against the
+    /// contents like every piece.
+    pub fn overview(&self) -> Result<Option<Overview>, String> {
+        let Some(piece) = self.pieces_of(PieceKind::Overview).next() else {
+            return Ok(None);
+        };
+        let bytes = self.piece_bytes(piece)?;
+        serde_json::from_reader(GzDecoder::new(&bytes[..]))
+            .map(Some)
+            .map_err(|error| format!("piece {}: {error}", piece.name))
+    }
 }
 
 /// What a packing wrote.
@@ -216,6 +295,16 @@ pub fn write_pack(library: &Path, out: &Path) -> Result<PackReport, String> {
     if files.is_empty() {
         return Err(format!("no manifests in {}", library.display()));
     }
+
+    // The overview, from the whole library loaded as the application loads a
+    // folder: the model choice and the module names, which a load of only
+    // some programmes could not work out. It goes before the pieces.
+    let overview = crate::KnowledgeLibrary::load_directory(library).overview();
+    let overview_bytes = {
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        serde_json::to_writer(&mut encoder, &overview).map_err(|error| error.to_string())?;
+        encoder.finish().map_err(|error| error.to_string())?
+    };
 
     let mut writers: BTreeMap<PieceKey, PieceWriter> = BTreeMap::new();
     let (mut manifests_in, mut records_in) = (0usize, 0usize);
@@ -258,16 +347,29 @@ pub fn write_pack(library: &Path, out: &Path) -> Result<PackReport, String> {
         }
     }
 
-    let mut pieces = Vec::with_capacity(writers.len());
-    let mut blobs = Vec::with_capacity(writers.len());
-    let mut offset = 0u64;
+    let mut pieces = Vec::with_capacity(writers.len() + 1);
+    let mut blobs = Vec::with_capacity(writers.len() + 1);
+    pieces.push(Piece {
+        name: "overview".to_string(),
+        kind: PieceKind::Overview,
+        programme: None,
+        bucket: None,
+        language: None,
+        offset: 0,
+        length: overview_bytes.len() as u64,
+        sha256: hex(&Sha256::digest(&overview_bytes)),
+        manifests: 0,
+        records: 0,
+    });
+    let mut offset = overview_bytes.len() as u64;
+    blobs.push(overview_bytes);
     for (key, writer) in writers {
         let (bytes, manifests, records) = writer.finish().map_err(|error| error.to_string())?;
         pieces.push(Piece {
             name: key.name(),
             kind: key.kind,
             programme: (key.kind == PieceKind::Programme).then(|| key.scope.clone()),
-            module: (key.kind == PieceKind::Help).then(|| key.scope.clone()),
+            bucket: (key.kind == PieceKind::Help).then(|| key.scope.clone()),
             language: key.language.clone(),
             offset,
             length: bytes.len() as u64,
@@ -340,26 +442,30 @@ impl PieceKey {
         }
     }
 
-    fn help(module: &str, language: &str) -> Self {
+    fn help(bucket: &str, language: &str) -> Self {
         Self {
             kind: PieceKind::Help,
-            scope: module.to_ascii_uppercase(),
+            scope: bucket.to_string(),
             language: Some(language.to_string()),
         }
     }
 
     fn name(&self) -> String {
         match self.kind {
+            PieceKind::Overview => "overview".to_string(),
             PieceKind::Global => "global".to_string(),
             PieceKind::Common => "common".to_string(),
             PieceKind::Programme => format!("programme/{}", self.scope),
-            PieceKind::Help => format!(
-                "help/{}/{}",
-                self.scope,
-                self.language.as_deref().unwrap_or("en")
-            ),
+            PieceKind::Help => {
+                help_piece_name(self.language.as_deref().unwrap_or("en"), &self.scope)
+            }
         }
     }
+}
+
+/// The name of the help piece for one language and one code bucket.
+pub fn help_piece_name(language: &str, bucket: &str) -> String {
+    format!("help/{language}/{bucket}")
 }
 
 /// `dtc_help.json.gz` → `dtc_help`.
@@ -374,14 +480,8 @@ fn keys_of(stem: &str, language: &str, record: &KnowledgeRecord) -> Vec<PieceKey
     if stem == "vin_decode" {
         return vec![PieceKey::global()];
     }
-    if stem == "dtc_help" {
-        return match &record.applicability.ecu_family {
-            DimensionConstraint::OneOf { values } if !values.is_empty() => values
-                .iter()
-                .map(|module| PieceKey::help(module, language))
-                .collect(),
-            _ => vec![PieceKey::help(ANY_MODULE, language)],
-        };
+    if is_help_claim(&record.key) {
+        return vec![PieceKey::help(&help_bucket(&record.entity.id), language)];
     }
     match &record.applicability.vehicle_program {
         DimensionConstraint::OneOf { values } if !values.is_empty() => values

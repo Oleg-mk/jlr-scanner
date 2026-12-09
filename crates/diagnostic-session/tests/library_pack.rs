@@ -1,23 +1,28 @@
-//! The library as one file (ROADMAP item 6): what a folder holds lands in the
-//! file's pieces - global, common, one per programme, the help per module and
-//! language - and loads from the file as it loaded from the folder; a piece
-//! changed after packing leaves nothing of the file loaded; the card names
-//! the file by the SHA-256 of its contents. Synthetic data only.
+//! The library as one file (ADR-0048), read by the car: what a folder holds
+//! lands in the file's pieces - the overview, global, common, one per
+//! programme, the help per language and code - and a library loaded from the
+//! file reads at first only what is needed before a car is known, the car's
+//! programme when it is described, a code's help when the code is shown; each
+//! of those answers as the folder's whole load does. A piece changed after
+//! packing is never read in; the card names the file by its contents.
+//! Synthetic data only.
 
-use app_contracts::{LibraryIssueIntegrity, LibraryState};
+use app_contracts::{LibraryIssueIntegrity, LibraryState, VehicleContextInput};
 use diagnostic_session::issue::{
     key_id, public_key_hex, sign, signing_key_from_hex, IssueFields, ISSUER_NAME,
 };
 use diagnostic_session::pack::{write_pack, PackFile, PieceKind, PACK_FILE_NAME};
-use diagnostic_session::{KnowledgeLibrary, ISSUE_STAMP_FILE};
+use diagnostic_session::{vehicle_context, KnowledgeLibrary, ISSUE_STAMP_FILE};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 const MANIFEST: &str = include_str!("../../../fixtures/knowledge/synthetic/f5_architecture.json");
 const TODAY: &str = "2026-09-06";
 /// A test key; the application trusts only the owner's, never this one.
 const TEST_SEED: &str = "0102030405060708091011121314151617181920212223242526272829303132";
+const CODE: &str = "0x1234";
+const MODULE: &str = "ECU-FAMILY-A";
 
 fn temp(tag: &str) -> PathBuf {
     let nanos = std::time::SystemTime::now()
@@ -29,10 +34,9 @@ fn temp(tag: &str) -> PathBuf {
     dir
 }
 
-/// The synthetic manifest under ids of its own, tied to the programmes and
-/// module given (`None`: to any), its source named as a Russian pack's when
-/// asked.
-fn variant(tag: &str, programmes: Option<&[&str]>, module: Option<&str>, russian: bool) -> Value {
+/// The synthetic manifest under ids of its own, tied to the programmes given
+/// (`None`: to any), its source named as a Russian pack's when asked.
+fn variant(tag: &str, programmes: Option<&[&str]>, russian: bool) -> Value {
     let mut manifest: Value = serde_json::from_str(MANIFEST).expect("fixture parses");
     let tag = if russian {
         format!("{tag}-rus")
@@ -52,14 +56,23 @@ fn variant(tag: &str, programmes: Option<&[&str]>, module: Option<&str>, russian
         Some(values) => json!({"state": "one_of", "values": values}),
         None => json!({"state": "any"}),
     };
-    if let Some(module) = module {
-        record["applicability"]["ecu_family"] = json!({"state": "one_of", "values": [module]});
-    }
     manifest
 }
 
-/// A folder as the exporter writes one: a programme's bundle, one tied to no
-/// programme, the help in two languages, the VIN tables.
+/// A help claim about the code, as SDD's help bundle carries one: which screen
+/// the module is given, or what a screen says.
+fn help_claim(tag: &str, name: &str, text: &str, russian: bool) -> Value {
+    let mut manifest = variant(tag, None, russian);
+    let record = &mut manifest["records"][0];
+    record["entity"] = json!({"kind": "diagnostic_trouble_code", "id": format!("DTC-{CODE}")});
+    record["key"] = json!({"kind": "custom", "name": name});
+    record["value"] = json!({"kind": "text", "value": text});
+    record["applicability"]["ecu_family"] = json!({"state": "one_of", "values": [MODULE]});
+    manifest
+}
+
+/// A folder as the exporter writes one: a bundle tied to two programmes, one
+/// tied to none, the help in two languages, the VIN tables.
 fn folder() -> PathBuf {
     let dir = temp("folder");
     let bundles = [
@@ -68,19 +81,29 @@ fn folder() -> PathBuf {
             vec![variant(
                 "programmes",
                 Some(&["PROGRAM-A", "PROGRAM-B"]),
-                None,
                 false,
             )],
         ),
-        ("sdd_text.json", vec![variant("common", None, None, false)]),
+        ("sdd_text.json", vec![variant("common", None, false)]),
         (
             "dtc_help.json",
             vec![
-                variant("help", None, Some("ECU-FAMILY-A"), false),
-                variant("help", None, Some("ECU-FAMILY-A"), true),
+                help_claim("screen", "sdd_help", "SCREEN_A", false),
+                help_claim(
+                    "items",
+                    "sdd_help_screen_items.SCREEN_A",
+                    "LINE_1\u{1F}Check the connector.\nLINE_2\u{1F}Replace the sensor.",
+                    false,
+                ),
+                help_claim(
+                    "items",
+                    "sdd_help_screen_items.SCREEN_A.rus",
+                    "LINE_1\u{1F}Перевірте роз'єм.\nLINE_2\u{1F}Замініть датчик.",
+                    true,
+                ),
             ],
         ),
-        ("vin_decode.json", vec![variant("vin", None, None, false)]),
+        ("vin_decode.json", vec![variant("vin", None, false)]),
     ];
     for (name, manifests) in bundles {
         std::fs::write(dir.join(name), Value::Array(manifests).to_string())
@@ -94,6 +117,17 @@ fn packed() -> (PathBuf, PathBuf) {
     let out = temp("file");
     write_pack(&source, &out.join(PACK_FILE_NAME)).expect("packs");
     (source, out)
+}
+
+fn context(programme: &str) -> knowledge::VehicleContext {
+    vehicle_context(&VehicleContextInput {
+        vehicle_program: programme.to_string(),
+        model_year: None,
+        powertrain: None,
+        variant: None,
+        market: None,
+        year_breakpoint: None,
+    })
 }
 
 fn card(contents_sha256: &str) -> (String, String) {
@@ -111,8 +145,19 @@ fn card(contents_sha256: &str) -> (String, String) {
     (stamp.to_string(), public)
 }
 
+/// Flip one byte of a piece inside the file.
+fn damage(file: &Path, piece_name: &str) {
+    let pack = PackFile::open(file).expect("opens");
+    let piece = pack.piece(piece_name).expect("the piece is there").clone();
+    let mut bytes = std::fs::read(file).expect("reads");
+    let contents_length = u64::from_le_bytes(bytes[12..20].try_into().unwrap());
+    let at = (20 + contents_length + piece.offset + piece.length / 2) as usize;
+    bytes[at] ^= 0xFF;
+    std::fs::write(file, bytes).expect("writes");
+}
+
 #[test]
-fn a_library_file_holds_what_the_folder_held_in_its_pieces() {
+fn a_library_file_is_read_by_the_car_and_answers_as_the_folder_does() {
     let (source, out) = packed();
     let pack = PackFile::open(&out.join(PACK_FILE_NAME)).expect("opens");
     let names: Vec<&str> = pack
@@ -124,22 +169,20 @@ fn a_library_file_holds_what_the_folder_held_in_its_pieces() {
     assert_eq!(
         names,
         vec![
+            "overview",
             "global",
             "common",
             "programme/PROGRAM-A",
             "programme/PROGRAM-B",
-            "help/ECU-FAMILY-A/en",
-            "help/ECU-FAMILY-A/ru",
+            "help/en/12",
+            "help/ru/12",
         ]
     );
     let help: Vec<_> = pack
-        .contents
-        .pieces
-        .iter()
-        .filter(|piece| piece.kind == PieceKind::Help)
+        .pieces_of(PieceKind::Help)
         .map(|piece| {
             (
-                piece.module.as_deref(),
+                piece.bucket.as_deref(),
                 piece.language.as_deref(),
                 piece.records,
             )
@@ -147,34 +190,73 @@ fn a_library_file_holds_what_the_folder_held_in_its_pieces() {
         .collect();
     assert_eq!(
         help,
-        vec![
-            (Some("ECU-FAMILY-A"), Some("en"), 1),
-            (Some("ECU-FAMILY-A"), Some("ru"), 1)
-        ]
+        vec![(Some("12"), Some("en"), 2), (Some("12"), Some("ru"), 1)]
     );
 
-    let from_folder = KnowledgeLibrary::load_directory_with(&source, TODAY, &[], false);
-    let from_file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
-    assert_eq!(from_folder.snapshot().state, LibraryState::Loaded);
-    assert_eq!(from_file.snapshot().state, LibraryState::Loaded);
-    assert_eq!(from_file.snapshot().records, from_folder.snapshot().records);
-    assert_eq!(from_file.snapshot().sources, from_folder.snapshot().sources);
-    assert!(from_file.snapshot().records > KnowledgeLibrary::built_in().snapshot().records);
+    let folder = KnowledgeLibrary::load_directory_with(&source, TODAY, &[], false);
+    let mut file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    assert_eq!(folder.snapshot().state, LibraryState::Loaded);
+    assert_eq!(file.snapshot().state, LibraryState::Loaded);
+    // Before a car: the overview stands in for what only every programme gives.
+    assert_eq!(file.catalogue(), folder.catalogue());
+    let at_start = file.snapshot().records;
+    assert!(at_start < folder.snapshot().records);
+
+    // The car described: its programme is read in, once.
+    assert!(file.ensure_programme("program-a"));
+    assert!(!file.ensure_programme("PROGRAM-A"));
+    assert!(file.snapshot().records > at_start);
+    assert!(file.ensure_programme("PROGRAM-B"));
+    assert!(!file.ensure_programme("NO-SUCH-PROGRAMME"));
+    // Everything but the help is in the store; the help never is.
+    assert_eq!(folder.snapshot().records - file.snapshot().records, 3);
+
+    // A code shown: its help is read then, and says what the folder's says.
+    let from_folder = folder.describe_dtc_with_help(CODE, 0, MODULE, &context("PROGRAM-A"));
+    let from_file = file.describe_dtc_with_help(CODE, 0, MODULE, &context("PROGRAM-A"));
+    assert_eq!(
+        from_folder.help,
+        vec!["Check the connector.", "Replace the sensor."]
+    );
+    assert!(from_folder.help_texts.contains_key("rus"));
+    assert_eq!(from_file, from_folder);
 }
 
 #[test]
-fn a_piece_changed_after_packing_leaves_nothing_of_the_file_loaded() {
-    let (_, out) = packed();
-    let path = out.join(PACK_FILE_NAME);
-    let mut bytes = std::fs::read(&path).expect("reads");
-    let last = bytes.len() - 1;
-    bytes[last] ^= 0xFF;
-    std::fs::write(&path, bytes).expect("writes");
-
-    let library = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
-    assert_eq!(library.snapshot().state, LibraryState::Failed);
+fn a_piece_changed_after_packing_is_never_read_in() {
+    // The help piece of one language: the load stands, the code is described
+    // without that language's help.
+    let (source, out) = packed();
+    damage(&out.join(PACK_FILE_NAME), "help/ru/12");
+    let folder = KnowledgeLibrary::load_directory_with(&source, TODAY, &[], false);
+    let file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    assert_eq!(file.snapshot().state, LibraryState::Loaded);
+    let described = file.describe_dtc_with_help(CODE, 0, MODULE, &context("PROGRAM-A"));
     assert_eq!(
-        library.snapshot().records,
+        described.help,
+        folder
+            .describe_dtc_with_help(CODE, 0, MODULE, &context("PROGRAM-A"))
+            .help
+    );
+    assert!(!described.help_texts.contains_key("rus"));
+
+    // A programme's piece: the car is described without it, and the failure
+    // is said.
+    let (_, out) = packed();
+    damage(&out.join(PACK_FILE_NAME), "programme/PROGRAM-A");
+    let mut file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    let at_start = file.snapshot().records;
+    assert!(file.ensure_programme("PROGRAM-A"));
+    assert_eq!(file.snapshot().records, at_start);
+    assert_eq!(file.snapshot().manifests_failed, 1);
+
+    // A piece read at load: nothing of the file is loaded.
+    let (_, out) = packed();
+    damage(&out.join(PACK_FILE_NAME), "common");
+    let file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    assert_eq!(file.snapshot().state, LibraryState::Failed);
+    assert_eq!(
+        file.snapshot().records,
         KnowledgeLibrary::built_in().snapshot().records
     );
 }

@@ -520,8 +520,8 @@ fn read_module_now(
     // A module on a K-line is read over the K-line (`ADR-0029` slice B);
     // every other module is read the way it always was.
     let kline = {
-        let session = lock_session(session_state);
-        KlineReadService::prepare(session.library(), &request)
+        let mut session = lock_session(session_state);
+        KlineReadService::prepare(session.library_for(&request.context), &request)
     };
     if let Some(kline) = kline {
         return read_kline_module_now(
@@ -535,8 +535,8 @@ fn read_module_now(
     }
 
     let prepared = {
-        let session = lock_session(session_state);
-        ModuleReadService::prepare(session.library(), &request)
+        let mut session = lock_session(session_state);
+        ModuleReadService::prepare(session.library_for(&request.context), &request)
     };
     let prepared = match prepared {
         Ok(prepared) => prepared,
@@ -644,8 +644,8 @@ fn clear_dtcs_now(
     };
 
     let prepared = {
-        let session = lock_session(session_state);
-        DtcClearService::prepare(session.library(), &request)
+        let mut session = lock_session(session_state);
+        DtcClearService::prepare(session.library_for(&request.context), &request)
     };
     let prepared = match prepared {
         Ok(prepared) => prepared,
@@ -937,7 +937,7 @@ fn start_routine_run_now(
         );
     }
     let (module, prepared) = {
-        let session = lock_session(session_state);
+        let mut session = lock_session(session_state);
         let module = session.last_survey().and_then(|survey| {
             survey
                 .modules
@@ -952,7 +952,8 @@ fn start_routine_run_now(
                 ),
             );
         };
-        let prepared = RoutineRunService::prepare(session.library(), &module, &request);
+        let prepared =
+            RoutineRunService::prepare(session.library_for(&request.context), &module, &request);
         (module, prepared)
     };
     let _ = module;
@@ -1090,9 +1091,13 @@ fn start_live_read_now(
         lock_live_read(live_state).stop("a new run replaced this one");
         record_live_run(live_state, report_state, bench);
     }
-    let session = lock_session(session_state);
+    let mut session = lock_session(session_state);
     let mut live = lock_live_read(live_state);
-    live.start(session.library(), Some(&adapter), &request)
+    live.start(
+        session.library_for(&request.context),
+        Some(&adapter),
+        &request,
+    )
 }
 
 fn live_read_step_now(
@@ -1354,9 +1359,13 @@ fn start_ccf_read_now(
     let Some(adapter) = adapter else {
         return lock_ccf(ccf_state).refuse(adapter_unavailable());
     };
-    let session = lock_session(session_state);
+    let mut session = lock_session(session_state);
     let mut ccf = lock_ccf(ccf_state);
-    ccf.start(session.library(), Some(&adapter), &request.context)
+    ccf.start(
+        session.library_for(&request.context),
+        Some(&adapter),
+        &request.context,
+    )
 }
 
 fn ccf_read_step_now(

@@ -33,6 +33,11 @@ param(
 
 $repo = Split-Path -Parent $PSScriptRoot
 $results = New-Object System.Collections.ArrayList
+# The frontend steps name their project by a path relative to where they run:
+# started from another folder - a second working copy, 2026-12-09 - they
+# checked that folder's frontend instead of this one's. Run from the repository
+# the script belongs to.
+Set-Location $repo
 
 # pnpm is not always on PATH in a non-interactive shell, and the root scripts
 # call pnpm again for the workspace project, so the child needs it too.

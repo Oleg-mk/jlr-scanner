@@ -41,6 +41,14 @@ impl SessionService {
         &self.library
     }
 
+    /// The library, with the described car's programme read in first: a
+    /// library file is read by the car (`ADR-0048`), so whatever is asked
+    /// about a car goes through here. A folder's library has it all already.
+    pub fn library_for(&mut self, context: &VehicleContextInput) -> &KnowledgeLibrary {
+        self.library.ensure_programme(&context.vehicle_program);
+        &self.library
+    }
+
     pub fn library_snapshot(&self) -> LibrarySnapshot {
         self.library.snapshot().clone()
     }
@@ -49,8 +57,17 @@ impl SessionService {
         self.library.catalogue().clone()
     }
 
-    pub fn decode_vin(&self, vin: &str) -> VinDecodeSnapshot {
-        self.library.decode_vin(vin)
+    /// The VIN decoded; when the tables name the programme and its part of a
+    /// library file was not read yet, it is read and the VIN decoded again, so
+    /// that what is said of the engine comes from the car's own data.
+    pub fn decode_vin(&mut self, vin: &str) -> VinDecodeSnapshot {
+        let decoded = self.library.decode_vin(vin);
+        match decoded.program.as_deref() {
+            Some(programme) if self.library.ensure_programme(programme) => {
+                self.library.decode_vin(vin)
+            }
+            _ => decoded,
+        }
     }
 
     /// Replace the library with the built-in manifests plus the directory's.
@@ -74,7 +91,7 @@ impl SessionService {
     }
 
     pub fn survey(&mut self, context: &VehicleContextInput) -> VehicleSurveySnapshot {
-        let survey = self.library.survey(context);
+        let survey = self.library_for(context).survey(context);
         self.last_survey = Some(survey.clone());
         self.last_context = Some(context.clone());
         survey

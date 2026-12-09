@@ -31,6 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut by_kind: BTreeMap<String, (usize, u64, u64)> = BTreeMap::new();
     for piece in &report.pieces {
         let kind = match piece.kind {
+            PieceKind::Overview => "overview".to_string(),
             PieceKind::Global => "global".to_string(),
             PieceKind::Common => "common".to_string(),
             PieceKind::Programme => "programme".to_string(),

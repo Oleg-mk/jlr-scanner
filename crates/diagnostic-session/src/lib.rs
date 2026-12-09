@@ -48,11 +48,12 @@ use diagnostic_environment::{
 };
 use knowledge::{
     manifest_file, ApplicabilityResolution, ClaimKey, DimensionConstraint, EntityKind,
-    EvidenceClass, JsonManifestAdapter, KnowledgeQuery, KnowledgeStore, KnowledgeValue,
-    YearConstraint,
+    EvidenceClass, JsonManifestAdapter, KnowledgeQuery, KnowledgeRecord, KnowledgeStore,
+    KnowledgeValue, YearConstraint,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
+use std::sync::Mutex;
 use uds_execution::{
     READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY, UDS_PROTOCOL_FAMILY,
 };
@@ -348,6 +349,71 @@ pub struct KnowledgeLibrary {
     store: KnowledgeStore,
     snapshot: LibrarySnapshot,
     indexes: Indexes,
+    /// A library read from one file (`ADR-0048`): what of it is in.
+    pack: Option<PackState>,
+}
+
+/// A library file being read by the car (`ADR-0048`, decision 5): the global
+/// and common pieces at load, a programme's piece when that car is described,
+/// and the help of a code when the code is shown.
+struct PackState {
+    file: pack::PackFile,
+    /// Names of the pieces already read into the store.
+    loaded: BTreeSet<String>,
+    /// The model choice, the module names and the codes' wording, from the
+    /// whole library.
+    overview: Option<pack::Overview>,
+    /// The help read so far. Behind a lock because a code is described
+    /// through a shared reference to the library.
+    help: Mutex<HelpCache>,
+    /// Whether the codes' wording has moved from the overview into the
+    /// indexes, where it lives from then on.
+    wording_taken: bool,
+}
+
+/// The codes' wording a library file carries from the whole library.
+struct DtcWording {
+    descriptions: BTreeMap<String, ScopedTexts>,
+    descriptions_in: BTreeMap<String, BTreeMap<String, ScopedTexts>>,
+    failure_types: BTreeMap<String, String>,
+    failure_type_texts: BTreeMap<String, BTreeMap<String, String>>,
+}
+
+/// The help pieces read so far, indexed as the store's help is.
+#[derive(Default)]
+struct HelpCache {
+    pieces: BTreeSet<String>,
+    index: DtcIndex,
+}
+
+impl PackState {
+    /// Read the help pieces of the code bucket this entity is in, every
+    /// language, if they are not read yet; a piece that cannot be read is
+    /// left out and the code is described without its help.
+    fn read_help_for(&self, entity: &str, cache: &mut HelpCache) {
+        let bucket = pack::help_bucket(entity);
+        let names: Vec<String> = self
+            .file
+            .pieces_of(pack::PieceKind::Help)
+            .filter(|piece| piece.bucket.as_deref() == Some(bucket.as_str()))
+            .map(|piece| piece.name.clone())
+            .filter(|name| !cache.pieces.contains(name))
+            .collect();
+        for name in names {
+            cache.pieces.insert(name.clone());
+            let Some(piece) = self.file.piece(&name) else {
+                continue;
+            };
+            let index = &mut cache.index;
+            let _ = self.file.for_each_manifest(piece, |_, text| {
+                if let Ok(batch) = serde_json::from_str::<knowledge::IngestionBatch>(text) {
+                    for record in &batch.records {
+                        index_help_record(index, record);
+                    }
+                }
+            });
+        }
+    }
 }
 
 impl Default for KnowledgeLibrary {
@@ -362,6 +428,7 @@ impl KnowledgeLibrary {
         let mut library = Self {
             store: KnowledgeStore::new(),
             indexes: Indexes::default(),
+            pack: None,
             snapshot: LibrarySnapshot {
                 issue: None,
                 state: LibraryState::NotLoaded,
@@ -615,22 +682,105 @@ impl KnowledgeLibrary {
                 return library;
             }
         }
-        for piece in &pack.contents.pieces {
-            let mut failures = Vec::new();
-            let read = pack.for_each_manifest(piece, |index, text| {
-                match library.store.ingest(&JsonManifestAdapter, text) {
-                    Ok(_) => library.snapshot.manifests_loaded += 1,
-                    Err(error) => failures.push((index, error.to_string())),
-                }
-            });
-            match read {
-                Ok(count) => library.record_manifest_failures(&piece.name, count, failures),
-                Err(_) => return Self::changed_while_reading(directory, verdict),
+        // Read by the car (ADR-0048, decision 5): what is needed before a car
+        // is known now - the overview, the VIN tables, what no programme is
+        // tied to - and the rest when a car is described or a code is shown.
+        let overview = match pack.overview() {
+            Ok(overview) => overview,
+            Err(_) => return Self::changed_while_reading(directory, verdict),
+        };
+        let mut loaded = BTreeSet::new();
+        let first: Vec<pack::Piece> = pack
+            .contents
+            .pieces
+            .iter()
+            .filter(|piece| {
+                matches!(
+                    piece.kind,
+                    pack::PieceKind::Global | pack::PieceKind::Common
+                )
+            })
+            .cloned()
+            .collect();
+        for piece in &first {
+            if !library.read_piece(&pack, piece) {
+                return Self::changed_while_reading(directory, verdict);
             }
+            loaded.insert(piece.name.clone());
         }
+        let pieces = pack.contents.pieces.len();
+        library.pack = Some(PackState {
+            file: pack,
+            loaded,
+            overview,
+            help: Mutex::new(HelpCache::default()),
+            wording_taken: false,
+        });
         library.snapshot.issue = verdict;
-        library.finish_directory_load(pack.contents.pieces.len());
+        library.finish_directory_load(pieces);
         library
+    }
+
+    /// One piece of a library file into the store; `false` when the piece is
+    /// not the one the contents name, and nothing of it is read.
+    fn read_piece(&mut self, pack: &pack::PackFile, piece: &pack::Piece) -> bool {
+        let mut failures = Vec::new();
+        let store = &mut self.store;
+        let snapshot = &mut self.snapshot;
+        let read = pack.for_each_manifest(piece, |index, text| {
+            match store.ingest(&JsonManifestAdapter, text) {
+                Ok(_) => snapshot.manifests_loaded += 1,
+                Err(error) => failures.push((index, error.to_string())),
+            }
+        });
+        match read {
+            Ok(count) => {
+                self.record_manifest_failures(&piece.name, count, failures);
+                true
+            }
+            Err(_) => false,
+        }
+    }
+
+    /// For a library read from one file, read the described car's programme
+    /// in (`ADR-0048`, decision 5); for a folder, and for a programme already
+    /// in or not in the file, nothing happens. `true` when something was read.
+    /// A piece that is not the one the contents name is recorded as a
+    /// failure, and the car is described from what is in.
+    pub fn ensure_programme(&mut self, programme: &str) -> bool {
+        let name = format!("programme/{}", programme.trim().to_ascii_uppercase());
+        let Some(state) = self.pack.as_mut() else {
+            return false;
+        };
+        if !state.loaded.insert(name.clone()) {
+            return false;
+        }
+        let Some(piece) = state.file.piece(&name).cloned() else {
+            return false;
+        };
+        let file = state.file.clone();
+        if !self.read_piece(&file, &piece) {
+            self.record_failure(
+                &piece.name,
+                "this part of the library file is not the one its contents name; the car is described without it",
+            );
+        }
+        self.refresh_counts();
+        true
+    }
+
+    /// The overview the packer writes into a library file (`ADR-0048`): the
+    /// model choice and the module names this library offers.
+    pub fn overview(&self) -> pack::Overview {
+        let dtc = &self.indexes.dtc_index;
+        pack::Overview {
+            catalogue: self.indexes.catalogue.clone(),
+            module_names: self.indexes.module_names.clone(),
+            descriptions: dtc.descriptions.clone(),
+            descriptions_in: dtc.descriptions_in.clone(),
+            failure_types: dtc.failure_types.clone(),
+            failure_type_texts: dtc.failure_type_texts.clone(),
+        }
     }
 
     /// What a load becomes when a file changed between its two readings
@@ -838,7 +988,22 @@ impl KnowledgeLibrary {
     ) -> DtcDescription {
         let mut description = self.describe_dtc(code, failure_type, module);
         let entity = format!("DTC-{code}");
-        let Some(selections) = self.indexes.dtc_index.help.get(&entity) else {
+        // A library file keeps its help out of the store and reads a code's
+        // help pieces the first time the code is shown (ADR-0048).
+        let cache;
+        let help_index = match &self.pack {
+            Some(state) => {
+                let mut guard = state
+                    .help
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                state.read_help_for(&entity, &mut guard);
+                cache = guard;
+                &cache.index
+            }
+            None => &self.indexes.dtc_index,
+        };
+        let Some(selections) = help_index.help.get(&entity) else {
             return description;
         };
         // The module is part of what chooses a screen, so it is part of the
@@ -888,17 +1053,13 @@ impl KnowledgeLibrary {
         // line by the mnemonic's name. A library that names the screen's
         // items is read by name; an older one is read by the text of each
         // line and has no other language.
-        if let Some(items) = self
-            .indexes
-            .dtc_index
+        if let Some(items) = help_index
             .help_screen_items
             .get(&entity)
             .and_then(|screens| screens.get(*screen))
         {
             description.help = items.iter().map(|(_, text)| text.clone()).collect();
-            if let Some(in_languages) = self
-                .indexes
-                .dtc_index
+            if let Some(in_languages) = help_index
                 .help_screen_items_in
                 .get(&entity)
                 .and_then(|screens| screens.get(*screen))
@@ -922,9 +1083,7 @@ impl KnowledgeLibrary {
                     description.help_texts.insert(language.clone(), lines);
                 }
             }
-        } else if let Some(lines) = self
-            .indexes
-            .dtc_index
+        } else if let Some(lines) = help_index
             .help_screens
             .get(&entity)
             .and_then(|screens| screens.get(*screen))
@@ -1430,7 +1589,44 @@ impl KnowledgeLibrary {
     fn refresh_counts(&mut self) {
         self.snapshot.sources = self.store.sources().iter().count() as u32;
         self.snapshot.records = self.store.record_count() as u32;
+        // A library file read by the car: what the packer worked out from the
+        // whole library stands in for what the programmes read in so far would
+        // give. The codes' wording moves from the old indexes to the new ones
+        // - from the overview the first time - rather than being copied, so it
+        // is held once.
+        let old = &mut self.indexes.dtc_index;
+        let carried = self
+            .pack
+            .as_mut()
+            .map(|state| match state.overview.as_mut() {
+                Some(overview) if !state.wording_taken => {
+                    state.wording_taken = true;
+                    DtcWording {
+                        descriptions: std::mem::take(&mut overview.descriptions),
+                        descriptions_in: std::mem::take(&mut overview.descriptions_in),
+                        failure_types: std::mem::take(&mut overview.failure_types),
+                        failure_type_texts: std::mem::take(&mut overview.failure_type_texts),
+                    }
+                }
+                _ => DtcWording {
+                    descriptions: std::mem::take(&mut old.descriptions),
+                    descriptions_in: std::mem::take(&mut old.descriptions_in),
+                    failure_types: std::mem::take(&mut old.failure_types),
+                    failure_type_texts: std::mem::take(&mut old.failure_type_texts),
+                },
+            });
         self.indexes = build_indexes(&self.store);
+        if let Some(overview) = self.pack.as_ref().and_then(|state| state.overview.as_ref()) {
+            self.indexes.catalogue = overview.catalogue.clone();
+            self.indexes.module_names = overview.module_names.clone();
+        }
+        if let Some(wording) = carried {
+            let dtc = &mut self.indexes.dtc_index;
+            dtc.descriptions = wording.descriptions;
+            dtc.descriptions_in = wording.descriptions_in;
+            dtc.failure_types = wording.failure_types;
+            dtc.failure_type_texts = wording.failure_type_texts;
+        }
     }
 
     fn finish_directory_load(&mut self, files: usize) {
@@ -1482,6 +1678,84 @@ fn base_mnemonic(mnemonic: &str) -> &str {
             &base[..index]
         }
         _ => base,
+    }
+}
+
+/// One record of the help layer into an index (ADR-0022 is the live read;
+/// this is the DTC help SDD carries). A car is given a screen by name; what
+/// the screen says is a claim of its own, so a screen dozens of cars select is
+/// carried once. Used over the store after a load and, for a library file,
+/// over the help pieces as codes are shown (`ADR-0048`).
+fn index_help_record(dtc_index: &mut DtcIndex, record: &KnowledgeRecord) {
+    let KnowledgeValue::Text { value } = &record.value else {
+        return;
+    };
+    let id = record.entity.id.as_str();
+    if !id.starts_with("DTC-") {
+        return;
+    }
+    let ClaimKey::Custom { name } = &record.key else {
+        return;
+    };
+    if name == "sdd_help" {
+        let fault_type = match record.applicability.other.get("sdd_fault_type") {
+            Some(DimensionConstraint::OneOf { values }) if values.len() == 1 => {
+                Some(values[0].clone())
+            }
+            _ => None,
+        };
+        dtc_index
+            .help
+            .entry(id.to_string())
+            .or_default()
+            .push(HelpSelection {
+                applicability: record.applicability.clone(),
+                fault_type,
+                screen: value.clone(),
+            });
+    } else if let Some(remainder) = name.strip_prefix("sdd_help_screen_items.") {
+        // One line per item: the name, U+001F, the text.
+        let items = || {
+            value
+                .lines()
+                .filter_map(|line| {
+                    let (name, text) = line.split_once('\u{1F}')?;
+                    Some((name.to_string(), text.to_string()))
+                })
+                .collect::<Vec<_>>()
+        };
+        match screen_and_language(remainder) {
+            (screen, None) => {
+                dtc_index
+                    .help_screen_items
+                    .entry(id.to_string())
+                    .or_default()
+                    .entry(screen.to_string())
+                    .or_insert_with(items);
+            }
+            (screen, Some(language)) => {
+                dtc_index
+                    .help_screen_items_in
+                    .entry(id.to_string())
+                    .or_default()
+                    .entry(screen.to_string())
+                    .or_default()
+                    .entry(language.to_string())
+                    .or_insert_with(items);
+            }
+        }
+    } else if let Some(remainder) = name.strip_prefix("sdd_help_screen.") {
+        // The other languages' text is read from their items, which carry
+        // the names the lines are joined by; the plain text claim is
+        // English's.
+        if let (screen, None) = screen_and_language(remainder) {
+            dtc_index
+                .help_screens
+                .entry(id.to_string())
+                .or_default()
+                .entry(screen.to_string())
+                .or_insert_with(|| value.lines().map(str::to_string).collect());
+        }
     }
 }
 
@@ -1646,76 +1920,7 @@ fn build_indexes(store: &KnowledgeStore) -> Indexes {
                             .push((module, value.clone())),
                     }
                 } else if id.starts_with("DTC-") {
-                    // The help layer (ADR-0022 is the live read; this is the
-                    // DTC help SDD carries). A car is given a screen by name;
-                    // what the screen says is a claim of its own, so a screen
-                    // dozens of cars select is carried once.
-                    if let ClaimKey::Custom { name } = &record.key {
-                        if name == "sdd_help" {
-                            let fault_type = match record.applicability.other.get("sdd_fault_type")
-                            {
-                                Some(DimensionConstraint::OneOf { values })
-                                    if values.len() == 1 =>
-                                {
-                                    Some(values[0].clone())
-                                }
-                                _ => None,
-                            };
-                            dtc_index
-                                .help
-                                .entry(id.to_string())
-                                .or_default()
-                                .push(HelpSelection {
-                                    applicability: record.applicability.clone(),
-                                    fault_type,
-                                    screen: value.clone(),
-                                });
-                        } else if let Some(remainder) = name.strip_prefix("sdd_help_screen_items.")
-                        {
-                            // One line per item: the name, U+001F, the text.
-                            let items = || {
-                                value
-                                    .lines()
-                                    .filter_map(|line| {
-                                        let (name, text) = line.split_once('\u{1F}')?;
-                                        Some((name.to_string(), text.to_string()))
-                                    })
-                                    .collect::<Vec<_>>()
-                            };
-                            match screen_and_language(remainder) {
-                                (screen, None) => {
-                                    dtc_index
-                                        .help_screen_items
-                                        .entry(id.to_string())
-                                        .or_default()
-                                        .entry(screen.to_string())
-                                        .or_insert_with(items);
-                                }
-                                (screen, Some(language)) => {
-                                    dtc_index
-                                        .help_screen_items_in
-                                        .entry(id.to_string())
-                                        .or_default()
-                                        .entry(screen.to_string())
-                                        .or_default()
-                                        .entry(language.to_string())
-                                        .or_insert_with(items);
-                                }
-                            }
-                        } else if let Some(remainder) = name.strip_prefix("sdd_help_screen.") {
-                            // The other languages' text is read from their
-                            // items, which carry the names the lines are
-                            // joined by; the plain text claim is English's.
-                            if let (screen, None) = screen_and_language(remainder) {
-                                dtc_index
-                                    .help_screens
-                                    .entry(id.to_string())
-                                    .or_default()
-                                    .entry(screen.to_string())
-                                    .or_insert_with(|| value.lines().map(str::to_string).collect());
-                            }
-                        }
-                    }
+                    index_help_record(&mut dtc_index, record);
                 } else if id.starts_with("FTB-") {
                     if let ClaimKey::Custom { name } = &record.key {
                         if name == "sdd_failure_type" {
