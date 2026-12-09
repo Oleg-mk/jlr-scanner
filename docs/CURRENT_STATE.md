@@ -22,12 +22,14 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 1.2.17 (2026-12-06), a pre-release on the Releases page —
+- **Released:** 1.2.18 (2026-12-09), a pre-release on the Releases page —
   unsigned installers for Windows x64, Windows x86 and macOS (universal).
   The data library is never with it; it is issued to each tester by name,
-  re-issued to everyone the same day. It carries which optional module
-  the car has, read from its own configuration (`ADR-0046`), and the car
-  pictures of the day. Nothing is on `main` beyond it.
+  re-issued to everyone the same day. It carries which optional module the
+  car has, read from its own configuration (`ADR-0046`, 1.2.17), and the
+  three fixes of 2026-12-09: a VIN row for two cars, module documents filed
+  under another module, one engine's resets offered on another. Nothing is
+  on `main` beyond it.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
