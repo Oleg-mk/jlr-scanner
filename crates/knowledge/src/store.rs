@@ -103,71 +103,84 @@ impl KnowledgeStore {
 
     /// Apply a parsed batch atomically without cloning the store.
     ///
-    /// Phase one validates the source, every evidence record and every
-    /// knowledge record against the current store plus the batch itself and
-    /// mutates nothing, so a rejected batch leaves no partial write. Phase two
-    /// inserts. Only the source registry, which is small, is copied; a store
-    /// holding the whole SDD corpus is never cloned per manifest.
+    /// The batch's source is registered first, then every evidence record and
+    /// every knowledge record is validated against the store plus the batch
+    /// itself; a rejected batch takes its source out again if it was the one
+    /// that put it in, so it leaves no partial write. Only then is anything
+    /// inserted. Nothing is copied: the source registry used to be cloned for
+    /// every batch so that a refusal could drop the clone, and with twelve
+    /// thousand manifests each copying a registry that grows to twelve
+    /// thousand entries, that copy was two fifths of a library's load
+    /// (measured 2026-12-05: 18.8 of 46 seconds).
     pub(crate) fn apply_batch(&mut self, batch: IngestionBatch) -> Result<(), KnowledgeError> {
-        let mut sources = self.sources.clone();
-        sources.register(batch.source.clone())?;
-        {
-            let mut pending_evidence: BTreeMap<&EvidenceId, &EvidenceRecord> = BTreeMap::new();
-            for evidence in &batch.evidence {
-                evidence.validate(&sources)?;
-                let conflict = || KnowledgeError::DuplicateConflict {
-                    kind: "evidence",
-                    id: evidence.id.0.clone(),
-                };
-                if self
-                    .evidence
-                    .get(&evidence.id)
-                    .is_some_and(|existing| existing != evidence)
-                {
-                    return Err(conflict());
-                }
-                if pending_evidence
-                    .insert(&evidence.id, evidence)
-                    .is_some_and(|previous| previous != evidence)
-                {
-                    return Err(conflict());
-                }
+        let outcome = self.sources.register(batch.source.clone())?;
+        if let Err(error) = self.validate_batch(&batch) {
+            if outcome == RegistrationOutcome::Inserted {
+                self.sources.unregister(&batch.source.id);
             }
-            let mut pending_records: BTreeMap<&str, &KnowledgeRecord> = BTreeMap::new();
-            for record in &batch.records {
-                record.validate_shape()?;
-                validate_record_evidence_with(record, &sources, |id| {
-                    pending_evidence
-                        .get(id)
-                        .copied()
-                        .or_else(|| self.evidence.get(id))
-                })?;
-                let conflict = || KnowledgeError::DuplicateConflict {
-                    kind: "knowledge record",
-                    id: record.id.clone(),
-                };
-                if self
-                    .records
-                    .get(&record.id)
-                    .is_some_and(|existing| existing != record)
-                {
-                    return Err(conflict());
-                }
-                if pending_records
-                    .insert(&record.id, record)
-                    .is_some_and(|previous| previous != record)
-                {
-                    return Err(conflict());
-                }
-            }
+            return Err(error);
         }
-        self.sources = sources;
         for evidence in batch.evidence {
             self.evidence.insert(evidence.id.clone(), evidence);
         }
         for record in batch.records {
             self.index_record(&record);
             self.records.insert(record.id.clone(), record);
+        }
+        Ok(())
+    }
+
+    /// Phase one of [`Self::apply_batch`]: the batch's evidence and records
+    /// against the store plus the batch itself, the batch's source already
+    /// registered. Mutates nothing.
+    fn validate_batch(&self, batch: &IngestionBatch) -> Result<(), KnowledgeError> {
+        let mut pending_evidence: BTreeMap<&EvidenceId, &EvidenceRecord> = BTreeMap::new();
+        for evidence in &batch.evidence {
+            evidence.validate(&self.sources)?;
+            let conflict = || KnowledgeError::DuplicateConflict {
+                kind: "evidence",
+                id: evidence.id.0.clone(),
+            };
+            if self
+                .evidence
+                .get(&evidence.id)
+                .is_some_and(|existing| existing != evidence)
+            {
+                return Err(conflict());
+            }
+            if pending_evidence
+                .insert(&evidence.id, evidence)
+                .is_some_and(|previous| previous != evidence)
+            {
+                return Err(conflict());
+            }
+        }
+        let mut pending_records: BTreeMap<&str, &KnowledgeRecord> = BTreeMap::new();
+        for record in &batch.records {
+            record.validate_shape()?;
+            validate_record_evidence_with(record, &self.sources, |id| {
+                pending_evidence
+                    .get(id)
+                    .copied()
+                    .or_else(|| self.evidence.get(id))
+            })?;
+            let conflict = || KnowledgeError::DuplicateConflict {
+                kind: "knowledge record",
+                id: record.id.clone(),
+            };
+            if self
+                .records
+                .get(&record.id)
+                .is_some_and(|existing| existing != record)
+            {
+                return Err(conflict());
+            }
+            if pending_records
+                .insert(&record.id, record)
+                .is_some_and(|previous| previous != record)
+            {
+                return Err(conflict());
+            }
         }
         Ok(())
     }

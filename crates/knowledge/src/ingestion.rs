@@ -184,4 +184,36 @@ mod tests {
             .is_err());
         assert_eq!(store.sources().iter().count(), 0);
     }
+
+    /// A manifest refused for what its records say, after its source has gone
+    /// into the registry, takes that source out again - and only that one: a
+    /// source an earlier manifest registered stays.
+    #[test]
+    fn a_batch_refused_after_its_source_registered_leaves_the_registry_as_it_was() {
+        let adapter = JsonManifestAdapter;
+        let mut broken: serde_json::Value = serde_json::from_str(SYNTHETIC).unwrap();
+        broken["records"][0]["evidence_ids"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!("evidence.that.is.nowhere"));
+        let broken = broken.to_string();
+
+        let mut store = KnowledgeStore::new();
+        assert!(store.ingest(&adapter, &broken).is_err());
+        assert_eq!(store.sources().iter().count(), 0);
+        assert_eq!(store.record_count(), 0);
+        assert_eq!(store.evidence_count(), 0);
+
+        let mut store = KnowledgeStore::new();
+        store.ingest(&adapter, SYNTHETIC).unwrap();
+        let (sources, records, evidence) = (
+            store.sources().iter().count(),
+            store.record_count(),
+            store.evidence_count(),
+        );
+        assert!(store.ingest(&adapter, &broken).is_err());
+        assert_eq!(store.sources().iter().count(), sources);
+        assert_eq!(store.record_count(), records);
+        assert_eq!(store.evidence_count(), evidence);
+    }
 }

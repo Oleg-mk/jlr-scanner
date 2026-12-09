@@ -150,6 +150,41 @@ fn issue(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
     std::fs::create_dir_all(out)?;
     let code = issue_code(&issued_to, &issued_on);
     let marker = format!("[issued {code}]");
+    let mut bundles = BTreeMap::new();
+    // A library file (ROADMAP item 6) is one shared set: it is copied as it
+    // is, and the card names it by the SHA-256 of its contents and says whose
+    // copy it is (ADR-0019, amended 2026-10-12).
+    let pack_path = std::fs::read_dir(source)?
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .find(|path| {
+            path.extension().and_then(|value| value.to_str())
+                == Some(diagnostic_session::pack::PACK_EXTENSION)
+        });
+    if let Some(pack_path) = pack_path {
+        let pack = diagnostic_session::pack::PackFile::open(&pack_path)?;
+        let name = pack_path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or(diagnostic_session::pack::PACK_FILE_NAME)
+            .to_string();
+        std::fs::copy(&pack_path, out.join(&name))?;
+        bundles.insert(name.clone(), pack.contents_sha256.clone());
+        println!(
+            "{name}: {} pieces, named by its contents",
+            pack.contents.pieces.len()
+        );
+        return sign_and_check(
+            out,
+            &issued_to,
+            &issued_on,
+            &valid_until,
+            days,
+            &code,
+            bundles,
+            &key,
+            &public,
+        );
+    }
     let mut paths: Vec<_> = std::fs::read_dir(source)?
         .filter_map(|entry| entry.ok().map(|entry| entry.path()))
         .filter(|path| {
@@ -166,7 +201,6 @@ fn issue(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         std::process::exit(1);
     }
 
-    let mut bundles = BTreeMap::new();
     for path in paths {
         let name = path
             .file_name()
@@ -201,24 +235,50 @@ fn issue(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
         );
         println!("{name}: {stamped} manifests stamped");
     }
+    sign_and_check(
+        out,
+        &issued_to,
+        &issued_on,
+        &valid_until,
+        days,
+        &code,
+        bundles,
+        &key,
+        &public,
+    )
+}
 
+/// Sign the card over what was written, write it, and read the copy back the
+/// way the application will.
+#[allow(clippy::too_many_arguments)]
+fn sign_and_check(
+    out: &Path,
+    issued_to: &str,
+    issued_on: &str,
+    valid_until: &str,
+    days: i64,
+    code: &str,
+    bundles: BTreeMap<String, String>,
+    key: &ed25519_dalek::SigningKey,
+    public: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     let fields = IssueFields {
-        issued_to: issued_to.clone(),
-        issued_on: issued_on.clone(),
-        valid_until: valid_until.clone(),
-        issue_code: code.clone(),
+        issued_to: issued_to.to_string(),
+        issued_on: issued_on.to_string(),
+        valid_until: valid_until.to_string(),
+        issue_code: code.to_string(),
         issuer: ISSUER_NAME.to_string(),
         bundles,
     };
-    let signature = sign(&fields, &key);
-    let stamp = fields.to_stamp(&key_id(&public), &signature);
+    let signature = sign(&fields, key);
+    let stamp = fields.to_stamp(&key_id(public), &signature);
     std::fs::write(
         out.join(ISSUE_STAMP_FILE),
         serde_json::to_string_pretty(&stamp)?,
     )?;
 
     // Read the copy back the way the application will, under this key.
-    let verdict = KnowledgeLibrary::load_directory_with(out, &today_utc(), &[&public], true);
+    let verdict = KnowledgeLibrary::load_directory_with(out, &today_utc(), &[public], true);
     let accepted = verdict.snapshot().state != app_contracts::LibraryState::Failed;
     println!(
         "issued to {issued_to} on {issued_on}, valid until {valid_until} ({days} days), code {code}; written to {}",

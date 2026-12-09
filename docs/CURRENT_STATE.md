@@ -93,7 +93,7 @@ may live only in a chat session.
 | The interface's contract types generated from the core (`ADR-0045`) | in use | 95 types written by `app-contracts`; a test fails while the committed file differs. The commands' names and arguments are still written on both sides. |
 | A captured session replayed (`fixtures/captured/`) | in use | The first tester's session of 2026-12-03, 42 exchanges, identity removed, with his consent. It holds the modules' answers and the adapter's counts, not the adapter's bytes. `scripts/session_to_fixture.py` makes the next one. |
 | Installers: Windows x64, Windows x86, macOS universal | built by CI, unsigned | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |
-| The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Cut and stamped by hand for each tester; no issuing service is built. |
+| The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Cut and stamped by hand for each tester; no issuing service is built. The whole library loads in about 16 s from a folder and 11 s from one file (`ADR-0048`, 2026-12-09; 45 s before, the same container); the file is not issued to anyone yet, and every load still reads everything. |
 | The window's content security policy | set, 2026-12-05 | Only the application's own script, stylesheet and font, and the shell's channel; nothing inline. Seen holding in the built application on Windows, no violation over a bench session; not seen on a Mac. |
 | Interface languages: English, Ukrainian, Russian | built | SDD's own text exists in English and Russian only. |
 

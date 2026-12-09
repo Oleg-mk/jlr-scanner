@@ -17,6 +17,7 @@ pub mod engine_suggestion;
 pub mod issue;
 pub mod manifest_stream;
 pub mod mileage;
+pub mod pack;
 pub mod parameter_text;
 pub mod presence;
 pub mod vin;
@@ -448,10 +449,27 @@ impl KnowledgeLibrary {
                 return library;
             }
         };
+        let paths: Vec<std::path::PathBuf> = entries
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+            .collect();
+        // A folder holding a library file is loaded from it (ROADMAP item 6),
+        // whatever else lies beside it.
+        if let Some(pack) = paths.iter().find(|path| {
+            path.extension().and_then(|value| value.to_str()) == Some(pack::PACK_EXTENSION)
+        }) {
+            return Self::load_pack_into(
+                library,
+                directory,
+                pack,
+                today,
+                trusted_keys,
+                enforce_issue,
+            );
+        }
         // A manifest is JSON, packed or not (ADR-0023); the rule that keeps
         // a Mac's AppleDouble sidecars out of the count lives with it.
-        let mut files: Vec<_> = entries
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        let mut files: Vec<_> = paths
+            .into_iter()
             .filter(|path| {
                 path.file_name()
                     .and_then(|value| value.to_str())
@@ -539,6 +557,79 @@ impl KnowledgeLibrary {
         }
         library.snapshot.issue = verdict;
         library.finish_directory_load(files.len());
+        library
+    }
+
+    /// A library file (ROADMAP item 6): the card names the file by the
+    /// SHA-256 of its contents, and the contents name every piece by the
+    /// SHA-256 of its packed bytes, so each piece is checked before anything
+    /// of it is ingested; a piece that is not the contents' own leaves
+    /// nothing of the file loaded, as a changed bundle does.
+    fn load_pack_into(
+        mut library: Self,
+        directory: &Path,
+        path: &Path,
+        today: &str,
+        trusted_keys: &[&str],
+        enforce_issue: bool,
+    ) -> Self {
+        let name = path
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or(pack::PACK_FILE_NAME)
+            .to_string();
+        let pack = match pack::PackFile::open(path) {
+            Ok(pack) => pack,
+            Err(error) => {
+                library.record_failure(&name, &error.to_string());
+                library.finish_directory_load(1);
+                return library;
+            }
+        };
+        let stamp = std::fs::read_to_string(directory.join(ISSUE_STAMP_FILE))
+            .ok()
+            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+        let digests = [issue::BundleDigest {
+            name: name.clone(),
+            sha256: pack.contents_sha256.clone(),
+            embedded_code: None,
+        }];
+        let mut verdict = issue::verify_digests(stamp.as_ref(), &digests, trusted_keys, today);
+        if enforce_issue {
+            let accepted = verdict
+                .as_ref()
+                .is_some_and(|issue| issue.integrity == LibraryIssueIntegrity::Matches);
+            if !accepted {
+                let issue = verdict.take().unwrap_or(LibraryIssue {
+                    issued_to: String::new(),
+                    issued_on: String::new(),
+                    issue_code: String::new(),
+                    valid_until: String::new(),
+                    days_left: -1,
+                    issuer: String::new(),
+                    integrity: LibraryIssueIntegrity::NoStamp,
+                });
+                library.snapshot.message = refusal_message(&issue);
+                library.snapshot.issue = Some(issue);
+                library.snapshot.state = LibraryState::Failed;
+                return library;
+            }
+        }
+        for piece in &pack.contents.pieces {
+            let mut failures = Vec::new();
+            let read = pack.for_each_manifest(piece, |index, text| {
+                match library.store.ingest(&JsonManifestAdapter, text) {
+                    Ok(_) => library.snapshot.manifests_loaded += 1,
+                    Err(error) => failures.push((index, error.to_string())),
+                }
+            });
+            match read {
+                Ok(count) => library.record_manifest_failures(&piece.name, count, failures),
+                Err(_) => return Self::changed_while_reading(directory, verdict),
+            }
+        }
+        library.snapshot.issue = verdict;
+        library.finish_directory_load(pack.contents.pieces.len());
         library
     }
 

@@ -173,6 +173,12 @@ impl SourceRegistry {
         self.records.get(id)
     }
 
+    /// Take out a source this store has just registered, for a batch that is
+    /// refused after its source went in (`KnowledgeStore::apply_batch`).
+    pub(crate) fn unregister(&mut self, id: &SourceId) {
+        self.records.remove(id);
+    }
+
     pub fn iter(&self) -> impl Iterator<Item = &SourceRecord> {
         self.records.values()
     }
