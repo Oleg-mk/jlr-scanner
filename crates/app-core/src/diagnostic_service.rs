@@ -26,7 +26,7 @@ use transport_replay::{PlaybackMode, ReplaySource};
 
 const OPERATION_NAME: &str = "Read Calibration Identification";
 const REPLAY: &str =
-    include_str!("../../../../fixtures/synthetic/f7_x250_mode09_calibration_multiframe.json");
+    include_str!("../../../fixtures/synthetic/f7_x250_mode09_calibration_multiframe.json");
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

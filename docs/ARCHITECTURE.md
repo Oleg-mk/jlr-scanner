@@ -8,9 +8,11 @@ F5 adds evidence-backed knowledge, F6 adds a data-only application resolver,
 and F7 adds a one-way offline execution bridge without reversing protocol or
 knowledge dependencies:
 
-    React UI
+    React UI (one per application)
        | serialized app contracts only
-    Tauri / application composition
+    Tauri shell (platform adapter)
+       |
+    app-core (application composition)
        |                              |
     diagnostics-core       diagnostic-environment
                                   |
@@ -93,8 +95,17 @@ This must never become `knowledge -> protocol hacks`.
   diagnostic-session, knowledge and serde only; never on a transport or a
   protocol crate, and never writes a `Documented` source.
 - diagnostics-core: source-agnostic CAN to ISO-TP to UDS orchestration; no backend, OS, Tauri, React, or knowledge dependency in F4.
-- Tauri: composition root and platform adapter only.
-- React: one adaptive presentation layer.
+- app-core: the application core (ADR-0047) — the services of a session
+  (adapter, library and survey, module reads over CAN and K-line, standard
+  OBD, live data, mileage, passport, configuration, battery, bus capture,
+  the DTC clear, routines, the session report) and their composition, one
+  `AppCore` value with a method for each command of the interface, the
+  run loops driven by the core itself; no Tauri, React or frontend
+  dependency. Every application's shell holds one.
+- Tauri: platform adapter only — the commands, each answered by the core's
+  method of the same name, the windows, the native dialogs, the folders.
+- React: one adaptive presentation layer per application (ADR-0006, amended
+  by ADR-0047).
 
 ## F4 dependency rules
 
@@ -222,11 +233,11 @@ recorded in an ADR (`DEVELOPMENT_PRINCIPLES.md`, principle 10).
 ## F8 typed live application boundary
 
 The tester-alpha slice adds `jlr-profiles` as a data-only product catalog above
-F6 and F7. The Tauri application exposes one argument-free intent and composes:
+F6 and F7. The application exposes one argument-free intent and composes:
 
 ```text
 React: Read Calibration Identification
-  -> Tauri application service
+  -> Tauri command -> app-core application service
   -> F8 supported profile / F6 RESOLVED environment
   -> F7 PreparedDiagnosticTransaction (READ_ONLY)
   -> mongoose-jlr typed prepared-transaction entry point

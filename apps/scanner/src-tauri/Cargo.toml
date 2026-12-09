@@ -12,34 +12,10 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+# The shell is the platform adapter only (ADR-0047): the services and their
+# composition are `app-core`'s.
 [dependencies]
 app-contracts.workspace = true
-bench-vehicle.workspace = true
-diagnostic-environment.workspace = true
-diagnostic-execution.workspace = true
-diagnostic-session.workspace = true
-diagnostic-simulator.workspace = true
-diagnostics-core.workspace = true
-jlr-profiles.workspace = true
-ds2.workspace = true
-kline-execution.workspace = true
-kwp2000.workspace = true
-mongoose-jlr.workspace = true
-obd-j1979.workspace = true
-serde.workspace = true
-serde_json.workspace = true
+app-core.workspace = true
 tauri.workspace = true
 tauri-plugin-dialog = "2"
-transport-api.workspace = true
-transport-dtmonpro.workspace = true
-transport-replay.workspace = true
-transport-serial.workspace = true
-uds-execution.workspace = true
-
-[dev-dependencies]
-knowledge.workspace = true
-report-intake.workspace = true
-sdd-ingest.workspace = true
-
-[target.'cfg(windows)'.dependencies]
-winreg = "0.55"

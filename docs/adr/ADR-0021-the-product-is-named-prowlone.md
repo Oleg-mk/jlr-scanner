@@ -1,6 +1,9 @@
 # ADR-0021: The product is named ProwlOne, and carries no manufacturer's marks
 
-Status: accepted, 2026-09-09.
+Status: accepted, 2026-09-09. Amended 2026-12-09 by `ADR-0047`: one family
+under this name - ProwlOne, the engineering laboratory; ProwlOne DX, in its
+Personal and Professional editions, for the car's owner; ProwlOne Cloud, the
+shared library - each under the same rule, no manufacturer's marks.
 
 ## Context
 

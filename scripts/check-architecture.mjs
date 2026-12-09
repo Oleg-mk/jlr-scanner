@@ -7,6 +7,9 @@ const root = new URL("../", import.meta.url);
 const manifestRules = [
   ["crates/core-types/Cargo.toml", ["tauri", "serialport", "tokio", "reqwest", "rusqlite"]],
   ["crates/app-contracts/Cargo.toml", ["tauri", "serialport", "tokio", "reqwest"]],
+  // ADR-0047: the application core holds no shell; whichever application
+  // holds the core brings its own platform.
+  ["crates/app-core/Cargo.toml", ["tauri", "react", "frontend"]],
   ["crates/knowledge/Cargo.toml", [
     "tauri",
     "react",
@@ -799,10 +802,13 @@ if (reviewedConstructors !== 1) {
 if (!/routine: StageTwoRoutine,/.test(udsServiceBlock)) {
   failures.push("uds-execution's routine intent must take the closed routine type, not a number");
 }
-// The shell may look a declaration up in the table and may not build the
-// type any other way: no struct literal of it anywhere outside uds-execution.
+// The application core and the shell may look a declaration up in the table
+// and may not build the type any other way: no struct literal of it anywhere
+// outside uds-execution. The routine service and its composition moved from
+// the shell into the core on 2026-12-09 (ADR-0047); the rule moved with them.
 for (const [name, path] of [
-  ["prowlone-shell", "apps/scanner/src-tauri/src/routine_run_service.rs"],
+  ["app-core", "crates/app-core/src/routine_run_service.rs"],
+  ["app-core", "crates/app-core/src/lib.rs"],
   ["prowlone-shell", "apps/scanner/src-tauri/src/lib.rs"],
   ["diagnostic-session", "crates/diagnostic-session/src/lib.rs"],
 ]) {
@@ -822,11 +828,13 @@ for (const forbidden of [/KnowledgeStore/, /KnowledgeQuery/, /DiagnosticEnvironm
   }
 }
 
-const tauriSourceRoot = fileURLToPath(new URL("apps/scanner/src-tauri/src/", root));
-const tauriEntries = await readdir(tauriSourceRoot, { withFileTypes: true });
-for (const entry of tauriEntries) {
-  if (!entry.isFile() || extname(entry.name) !== ".rs") continue;
-  const path = join(tauriSourceRoot, entry.name);
+// The shell and the application core (ADR-0047) compose the production crates
+// and hold no protocol or CAN logic of their own.
+const applicationSourceFiles = [
+  ...(await rustFiles(fileURLToPath(new URL("apps/scanner/src-tauri/src/", root)))),
+  ...(await rustFiles(fileURLToPath(new URL("crates/app-core/src/", root)))),
+];
+for (const path of applicationSourceFiles) {
   const source = await readFile(path, "utf8");
   for (const forbidden of [
     /MongoosePacket/,

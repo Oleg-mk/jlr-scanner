@@ -14,8 +14,9 @@
     2. the frontend lint, tests and build (through path filters, so a rename
        cannot silently match no project again);
     3. the portable Rust crates in Docker — fmt, clippy, tests;
-    4. the Tauri shell crate in Docker with GTK and WebKit — clippy, tests,
-       including the end-to-end bench test.
+    4. the Tauri shell crate and the application core it holds (ADR-0047)
+       in Docker with GTK and WebKit - clippy, tests, including the
+       end-to-end bench test.
 
   Rust never runs natively on the owner's host, so 3 and 4 need Docker
   Desktop running. -SkipShell leaves out step 4, which is the slow one;

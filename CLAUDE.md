@@ -93,12 +93,14 @@ Windows host blocks freshly linked unsigned test binaries with error `4551`, so
 prefer running the portable majority under WSL2 or Linux:
 
 ```bash
-cargo test --workspace --exclude prowlone-shell --exclude transport-serial
+cargo test --workspace --exclude prowlone-shell --exclude app-core --exclude transport-serial
 ```
 
 That covers every F4–F8 golden test, including the F8 transport-fake Mongoose
 exchange. Only `transport-serial` and `prowlone-shell` genuinely require
-Windows. See `docs/F3_1_WINDOWS_SIGNING.md` for the Smart App Control details.
+Windows; `app-core`, the application core that holds the serial transport
+(`ADR-0047`), is tested with the shell, by `scripts/preflight-shell.sh`. See
+`docs/F3_1_WINDOWS_SIGNING.md` for the Smart App Control details.
 
 The types the interface shares with the shell are declared once, in
 `crates/app-contracts`, and the frontend's copy is generated (`ADR-0045`).

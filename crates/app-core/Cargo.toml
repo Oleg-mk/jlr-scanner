@@ -1,0 +1,38 @@
+# The application core (ADR-0047): the services and their composition that
+# every application's shell holds, with no dependency on a shell's platform.
+[package]
+name = "app-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+app-contracts.workspace = true
+bench-vehicle.workspace = true
+diagnostic-environment.workspace = true
+diagnostic-execution.workspace = true
+diagnostic-session.workspace = true
+diagnostic-simulator.workspace = true
+diagnostics-core.workspace = true
+jlr-profiles.workspace = true
+ds2.workspace = true
+kline-execution.workspace = true
+kwp2000.workspace = true
+mongoose-jlr.workspace = true
+obd-j1979.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+transport-api.workspace = true
+transport-dtmonpro.workspace = true
+transport-replay.workspace = true
+transport-serial.workspace = true
+uds-execution.workspace = true
+
+[dev-dependencies]
+knowledge.workspace = true
+report-intake.workspace = true
+sdd-ingest.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"

@@ -907,10 +907,9 @@ pub fn shared_service(bench: SharedBenchBus) -> SharedAdapterService {
 }
 
 pub fn lock_service<'a>(
-    state: &'a tauri::State<'a, SharedAdapterService>,
+    state: &'a SharedAdapterService,
 ) -> MutexGuard<'a, AdapterService<SystemAdapterBackend>> {
     state
-        .inner()
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }

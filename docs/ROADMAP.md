@@ -89,6 +89,7 @@ changed only by his word. The reasoning is where the last column says.
 | 1.2.x is the testers' line; a write to the car is at the tester's own risk, and the application says so. | 2026-10-12 | `ADR-0036`, decision 8 as amended |
 | Every build is published on the Releases page as a pre-release, the library never with it — as soon as CI has built it and its sizes and SHA-256 are in the release's journal entry, without asking again. The release itself, the version bump, waits for the owner's word. | 2026-10-12, 2026-11-15 | "Version numbers" in the earlier roadmap |
 | Reading on the move is allowed with a passenger at the laptop. | 2026-11-28 | `ADR-0022` |
+| Two applications over one core: ProwlOne, the laboratory where every function is earned, and ProwlOne DX, in its Personal and Professional editions, for the car's owner, which takes only what ProwlOne has established; ProwlOne Cloud, the shared library. One repository, one core, never a fork. | 2026-12-06, 2026-12-09 | `ADR-0047` |
 | This project creates no account, buys no certificate and connects to no vehicle on the owner's behalf. | from the start | `CLAUDE.md` |
 
 ## Next, in order

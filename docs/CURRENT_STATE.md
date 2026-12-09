@@ -28,8 +28,10 @@ may live only in a chat session.
   re-issued to everyone the same day. It carries which optional module the
   car has, read from its own configuration (`ADR-0046`, 1.2.17), and the
   three fixes of 2026-12-09: a VIN row for two cars, module documents filed
-  under another module, one engine's resets offered on another. Nothing is
-  on `main` beyond it.
+  under another module, one engine's resets offered on another. Beyond it:
+  the services and their composition moved out of the shell into the
+  application core both applications hold (`ADR-0047`, 2026-12-09); nothing
+  a user sees changed.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
@@ -75,11 +77,11 @@ may live only in a chat session.
 
 | Function | State | Where it was earned, and what was not |
 | --- | --- | --- |
-| Service mode: off on every start, one consent, one confirmation per operation | `FIXTURE_TESTED` | Used on the car for the clear below. The refusal is in the shell, not in a button. |
+| Service mode: off on every start, one consent, one confirmation per operation | `FIXTURE_TESTED` | Used on the car for the clear below. The refusal is in the application core, not in a button. |
 | Clear of a module's fault codes — UDS `0x14` | `VEHICLE_CONFIRMED` | The IPC of the L319 MY10 on `hs-can`, default session, the Autel as witness before and after (2026-12-03). Not another module, bus or car. The extended-session retry: `FIXTURE_TESTED`. |
 | The same over DS2 and KWP2000; the collective clear | `IMPLEMENTED` / `FIXTURE_TESTED` | Untried on a car. |
 | Routine run: the on-demand self test `0x0202`, and the 24 resets of the reviewed table | `FIXTURE_TESTED` | No routine has run on a car in a recorded session. Since 2026-12-09 (`ADR-0035` amended) a reset is offered under the module whose document it is, and one engine's reset only on a car of that engine, stated. |
-| The shell steps every run by itself (`run_driver`) | `FIXTURE_TESTED` | Each of the six runs on the bench in the built application, the live read and two self tests with the window minimised (2026-12-05). Not started from the screen's own buttons, no adapter, no car. |
+| The application steps every run by itself (`run_driver`) | `FIXTURE_TESTED` | Each of the six runs on the bench in the built application, the live read and two self tests with the window minimised (2026-12-05). Not started from the screen's own buttons, no adapter, no car. Since 2026-12-09 the core drives the runs, not the shell (`ADR-0047`); the built application has not been run since that move. |
 | Step 3, actuators (`0x2F`); step 4, adaptations | not built | Each needs its amendment to `ADR-0036` before its code. |
 | Waking a module through another (`VIM_CONNECT_01`) | on hold | What the method sends is `UNKNOWN`: SDD's data holds its name only. The VIM is the immobilizer's module; nothing is guessed. |
 

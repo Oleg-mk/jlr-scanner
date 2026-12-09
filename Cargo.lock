@@ -56,6 +56,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "app-core"
+version = "1.2.18"
+dependencies = [
+ "app-contracts",
+ "bench-vehicle",
+ "diagnostic-environment",
+ "diagnostic-execution",
+ "diagnostic-session",
+ "diagnostic-simulator",
+ "diagnostics-core",
+ "ds2",
+ "jlr-profiles",
+ "kline-execution",
+ "knowledge",
+ "kwp2000",
+ "mongoose-jlr",
+ "obd-j1979",
+ "report-intake",
+ "sdd-ingest",
+ "serde",
+ "serde_json",
+ "transport-api",
+ "transport-dtmonpro",
+ "transport-replay",
+ "transport-serial",
+ "uds-execution",
+ "winreg",
+]
+
+[[package]]
 name = "atk"
 version = "0.18.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2661,32 +2691,10 @@ name = "prowlone-shell"
 version = "1.2.18"
 dependencies = [
  "app-contracts",
- "bench-vehicle",
- "diagnostic-environment",
- "diagnostic-execution",
- "diagnostic-session",
- "diagnostic-simulator",
- "diagnostics-core",
- "ds2",
- "jlr-profiles",
- "kline-execution",
- "knowledge",
- "kwp2000",
- "mongoose-jlr",
- "obd-j1979",
- "report-intake",
- "sdd-ingest",
- "serde",
- "serde_json",
+ "app-core",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
- "transport-api",
- "transport-dtmonpro",
- "transport-replay",
- "transport-serial",
- "uds-execution",
- "winreg",
 ]
 
 [[package]]

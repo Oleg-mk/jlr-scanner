@@ -107,7 +107,7 @@ mod tests {
     fn documented_directory() -> String {
         concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../../fixtures/knowledge/documented"
+            "/../../fixtures/knowledge/documented"
         )
         .to_string()
     }

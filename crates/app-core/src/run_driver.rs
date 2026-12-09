@@ -1,4 +1,5 @@
-//! The loop of a stepped operation, kept in the shell.
+//! The loop of a stepped operation, kept in the application core (`ADR-0047`;
+//! in the shell until then).
 //!
 //! A live read, a mileage survey, a passport, a configuration read, a
 //! battery read and a routine run are each a start, then one request after

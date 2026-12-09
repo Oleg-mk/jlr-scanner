@@ -208,8 +208,11 @@ Toggling per build is still the worst available workflow. Preferred order:
    golden test, including the F8 transport-fake Mongoose exchange:
 
    ```
-   cargo test --workspace --exclude prowlone-shell --exclude transport-serial
+   cargo test --workspace --exclude prowlone-shell --exclude app-core --exclude transport-serial
    ```
+
+   (`app-core`, the application core of `ADR-0047`, holds the serial
+   transport since 2026-12-09, so it leaves the portable set with it.)
 
 2. **Treat CI as the source of record**, as the existing phase documents already
    do. GitHub `windows-latest` runners do not enforce Smart App Control.

@@ -41,31 +41,30 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use transport_api::{BenchBus, BenchRoute, CanFrame, EmptyBench};
 
-const PLATFORM: &str = include_str!("../../../../fixtures/knowledge/synthetic/f9_platform.xml");
-const DIDS: &str = include_str!("../../../../fixtures/knowledge/synthetic/f9_did_formatting.xml");
-const CONVERTER: &str = include_str!("../../../../fixtures/knowledge/synthetic/f9_converter.xml");
+const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
+const DIDS: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_did_formatting.xml");
+const CONVERTER: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_converter.xml");
 /// The Russian twins (ADR-0034, amended 2026-10-03).
 const DIDS_RUS: &str =
-    include_str!("../../../../fixtures/knowledge/synthetic/f9_did_formatting_rus.xml");
+    include_str!("../../../fixtures/knowledge/synthetic/f9_did_formatting_rus.xml");
 const CONVERTER_RUS: &str =
-    include_str!("../../../../fixtures/knowledge/synthetic/f9_converter_rus.xml");
+    include_str!("../../../fixtures/knowledge/synthetic/f9_converter_rus.xml");
 const CONVERTER_KM: &str =
-    include_str!("../../../../fixtures/knowledge/synthetic/f9_converter_km.xml");
-const MODULE_TEXT: &str =
-    include_str!("../../../../fixtures/knowledge/synthetic/f9_module_text.xml");
-const VIN_DECODE: &str = include_str!("../../../../fixtures/knowledge/synthetic/f9_vin_decode.xml");
-const CCF: &str = include_str!("../../../../fixtures/knowledge/synthetic/f9_ccf_data.xml");
+    include_str!("../../../fixtures/knowledge/synthetic/f9_converter_km.xml");
+const MODULE_TEXT: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_module_text.xml");
+const VIN_DECODE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_vin_decode.xml");
+const CCF: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_ccf_data.xml");
 /// The right half of a module index (`ADR-0035`): what SYNTHMOD declares it
 /// will accept. It is on the bench so that the list can be walked at the
 /// desk, and so that walking it proves what it is meant to prove — that
 /// nothing is sent.
-const MDX: &str = include_str!("../../../../fixtures/knowledge/synthetic/f9_mdx_module.xml");
+const MDX: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_mdx_module.xml");
 /// The self tests SYNTHMOD declares, with the screen of 0x0202 (ADR-0036, step 2).
-const ODST: &str = include_str!("../../../../fixtures/knowledge/synthetic/f9_odst_info.xml");
+const ODST: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_odst_info.xml");
 /// The test-side binding of the synthetic sub-network to the adapter
 /// (ADR-0039, decision 5).
 const SUB_NETWORK_ROUTE: &str =
-    include_str!("../../../../fixtures/knowledge/synthetic/f9_sub_network_route_hypothesis.json");
+    include_str!("../../../fixtures/knowledge/synthetic/f9_sub_network_route_hypothesis.json");
 
 fn synthetic_source(id: &str, text: &str) -> SourceRecord {
     SourceRecord {
