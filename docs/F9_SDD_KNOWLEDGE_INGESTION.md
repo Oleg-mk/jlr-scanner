@@ -1104,7 +1104,8 @@ health, an internal resistance for the 12-volt battery, and any arithmetic
 that would produce either. The nearest thing the corpus keeps is the
 estimated cold cranking voltage at the present state of charge, beside the
 amp-hour charge loss and the lowest calculated amp-hour value; leakage
-resistance exists only for the traction battery of a hybrid.
+resistance exists only for the traction battery of a hybrid. (Corrected
+2026-12-15: neither of those two tells of wear; `ADR-0030`, amended.)
 
 Golden tests: `the_battery_monitors_identifiers_are_recorded_for_the_module_that_serves_them`
 and `the_byte_description_joins_the_module_that_serves_the_parameter` in

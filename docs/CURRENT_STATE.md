@@ -111,7 +111,9 @@ may live only in a chat session.
    against 82 s on 2026-12-01, and that of 2026-12-10 324 s; why the adapter answered late while the
    engine ran on 2026-11-15; what `VIM_CONNECT_01` sends; the map-converter
    scale of 404 parameters; whether SDD's tenth on the ABS's odometer is
-   wrong on cars other than the L319 of MY10.
+   wrong on cars other than the L319 of MY10; whether the battery's four
+   charge counters are in 90 A·h, as JLR describes them, or in per cent of
+   it, as 34 documents write (`ADR-0030`): one car's battery read decides.
 5. **Never met a car in a recorded result:** live values, the passport,
    the battery read, legislated OBD, K-line, 29-bit identifiers, any
    routine, any car other than an L319 of MY10.
