@@ -228,11 +228,12 @@ pub const UNIT_TIMES_90_AH: &str = "x90Ah";
 /// - `0x4027` is in days in the unit field of all 58 module documents that
 ///   hold it. The library's record is the DID formatting document's, which
 ///   gives it `int`, SDD's word for no unit.
-/// - The four counters are described as `(AH/90)` in all 57 that hold them.
+/// - The four counters are `(AH/90)` in the words of all 57 that hold them.
 ///   Their unit field says `%` in 34 of those, `Cn` in 22 and nothing in one,
-///   at the same step in all three - and a per cent of 90 A·h would be a
-///   hundredth of what the description says. `Cn`, the nominal capacity,
-///   agrees with it: JLR's only other use of it runs from 0 to 1.
+///   at the same step in all three; a per cent of 90 A·h would be a hundredth
+///   of what the words say. `Cn`, the nominal capacity, agrees with the
+///   words: JLR's only other use of it runs from 0 to 1. No car has decided
+///   between the two yet.
 const DESCRIBED_UNITS: &[(u16, &str, &[&str])] = &[
     (0x4027, UNIT_DAY, &["int"]),
     (0x401C, UNIT_TIMES_90_AH, &["pct", "Cn"]),
@@ -242,9 +243,9 @@ const DESCRIBED_UNITS: &[(u16, &str, &[&str])] = &[
 ];
 
 /// The unit a battery value counts in: the one JLR describes it in where the
-/// record states none or one known to be wrong, the recorded one otherwise.
-/// A parameter that is not the battery's keeps its record's unit, whatever
-/// its number.
+/// record states none or one the table above replaces, the recorded one
+/// otherwise. A parameter that is not the battery's keeps its record's unit,
+/// whatever its number.
 pub fn battery_unit<'a>(
     identifier: u16,
     parameter: &str,
