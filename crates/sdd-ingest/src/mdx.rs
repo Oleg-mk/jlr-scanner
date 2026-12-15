@@ -17,13 +17,14 @@
 //! state, and no car has answered yet.
 //!
 //! Which module a document is of: SDD's header (`<SHORTNAME>`) as a rule,
-//! but in 72 of the corpus's 1,764 documents the header names another
-//! module than the file - the petrol engine's `MDX_PCM_P` headed `PDM`, the
-//! right blind-spot module's headed `SODL` - and in 59 of them SDD's own
-//! module list for the programme-year names the file's module, not the
-//! header's. The exporter gives the adapter the file's module and whether
-//! the platform lists it; the file wins then, and the header otherwise
-//! (`MDX_SCR` stays the PCM's: no SCR module exists anywhere).
+//! but in 72 of the 1,764 documents that declare an operation the header
+//! names another module than the file - the petrol engine's `MDX_PCM_P`
+//! headed `PDM`, the right blind-spot module's headed `SODL` - and in 56 of
+//! them SDD's own module list for the programme-year names the file's
+//! module, not the header's. The exporter gives the adapter the file's
+//! module and whether the platform lists it; the file wins then, and the
+//! header otherwise (`MDX_SCR` stays the PCM's: no SCR module exists
+//! anywhere).
 //!
 //! Which engine a document is of: the engine controller's documents are
 //! split by fuel in SDD's file names, `MDX_PCM_D…` diesel and `MDX_PCM_P…`

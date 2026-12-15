@@ -357,6 +357,13 @@ security: string | null,
  */
 runnable?: string | null, 
 /**
+ * For a routine of the reviewed table: the other names SDD's documents
+ * for this car give the same number, where one of the names is not in
+ * the table (`ADR-0036`, amendment of 2026-12-15). One number is one
+ * command, so a number of two meanings is listed and not run.
+ */
+otherNames?: Array<string>, 
+/**
  * For a routine: how long SDD says it may run, and whether it may be
  * restarted while it is running.
  */

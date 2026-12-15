@@ -179,3 +179,116 @@ fn library_runnable(powertrain: Option<&str>) -> Option<String> {
         .find(|row| row.identifier == "0x0406")
         .and_then(|row| row.runnable)
 }
+
+/// The fixture's index beside a second document of the same module, which
+/// gives the reset's number a name of its own and serves the engines given
+/// (none for every engine). The id decides which of the two is met first.
+fn library_with_a_second_document(
+    id: &str,
+    name: &str,
+    engines: &[&str],
+) -> diagnostic_session::KnowledgeLibrary {
+    let second = format!(
+        "<MDX><ADMINISTRATION><SHORTNAME>SYNTHMOD</SHORTNAME></ADMINISTRATION><ECU_DATA>\
+         <ROUTINE_IDENTIFIERS><ROUTINE ID=\"routine_0406\" SESSION_REFS=\"session_03\">\
+         <NAME>{name}</NAME><NUMBER>0x0406</NUMBER></ROUTINE></ROUTINE_IDENTIFIERS>\
+         </ECU_DATA></MDX>"
+    );
+    let manifest = |id: &str, text: &str, engines: &[&str]| {
+        let source = SourceRecord {
+            id: SourceId::new(id).unwrap(),
+            title: "Module index fixture".into(),
+            source_type: SourceType::Synthetic,
+            origin: "diagnostic-session test".into(),
+            source_locator: "fixtures/knowledge/synthetic".into(),
+            content_fingerprint: Some(
+                ContentFingerprint::sha256(sha256_bytes(text.as_bytes())).unwrap(),
+            ),
+            acquired_on: None,
+            declared_vehicle_programs: vec![],
+            provenance: "Synthetic fixture reproducing the SDD element shape only".into(),
+            redistribution_status: RedistributionStatus::Permitted,
+            notes: None,
+        };
+        let batch = ModuleAccessAdapter::new(source, "SYNTHA", "MY10")
+            .unwrap()
+            .with_powertrains(engines.iter().map(|engine| engine.to_string()))
+            .parse(text)
+            .unwrap();
+        serde_json::to_string(&batch).unwrap()
+    };
+    let first = manifest("mdx-test", MODULE, &[]);
+    let second = manifest(id, &second, engines);
+    diagnostic_session::KnowledgeLibrary::from_manifests([
+        ("module_access.json", first.as_str()),
+        ("module_access_second.json", second.as_str()),
+    ])
+}
+
+fn reset_row(
+    library: &diagnostic_session::KnowledgeLibrary,
+    powertrain: Option<&str>,
+) -> app_contracts::AcceptedOperationSummary {
+    let mut context = context();
+    context.powertrain = powertrain.map(str::to_string);
+    let rows = library.accepted_operations(&context, "SYNTHMOD");
+    let mut resets = rows.into_iter().filter(|row| row.identifier == "0x0406");
+    let row = resets.next().expect("the number is listed");
+    assert!(resets.next().is_none(), "one number, one row");
+    row
+}
+
+/// SDD calls one number a reset in one document of a car and "Component
+/// Replacement" in the other (ADR-0036, amended 2026-12-15). The module
+/// knows the number, not the name, so the product runs neither.
+#[test]
+fn a_number_with_a_second_name_outside_the_table_is_listed_and_not_run() {
+    for (id, listed, other) in [
+        (
+            "mdx-a-second",
+            "Synthetic part replaced",
+            "Reset All Adaptions",
+        ),
+        (
+            "mdx-z-second",
+            "Reset All Adaptions",
+            "Synthetic part replaced",
+        ),
+    ] {
+        let library = library_with_a_second_document(id, "Synthetic part replaced", &[]);
+        let row = reset_row(&library, None);
+        assert_eq!(row.name.as_deref(), Some(listed), "{id}");
+        assert_eq!(row.runnable, None, "{id}: whichever document comes first");
+        assert_eq!(row.other_names, vec![other.to_string()], "{id}");
+    }
+}
+
+#[test]
+fn two_names_the_table_covers_are_one_reset_and_it_runs() {
+    let library = library_with_a_second_document("mdx-z-second", "Clear adaption values", &[]);
+    let row = reset_row(&library, None);
+    assert_eq!(row.runnable.as_deref(), Some("LEARNED_VALUES"));
+    assert!(row.other_names.is_empty(), "{row:?}");
+}
+
+/// A second name is the car's only where its document is: another engine's
+/// takes nothing from this one, and while the engine is not stated the
+/// number waits, because the second document may be this car's.
+#[test]
+fn another_engines_second_name_counts_until_the_engine_is_stated() {
+    let library =
+        library_with_a_second_document("mdx-z-second", "Synthetic part replaced", &["V8NA"]);
+    let settled = reset_row(&library, Some("V6DIESEL"));
+    assert_eq!(settled.runnable.as_deref(), Some("LEARNED_VALUES"));
+    assert!(settled.other_names.is_empty(), "{settled:?}");
+
+    for powertrain in [Some("V8NA"), None] {
+        let row = reset_row(&library, powertrain);
+        assert_eq!(row.runnable, None, "{powertrain:?}");
+        assert_eq!(
+            row.other_names,
+            vec!["Synthetic part replaced".to_string()],
+            "{powertrain:?}"
+        );
+    }
+}

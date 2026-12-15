@@ -782,3 +782,40 @@ off, and every routine start and every clear refused before anything was
 sent, with the module, the operation and the reason. Neither makes a report
 of a session in which nothing was read. Nothing about what is offered, asked
 or sent changes. `FIXTURE_TESTED`.
+
+## Amendment, 2026-12-15: a number with a second name is not run
+
+Decision 11 runs a declaration whose number and name are both in the table.
+Where two documents of one car gave one number two names, the list kept the
+first and dropped the other without comparing them. SDD does that with one
+number of the table, `0x4026`. On the X250 of MY12 and MY13 `MDX_PCM_D_I4`
+calls it "Reset DPF pressure sensor adaptation value", which is in the table,
+and the general `MDX_PCM_D` calls it "Component Replacement", which decision
+11 left out by name. Both documents serve every diesel of the year (until
+2026-12-09 every engine), so every build since 1.2.11 offered the reset on
+the V6, where the number is the other command by SDD's own word: on the MY10,
+whose only diesel is the V6, it is "Component Replacement" and nothing else.
+On the X260 of MY16 and the X761 of MY17 the second name is "Quality
+monitor".
+
+**The rule.** A reset is run only where every declaration of its number that
+may apply to the car gives it a name the table covers. Otherwise the number
+is listed with its other names beside it and not run, and the run guard
+refuses it and says the name. Two names of the table are one meaning; a
+declaration of an engine the car's description does not settle counts,
+because it may be this car's.
+
+**What it closes.** In the library of the day, `0x4026` on those four
+programme-years and no other reset of any car. The I4 diesel of the X250
+loses it with the V6, though the name is its own document's.
+
+**What it does not decide.** Which of the two names is right on which engine:
+the split of the engine controller's resets by the engine a document's name
+states was put off by the owner the same day. And the index reader writes one
+record per number and document: where one document gives a number two names it
+keeps the last. SDD's documents do so 21 times, ten of them with `0x4026`; the
+name kept there is the one outside the table, so nothing runs it, but the
+rule does not see the pair.
+
+**Validation: `FIXTURE_TESTED`** - by the list's tests, the run guard's and
+the panel's, and by the application core over the owner's library. No car.

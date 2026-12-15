@@ -694,6 +694,43 @@ describe("the service mode (ADR-0036)", () => {
     expect(screen.getByText("No new code after the routine; the module holds 0 code(s).")).toBeVisible();
   });
 
+  /**
+   * One number under two names in SDD's documents (ADR-0036, amended
+   * 2026-12-15): the survey marks it not runnable and carries the other
+   * name; the panel says both, and the service mode offers no key for it.
+   */
+  it("says a reset's second name and offers no key for it", async () => {
+    const twoNames: ModuleSurveyEntry[] = [
+      {
+        ...surveyed[0],
+        acceptedOperations: (surveyed[0].acceptedOperations ?? []).map((operation) =>
+          operation.identifier === "0x0406"
+            ? { ...operation, runnable: null, otherNames: ["Synthetic part replaced"] }
+            : operation,
+        ),
+      },
+    ];
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session);
+    renderApp(service, session, new TwoCodesClient(), undefined, twoNames, new RecordingRoutineClient());
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByText("What this module will accept"));
+    expect(screen.getByText("Clear adaption values")).toBeInTheDocument();
+    expect(
+      screen.getByText("SDD also calls this number “Synthetic part replaced”, so it cannot be run."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    // The mode is on - the self test has its key - and the reset has none.
+    expect(await screen.findByRole("button", { name: "Run the test" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Run the routine" })).toBeNull();
+  });
+
   it("repeats the low-battery line in the clear's confirmation (ADR-0030, 2026-09-19)", async () => {
     const session = new RecordingSessionClient();
     const service = new RecordingServiceClient(session);

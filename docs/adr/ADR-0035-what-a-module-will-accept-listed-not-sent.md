@@ -174,18 +174,21 @@ On the owner's word («Пункти 1–3»), from two findings of 2026-12-08 re
 against the issued library and SDD's own data.
 
 **Whose.** The adapter took the module from the document's header,
-`<SHORTNAME>`, alone. In 72 of 1,764 documents SDD's header names another
-module than the file. In 59 of them SDD's own module list for that
-programme-year names the file's module: the petrol engine controller's
-`MDX_PCM_P` and `MDX_PCM_P_GTDI` headed `PDM` in 23 documents, the right
-blind-spot module's headed `SODL` in 27, and seven more of the kind. So in
-stage 2's service mode the passenger door module of 22 programme-years
-offered the reviewed `0x4024 Oil Change Reset` and `0x0406 Reset All
-Adaptions`. Now the file's module stands where the programme-year's module
-list names it and the header names another; elsewhere the header stands -
-the 13 `MDX_SCR` documents, headed `PCM`, stay the PCM's, since no SCR
-module exists in any module list. The evidence of every moved record says
-what the header said.
+`<SHORTNAME>`, alone. In 72 of the 1,764 documents that declare an operation
+SDD's header names another module than the file. In 56 of them SDD's own
+module list for that programme-year names the file's module: the petrol
+engine controller's `MDX_PCM_P` and `MDX_PCM_P_GTDI` headed `PDM` in 23
+documents, the right blind-spot module's headed `SODL` in 24, and nine more
+of the kind. So in stage 2's service mode the passenger door module of 22
+programme-years offered the reviewed `0x4024 Oil Change Reset` and `0x0406
+Reset All Adaptions`. Now the file's module stands where the programme-year's
+module list names it and the header names another; elsewhere the header
+stands - the 13 `MDX_SCR` documents, headed `PCM`, stay the PCM's, since no
+SCR module exists in any module list, and three `MDX_SODR` of years whose
+list names neither blind-spot module stay as headed. The evidence of every
+moved record says what the header said. (Corrected 2026-12-15: this said 59
+and 27, counting those three as moved, and seven for the nine; the export
+always moved 56.)
 
 **Which engine.** The engine controller's documents are split by fuel in
 SDD's file names, and nothing carried the split: the diesel document's

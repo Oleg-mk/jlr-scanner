@@ -2232,18 +2232,8 @@ fn accepted_operations_for(
                 DimensionConstraint::OneOf { .. }
             );
         let runnable = (kind == "ROUTINE" && field("security").is_none() && !engine_unsettled)
-            .then(|| {
-                let number = identifier.trim_start_matches("0x");
-                u16::from_str_radix(number, 16).ok()
-            })
+            .then(|| reviewed_reset(identifier, field("name").as_deref()))
             .flatten()
-            .and_then(|number| {
-                uds_execution::StageTwoRoutine::reviewed(
-                    number,
-                    field("name").as_deref().unwrap_or(""),
-                )
-            })
-            .filter(|routine| routine.kind() != uds_execution::RoutineKind::SelfTest)
             .map(|routine| routine.kind().name().to_string());
         found.push(AcceptedOperationSummary {
             kind: kind.to_string(),
@@ -2258,6 +2248,7 @@ fn accepted_operations_for(
             restart_while_running: field("restart_while_running"),
             safety_class: safety_class.to_string(),
             runnable,
+            other_names: Vec::new(),
         });
     }
     // One order a person can follow: by what it would cost, then by number.
@@ -2266,8 +2257,48 @@ fn accepted_operations_for(
             .cmp(&right.kind)
             .then_with(|| left.identifier.cmp(&right.identifier))
     });
+    for one_number in found
+        .chunk_by_mut(|left, right| left.kind == right.kind && left.identifier == right.identifier)
+    {
+        withhold_a_number_of_two_meanings(one_number);
+    }
     found.dedup_by(|left, right| left.kind == right.kind && left.identifier == right.identifier);
     found
+}
+
+/// The reset of the reviewed table a declaration names, by its number and its
+/// name together. The self test has its own list and its own rule.
+fn reviewed_reset(identifier: &str, name: Option<&str>) -> Option<uds_execution::StageTwoRoutine> {
+    let number = u16::from_str_radix(identifier.trim_start_matches("0x"), 16).ok()?;
+    uds_execution::StageTwoRoutine::reviewed(number, name.unwrap_or_default())
+        .filter(|routine| routine.kind() != uds_execution::RoutineKind::SelfTest)
+}
+
+/// Every declaration of one number that may apply to the car, the one that
+/// will be listed first. The number is one command whatever the documents
+/// call it, and SDD's two diesel documents of one car call `0x4026` a reset
+/// and "Component Replacement": so where any of them gives a number of the
+/// reviewed table a name outside it, the number is listed with its other
+/// names and nothing runs it (`ADR-0036`, amended 2026-12-15). Two names the
+/// table covers are one meaning, and a declaration of an engine the car's
+/// description does not settle counts, because it may be this car's.
+fn withhold_a_number_of_two_meanings(declarations: &mut [AcceptedOperationSummary]) {
+    let reviewed = |row: &AcceptedOperationSummary| {
+        row.kind == "ROUTINE" && reviewed_reset(&row.identifier, row.name.as_deref()).is_some()
+    };
+    if !declarations.iter().any(reviewed) || declarations.iter().all(reviewed) {
+        return;
+    }
+    let Some((listed, others)) = declarations.split_first_mut() else {
+        return;
+    };
+    listed.runnable = None;
+    for name in others.iter().filter_map(|row| row.name.as_ref()) {
+        let said = |known: &String| known.eq_ignore_ascii_case(name);
+        if !listed.name.as_ref().is_some_and(said) && !listed.other_names.iter().any(said) {
+            listed.other_names.push(name.clone());
+        }
+    }
 }
 
 /// `key=value;…` back into its fields, the shape the ingest writes.

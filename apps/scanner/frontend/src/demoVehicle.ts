@@ -161,6 +161,21 @@ const DEMO_ACCEPTED_OPERATIONS: Record<string, AcceptedOperationSummary[]> = {
       runnable: "LEARNED_VALUES",
     },
     {
+      // One number under two names (ADR-0036, amended 2026-12-15): both are
+      // said and the service mode has no key for it.
+      kind: "ROUTINE",
+      identifier: "0x4026",
+      name: "Synthetic sensor reset",
+      service: "0x31",
+      sessions: ["03"],
+      security: null,
+      maxRunTime: null,
+      restartWhileRunning: "no",
+      safetyClass: "SERVICE_ROUTINE",
+      runnable: null,
+      otherNames: ["Synthetic part replaced"],
+    },
+    {
       kind: "WRITE",
       identifier: "0x1259",
       name: "Synthetic engine input",

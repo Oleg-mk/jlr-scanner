@@ -737,6 +737,16 @@ export function ModuleDetails({
                           .join(" · ")}
                       </span>
                     </div>
+                    {/* One number, two names in SDD's documents (ADR-0036,
+                        amended 2026-12-15): the module knows the number, so
+                        the row says both names and offers no key. */}
+                    {(operation.otherNames ?? []).length > 0 ? (
+                      <p className="module-validation">
+                        {t("SDD also calls this number “{names}”, so it cannot be run.", {
+                          names: (operation.otherNames ?? []).join("; "),
+                        })}
+                      </p>
+                    ) : null}
                     {/* A reset the reviewed table covers (ADR-0036, 2026-11-28):
                         one key inside the service mode, one plain question,
                         the answer as the module gave it. */}

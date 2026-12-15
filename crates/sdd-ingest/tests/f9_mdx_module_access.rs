@@ -182,7 +182,7 @@ fn the_programme_and_the_marker_are_required_because_the_document_names_neither(
 #[test]
 fn a_document_whose_header_names_another_module_is_filed_under_its_file_where_sdd_lists_that_module(
 ) {
-    // SDD's petrol engine documents are headed PDM in 23 programme-years;
+    // SDD's petrol engine documents are headed PDM in 22 programme-years;
     // the file and the programme-year's module list say PCM.
     let mut store = KnowledgeStore::new();
     store

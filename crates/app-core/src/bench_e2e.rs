@@ -1823,6 +1823,22 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
             "{asked} is not run"
         );
     }
+    // A reviewed reset whose number SDD's documents also give another name
+    // (ADR-0036, amended 2026-12-15): refused before anything is prepared,
+    // and the refusal says which name it was.
+    let mut two_meanings = synthmod.clone();
+    let row = two_meanings
+        .accepted_operations
+        .iter_mut()
+        .find(|operation| operation.identifier == "0x0406")
+        .expect("the reset is listed");
+    row.runnable = None;
+    row.other_names = vec!["Synthetic part replaced".into()];
+    let refusal = RoutineRunService::prepare(session.library(), &two_meanings, &reset_request)
+        .err()
+        .and_then(|error| error.technical_details)
+        .expect("a number of two meanings is not run");
+    assert!(refusal.contains("Synthetic part replaced"), "{refusal}");
 
     // The session is a bench session: it says so in the bundle, it refuses a
     // real adapter once it holds records, and the intake refuses the bundle.
