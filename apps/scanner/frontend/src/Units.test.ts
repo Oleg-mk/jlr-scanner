@@ -30,6 +30,32 @@ describe("units", () => {
     expect(withUnit("21", "degC")).toBe("21 °C");
   });
 
+  /**
+   * The two units the core gives a battery value by JLR's own description of
+   * it (ADR-0030, amended 2026-12-15). Days are a word, and a word takes its
+   * form from the number; a counter in multiples of 90 A·h reads as the
+   * product it is, with the number SDD shows left as SDD shows it.
+   */
+  it("says days in the form the number asks for, and a multiple of 90 A·h as a product", () => {
+    expect(withUnit("1287", "Day")).toBe("1287 days");
+    expect(withUnit("1", "Day")).toBe("1 day");
+    expect(withUnit("41.3", "x90Ah")).toBe("41.3 × 90 A·h");
+    setCurrentLanguage("uk");
+    expect(withUnit("1", "Day")).toBe("1 день");
+    expect(withUnit("1283", "Day")).toBe("1283 дні");
+    expect(withUnit("1287", "Day")).toBe("1287 днів");
+    expect(withUnit("1212", "Day")).toBe("1212 днів");
+    expect(withUnit("0", "Day")).toBe("0 днів");
+    expect(withUnit("41.3", "x90Ah")).toBe("41.3 × 90 А·год");
+    setCurrentLanguage("ru");
+    expect(withUnit("1281", "Day")).toBe("1281 день");
+    expect(withUnit("1283", "Day")).toBe("1283 дня");
+    expect(withUnit("1287", "Day")).toBe("1287 дней");
+    expect(withUnit("41.3", "x90Ah")).toBe("41.3 × 90 А·ч");
+    // Where the unit stands alone, over a chart, it has no number to follow.
+    expect(unitLabel("Day")).toBe("дней");
+  });
+
   it("shows nothing for int, for no unit, and a code it does not know as it is", () => {
     expect(unitLabel("int")).toBe("");
     expect(withUnit("7", "int")).toBe("7");

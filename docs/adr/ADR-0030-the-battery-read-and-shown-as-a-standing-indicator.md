@@ -82,6 +82,8 @@ cranking voltage at the present state of charge, beside the amp-hour charge
 loss and the lowest calculated amp-hour value. Leakage resistance exists
 only for the traction battery. This product will not compute a health
 percentage out of parts SDD did not put together, and will not present one.
+(Corrected 2026-12-15: neither of those two amp-hour values tells of wear.
+See the last amendment below.)
 
 **SDD's own voltage bands** live in its `BatteryMonitor.ini`: below 11.6 V
 low, 11.5–13.0 V medium, above 12.8 V high (the overlaps are SDD's own).
@@ -585,6 +587,83 @@ already in the library. For the battery it was not.
    inside a longer answer, a signed number and a `DATA_REVERT` are not
    established, and such an identifier is shown as bytes, as before. Two
    documents of one module that disagree leave none.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`. No car's value has been set against a meter
+or another tool with it.
+
+## Amendment, 2026-12-15, later: what a value is, in JLR's own words
+
+The owner's second application was given a page for the battery the same day,
+and a grade of its own to put on it. Before `Amp Hour Charge Loss` was taken
+for wear there, its description was read, and it says something else. This
+record had taken it for wear since 2026-09-12.
+
+### What the documents say
+
+A module's own document gives each identifier a `NAME`, a `DESCRIPTION` and a
+unit. This product had read the name, and since the amendment above the unit.
+All three were set against each other in every document that holds a battery
+identifier of decision 1:
+
+- `0x402E`, *Vehicle Battery - Amp Hour Charge Loss*, is described as *Battery
+  Charge Input - Pre PDI (Ah)* in 55 of its 56 documents, and the 56th has the
+  two the other way round: the charge the battery took before the car's
+  pre-delivery inspection. SDD says as much elsewhere. It keeps the value as
+  `AMP_HR_COUNT`, and the ampere-hour count it can switch off (`0x4062`) it
+  calls the *manufacturing battery ampere hour counter*.
+- `0x4047`, *Lowest Calculated Amp Hour Value*: the description repeats the
+  name. What it is the lowest of is `UNKNOWN`.
+- `0x4027`, the time in service, is in days in the unit field of all 58. The
+  library's record comes from the DID formatting document, which gives it
+  SDD's word for no unit.
+- `0x401C`, `0x401E`, `0x4021` and `0x4026`, the cumulative charge and
+  discharge, are `(AH/90)` in the words of all 57. Their unit field says `%`
+  in 34 (the BCM and the RSJB), `Cn` in 22 (the GWM) and nothing in one, at
+  the same step in all of them.
+
+### Decision
+
+1. **The description decides what a value is for and what it counts in; the
+   name stays SDD's.** `0x402E` and `0x4047` leave the group of ageing for
+   what the car remembers. Ageing keeps the cold cranking voltage and the
+   fault counters, and no ampere-hours.
+2. **`0x402E` is shown as what it is**, in the three languages: *Battery
+   charge input before the pre-delivery inspection (PDI)*. SDD's name stands
+   beside it on the battery panel and on paper, because that is what a person
+   finds in SDD; every record keeps it as the row's name.
+3. **The time in service is in days, and the four counters in multiples of
+   90 A·h**: `41.3 × 90 A·h`. The number is left as SDD shows it, so that the
+   two can be set side by side, and the unit says what it multiplies.
+4. **The rule lives in the knowledge layer and is applied where every read
+   takes its list of values**, so a single read, a live read, its spreadsheet
+   and the bench say the same. The library's record keeps what its document
+   says. Nothing is exported anew, and a library already issued reads right.
+
+### How sure the 90 A·h are
+
+By the documents, not by a car. For them: the description; `Cn`, which JLR
+uses in one other place, for a battery capacity that runs from 0 to 1, in
+whole capacities and not in per cent; SDD's own names for the four values,
+which end in `_CN`; and the BCM's record `0x41C3`, which repeats the four at
+the same step with no unit, beside a state of charge in per cent. Against
+them: the `%` of 34 documents, and of SDD's own battery screen for the X250.
+By the per cent each value would be a hundred times smaller. One car decides
+it: 20 mA over a year is 175 A·h, which `0x401C` would show as 1.9 by the
+description and as 195 by the per cent. A battery read that holds `0x401C`,
+`0x4025` and `0x4027` is enough.
+
+### Names that say less than the description, listed and left as they are
+
+- `0x401D` and `0x41D0`, *Quiesent Current - High Range*: the average of the
+  last 15 minutes, in amperes.
+- `0x4025`, *Quiesent Current - Low Range*: the average of the last 24 hours,
+  in milliamperes.
+- `0x4020`, *Number Of Vehicle Battery Replacement Resets*: the number of
+  battery monitor resets, whatever each was done for.
+- `0x41C3`: the platform documents of the L319 of MY10 and MY12 call it
+  *Lowest state of charge*, and that car's BCM document does not hold it. The
+  BCM documents of 18 later programme-years describe a record of 17 bytes and
+  ten values under the number. What an L319 answers is `UNKNOWN`.
 
 `IMPLEMENTED` / `FIXTURE_TESTED`. No car's value has been set against a meter
 or another tool with it.

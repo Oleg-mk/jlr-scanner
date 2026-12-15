@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { hasTauriRuntime, saveTextFile } from "./files";
 import { parameterNote } from "./i18n";
+import { saidOtherwise } from "./parameterNames";
 import reportStyles from "./printReport.css?raw";
 import { withUnit } from "./units";
 
@@ -194,6 +195,17 @@ interface BatteryRun {
     routeValidation?: string;
   }>;
   route_validation?: string;
+}
+
+/**
+ * A battery value's name on paper: SDD's own, as every name in the document
+ * is. Where SDD's says another thing than the value is, our words come first
+ * and SDD's stand beside them (ADR-0030, amended 2026-12-15): the sheet may be
+ * all its reader ever sees of the session.
+ */
+function batteryName(parameter: string | undefined): string {
+  const ours = saidOtherwise(parameter ?? "");
+  return ours === null ? text(parameter) : `${ours} (SDD: ${parameter})`;
 }
 
 /** Which driver held the cable, in the words the adapter panel uses (ADR-0041). */
@@ -410,7 +422,11 @@ export function buildReport(
       title: t("Battery"),
       worth: worthOf(run.route_validation),
       columns: [t("Module"), t("Parameter"), t("Value")],
-      rows: rows.map((row) => [text(row.ecuFamily), text(row.parameter), withUnit(text(row.value), row.unit)]),
+      rows: rows.map((row) => [
+        text(row.ecuFamily),
+        batteryName(row.parameter),
+        withUnit(text(row.value), row.unit),
+      ]),
       note: t(
         "What the modules hold, as they hold it. This application states no threshold of its own and says nothing about whether the battery is good.",
       ),

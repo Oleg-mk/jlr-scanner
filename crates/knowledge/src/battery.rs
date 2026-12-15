@@ -19,6 +19,12 @@
 //!
 //! The rule lives here, beside the records it classifies, and not in the
 //! shell that draws the card. The precedent is `ADR-0024`'s mileage rule.
+//!
+//! SDD's name for a value is not always what the value is. JLR describes
+//! most of them a second time, in the module's own document, and where the
+//! two differ the description decides what the value is for and what it
+//! counts in (ADR-0030, amended 2026-12-15). SDD's name stays the row's name
+//! in every record.
 
 /// What a battery parameter is for — the group it belongs to on the card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -34,11 +40,13 @@ pub enum BatteryRole {
     /// What the car draws while it is parked, and the relay box that
     /// governs it.
     Drain,
-    /// How it has aged: cold cranking voltage, amp-hour loss, fault
-    /// counters. Never a health percentage — SDD keeps none.
+    /// How it has aged: cold cranking voltage and fault counters. Never a
+    /// health percentage — SDD keeps none — and never ampere-hours: none of
+    /// those the monitor counts is a measure of lost capacity.
     Health,
     /// What the car remembers: time in service, resets, cumulative charge
-    /// and discharge, statistics, the odometer at the last shutdowns.
+    /// and discharge, the two ampere-hour values, statistics, the odometer
+    /// at the last shutdowns.
     History,
     /// What the battery is declared to be: type, and the settings that
     /// depend on it.
@@ -111,8 +119,6 @@ const BATTERY_IDENTIFIERS: &[(u16, BatteryRole, bool)] = &[
     (0x41FB, BatteryRole::Drain, false), // relay box relay target status
     // How it has aged.
     (0x41EA, BatteryRole::Health, true), // cold cranking voltage at present SoC
-    (0x402E, BatteryRole::Health, false), // amp-hour charge loss
-    (0x4047, BatteryRole::Health, false), // lowest calculated amp-hour value
     (0x40FC, BatteryRole::Health, false), // monitor sensor fault statistics
     (0x414D, BatteryRole::Health, false), // alternator fault counters
     (0x41DA, BatteryRole::Health, false), // dual battery system fault information
@@ -124,6 +130,13 @@ const BATTERY_IDENTIFIERS: &[(u16, BatteryRole, bool)] = &[
     (0x4026, BatteryRole::History, false), // cumulative discharge, ignition off
     (0x401C, BatteryRole::History, false), // cumulative discharge after shutdown
     (0x409E, BatteryRole::History, false), // normalised cumulative discharge, total
+    // SDD's name for the first is "Amp Hour Charge Loss", and it was taken
+    // for wear until 2026-12-15; JLR describes it as "Battery Charge Input -
+    // Pre PDI", the charge taken before the pre-delivery inspection. Of the
+    // second the documents only repeat the name: what it is the lowest of is
+    // not known, and it is not called wear.
+    (0x402E, BatteryRole::History, false), // charge input before the inspection
+    (0x4047, BatteryRole::History, false), // lowest calculated amp-hour value
     (0x422C, BatteryRole::History, false), // odometer at last five shutdowns
     (0x41E4, BatteryRole::History, false), // charge balance statistics
     (0x40A2, BatteryRole::History, false), // charge balance statistics counter
@@ -198,6 +211,57 @@ pub fn names_the_battery(parameter: &str) -> bool {
     BATTERY_WORDS.iter().any(|word| name.contains(word))
 }
 
+/// Days, in the word of the modules' own documents.
+pub const UNIT_DAY: &str = "Day";
+
+/// Multiples of 90 ampere-hours: 12.3 in it is 12.3 times 90 A·h. The code is
+/// ours, because the documents have none: they write one and the same count
+/// under a per cent sign, under `Cn` and under nothing.
+pub const UNIT_TIMES_90_AH: &str = "x90Ah";
+
+/// The battery values whose unit the library's record leaves out, or gives
+/// otherwise than JLR describes the value (ADR-0030, amended 2026-12-15): the
+/// identifier, the unit as described, and the recorded units it replaces. A
+/// unit recorded as anything else stands: a document read later is not
+/// overruled by a table written before it.
+///
+/// - `0x4027` is in days in the unit field of all 58 module documents that
+///   hold it. The library's record is the DID formatting document's, which
+///   gives it `int`, SDD's word for no unit.
+/// - The four counters are `(AH/90)` in the words of all 57 that hold them.
+///   Their unit field says `%` in 34 of those, `Cn` in 22 and nothing in one,
+///   at the same step in all three; a per cent of 90 A·h would be a hundredth
+///   of what the words say. `Cn`, the nominal capacity, agrees with the
+///   words: JLR's only other use of it runs from 0 to 1. No car has decided
+///   between the two yet.
+const DESCRIBED_UNITS: &[(u16, &str, &[&str])] = &[
+    (0x4027, UNIT_DAY, &["int"]),
+    (0x401C, UNIT_TIMES_90_AH, &["pct", "Cn"]),
+    (0x401E, UNIT_TIMES_90_AH, &["pct", "Cn"]),
+    (0x4021, UNIT_TIMES_90_AH, &["pct", "Cn"]),
+    (0x4026, UNIT_TIMES_90_AH, &["pct", "Cn"]),
+];
+
+/// The unit a battery value counts in: the one JLR describes it in where the
+/// record states none or one the table above replaces, the recorded one
+/// otherwise. A parameter that is not the battery's keeps its record's unit,
+/// whatever its number.
+pub fn battery_unit<'a>(
+    identifier: u16,
+    parameter: &str,
+    recorded: Option<&'a str>,
+) -> Option<&'a str> {
+    let described = DESCRIBED_UNITS
+        .iter()
+        .find(|(candidate, _, _)| *candidate == identifier)
+        .filter(|_| battery_role(identifier, parameter).is_some());
+    match (described, recorded) {
+        (Some((_, unit, _)), None) => Some(unit),
+        (Some((_, unit, replaced)), Some(recorded)) if replaced.contains(&recorded) => Some(unit),
+        _ => recorded,
+    }
+}
+
 /// SDD's own battery-voltage bands, from the battery monitor's configuration
 /// (`BatteryMonitor.ini`), in millivolts. They are a fact about SDD and not
 /// a measurement of any battery: this product shows them as SDD's, named as
@@ -250,6 +314,97 @@ mod tests {
             battery_role(0x4818, "Battery Maintanence Mode Status"),
             Some(BatteryRole::Hybrid)
         );
+    }
+
+    /// ADR-0030, amended 2026-12-15: `0x402E` is the charge taken before the
+    /// car's pre-delivery inspection, whatever SDD titles it, and what
+    /// `0x4047` is the lowest of is not known. Neither tells anyone that a
+    /// battery is worn, so neither stands among the signs of ageing - nor
+    /// does any other count of ampere-hours.
+    #[test]
+    fn ampere_hours_are_history_and_never_a_sign_of_ageing() {
+        for (identifier, name) in [
+            (0x402E, "Vehicle Battery - Amp Hour Charge Loss"),
+            (0x4047, "Vehicle Battery - Lowest Calculated Amp Hour Value"),
+            (0x401E, "Cumulative Battery Charge - Ignition On"),
+            (0x4021, "Cumulative Battery Discharge - Ignition On"),
+            (
+                0x4026,
+                "Cumulative Battery Discharge - Ignition Off, Vehicle Not Shut Down",
+            ),
+            (
+                0x401C,
+                "Cumulative Battery Discharge - Ignition Off, Vehicle Shut Down",
+            ),
+        ] {
+            assert_eq!(
+                battery_role(identifier, name),
+                Some(BatteryRole::History),
+                "0x{identifier:04X} {name}"
+            );
+            assert!(!is_headline(identifier), "0x{identifier:04X}");
+        }
+        // What is left there: the voltage it would crank with, and faults.
+        let ageing: Vec<u16> = BATTERY_IDENTIFIERS
+            .iter()
+            .filter(|(_, role, _)| *role == BatteryRole::Health)
+            .map(|(identifier, _, _)| *identifier)
+            .collect();
+        assert_eq!(ageing, [0x41EA, 0x40FC, 0x414D, 0x41DA]);
+    }
+
+    /// The same amendment: a value counts in what JLR describes it in, where
+    /// the record the library carries says nothing or says otherwise.
+    #[test]
+    fn a_battery_value_counts_in_what_jlr_describes_it_in() {
+        // The formatting document's `int` is SDD's word for no unit.
+        let days = "Vehicle battery  -  Time in service";
+        assert_eq!(battery_unit(0x4027, days, Some("int")), Some("Day"));
+        assert_eq!(battery_unit(0x4027, days, None), Some("Day"));
+        // One count, three ways the documents write its unit, one meaning.
+        for (identifier, name) in [
+            (
+                0x401C,
+                "Normalised Cumulative Battery Discharge When Vehicle Is Shut Down",
+            ),
+            (0x401E, "Cumulative Battery Charge - Ignition On"),
+            (0x4021, "Cumulative Battery Discharge When Ignition Is On"),
+            (0x4026, "Cumulative Battery Discharge When Ignition Is Off"),
+        ] {
+            for recorded in [Some("pct"), Some("Cn"), None] {
+                assert_eq!(
+                    battery_unit(identifier, name, recorded),
+                    Some("x90Ah"),
+                    "0x{identifier:04X} recorded as {recorded:?}"
+                );
+            }
+            // A unit nobody weighed is the record's to state.
+            assert_eq!(battery_unit(identifier, name, Some("Ah")), Some("Ah"));
+        }
+    }
+
+    #[test]
+    fn every_other_unit_is_the_records_own() {
+        // A per cent that is one.
+        assert_eq!(
+            battery_unit(
+                0x4028,
+                "Vehicle battery state of charge  -  Estimated",
+                Some("pct")
+            ),
+            Some("pct")
+        );
+        assert_eq!(
+            battery_unit(0x402E, "Vehicle Battery - Amp Hour Charge Loss", Some("Ah")),
+            Some("Ah")
+        );
+        assert_eq!(battery_unit(0x4058, "Battery Type", None), None);
+        // The number alone does not make it the battery, here as in the role.
+        assert_eq!(
+            battery_unit(0x4027, "Steering angle sensor offset", Some("int")),
+            Some("int")
+        );
+        assert_eq!(battery_unit(0x401E, "Throttle position", None), None);
     }
 
     #[test]

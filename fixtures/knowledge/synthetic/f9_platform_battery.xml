@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SYNTHETIC F9 FIXTURE. Not JLR evidence and not promotable to evidence.
+
+  A platform document reduced to what the battery needs (ADR-0030, amended
+  2026-12-15): two modules that share one set of battery values, named the
+  way the platform documents name them. f9_mdx_battery.xml beside this file
+  is the index of the first module and of no other, so the second shows what
+  becomes of a value whose bytes nothing describes.
+-->
+<platform>
+	<platform_name>SYNTHB_10MY</platform_name>
+	<network_architecture>
+		<connector>
+			<name>J1962</name>
+			<pin><name>CAN_P_HS</name><number>6</number></pin>
+			<pin><name>CAN_N_HS</name><number>14</number></pin>
+		</connector>
+		<network net_id="CAN_HS" main_net="CAN_HS">
+			<protocol type="diagnostic">ISO14229</protocol>
+			<can>
+				<rate>500</rate>
+				<identifier>11</identifier>
+			</can>
+			<addressing><can_iso15765><normal/></can_iso15765></addressing>
+		</network>
+	</network_architecture>
+	<car_configuration>
+		<master>
+			<ccf_source upload="did">BATTMOD_SYSTEM_A</ccf_source>
+			<qualifier model="SYNTHB" year="MY10"/>
+		</master>
+	</car_configuration>
+	<module_fitment>
+		<module>
+			<module_code_name acronym="BATTMOD" ISOName="BATTMOD">BATTMOD_SYSTEM_A</module_code_name>
+			<address type="can_tx" session="diag">0x7E0</address>
+			<address type="can_rx" session="diag">0x7E8</address>
+			<network>CAN_HS</network>
+			<data_identifier_set type="NET">synth_battery</data_identifier_set>
+			<fitment>mandatory</fitment>
+		</module>
+		<module>
+			<module_code_name acronym="BAREMOD" ISOName="BAREMOD">BAREMOD_SYSTEM_A</module_code_name>
+			<address type="can_tx" session="diag">0x7E1</address>
+			<address type="can_rx" session="diag">0x7E9</address>
+			<network>CAN_HS</network>
+			<data_identifier_set type="NET">synth_battery</data_identifier_set>
+			<fitment>mandatory</fitment>
+		</module>
+	</module_fitment>
+	<data_identifier_set id="synth_battery">
+		<did id="0x401C" name="batt_dischrg_shut_down" service_id="0x22" format="10">
+			<tm>Cumulative Battery Discharge - Ignition Off, Vehicle Shut Down</tm>
+		</did>
+		<did id="0x401E" name="batt_chrg_ign_on" service_id="0x22" format="10">
+			<tm>Cumulative Battery Charge - Ignition On</tm>
+		</did>
+		<did id="0x4021" name="batt_dischrg_ign_on" service_id="0x22" format="10">
+			<tm>Cumulative Battery Discharge - Ignition On</tm>
+		</did>
+		<did id="0x4025" name="batt_q_cur_low" service_id="0x22" format="10">
+			<tm>Average Vehicle Quiesent Current - Previous 24 Hours (mA)</tm>
+		</did>
+		<did id="0x4026" name="batt_dischrg_not_shut_down" service_id="0x22" format="10">
+			<tm>Cumulative Battery Discharge - Ignition Off, Vehicle Not Shut Down</tm>
+		</did>
+		<did id="0x4027" name="batt_time_in_service" service_id="0x22" format="10">
+			<tm>Vehicle battery  -  Time in service</tm>
+		</did>
+		<did id="0x402E" name="batt_ah_chrg_loss" service_id="0x22" format="10">
+			<tm>Vehicle Battery - Amp Hour Charge Loss</tm>
+		</did>
+		<did id="0x4047" name="batt_ah_lowest" service_id="0x22" format="10">
+			<tm>Vehicle Battery - Lowest Calculated Amp Hour Value</tm>
+		</did>
+	</data_identifier_set>
+</platform>

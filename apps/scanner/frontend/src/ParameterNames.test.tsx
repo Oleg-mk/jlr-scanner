@@ -9,6 +9,7 @@ import {
   parameterName,
   parameterTexts,
   resetParameterNames,
+  saidOtherwise,
   stateName,
   type ParameterNameClient,
 } from "./parameterNames";
@@ -124,6 +125,33 @@ describe("the parameter names", () => {
     // Fail closed, one name at a time: no guess, and no falling back to the
     // other language.
     expect(parameterName("Odometer store")).toBe("Odometer store");
+  });
+
+  /**
+   * ADR-0030, amended 2026-12-15: SDD titles `0x402E` a loss of charge, and
+   * JLR describes it as the charge taken before the pre-delivery inspection.
+   * Every list and panel takes its names from here, so it is said once.
+   */
+  it("says what a value is where SDD's name says another thing, in all three languages", async () => {
+    const name = "Vehicle Battery - Amp Hour Charge Loss";
+    expect(parameterName(name)).toBe("Battery charge input before the pre-delivery inspection (PDI)");
+    setCurrentLanguage("uk");
+    await loadParameterNames("uk", new Table());
+    expect(parameterName(name)).toBe("Заряд, отриманий акумулятором до передпродажної підготовки");
+    setCurrentLanguage("ru");
+    await loadParameterNames("ru", new Table());
+    // SDD's own Russian says the same wrong thing; ours stands before it.
+    expect(parameterName(name, { rus: "Потеря заряда в ампер-часах" })).toBe(
+      "Заряд, полученный аккумулятором до предпродажной подготовки",
+    );
+    // A name that says what the value is, or that no document explains, stands.
+    for (const other of [
+      "Vehicle Battery - Lowest Calculated Amp Hour Value",
+      "Cumulative Battery Charge - Ignition On",
+    ]) {
+      expect(saidOtherwise(other)).toBeNull();
+      expect(parameterName(other)).toBe(other);
+    }
   });
 
   it("asks for no table in English, and asks once per language", async () => {

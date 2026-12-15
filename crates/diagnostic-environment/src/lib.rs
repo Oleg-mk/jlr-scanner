@@ -1188,6 +1188,8 @@ pub const SDD_PHYSICAL_ADDRESS_CLAIM: &str = "sdd_physical_address";
 pub struct ReadableParameter {
     pub name: String,
     pub encoding: Option<String>,
+    /// The record's unit; a battery value's as JLR describes it (ADR-0030,
+    /// amended 2026-12-15).
     pub unit: Option<String>,
     /// The name in SDD's other languages, by SDD's code (`rus`), from the
     /// same catalogue in that language (ADR-0034, amended 2026-10-03).
@@ -1384,10 +1386,17 @@ fn collect_readable(
                 encoding_texts.insert(language.clone(), text.clone());
             }
         }
+        // A battery value counts in what JLR describes it in, which is not
+        // always what the record says (ADR-0030, amended 2026-12-15). One
+        // whose bytes nothing describes is no number, and takes no unit.
+        let unit = match encoding {
+            Some(_) => knowledge::battery_unit(number, parameter, unit.as_deref()),
+            None => unit.as_deref(),
+        };
         item.parameters.push(ReadableParameter {
             name: parameter.clone(),
             encoding: encoding.clone(),
-            unit: unit.clone(),
+            unit: unit.map(str::to_string),
             name_texts,
             encoding_texts,
         });

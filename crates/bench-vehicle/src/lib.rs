@@ -327,9 +327,16 @@ impl BenchVehicle {
                             payload.extend_from_slice(
                                 synthetic_text(&module.family, identifier).as_bytes(),
                             );
-                        } else if let Some(bytes) =
-                            synthetic_battery(identifier, *length, module.low_battery)
-                        {
+                        } else if let Some(bytes) = synthetic_battery(
+                            identifier,
+                            module
+                                .readings
+                                .get(&identifier)
+                                .map(Vec::as_slice)
+                                .unwrap_or_default(),
+                            *length,
+                            module.low_battery,
+                        ) {
                             // A battery the card can draw, and every row of
                             // it marked SYNTHETIC (ADR-0030, ADR-0020).
                             payload.extend_from_slice(&bytes);
@@ -1097,48 +1104,77 @@ fn obd_current_data(pid: u8, low_battery: bool) -> Option<Vec<u8>> {
         .map(|(_, bytes)| bytes.to_vec())
 }
 
-/// A believable battery for the bench (ADR-0030): the readings whose bytes
-/// the loaded data describes, written the way the decoder reads them, so the
-/// card has something to draw before any car has been met. Every value is a
-/// bench value and every row that carries it says `SYNTHETIC`; nothing here
+/// A believable battery for the bench (ADR-0030), so the card has something
+/// to draw before any car has been met: what each identifier reads, in the
+/// value's own unit, written back through the converter the loaded data gives
+/// it. Until 2026-12-15 this table held counts, which were right for one
+/// layout: once the modules' own documents described the bytes, the same 23
+/// counts read -238.5 mA on one car and -988.5 mA on another. Every value is
+/// a bench value and every row that carries it says `SYNTHETIC`; nothing here
 /// is a measurement and nothing is a claim about a real battery.
-fn synthetic_battery(identifier: u16, length: usize, low_battery: bool) -> Option<Vec<u8>> {
-    // The raw number as the module would hold it, before the data own
-    // scale and offset turn it back into a reading.
-    let raw: u64 = match identifier {
-        // 78 %: one per cent per bit.
-        0x4028 => 78,
-        // The lowest it has been: 61 %.
-        0x4035 | 0x41C3 => 61,
-        // 21 degrees: the data reads the byte with a -40 offset.
-        0x4029 => 61,
-        // -1.5 A into the battery: (raw - 8192) * 0.0625.
-        0x4090 | 0x402B => 8192 - 24,
-        // 12.6 V: the data reads (raw + 120) x 0.05. Written as 202 counts
-        // under a comment saying 1/16 of a volt, the card read 16.1 V
-        // (2026-09-17). On a low-battery scenario 104 counts, 11.2 V: inside
-        // SDD's own low band, so the precondition line has something to say.
-        0x402A => {
-            if low_battery {
-                104
-            } else {
-                132
-            }
-        }
-        // 14.4 V at 1/2048 of a volt.
-        0x0304 => 29_491,
-        // 10.9 V of estimated cold cranking, at 1/16 of a volt.
-        0x41EA => 174,
+fn synthetic_battery(
+    identifier: u16,
+    parameters: &[ReadableParameter],
+    length: usize,
+    low_battery: bool,
+) -> Option<Vec<u8>> {
+    let value: f64 = match identifier {
+        // 78 % full, and 61 % the lowest it has been.
+        0x4028 => 78.0,
+        0x4035 | 0x41C3 => 61.0,
+        // 21 degrees.
+        0x4029 => 21.0,
+        // 1.5 A out of the battery.
+        0x4090 | 0x402B => -1.5,
+        // 12.6 V; on a low-battery scenario 11.2 V, inside SDD's own low
+        // band, so the precondition line has something to say.
+        0x402A if low_battery => LOW_BATTERY_VOLTS,
+        0x402A => 12.6,
+        // The generator's set point, and the estimated cold cranking.
+        0x0304 => 14.4,
+        0x41EA => 10.9,
         // 1287 days in service, and two monitor resets.
-        0x4027 => 1_287,
-        0x4020 => 2,
-        // 23 mA parked, 41 mA in the last fifteen minutes.
-        0x4025 => 23,
-        0x401D => 41,
+        0x4027 => 1_287.0,
+        0x4020 => 2.0,
+        // 23 mA parked over a day, 40 mA in the last fifteen minutes.
+        0x4025 => 23.0,
+        0x401D => 0.04,
+        // The counters, in multiples of 90 A·h: what came in with the
+        // ignition on, and what went out with it on, with it off and the
+        // loads still running, and shut down - the last of them 23 mA over
+        // those 1287 days.
+        0x401E => 41.3,
+        0x4021 => 27.5,
+        0x4026 => 5.2,
+        0x401C => 7.9,
+        // The ampere-hours taken before delivery, and the lowest counted.
+        0x402E => 3.2,
+        0x4047 => 1.4,
         _ => return None,
     };
     let mut bytes = vec![0u8; length.max(1)];
-    write_number(&mut bytes, 0, raw);
+    let described = parameters.iter().find_map(|parameter| {
+        let encoding = parse_encoding(parameter.encoding.as_deref()?);
+        let scale = encoding
+            .scale
+            .filter(|scale| *scale > 0.0 && !encoding.has_map)?;
+        let (from, to) = placed_span(&encoding, bytes.len())?;
+        (from <= to && to < bytes.len()).then_some((from, to, scale, encoding))
+    });
+    match described {
+        Some((from, to, scale, encoding)) => {
+            let raw = counts(value, scale, &encoding)
+                .round()
+                .clamp(0.0, capacity_of(&encoding, to - from + 1) as f64);
+            write_number(
+                &mut bytes[from..=to],
+                encoding.mask.unwrap_or(0),
+                raw as u64,
+            );
+        }
+        // Bytes nothing describes are shown as bytes: the number itself.
+        None => write_number(&mut bytes, 0, value.round().max(0.0) as u64),
+    }
     Some(bytes)
 }
 
@@ -1226,14 +1262,11 @@ fn synthetic_reading(
             match band_for(parameter.unit.as_deref(), scale, top, low_battery) {
                 Some((low, high)) => {
                     let value = low + wander(&parameter.name, family, tick, high - low);
-                    let counts = if encoding.offset_first {
-                        value / scale - offset
-                    } else {
-                        (value - offset) / scale
-                    };
                     // At least one count: a band under one step of a coarse
                     // converter still reads as something, not as nothing.
-                    counts.round().clamp(1.0, capacity as f64) as u64
+                    counts(value, scale, &encoding)
+                        .round()
+                        .clamp(1.0, capacity as f64) as u64
                 }
                 None => counts_band(&parameter.name, family, tick, capacity),
             }
@@ -1269,6 +1302,16 @@ fn converted(raw: f64, scale: f64, offset: f64, offset_first: bool) -> f64 {
         (raw + offset) * scale
     } else {
         raw * scale + offset
+    }
+}
+
+/// The counts a value is written as: the converter the other way round.
+fn counts(value: f64, scale: f64, encoding: &Encoding) -> f64 {
+    let offset = encoding.offset.unwrap_or(0.0);
+    if encoding.offset_first {
+        value / scale - offset
+    } else {
+        (value - offset) / scale
     }
 }
 
@@ -1676,8 +1719,8 @@ mod tests {
         assert_eq!(synthetic_reading("PCM", &[], 4, 0, false), None);
     }
 
-    /// The battery table reads as the library converts it: 0x402A is
-    /// (raw + 120) x 0.05 V, so 132 counts is 12.6 V (2026-09-17).
+    /// The battery reads as the library converts it: 0x402A is
+    /// (raw + 120) x 0.05 V, so 12.6 V is 132 counts (2026-09-17).
     #[test]
     fn the_bench_battery_voltage_is_twelve_point_six() {
         let voltage = [placed(
@@ -1685,8 +1728,49 @@ mod tests {
             "size=1;mask=0xff;converter=CVT_N_VOLT_OFF_6_RES_0PT05;scale=0.05;offset=120;offset_first=true",
             "V",
         )];
-        let volts = number(&voltage, &synthetic_battery(0x402A, 1, false).unwrap());
+        let bytes = synthetic_battery(0x402A, &voltage, 1, false).unwrap();
+        assert_eq!(bytes, [132]);
+        let volts = number(&voltage, &bytes);
         assert!((volts - 12.6).abs() < 1e-9, "{volts} V");
+    }
+
+    /// The same battery whatever the layout: the quiescent current starts at
+    /// -250 mA in one car's document and at -1000 mA in another's, and both
+    /// benches read 23 mA; bytes nothing describes carry the number itself
+    /// (2026-12-15).
+    #[test]
+    fn the_bench_battery_reads_the_same_through_any_layout() {
+        let read = |identifier: u16, size: usize, encoding: &str| {
+            let parameter = [placed("Battery value", encoding, "")];
+            let bytes = synthetic_battery(identifier, &parameter, size, false).unwrap();
+            assert_eq!(bytes.len(), size);
+            number(&parameter, &bytes)
+        };
+        for offset in ["-250", "-1000"] {
+            let encoding =
+                format!("size=2;mask=0xffff;scale=0.5;offset={offset};offset_first=false");
+            assert_eq!(read(0x4025, 2, &encoding), 23.0, "{offset}");
+        }
+        // The offset before the step, as the formatting documents write it.
+        let amperes = read(
+            0x4090,
+            2,
+            "bytes=0..1;size=2;mask=0xffff;scale=0.0625;offset=-8192;offset_first=true",
+        );
+        assert_eq!(amperes, -1.5);
+        // A step of one ampere cannot say a half.
+        let amperes = read(
+            0x402B,
+            1,
+            "size=1;mask=0xff;scale=1;offset=-127;offset_first=false",
+        );
+        assert!((-2.0..=-1.0).contains(&amperes), "{amperes} A");
+        assert_eq!(
+            synthetic_battery(0x4027, &[], 2, false),
+            Some(vec![0x05, 0x07]),
+            "1287 in two bytes"
+        );
+        assert_eq!(synthetic_battery(0x1945, &[], 2, false), None);
     }
 
     /// A scenario ending in nine puts the battery in SDD's low band: 104
@@ -1698,7 +1782,10 @@ mod tests {
             "size=1;mask=0xff;converter=CVT_N_VOLT_OFF_6_RES_0PT05;scale=0.05;offset=120;offset_first=true",
             "V",
         )];
-        let volts = number(&voltage, &synthetic_battery(0x402A, 1, true).unwrap());
+        let volts = number(
+            &voltage,
+            &synthetic_battery(0x402A, &voltage, 1, true).unwrap(),
+        );
         assert!((volts - 11.2).abs() < 1e-9, "{volts} V");
         assert!(low_battery_scenario(9));
         assert!(low_battery_scenario(19));

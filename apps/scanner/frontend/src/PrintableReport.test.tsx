@@ -154,6 +154,55 @@ describe("the readable report", () => {
     ).toBeVisible();
   });
 
+  it("prints a battery value for what it is, with SDD's name beside ours where the two differ", () => {
+    // ADR-0030, amended 2026-12-15: on paper too, a sound battery is not
+    // told that it has lost its charge.
+    const report = buildReport(
+      bundle({
+        battery_reads: [
+          {
+            route_validation: "SOURCE_BACKED",
+            readings: [
+              {
+                ecuFamily: "BCM",
+                identifier: "0x402E",
+                parameter: "Vehicle Battery - Amp Hour Charge Loss",
+                value: "3.20",
+                unit: "Ah",
+              },
+              {
+                ecuFamily: "BCM",
+                identifier: "0x4027",
+                parameter: "Vehicle battery  -  Time in service",
+                value: "1287",
+                unit: "Day",
+              },
+              {
+                ecuFamily: "BCM",
+                identifier: "0x401E",
+                parameter: "Cumulative Battery Charge - Ignition On",
+                value: "41.3",
+                unit: "x90Ah",
+              },
+            ],
+          },
+        ],
+      }),
+      t,
+      false,
+    );
+    const battery = report.sections.find((section) => section.id === "battery-0");
+    expect(battery?.rows).toEqual([
+      [
+        "BCM",
+        "Battery charge input before the pre-delivery inspection (PDI) (SDD: Vehicle Battery - Amp Hour Charge Loss)",
+        "3.20 A·h",
+      ],
+      ["BCM", "Vehicle battery  -  Time in service", "1287 days"],
+      ["BCM", "Cumulative Battery Charge - Ignition On", "41.3 × 90 A·h"],
+    ]);
+  });
+
   it("carries no style of its own in the page: the application's policy allows none inline", () => {
     // The window's content security policy is `style-src 'self'`: a style
     // element rendered into the page would be refused and the report would

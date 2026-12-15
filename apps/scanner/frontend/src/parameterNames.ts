@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { hasTauriRuntime } from "./files";
 import { helpLanguageFor } from "./helpLanguage";
-import { currentLanguage, productLanguage, type Language } from "./i18n";
+import { currentLanguage, productLanguage, t, type Language } from "./i18n";
 
 /**
  * The parameter names in the interface's language (ADR-0025).
@@ -71,12 +71,40 @@ export async function loadParameterNames(
 }
 
 /**
- * Our word for a parameter where we have one; otherwise SDD's own name in
- * the language chosen for SDD's text, when the loaded data carries it
- * (ADR-0034, amended 2026-10-03); otherwise SDD's English. The same order
- * the fault-code wording follows.
+ * SDD's names that say another thing than JLR's own description of the value
+ * does, and our words for the value (ADR-0030, amended 2026-12-15). `0x402E`
+ * is titled a loss of charge and described as `Battery Charge Input - Pre
+ * PDI`: the charge the battery took before the car was prepared for sale.
+ * Read by its title, it tells the owner of a sound battery that it is worn.
+ *
+ * Not rows of the table above: that one says how an English phrase reads in
+ * another language and claims nothing about a car (ADR-0025). These are keyed
+ * by SDD's whole name, so a name SDD changes is shown as SDD changed it.
+ */
+const SAID_OTHERWISE: Record<string, string> = {
+  "Vehicle Battery - Amp Hour Charge Loss":
+    "Battery charge input before the pre-delivery inspection (PDI)",
+};
+
+/**
+ * Our words for a value SDD's own name misstates, in the interface's
+ * language, or null where the name stands. The caller with room for both puts
+ * SDD's name beside them: it is what the report keeps and what SDD shows.
+ */
+export function saidOtherwise(english: string): string | null {
+  const ours = SAID_OTHERWISE[english];
+  return ours === undefined ? null : t(ours);
+}
+
+/**
+ * Our words for a value SDD's name misstates; otherwise our word for the name
+ * where we have one; otherwise SDD's own name in the language chosen for
+ * SDD's text, when the loaded data carries it (ADR-0034, amended 2026-10-03);
+ * otherwise SDD's English. The same order the fault-code wording follows.
  */
 export function parameterName(english: string, sddTexts?: Record<string, string>): string {
+  const otherwise = saidOtherwise(english);
+  if (otherwise !== null) return otherwise;
   const ours = loaded === currentLanguage() ? names[english] : undefined;
   if (ours !== undefined) return ours;
   const choice = helpLanguageFor(currentLanguage());
