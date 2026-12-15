@@ -9,7 +9,10 @@ import { currentLanguage, type Language } from "./i18n";
  * it is: an unknown unit is still a unit, not a guess.
  *
  * The codes are the twenty-nine the library carries (2026-09-17) plus the
- * three the battery card already read.
+ * three the battery card already read, and the two the core gives a battery
+ * value by JLR's own description of it (ADR-0030, amended 2026-12-15): `Day`,
+ * the modules' documents' own word, and `x90Ah`, a multiple of 90 A·h - the
+ * number and the unit read together as the product they are.
  */
 const SYMBOLS: Record<string, Record<Language, string>> = {
   int: { en: "", uk: "", ru: "" },
@@ -18,6 +21,8 @@ const SYMBOLS: Record<string, Record<Language, string>> = {
   mA: { en: "mA", uk: "мА", ru: "мА" },
   uA: { en: "µA", uk: "мкА", ru: "мкА" },
   Ah: { en: "A·h", uk: "А·год", ru: "А·ч" },
+  x90Ah: { en: "× 90 A·h", uk: "× 90 А·год", ru: "× 90 А·ч" },
+  Day: { en: "days", uk: "днів", ru: "дней" },
   pct: { en: "%", uk: "%", ru: "%" },
   degC: { en: "°C", uk: "°C", ru: "°C" },
   degF: { en: "°F", uk: "°F", ru: "°F" },
@@ -47,6 +52,18 @@ const SYMBOLS: Record<string, Record<Language, string>> = {
   "kg/m^3": { en: "kg/m³", uk: "кг/м³", ru: "кг/м³" },
 };
 
+/**
+ * A unit written as a word takes its form from the number before it: 1 день,
+ * 2 дні, 5 днів. Only the forms that differ from the symbol above are here.
+ */
+const WORD_FORMS: Record<string, Record<Language, Partial<Record<Intl.LDMLPluralRule, string>>>> = {
+  Day: {
+    en: { one: "day" },
+    uk: { one: "день", few: "дні", other: "дня" },
+    ru: { one: "день", few: "дня", other: "дня" },
+  },
+};
+
 /** The symbol for a unit code in the interface language; nothing for none, or for `int`. */
 export function unitLabel(unit: string | null | undefined): string {
   if (unit === null || unit === undefined || unit === "") return "";
@@ -54,8 +71,20 @@ export function unitLabel(unit: string | null | undefined): string {
   return symbol === undefined ? unit : symbol[currentLanguage()];
 }
 
+/** The unit as it is said after this number: the word's own form where the unit is a word. */
+function unitAfter(value: string, unit: string | null | undefined): string {
+  const language = currentLanguage();
+  const forms = WORD_FORMS[unit ?? ""]?.[language];
+  const number = Number(value);
+  const form =
+    forms === undefined || !Number.isFinite(number)
+      ? undefined
+      : forms[new Intl.PluralRules(language).select(number)];
+  return form ?? unitLabel(unit);
+}
+
 /** A value with its unit beside it, or the value alone where there is none to show. */
 export function withUnit(value: string, unit: string | null | undefined): string {
-  const label = unitLabel(unit);
+  const label = unitAfter(value, unit);
   return label === "" ? value : `${value} ${label}`;
 }

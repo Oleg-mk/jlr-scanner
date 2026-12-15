@@ -3,7 +3,7 @@ import { Fragment, useState } from "react";
 import { useReadOpen } from "../useReadOpen";
 import { BATTERY_ROLES, type BatteryReadSnapshot, type BatteryRole } from "../battery";
 import { parameterNote, t, useLanguage } from "../i18n";
-import { parameterName } from "../parameterNames";
+import { parameterName, saidOtherwise } from "../parameterNames";
 import { StatusBadge } from "./StatusBadge";
 import { freshness, valueText } from "../batteryFormat";
 
@@ -168,7 +168,13 @@ export function BatteryPanel({
                   <tr key={`${row.ecuFamily}-${row.identifier}-${row.parameter}`}>
                     <td>
                       {parameterName(row.parameter, row.parameterTexts)}
-                      <div className="module-validation">{row.identifier}</div>
+                      {/* Where the words are ours because SDD's name says
+                          another thing, SDD's name stands under them: it is
+                          what a person finds in SDD. */}
+                      <div className="module-validation">
+                        {row.identifier}
+                        {saidOtherwise(row.parameter) === null ? null : ` · SDD: ${row.parameter}`}
+                      </div>
                     </td>
                     <td>
                       {valueText(row)}

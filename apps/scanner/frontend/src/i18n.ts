@@ -854,6 +854,9 @@ const uk: Record<string, string> = {
   "What the car remembers": "Що пам'ятає авто",
   "Declared": "Заявлено",
   "Traction battery": "Тягова батарея",
+  // SDD titles this one a loss of charge; JLR describes it otherwise.
+  "Battery charge input before the pre-delivery inspection (PDI)":
+    "Заряд, отриманий акумулятором до передпродажної підготовки",
   "Show every row ({count})": "Показати всі рядки ({count})",
   "Show what answered": "Показати лише відповіді",
   "Bench values: nothing here was measured on a car.": "Значення стенда: нічого тут не виміряно на авто.",
@@ -2254,6 +2257,9 @@ const ru: Record<string, string> = {
   "What the car remembers": "Что помнит автомобиль",
   "Declared": "Заявлено",
   "Traction battery": "Тяговая батарея",
+  // SDD titles this one a loss of charge; JLR describes it otherwise.
+  "Battery charge input before the pre-delivery inspection (PDI)":
+    "Заряд, полученный аккумулятором до предпродажной подготовки",
   "Show every row ({count})": "Показать все строки ({count})",
   "Show what answered": "Показать только ответы",
   "Bench values: nothing here was measured on a car.": "Значения стенда: ничего здесь не измерено на автомобиле.",

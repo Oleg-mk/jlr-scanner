@@ -321,6 +321,84 @@ describe("battery", () => {
     expect(screen.queryByText("Vehicle battery voltage")).toBeNull();
   });
 
+  /**
+   * ADR-0030, amended 2026-12-15. What the rows are for and what they count in
+   * comes from the core; the panel words it. SDD's name for `0x402E` stands
+   * under ours, because that is what a person finds in SDD.
+   */
+  it("says the charge before delivery, the days and the counters as JLR describes them", () => {
+    const remembered = snapshot({
+      readings: [
+        reading({
+          identifier: "0x4027",
+          parameter: "Vehicle battery  -  Time in service",
+          role: "HISTORY",
+          value: "1287",
+          unit: "Day",
+        }),
+        reading({
+          identifier: "0x401E",
+          parameter: "Cumulative Battery Charge - Ignition On",
+          role: "HISTORY",
+          headline: false,
+          value: "41.3",
+          unit: "x90Ah",
+        }),
+        reading({
+          identifier: "0x402E",
+          parameter: "Vehicle Battery - Amp Hour Charge Loss",
+          role: "HISTORY",
+          headline: false,
+          value: "3.20",
+          unit: "Ah",
+        }),
+      ],
+    });
+    const panel = () => (
+      <BatteryPanel snapshot={remembered} running={false} adapterReady surveyed />
+    );
+    for (const [language, group, name, days, counter, charge] of [
+      [
+        "en",
+        "What the car remembers",
+        "Battery charge input before the pre-delivery inspection (PDI)",
+        "1287 days",
+        "41.3 × 90 A·h",
+        "3.20 A·h",
+      ],
+      [
+        "uk",
+        "Що пам'ятає авто",
+        "Заряд, отриманий акумулятором до передпродажної підготовки",
+        "1287 днів",
+        "41.3 × 90 А·год",
+        "3.20 А·год",
+      ],
+      [
+        "ru",
+        "Что помнит автомобиль",
+        "Заряд, полученный аккумулятором до предпродажной подготовки",
+        "1287 дней",
+        "41.3 × 90 А·ч",
+        "3.20 А·ч",
+      ],
+    ] as const) {
+      setCurrentLanguage(language);
+      const { unmount } = render(panel());
+      // One group holds all three, and no group speaks of ageing.
+      expect(screen.getAllByRole("heading", { level: 3 }).map((title) => title.textContent)).toEqual([
+        group,
+      ]);
+      expect(screen.getByText(name)).toBeVisible();
+      expect(screen.getByText("0x402E · SDD: Vehicle Battery - Amp Hour Charge Loss")).toBeVisible();
+      expect(screen.getByText("0x401E")).toBeVisible();
+      expect(screen.getByText(days)).toBeVisible();
+      expect(screen.getByText(counter)).toBeVisible();
+      expect(screen.getByText(charge)).toBeVisible();
+      unmount();
+    }
+  });
+
   it("offers every row in the panel, including the ones that answered nothing", () => {
     render(
       <BatteryPanel

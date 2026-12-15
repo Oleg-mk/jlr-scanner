@@ -121,17 +121,19 @@ class TauriBatteryClient implements BatteryClient {
   }
 }
 
-/** A few rows for the browser preview; nothing behind them. */
-const DEMO: Array<[string, BatteryRole, boolean, string, string | null]> = [
-  ["Vehicle Battery Estimated State of Charge", "CHARGE", true, "78", "pct"],
-  ["Vehicle Battery Voltage", "VOLTAGE", true, "12.6", "V"],
-  ["Battery current", "CURRENT", true, "-1.5", "A"],
-  ["Vehicle Battery Temperature - Estimated", "TEMPERATURE", true, "21", "degC"],
-  ["Average Vehicle Quiesent Current - Previous 24 Hours (mA)", "DRAIN", true, "23", null],
-  ["Estimated Cold Cranking Voltage At Present State Of Charge", "HEALTH", true, "10.9", "V"],
-  ["Battery Time in Service (Days)", "HISTORY", true, "1287", null],
-  ["Number of Vehicle Battery Monitor Resets", "HISTORY", true, "2", null],
-  ["Battery Type", "CONFIGURATION", false, "41 47 4D", null],
+/** A few rows for the browser preview, as the core hands them over; nothing behind them. */
+const DEMO: Array<[string, string, BatteryRole, boolean, string, string | null]> = [
+  ["0x4028", "Vehicle battery state of charge  -  Estimated", "CHARGE", true, "78", "pct"],
+  ["0x402A", "Vehicle battery voltage", "VOLTAGE", true, "12.60", "V"],
+  ["0x4090", "Battery current", "CURRENT", true, "-1.500", "A"],
+  ["0x4029", "Vehicle battery temperature  -  Estimated", "TEMPERATURE", true, "21", "degC"],
+  ["0x4025", "Average Vehicle Quiesent Current - Previous 24 Hours (mA)", "DRAIN", true, "23.0", "mA"],
+  ["0x41EA", "Estimated cold cranking voltage at present state of charge", "HEALTH", true, "10.875", "V"],
+  ["0x4020", "Number of Vehicle Battery Monitor Resets", "HISTORY", true, "2", null],
+  ["0x4027", "Vehicle battery  -  Time in service", "HISTORY", true, "1287", "Day"],
+  ["0x401E", "Cumulative Battery Charge - Ignition On", "HISTORY", false, "41.3", "x90Ah"],
+  ["0x402E", "Vehicle Battery - Amp Hour Charge Loss", "HISTORY", false, "3.20", "Ah"],
+  ["0x4058", "Battery Type", "CONFIGURATION", false, "41 47 4D", null],
 ];
 
 class BrowserBatteryClient implements BatteryClient {
@@ -169,9 +171,9 @@ class BrowserBatteryClient implements BatteryClient {
   step() {
     if (this.snapshot.state !== "RUNNING") return Promise.resolve(this.snapshot);
     const readings: BatteryReading[] = DEMO.map(
-      ([parameter, role, isHeadline, value, unit]) => ({
+      ([identifier, parameter, role, isHeadline, value, unit]) => ({
         ecuFamily: "BCM",
-        identifier: "0x4028",
+        identifier,
         parameter,
         role,
         headline: isHeadline,
