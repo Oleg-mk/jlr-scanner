@@ -22,17 +22,14 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 1.2.18 (2026-12-09), a pre-release on the Releases page —
+- **Released:** 1.2.19 (2026-12-15), a pre-release on the Releases page —
   unsigned installers for Windows x64, Windows x86 and macOS (universal).
   The data library is never with it; it is issued to each tester by name,
-  re-issued to everyone the same day. It carries which optional module the
-  car has, read from its own configuration (`ADR-0046`, 1.2.17), and the
-  three fixes of 2026-12-09: a VIN row for two cars, module documents filed
-  under another module, one engine's resets offered on another. Beyond it:
-  the services and their composition moved out of the shell into the
-  application core both applications hold (`ADR-0047`, 2026-12-09); the
-  library as one file, read by the car (`ADR-0048`); and the six changes of
-  2026-12-15, from the two testers' cars.
+  since this release as one file read by the car (`ADR-0048`), to four
+  testers the same day. It carries the application core both applications
+  hold (`ADR-0047`) and the six changes of 2026-12-15 from the two testers'
+  cars: a broken answer asked once more, a silent bus said and listened to,
+  the battery's bytes, the service mode in the session file among them.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
@@ -70,7 +67,7 @@ may live only in a chat session.
 | Which optional module the car carries, from its configuration (`ADR-0046`) | `FIXTURE_TESTED` | Built 2026-12-06: the configuration read says of every optional module not fitted, fitted or undetermined, in SDD's qualifiers; the check reads the configuration first. Replayed offline on the first tester's L319 MY10 configuration of 2026-11-15: the nine it rules out are nine of his silent modules, the seven it selects answered; the session of 2026-12-10 on the same car said the same. Whether the nine are truly absent is the tester's to say; gateway cars of 2014 and later get no verdict. |
 | Mileage from every module (`ADR-0024`) | `FIXTURE_TESTED` | Read from the tester's car once (2026-11-15): 20 running totals, eighteen modules on the same count. Not promoted — his own odometer was not recorded beside it. Since 2026-12-05 the survey sets its readings against the car's own counts (decision 10), tested on that survey's numbers; no session has run it. |
 | Module passport (`ADR-0027`, `ADR-0033`) | `FIXTURE_TESTED` | Bench only. |
-| Battery read (`ADR-0030`) | `FIXTURE_TESTED` | Bench only; the connector voltage above is a separate source. Since 2026-12-15 400 more values have their bytes described, from the modules' own indexes; the testers get them with the next library. |
+| Battery read (`ADR-0030`) | `FIXTURE_TESTED` | Bench only; the connector voltage above is a separate source. Since 2026-12-15 400 more values have their bytes described, from the modules' own indexes (in the libraries issued that day). |
 | Legislated OBD-II (J1979) | `FIXTURE_TESTED` | Bench only. |
 | Session report: saved, printed, kept by the shell as the session goes | `FIXTURE_TESTED` | Every car session arrived as this report. The autosave of 1.2.15 has not yet come back in a tester's file. Since 2026-12-15 it also holds the service mode and what was refused. |
 | Report intake (`ADR-0016`) | `FIXTURE_TESTED` | Run on the session of 2026-11-14; the capture manifest of that day was copied into the libraries re-issued on 2026-11-23. |
@@ -95,7 +92,7 @@ may live only in a chat session.
 | The interface's contract types generated from the core (`ADR-0045`) | in use | 95 types written by `app-contracts`; a test fails while the committed file differs. The commands' names and arguments are still written on both sides. |
 | A captured session replayed (`fixtures/captured/`) | in use | The first tester's session of 2026-12-03, 42 exchanges, identity removed, with his consent. It holds the modules' answers and the adapter's counts, not the adapter's bytes. `scripts/session_to_fixture.py` makes the next one. |
 | Installers: Windows x64, Windows x86, macOS universal | built by CI, unsigned | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |
-| The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Cut and stamped by hand for each tester; no issuing service is built. A folder loads whole in about 16 s and holds about 4 GB (45 s before 2026-12-09). One file (`ADR-0048`) is read by the car: 0.7 s and 227 MB at load, about 360 to 480 MB with a car surveyed and its codes described, the same answers as the folder (measured 2026-12-09 on the owner's copy, `FIXTURE_TESTED` in tests). The built application runs on one: 258 MB at its highest after a start, against 4.3 GB on the folder (Windows, 2026-12-15). Only the owner's copy is issued as a file; the testers' go with 1.2.19, the first version that reads one. |
+| The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Cut and stamped by hand for each tester; no issuing service is built. A folder loads whole in about 16 s and holds about 4 GB (45 s before 2026-12-09). One file (`ADR-0048`) is read by the car: 0.7 s and 227 MB at load, about 360 to 480 MB with a car surveyed and its codes described, the same answers as the folder (measured 2026-12-09 on the owner's copy, `FIXTURE_TESTED` in tests). The built application runs on one: 258 MB at its highest after a start, against 4.3 GB on the folder (Windows, 2026-12-15). Every copy in use was re-issued as a file with 1.2.19, the first version that reads one; none has come back from a tester's machine yet. |
 | The window's content security policy | set, 2026-12-05 | Only the application's own script, stylesheet and font, and the shell's channel; nothing inline. Seen holding in the built application on Windows, no violation over a bench session; not seen on a Mac. |
 | Interface languages: English, Ukrainian, Russian | built | SDD's own text exists in English and Russian only. |
 
