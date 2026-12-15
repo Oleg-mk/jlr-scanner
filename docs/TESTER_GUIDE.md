@@ -38,10 +38,11 @@ refutes it, and the report records either.
 ## What you need
 
 - A 64-bit Windows 10 or Windows 11 PC, or a Mac (Apple silicon or Intel),
-  with 8 GB of memory to be comfortable: the full data library takes about
-  4 GB while it loads. A 32-bit Windows 10 PC works too, with 4 GB, but
-  only with a data library cut to one or a few models — ask for one and
-  say which models; the 32-bit installer is on the same Releases page.
+  with 4 GB of memory or more. From 1.2.19 the data library is one file,
+  read for the car you describe, and takes a few hundred megabytes. An
+  older copy, a folder of `.json.gz` files, still loads, but the full one
+  needs about 4 GB while it does. A 32-bit Windows 10 PC works too; its
+  installer is on the same Releases page.
   Windows 7 and 8 are not supported, 32-bit or 64-bit: the application's
   window is Microsoft's WebView2, the engine of Edge, which exists for
   Windows 10 and 11 only, and the toolchain it is built with supports
@@ -173,10 +174,11 @@ your notes the macOS version and whether the adapter connected and read.
    archive, "Extract All…". The folder chooser in the application shows
    folders only; an archive will not appear in it.
 
-   Inside you will find eight `.json.gz` files and `issued_to.json`. **Those
-   files stay packed** — the application reads them compressed, which is why
-   the copy is about ten megabytes and not three hundred. Unpacking one by
-   hand makes the copy stop matching its stamp; ask for a new one.
+   Inside you will find two files, `library.prowlone` and
+   `issued_to.json`. Keep both in the same folder and leave them as they
+   are: a changed file stops matching its stamp, and then you need a new
+   copy. This kind of copy needs version 1.2.19 or later. (A copy issued
+   before has several `.json.gz` files instead; those stay packed.)
 
    Then, in **Data library**, click **Choose folder…**, pick that unpacked
    folder, and press **Load library**. Loading takes a few seconds; the panel
