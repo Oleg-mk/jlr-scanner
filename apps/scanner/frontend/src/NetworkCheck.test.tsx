@@ -26,6 +26,8 @@ import {
 import { checkableModules, configurationWord, lanes, moduleReasons, nodeStatus } from "./networkMap";
 import { createCcfSnapshot, type CcfClient, type CcfReadSnapshot, type CcfReading } from "./ccf";
 import type { ConfigurationPresence } from "./contracts.generated";
+import { createCaptureSnapshot, type CaptureClient, type CaptureSnapshot } from "./capture";
+import { silentBuses, silentBusText } from "./silentBus";
 
 const connectedSnapshot = (): AdapterSnapshot => ({
   ...createEmptySnapshot(),
@@ -541,5 +543,145 @@ describe("network check", () => {
     // A mandatory module keeps its fault whatever the word.
     const bcm: ModuleSurveyEntry = { ...documented("BCM", "CAN_HS"), fitment: "mandatory" };
     expect(nodeStatus(bcm, { ...silent, ecuFamily: "BCM" }, false, notFitted).state).toBe("silent");
+  });
+});
+
+/** Three medium-speed modules beside the surveyed ones, all of them silent. */
+const bodyModule = (ecuFamily: string): ModuleSurveyEntry => ({
+  ...documented(ecuFamily, "CAN_MS"),
+  backendRoute: "ms-can",
+  pins: "3/11",
+  bitrateBps: 125_000,
+});
+const bodyModules = ["HVAC", "DDM", "PDM"].map(bodyModule);
+
+const unanswered = (ecuFamily: string, requestReachedBus: boolean | null): ModuleReadSnapshot => ({
+  ...createModuleReadSnapshot(),
+  ecuFamily,
+  state: "FAILED",
+  requestReachedBus,
+  error: {
+    category: "NO_RESPONSE_FROM_ECU",
+    message: "No response from ECU",
+    technicalDetails: null,
+    stage: "RESPONSE_RECEPTION",
+  },
+});
+const answeredRead = (ecuFamily: string, requestReachedBus: boolean | null): ModuleReadSnapshot => ({
+  ...createModuleReadSnapshot(),
+  ecuFamily,
+  state: "SUCCEEDED",
+  requestReachedBus,
+});
+
+describe("a bus on which nothing answered", () => {
+  const pcm = documented("PCM", "CAN_HS");
+
+  it("is one only when every one of several modules on it was silent", () => {
+    const silent = bodyModules.map((module) => ({
+      module,
+      snapshot: unanswered(module.ecuFamily, false),
+    }));
+    const heardFrom = { module: pcm, snapshot: answeredRead("PCM", true) };
+    expect(silentBuses([heardFrom, ...silent])).toEqual([
+      { routeId: "ms-can", pins: "3/11", asked: 3, reached: "none" },
+    ]);
+    // One answer on the pair, or too few modules to speak of a bus.
+    const [first, ...rest] = silent;
+    if (first === undefined) throw new Error("three modules");
+    expect(
+      silentBuses([...rest, { module: first.module, snapshot: answeredRead("HVAC", true) }]),
+    ).toEqual([]);
+    expect(silentBuses([heardFrom, ...rest])).toEqual([]);
+    // A module the adapter could not ask was not silent.
+    const refused = unanswered("HVAC", null);
+    refused.error = { ...refused.error!, category: "CAN_CONNECTION_FAILED" };
+    expect(silentBuses([{ module: first.module, snapshot: refused }, ...rest])).toEqual([]);
+  });
+
+  it("says the requests never got onto it only where the adapter says so of others", () => {
+    const silent = bodyModules.map((module) => ({
+      module,
+      snapshot: unanswered(module.ecuFamily, false),
+    }));
+    // An adapter that never says a transmit completed says nothing by it.
+    expect(
+      silentBuses([{ module: pcm, snapshot: answeredRead("PCM", false) }, ...silent])[0]?.reached,
+    ).toBeNull();
+    const reached = bodyModules.map((module) => ({
+      module,
+      snapshot: unanswered(module.ecuFamily, true),
+    }));
+    expect(silentBuses(reached)[0]?.reached).toBe("some");
+  });
+
+  it("says what is known and names no cause", () => {
+    const bus = { routeId: "ms-can", pins: "3/11", asked: 28, reached: "none" as const };
+    const quiet = { ...createCaptureSnapshot(), state: "COMPLETED" as const };
+    expect(silentBusText({ ...bus, heard: quiet })).toBe(
+      "MS-CAN (pins 3/11): none of the 28 modules answered. No request got onto this bus. Listened to for 3 s: nothing was heard.",
+    );
+    expect(
+      silentBusText({ ...bus, reached: "some", heard: { ...quiet, frames: 900, framesPerSecond: 300 } }),
+    ).toBe(
+      "MS-CAN (pins 3/11): none of the 28 modules answered. The requests got onto this bus. Listened to for 3 s: there is traffic on it, about 300 frames a second.",
+    );
+    expect(
+      silentBusText({ ...bus, reached: null, heard: { ...createCaptureSnapshot(), state: "FAILED" } }),
+    ).toBe("MS-CAN (pins 3/11): none of the 28 modules answered. It could not be listened to.");
+  });
+
+  it("is listened to once at the end of the check and said above the map", async () => {
+    const listened: [string, number][] = [];
+    const captureClient: CaptureClient = {
+      getState: () => Promise.resolve(createCaptureSnapshot()),
+      listen: (routeId, seconds): Promise<CaptureSnapshot> => {
+        listened.push([routeId, seconds]);
+        return Promise.resolve({ ...createCaptureSnapshot(), state: "COMPLETED", routeId });
+      },
+      getCaptureJson: () => Promise.resolve("{}"),
+    };
+    class SilentBodyClient extends ScriptedModuleReadClient {
+      read(request: ModuleReadRequest): Promise<ModuleReadSnapshot> {
+        this.requests.push(request);
+        const body = bodyModules.some((module) => module.ecuFamily === request.ecuFamily);
+        return Promise.resolve(
+          body ? unanswered(request.ecuFamily, false) : answeredRead(request.ecuFamily, true),
+        );
+      }
+    }
+    class SurveyingWithBodyClient extends SurveyingLibraryClient {
+      surveyVehicle(vehicle: VehicleDescription): Promise<VehicleSurveySnapshot> {
+        return Promise.resolve({
+          context: vehicle,
+          modules: [pcm, ...bodyModules],
+          reachable: 4,
+          hypothesis: 0,
+          unreachable: 0,
+          message: "",
+        });
+      }
+    }
+    render(
+      <App
+        client={new FixedAdapterClient(connectedSnapshot())}
+        diagnosticClient={new IdleDiagnosticClient()}
+        libraryClient={new SurveyingWithBodyClient()}
+        moduleReadClient={new SilentBodyClient()}
+        captureClient={captureClient}
+        pollIntervalMs={60_000}
+      />,
+    );
+    await screen.findByRole("button", { name: "Read" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L322" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Check all modules (4)" }));
+
+    expect(
+      await screen.findByText(
+        "MS-CAN (pins 3/11): none of the 3 modules answered. No request got onto this bus. Listened to for 3 s: nothing was heard.",
+      ),
+    ).toBeVisible();
+    expect(listened).toEqual([["ms-can", 3]]);
   });
 });

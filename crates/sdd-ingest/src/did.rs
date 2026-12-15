@@ -408,7 +408,7 @@ fn encoding_descriptor(
 
 /// Keep a state name from breaking the descriptor's own separators. The
 /// decoder reverses exactly these four replacements.
-fn escape_state_name(name: &str) -> String {
+pub(crate) fn escape_state_name(name: &str) -> String {
     name.replace('%', "%25")
         .replace(';', "%3B")
         .replace('|', "%7C")

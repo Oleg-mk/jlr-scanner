@@ -314,6 +314,14 @@ impl RoutineRunService {
         }
         snapshot.state = RoutineRunState::Failed;
         snapshot.error = Some(error);
+        // A start refused because another routine is running is the answer to
+        // that start alone. The run goes on: its keep-alives, its stop, its
+        // results and its record are not the refusal's to drop, and dropping
+        // them would leave a module running with nobody to stop it (found at
+        // the bench, 2026-12-15).
+        if self.is_running() {
+            return snapshot;
+        }
         self.snapshot = snapshot;
         self.prepared = None;
         self.request = None;

@@ -557,3 +557,34 @@ character.
 
 What the bench cannot show is the adapter's own answer: the gate on the
 owner's adapter, USB only, comes next.
+
+## Amendment, 2026-12-15: the bytes the module's own index describes
+
+On the owner's word («Так, роби»), after the second tester asked why twelve
+of the fourteen battery values his L322 of 2012 answered had no layout.
+
+The decision above joins the platform document, which names the module, with
+the DID formatting documents, which describe the bytes. For most battery
+identifiers of the BCM and the GWM those documents say nothing. The module's
+own index does: `MDX_BCM.xml` of the same programme-year gives each
+identifier's size, its field, its step, offset and unit, or the names of its
+values. The export had read those documents for what a module accepts
+(`ADR-0035`) and passed the rest by, on the note that the readable half was
+already in the library. For the battery it was not.
+
+1. A battery parameter nothing else describes takes its bytes from the index
+   of the same module, the same programme and the same model-year marker, and
+   keeps the platform document's name. From another year or module nothing is
+   borrowed: the quiescent current's offset is -250 mA on one car and
+   -1000 mA on another.
+2. The value is the count times `RESOLUTION` plus `OFFSET`. That is the
+   documents' own arithmetic: `RANGE_LOW` is the offset, and `RANGE_HIGH` is
+   the largest count so scaled.
+3. Only a layout with one reading is taken: one field that is the whole
+   answer, an unsigned number or a list of named values. Where a field lies
+   inside a longer answer, a signed number and a `DATA_REVERT` are not
+   established, and such an identifier is shown as bytes, as before. Two
+   documents of one module that disagree leave none.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`. No car's value has been set against a meter
+or another tool with it.

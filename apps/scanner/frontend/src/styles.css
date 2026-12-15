@@ -2654,6 +2654,15 @@ body,
   color: var(--muted);
 }
 
+/* A whole bus without an answer, said once above the lanes. */
+.bus-notice {
+  margin: 0 0 0.75rem;
+  padding: 0.55rem 0.75rem;
+  border-left: 3px solid var(--negative);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
 /* Whose copy of the library this is. */
 .library-issue {
   margin: 0.5rem 0 0;

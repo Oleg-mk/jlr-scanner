@@ -294,6 +294,11 @@ pub struct AdapterTrace {
     /// no answer behind it. Absent when the narrow entry stood.
     #[serde(default)]
     pub narrow_fallback: Option<String>,
+    /// How far an answer of several frames got before it broke off, and
+    /// what asking once more brought (`ADR-0043`, amended 2026-12-15).
+    /// Absent when every answer came whole.
+    #[serde(default)]
+    pub broken_answer: Option<String>,
     /// What was done to bring the adapter back and what it answered, step
     /// by step (`ADR-0043`, amended 2026-11-30, decision 12).
     #[serde(default)]
@@ -1172,6 +1177,12 @@ pub struct ModuleReadSnapshot {
     /// read, not a failure of the application.
     pub negative_response: Option<String>,
     pub pending_responses: u32,
+    /// Whether the request got onto the bus: the adapter said the transmit
+    /// completed, which takes another node's acknowledgement. Absent where
+    /// nothing was transmitted or the read went over a K-line.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub request_reached_bus: Option<bool>,
     pub error: Option<DiagnosticError>,
     pub report_available: bool,
 }

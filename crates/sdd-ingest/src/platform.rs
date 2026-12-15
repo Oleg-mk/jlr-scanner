@@ -1,3 +1,4 @@
+use crate::layouts::ModuleLayouts;
 use crate::{
     child_element, child_text, evidence_class_for, preferred_segment, qualified_applicability,
     require_attribute, validation_state_for, ModelYearTimeline, PARAMETER_TEXT_NAMESPACE,
@@ -94,6 +95,7 @@ pub struct PlatformAdapter {
     /// normal 11-bit bus is derived to identifiers (ADR-0039, decision 6).
     derive_eleven_bit: bool,
     battery_formatting: Option<std::sync::Arc<BatteryFormatting>>,
+    module_layouts: Option<std::sync::Arc<ModuleLayouts>>,
 }
 
 impl PlatformAdapter {
@@ -105,6 +107,7 @@ impl PlatformAdapter {
             derive_normal_fixed: false,
             derive_eleven_bit: false,
             battery_formatting: None,
+            module_layouts: None,
         })
     }
 
@@ -146,6 +149,16 @@ impl PlatformAdapter {
         formatting: std::sync::Arc<BatteryFormatting>,
     ) -> Self {
         self.battery_formatting = Some(formatting);
+        self
+    }
+
+    /// Give the adapter what the modules' own indexes say of the bytes of
+    /// their identifiers (ADR-0030, amended 2026-12-15). A battery parameter
+    /// the DID formatting document does not describe takes its bytes from
+    /// the index of the same module of the same car, under the platform's
+    /// own name for it.
+    pub fn with_module_layouts(mut self, layouts: std::sync::Arc<ModuleLayouts>) -> Self {
+        self.module_layouts = Some(layouts);
         self
     }
 }
@@ -1316,6 +1329,12 @@ impl PlatformAdapter {
         evidence: &mut BTreeMap<String, EvidenceRecord>,
         records: &mut BTreeMap<String, KnowledgeRecord>,
     ) -> Result<(), KnowledgeError> {
+        let marker = match base.other.get(YEAR_BREAKPOINT_DIMENSION) {
+            Some(DimensionConstraint::OneOf { values }) if values.len() == 1 => {
+                Some(values[0].as_str())
+            }
+            _ => None,
+        };
         for reference in module
             .children()
             .filter(|node| node.is_element() && node.tag_name().name() == "data_identifier_set")
@@ -1365,7 +1384,19 @@ impl PlatformAdapter {
                 } else {
                     described
                 };
-                for (index, row) in rows.into_iter().enumerate() {
+                // The one row nothing describes takes the bytes the module's
+                // own index gives; a described one keeps its description.
+                let indexed = match (&self.module_layouts, marker, rows.as_slice()) {
+                    (Some(layouts), Some(marker), [row]) if row.encoding.is_none() => {
+                        layouts.get(program, marker, acronym, member.identifier)
+                    }
+                    _ => None,
+                };
+                for (index, mut row) in rows.into_iter().enumerate() {
+                    if let Some(layout) = indexed {
+                        row.encoding = Some(layout.encoding.clone());
+                        row.unit = layout.unit.clone();
+                    }
                     let record_id = format!(
                         "{}.module.{segment}.battery.{}.{index}{suffix}{set_suffix}",
                         self.source.id.0,
@@ -1376,7 +1407,9 @@ impl PlatformAdapter {
                     if records.contains_key(&record_id) {
                         continue;
                     }
-                    let bytes_note = if row.encoding.is_some() {
+                    let bytes_note = if indexed.is_some() {
+                        "; bytes as the module's own index describes them"
+                    } else if row.encoding.is_some() {
                         "; bytes as the DID formatting document describes them"
                     } else {
                         "; bytes not described by the loaded data"

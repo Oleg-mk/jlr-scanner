@@ -23,9 +23,9 @@ use sdd_ingest::{
     ccf_document_qualification, is_text_item_id, BatteryFormatting, CanLinkMonitorAdapter,
     CcfAdapter, ConfigurationMenuAdapter, ConverterCatalogue, DidFormattingAdapter,
     DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, IvsLineageAdapter,
-    ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleTextAdapter,
-    OdstInfoAdapter, PlatformAdapter, TextLookup, VinDecodeAdapter, DTC_HELP_LANGUAGE_RUSSIAN,
-    PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
+    ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleLayouts,
+    ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, TextLookup, VinDecodeAdapter,
+    DTC_HELP_LANGUAGE_RUSSIAN, PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -263,6 +263,14 @@ fn mdx_qualification(found: &Found) -> Option<(String, String)> {
         return None;
     }
     Some((program.to_string(), format!("MY{}", &year[2..4])))
+}
+
+/// The module a module index is of, by its file name: `MDX_PCM_D.xml` is the
+/// PCM's.
+fn file_module(found: &Found) -> Option<String> {
+    let stem = found.path.file_stem()?.to_str()?;
+    let module = stem.strip_prefix("MDX_")?.split('_').next()?;
+    (!module.is_empty()).then(|| module.to_string())
 }
 
 /// The module SDD's header names, `<SHORTNAME>`.
@@ -846,6 +854,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     let battery_formatting = std::sync::Arc::new(battery_formatting);
+    // And what each module's own index says of its identifiers' bytes
+    // (ADR-0030, amended 2026-12-15), filed by the directory's car and the
+    // file name's module, as the index itself is below.
+    let mut module_layouts = ModuleLayouts::new();
+    let mut laid_out = 0usize;
+    for found in &corpus.mdx {
+        let (Some((program, marker)), Some(module)) =
+            (mdx_qualification(found), file_module(found))
+        else {
+            continue;
+        };
+        laid_out += module_layouts
+            .read(&program, &marker, &module, &read(found)?)
+            .unwrap_or(0);
+    }
+    println!("module indexes: {laid_out} identifiers with a layout of their own");
+    let module_layouts = std::sync::Arc::new(module_layouts);
     println!(
         "battery: {} identifiers described byte by byte, {} rows named in {}",
         battery_formatting.identifiers(),
@@ -879,7 +904,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .with_timeline(timeline.clone())
             .with_derived_normal_fixed_identifiers()
             .with_derived_eleven_bit_identifiers()
-            .with_battery_formatting(battery_formatting.clone());
+            .with_battery_formatting(battery_formatting.clone())
+            .with_module_layouts(module_layouts.clone());
         if let Ok(batch) = adapter.parse(&text) {
             for record in &batch.records {
                 if record.entity.kind != knowledge::EntityKind::EcuFamily {
@@ -932,11 +958,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .and_then(|value| value.to_str())
             .unwrap_or_default()
             .to_string();
-        let file_module = stem
-            .strip_prefix("MDX_")
-            .and_then(|rest| rest.split('_').next())
-            .unwrap_or_default()
-            .to_string();
+        let file_module = file_module(found).unwrap_or_default();
         let listed = platform_modules
             .get(&(program.clone(), marker.clone()))
             .is_some_and(|modules| modules.contains(&file_module));

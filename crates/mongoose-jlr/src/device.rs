@@ -161,6 +161,10 @@ pub struct ExchangeTrace {
     /// Why the pass-all pair was used after a narrow entry: refused, or no
     /// answer behind it; none when the narrow entry stood.
     pub narrow_fallback: Option<String>,
+    /// How far an answer of several frames got before it broke off, and
+    /// what asking for it once more brought (ADR-0043, amendment of
+    /// 2026-12-15, decision 16); none when every answer came whole.
+    pub broken_answer: Option<String>,
     /// What was done to bring the adapter back, step by step, and what it
     /// answered (decision 12).
     pub recovery: Vec<String>,
@@ -186,6 +190,24 @@ pub struct StageTimings {
 pub enum ReceiveFilter {
     Everything,
     Narrow(CanId),
+}
+
+/// `iMsgTxDone`: the firmware's word that a frame it had queued completed on
+/// the bus. A CAN frame completes only when another node acknowledges it
+/// (`docs/evidence/MONGOOSE_STATUS_WORDS_2026-11-14.md`).
+const TRANSMIT_DONE: u32 = 0x106;
+
+impl ExchangeTrace {
+    /// Whether a request of this operation got onto the bus: the adapter
+    /// said a transmit completed. `None` where nothing was transmitted.
+    /// `Some(false)` is the adapter's silence, not a verdict on a cable or a
+    /// car: the frame was queued and no node acknowledged it.
+    pub fn reached_the_bus(&self) -> Option<bool> {
+        (self.transmits > 0).then(|| {
+            self.indications_by_status
+                .contains_key(&Some(TRANSMIT_DONE))
+        })
+    }
 }
 
 impl fmt::Display for ExchangeTrace {
@@ -220,6 +242,9 @@ impl fmt::Display for ExchangeTrace {
             None => parts.push("no transmit acknowledged".into()),
         }
         parts.push(format!("{} inbound frames", self.inbound_frames));
+        if let Some(broken) = &self.broken_answer {
+            parts.push(broken.clone());
+        }
         if let Some(indication) = &self.last_indication {
             let by_status = self
                 .indications_by_status
@@ -1252,11 +1277,44 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         self.trace.stage_ms.wait_ms = Some(elapsed_ms(since).saturating_sub(acknowledged));
     }
 
+    /// An answer of several frames stopped coming: the record says how much
+    /// of it there was (decision 16).
+    pub(crate) fn note_broken_answer(&mut self, received: usize, expected: usize) {
+        self.trace.broken_answer = Some(format!(
+            "the answer broke off after {received} of {expected} bytes"
+        ));
+    }
+
+    /// Whether the last exchange ended on an answer that broke off.
+    pub(crate) fn answer_broke_off(&self) -> bool {
+        self.trace.broken_answer.is_some()
+    }
+
+    /// A read asked once more after its answer broke off (decision 16): the
+    /// first attempt's entries and counts in front of the second's, and the
+    /// break and the outcome on the record.
+    pub(crate) fn merge_repeated_trace(&mut self, mut first: ExchangeTrace, outcome: &str) {
+        let broke = first.broken_answer.take().unwrap_or_default();
+        let refused = first.narrow_fallback.take();
+        self.merge_attempts(first);
+        if self.trace.narrow_fallback.is_none() {
+            self.trace.narrow_fallback = refused;
+        }
+        self.trace.broken_answer = Some(format!("{broke}; asked once more: {outcome}"));
+    }
+
     /// The operation is run again behind the pass-all pair after the narrow
     /// entry failed it (ADR-0043, amendment of 2026-11-30, decision 11):
     /// the first attempt's entries and counts are kept in front of the
     /// second's, and the reason is on the record.
     pub(crate) fn merge_fallback_trace(&mut self, first: ExchangeTrace, why: String) {
+        self.merge_attempts(first);
+        self.trace.narrow_fallback = Some(why);
+    }
+
+    /// Two attempts at one operation on one record: the first one's entries
+    /// and counts in front of the second's.
+    fn merge_attempts(&mut self, first: ExchangeTrace) {
         let mut filters = first.receive_filters;
         filters.append(&mut self.trace.receive_filters);
         self.trace.receive_filters = filters;
@@ -1278,7 +1336,6 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         for (status, count) in first.indications_by_status {
             *self.trace.indications_by_status.entry(status).or_insert(0) += count;
         }
-        self.trace.narrow_fallback = Some(why);
     }
 
     fn execute_calibration_inner(
@@ -2375,6 +2432,7 @@ mod tests {
             ],
             receive_filter_mode: Some("everything"),
             narrow_fallback: None,
+            broken_answer: None,
             recovery: Vec::new(),
             stage_ms: StageTimings::default(),
             transmits: 1,

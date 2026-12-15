@@ -12,7 +12,7 @@ use super::live_read_service::{LiveReadService, LIVE_READ_TIMEOUT};
 use super::mileage_service::{MileageService, MILEAGE_READ_TIMEOUT};
 use super::module_read_service::{map_live_error, ModuleReadService, PreparedModuleRead};
 use super::passport_service::{PassportService, PASSPORT_READ_TIMEOUT};
-use super::routine_run_service::{RoutineDue, RoutineRunService, ROUTINE_STEP_TIMEOUT};
+use super::routine_run_service::{self, RoutineDue, RoutineRunService, ROUTINE_STEP_TIMEOUT};
 use super::session_report_service::{SessionReportService, SESSION_MODE_BENCH, SESSION_MODE_REAL};
 use super::session_service::SessionService;
 use super::standard_obd_service::{StandardObdService, STANDARD_OBD_TIMEOUT};
@@ -1620,6 +1620,25 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         Some("3E 00"),
         "the keep-alive is on the record"
     );
+    // A second start while this one runs is refused, and the run it was
+    // refused for goes on: still running, still holding what stops it and
+    // what asks for its results.
+    let second = routine.refuse(
+        &RoutineRunRequest {
+            ecu_family: "OTHERMOD".into(),
+            test_id: "202".into(),
+            routine: None,
+            context: vehicle(),
+        },
+        routine_run_service::not_offered("a routine is already running; stop it first"),
+    );
+    assert_eq!(second.state, RoutineRunState::Failed);
+    assert_eq!(second.ecu_family, "OTHERMOD");
+    let still = routine.snapshot();
+    assert_eq!(still.state, RoutineRunState::Running, "{still:?}");
+    assert_eq!(still.ecu_family, "SYNTHMOD");
+    assert_eq!(still.exchanges, held.exchanges);
+    assert!(routine.prepared_results().is_some());
     // The result, as the module wrote it: the bench's fixed status record.
     let results = adapter
         .execute_uds_service(

@@ -115,6 +115,12 @@ receiveFilterMode: string | null,
  */
 narrowFallback: string | null, 
 /**
+ * How far an answer of several frames got before it broke off, and
+ * what asking once more brought (`ADR-0043`, amended 2026-12-15).
+ * Absent when every answer came whole.
+ */
+brokenAnswer: string | null, 
+/**
  * What was done to bring the adapter back and what it answered, step
  * by step (`ADR-0043`, amended 2026-11-30, decision 12).
  */
@@ -746,7 +752,13 @@ export type ModuleReadSnapshot = { state: ModuleReadState, ecuFamily: string, op
  * The negative response code, when the module declined; a completed
  * read, not a failure of the application.
  */
-negativeResponse: string | null, pendingResponses: number, error: DiagnosticError | null, reportAvailable: boolean, };
+negativeResponse: string | null, pendingResponses: number, 
+/**
+ * Whether the request got onto the bus: the adapter said the transmit
+ * completed, which takes another node's acknowledgement. Absent where
+ * nothing was transmitted or the read went over a K-line.
+ */
+requestReachedBus?: boolean | null, error: DiagnosticError | null, reportAvailable: boolean, };
 
 export type ModuleReadReport = { schemaVersion: number, applicationVersion: string, timestampUnixMs: number, sessionId: string, executionSource: string, adapterModel: string, usbVid: string, usbPid: string, adapterBoardInfoResult: string, vehicle: VehicleContextInput, ecuFamily: string, operation: string, logicalBus: string, backendRoute: string, physicalRoute: string, bitrateBps: number | null, routeValidation: string, protocol: string, requestId: string, expectedResponseId: string, capability: string, requestPayload: string, actualResponder: string | null, rawDiagnosticResponse: string | null, decodedResult: string | null, pendingResponses: number, timeoutOrErrorCategory: DiagnosticErrorCategory | null, 
 /**

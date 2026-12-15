@@ -334,7 +334,9 @@ impl IngestionAdapter for ModuleAccessAdapter {
         }
 
         // The identifiers a module declares it will take, not the ones it
-        // will give: the readable half is already in the library.
+        // will give: those are the catalogue's and the platform document's,
+        // and where neither describes the bytes `crate::layouts` reads them
+        // from here.
         for identifiers in sections("DATA_IDENTIFIERS") {
             for did in identifiers
                 .children()

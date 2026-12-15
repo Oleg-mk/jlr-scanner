@@ -96,7 +96,13 @@ impl ModuleReadService {
                 ReadOnlyUdsIntent::read_data_by_identifier(target, identifier)
             }
         };
-        let readable = readable_for(library, &context, &request.ecu_family);
+        // The module's identifiers are looked up only for a read that names
+        // one: a fault-code read names none, and the list walks every record
+        // of the module, the engine controller's being the longest.
+        let readable = match request.kind {
+            ModuleReadKind::Identifier => readable_for(library, &context, &request.ecu_family),
+            ModuleReadKind::FaultCodes => Vec::new(),
+        };
         let transaction = prepare_read_only_transaction(&resolution, intent, &readable)
             .map_err(|error| preparation_error(error.to_string()))?;
         Ok(PreparedModuleRead {
@@ -238,6 +244,11 @@ impl ModuleReadService {
                 }),
                 (Err(error), _) => Err(error),
             };
+
+        snapshot.request_reached_bus = trace
+            .as_ref()
+            .or(outcome.as_ref().ok().map(|(raw, _)| &raw.trace))
+            .and_then(ExchangeTrace::reached_the_bus);
 
         let mut decoded_result = None;
         match &outcome {
@@ -451,6 +462,7 @@ fn idle() -> ModuleReadSnapshot {
         dtcs: Vec::new(),
         negative_response: None,
         pending_responses: 0,
+        request_reached_bus: None,
         error: None,
         report_available: false,
     }

@@ -541,3 +541,31 @@ nine writes and two narrow entries in all, no pass-all pair. 95 tests in
 `mongoose-jlr`. `IMPLEMENTED` / `FIXTURE_TESTED`; the next session file
 decides it — the silent modules' records carrying that line, the pass
 shorter by their second wait (on the first tester's car, 22 s of 82).
+
+## Amendment, 2026-12-15: an answer that breaks off is asked for once more
+
+On the owner's word («Так, роби»), from the first tester's session of
+2026-12-10 on 1.2.18. His PCM's configuration block `0xF105` gave its first
+frame, the flow control went out and was acknowledged after 109 ms, and
+nothing followed in five seconds. On 2026-11-15 the same car gave the same
+block whole, 505 bytes; the next block of the same session, `0xF106`, came
+whole. Decision 15 then withheld a second request, as it should for a silent
+module - but this module was not silent.
+
+**Decision 16.** A read whose answer began and did not finish is asked once
+more: the route closed and opened anew on the same entries, so that a late
+frame of the first answer is not taken for the second. The record's
+`brokenAnswer` says after how many of how many bytes the answer broke off and
+what asking again brought. A service operation is never sent twice, whatever
+its answer did.
+
+Why the PCM stopped is `UNKNOWN`. The laptop was slow enough that day for the
+flow control to have gone out late, and the record has no time for it.
+
+The trace also answers one more question, `reached_the_bus`: whether the
+adapter said `iMsgTxDone` of any transmit of the operation. A module read
+carries it as `requestReachedBus`. "No" is the adapter's silence and not a
+verdict: a cable that does not reach the pair, a bus that is down and an
+adapter that never says the word look the same.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: one scripted test, 96 in `mongoose-jlr`.

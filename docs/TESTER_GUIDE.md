@@ -522,7 +522,9 @@ socket. Then, in order:
 3. **Survey.** The network map shows the modules SDD expects on this car,
    by bus, with each one's reachability and why. Click **Check all
    modules**: the application asks every reachable module to identify
-   itself and marks who answered.
+   itself and marks who answered. If not one module on a pair of pins
+   answers, it listens to that pair for three seconds by itself and says
+   above the map what it heard; the report keeps it.
 4. **Read** one module — the engine module is a good first choice — for its
    fault codes and identification.
 5. **Save the session report** from the header. It is one file that holds

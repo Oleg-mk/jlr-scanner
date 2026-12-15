@@ -1081,6 +1081,87 @@ fn the_battery_monitors_identifiers_are_recorded_for_the_module_that_serves_them
         .is_none());
 }
 
+/// ADR-0030, amended 2026-12-15: a battery parameter the formatting document
+/// does not describe takes its bytes from the index of the same module of
+/// the same car; one it does describe keeps that description, and a module
+/// or a model year the index is not of takes nothing from it.
+#[test]
+fn the_modules_own_index_describes_the_battery_values_nothing_else_does() {
+    let field = |number: &str, size: u32, resolution: &str, offset: &str, units: &str| {
+        format!(
+            "<DID><NUMBER>{number}</NUMBER><BYTE_SIZE>{size}</BYTE_SIZE><SUB_FIELD>\
+             <LEAST_SIG_BIT>0</LEAST_SIG_BIT><MOST_SIG_BIT>{}</MOST_SIG_BIT><DATA_DEFINITION>\
+             <DATA_TYPE>unsigned</DATA_TYPE><NUMERIC_PARAMETERS><RESOLUTION>{resolution}</RESOLUTION>\
+             <OFFSET>{offset}</OFFSET><UNITS>{units}</UNITS></NUMERIC_PARAMETERS>\
+             </DATA_DEFINITION></SUB_FIELD></DID>",
+            size * 8 - 1
+        )
+    };
+    let index = format!(
+        "<MDX><ECU_DATA><DATA_IDENTIFIERS>{}{}</DATA_IDENTIFIERS></ECU_DATA></MDX>",
+        field("0x4025", 2, "0.5", "-250", "mA"),
+        field("0x4028", 1, "3", "7", "wrong"),
+    );
+    let plain = ingest(SourceType::Documented);
+    let charge = plain
+        .get_record("f9-plat.module.SYNTHMOD.battery.0x4025.0")
+        .unwrap();
+    let one = |constraint: &DimensionConstraint| match constraint {
+        DimensionConstraint::OneOf { values } => values[0].clone(),
+        other => panic!("one value, not {other:?}"),
+    };
+    let program = one(&charge.applicability.vehicle_program);
+    let marker = one(&charge.applicability.other["sdd_year_breakpoint"]);
+
+    let mut formatting = BatteryFormatting::new();
+    formatting.insert(
+        0x4028,
+        "Vehicle battery state of charge  -  Estimated",
+        Some("size=1;mask=0xff;scale=1;offset=0;offset_first=true"),
+        Some("pct"),
+    );
+    let encoding_of = |marker: &str, record: &str| {
+        let mut layouts = sdd_ingest::ModuleLayouts::new();
+        assert_eq!(
+            layouts.read(&program, marker, "SYNTHMOD", &index).unwrap(),
+            2
+        );
+        let adapter = PlatformAdapter::new(source(SourceType::Documented))
+            .unwrap()
+            .with_battery_formatting(std::sync::Arc::new(formatting.clone()))
+            .with_module_layouts(std::sync::Arc::new(layouts));
+        let mut store = KnowledgeStore::new();
+        store.ingest(&adapter, FIXTURE).unwrap();
+        match &store.get_record(record).unwrap().value {
+            KnowledgeValue::IdentifierDefinition { encoding, unit, .. } => {
+                (encoding.clone(), unit.clone())
+            }
+            other => panic!("an identifier, not {other:?}"),
+        }
+    };
+    assert_eq!(
+        encoding_of(&marker, "f9-plat.module.SYNTHMOD.battery.0x4025.0"),
+        (
+            Some("size=2;mask=0xffff;scale=0.5;offset=-250;offset_first=false".into()),
+            Some("mA".into())
+        )
+    );
+    assert_eq!(
+        encoding_of(&marker, "f9-plat.module.SYNTHMOD.battery.0x4028.0"),
+        (
+            Some("size=1;mask=0xff;scale=1;offset=0;offset_first=true".into()),
+            Some("pct".into())
+        ),
+        "what the formatting document describes is not described twice"
+    );
+    for (marker, record) in [
+        (marker.as_str(), "f9-plat.module.OTHERMOD.battery.0x4025.0"),
+        ("MY99", "f9-plat.module.SYNTHMOD.battery.0x4025.0"),
+    ] {
+        assert_eq!(encoding_of(marker, record), (None, None), "{record}");
+    }
+}
+
 /// The join of ADR-0030: SDD describes the bytes of the state of charge in
 /// its DID formatting document and names no module there; the platform
 /// document names the module and not the bytes. Given both, the record

@@ -771,3 +771,14 @@ the record and the stop are unchanged.
 two self tests on the bench in the built application, the window
 minimised and nothing asked of it until the end (`CURRENT_STATE.md`,
 2026-12-05). No adapter, no car.
+
+## Amendment, 2026-12-15: what was refused is on the record
+
+The first tester's file of 2026-12-10 held no self test and could not say
+whether one had been tried: the service mode left no trace in it, and a start
+refused before anything was sent was shown and forgotten. The session bundle
+now carries `service_mode` and `service_events`: the mode switched on and
+off, and every routine start and every clear refused before anything was
+sent, with the module, the operation and the reason. Neither makes a report
+of a session in which nothing was read. Nothing about what is offered, asked
+or sent changes. `FIXTURE_TESTED`.

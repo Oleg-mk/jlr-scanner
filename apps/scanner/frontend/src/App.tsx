@@ -325,7 +325,12 @@ export function App({
       return { ...previous, [family]: { ...known, dtcs: after } };
     });
   }, [routine.snapshot]);
-  const check = useNetworkCheckController(moduleReadClient, library.vehicle, recordResult);
+  const check = useNetworkCheckController(
+    moduleReadClient,
+    captureClient,
+    library.vehicle,
+    recordResult,
+  );
   // The network check reads the car's configuration first when this session
   // has none, so every optional module's silence is read against it
   // (ADR-0046): the owner's order - the car's blocks, then which of them its
@@ -333,12 +338,15 @@ export function App({
   const runCcfToEnd = ccf.runToEnd;
   const ccfReadings = ccf.snapshot.readings.length;
   const runCheck = check.run;
+  const recountReport = session.refresh;
   const checkAll = useCallback(
     async (modules: ModuleSurveyEntry[]) => {
       if (ccfReadings === 0) await runCcfToEnd();
       await runCheck(modules);
+      // A silent bus was listened to after the last module answered.
+      await recountReport();
     },
-    [ccfReadings, runCcfToEnd, runCheck],
+    [ccfReadings, recountReport, runCcfToEnd, runCheck],
   );
   // The voltage at the connector, the whole time an adapter is connected
   // (ADR-0030, amended 2026-11-15): never during a live run, a capture or
@@ -353,6 +361,7 @@ export function App({
   );
   const [selectedModule, setSelectedModule] = useState<string | null>(null);
   const setModuleReadTarget = moduleRead.setEcuFamily;
+  const forgetSilentBuses = check.forget;
   const selectModule = useCallback((ecuFamily: string) => {
     setSelectedModule(ecuFamily);
   }, []);
@@ -370,8 +379,9 @@ export function App({
     // survey — this effect may run after a click that made it.
     const families = new Set((library.survey?.modules ?? []).map((module) => module.ecuFamily));
     setResults({});
+    forgetSilentBuses();
     setSelectedModule((current) => (current !== null && families.has(current) ? current : null));
-  }, [library.survey]);
+  }, [forgetSilentBuses, library.survey]);
 
   const refreshSession = session.refresh;
   useEffect(() => {
@@ -719,6 +729,7 @@ export function App({
                       checking={check.progress}
                       checkable={checkable.length}
                       includeHypothesis={check.includeHypothesis}
+                      silentBuses={check.silent}
                       onSelect={selectModule}
                       onCheckAll={() => void checkAll(checkable)}
                       onCancelCheck={check.stop}

@@ -388,6 +388,7 @@ fn idle() -> ModuleReadSnapshot {
         dtcs: Vec::new(),
         negative_response: None,
         pending_responses: 0,
+        request_reached_bus: None,
         error: None,
         report_available: false,
     }

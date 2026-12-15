@@ -610,6 +610,60 @@ fn read_module_now(
     snapshot
 }
 
+/// A clear refused before anything was sent goes on the session's record
+/// with its reason. Every other lock is let go before the report's is taken,
+/// here and below: `autosave_session_report` takes the others under it.
+fn note_refused_clear(
+    report_state: &SharedSessionReportService,
+    refused: DtcClearSnapshot,
+) -> DtcClearSnapshot {
+    note_refusal(
+        report_state,
+        "CLEAR_FAULT_CODES",
+        &refused.ecu_family,
+        refused.error.as_ref(),
+    );
+    refused
+}
+
+/// A routine's start refused before anything was sent, on the record alike.
+fn refuse_routine(
+    routine_state: &SharedRoutineRunService,
+    report_state: &SharedSessionReportService,
+    request: &RoutineRunRequest,
+    error: DiagnosticError,
+) -> RoutineRunSnapshot {
+    let refused = lock_routine_run(routine_state).refuse(request, error);
+    let operation = match &request.routine {
+        Some(routine) => format!("ROUTINE {routine}"),
+        None => format!("SELF_TEST {}", request.test_id),
+    };
+    note_refusal(
+        report_state,
+        &operation,
+        &refused.ecu_family,
+        refused.error.as_ref(),
+    );
+    refused
+}
+
+fn note_refusal(
+    report_state: &SharedSessionReportService,
+    operation: &str,
+    ecu_family: &str,
+    error: Option<&DiagnosticError>,
+) {
+    let reason = error
+        .map(|error| {
+            error
+                .technical_details
+                .clone()
+                .unwrap_or_else(|| error.message.clone())
+        })
+        .unwrap_or_default();
+    lock_session_report(report_state).add_service_refusal(operation, ecu_family, &reason);
+}
+
 fn clear_dtcs_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
@@ -620,19 +674,20 @@ fn clear_dtcs_now(
 ) -> DtcClearSnapshot {
     // The two preconditions, checked before the plan is even resolved.
     if !lock_session_report(report_state).service_mode() {
-        return lock_dtc_clear(clear_state).finish(
+        let refused = lock_dtc_clear(clear_state).finish(
             &request,
             None,
             None,
             None,
             Err(not_offered("the service mode is off for this session")),
         );
+        return note_refused_clear(report_state, refused);
     }
     let before = lock_module_read(module_read_state)
         .last_fault_codes(&request.ecu_family)
         .cloned();
     let Some(before) = before else {
-        return lock_dtc_clear(clear_state).finish(
+        let refused = lock_dtc_clear(clear_state).finish(
             &request,
             None,
             None,
@@ -641,6 +696,7 @@ fn clear_dtcs_now(
                 "this module's fault codes have not been read in this session; read them first, so the record keeps what the clear erases",
             )),
         );
+        return note_refused_clear(report_state, refused);
     };
 
     let prepared = {
@@ -650,26 +706,24 @@ fn clear_dtcs_now(
     let prepared = match prepared {
         Ok(prepared) => prepared,
         Err(error) => {
-            return lock_dtc_clear(clear_state).finish(
-                &request,
-                None,
-                None,
-                Some(&before),
-                Err(error),
-            )
+            let refused =
+                lock_dtc_clear(clear_state).finish(&request, None, None, Some(&before), Err(error));
+            return note_refused_clear(report_state, refused);
         }
     };
 
     let (adapter, result, bench) = {
         let mut service = lock_service(adapter_state);
         let Some(adapter) = service.connected_adapter() else {
-            return lock_dtc_clear(clear_state).finish(
+            drop(service);
+            let refused = lock_dtc_clear(clear_state).finish(
                 &request,
                 Some(&prepared),
                 None,
                 Some(&before),
                 Err(adapter_unavailable()),
             );
+            return note_refused_clear(report_state, refused);
         };
         let result = match &prepared {
             PreparedDtcClear::Uds {
@@ -686,13 +740,15 @@ fn clear_dtcs_now(
                 .map(ClearResult::Kline),
         };
         let Some(result) = result else {
-            return lock_dtc_clear(clear_state).finish(
+            drop(service);
+            let refused = lock_dtc_clear(clear_state).finish(
                 &request,
                 Some(&prepared),
                 None,
                 Some(&before),
                 Err(adapter_unavailable()),
             );
+            return note_refused_clear(report_state, refused);
         };
         (adapter, result, service.is_bench())
     };
@@ -925,18 +981,22 @@ fn start_routine_run_now(
     request: RoutineRunRequest,
 ) -> RoutineRunSnapshot {
     if !lock_session_report(report_state).service_mode() {
-        return lock_routine_run(routine_state).refuse(
+        return refuse_routine(
+            routine_state,
+            report_state,
             &request,
             routine_run_service::not_offered("the service mode is off for this session"),
         );
     }
     if lock_routine_run(routine_state).is_running() {
-        return lock_routine_run(routine_state).refuse(
+        return refuse_routine(
+            routine_state,
+            report_state,
             &request,
             routine_run_service::not_offered("a routine is already running; stop it first"),
         );
     }
-    let (module, prepared) = {
+    let prepared = {
         let mut session = lock_session(session_state);
         let module = session.last_survey().and_then(|survey| {
             survey
@@ -944,32 +1004,30 @@ fn start_routine_run_now(
                 .into_iter()
                 .find(|module| module.ecu_family == request.ecu_family)
         });
-        let Some(module) = module else {
-            return lock_routine_run(routine_state).refuse(
-                &request,
-                routine_run_service::not_offered(
-                    "this module is not in the survey of this session; survey the vehicle first",
-                ),
-            );
-        };
-        let prepared =
-            RoutineRunService::prepare(session.library_for(&request.context), &module, &request);
-        (module, prepared)
+        match module {
+            Some(module) => {
+                RoutineRunService::prepare(session.library_for(&request.context), &module, &request)
+            }
+            None => Err(routine_run_service::not_offered(
+                "this module is not in the survey of this session; survey the vehicle first",
+            )),
+        }
     };
-    let _ = module;
     let prepared = match prepared {
         Ok(prepared) => prepared,
-        Err(error) => return lock_routine_run(routine_state).refuse(&request, error),
+        Err(error) => return refuse_routine(routine_state, report_state, &request, error),
     };
 
     let (adapter, result, bench) = {
         let mut service = lock_service(adapter_state);
         let Some(adapter) = service.connected_adapter() else {
-            return lock_routine_run(routine_state).refuse(&request, adapter_unavailable());
+            drop(service);
+            return refuse_routine(routine_state, report_state, &request, adapter_unavailable());
         };
         let Some(result) = service.execute_uds_service(&prepared.start, ROUTINE_STEP_TIMEOUT)
         else {
-            return lock_routine_run(routine_state).refuse(&request, adapter_unavailable());
+            drop(service);
+            return refuse_routine(routine_state, report_state, &request, adapter_unavailable());
         };
         (adapter, result, service.is_bench())
     };

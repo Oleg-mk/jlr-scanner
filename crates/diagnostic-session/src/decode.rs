@@ -403,6 +403,28 @@ mod tests {
         assert_eq!(decoded[0].note, None);
     }
 
+    /// A battery value as the module's own index describes it (ADR-0030,
+    /// amended 2026-12-15): a size and no byte range, the offset added after
+    /// the step, the range's ends where SDD's own document puts them.
+    #[test]
+    fn a_value_the_modules_index_describes_is_read_with_the_offset_after_the_step() {
+        let drain = parameter(
+            "Average quiescent current",
+            "size=2;mask=0xffff;scale=0.5;offset=-250;offset_first=false",
+            Some("mA"),
+        );
+        let read = |bytes: &[u8]| {
+            decode_parameters(std::slice::from_ref(&drain), bytes)
+                .remove(0)
+                .value
+        };
+        assert_eq!(read(&[0x00, 0x00]).as_deref(), Some("-250.0"));
+        assert_eq!(read(&[0x02, 0x20]).as_deref(), Some("22.0"));
+        assert_eq!(read(&[0xFF, 0xFF]).as_deref(), Some("32517.5"));
+        // An answer of another length is not placed.
+        assert_eq!(read(&[0x02]), None);
+    }
+
     #[test]
     fn offset_first_and_fractions_are_applied_as_recorded() {
         let decoded = decode_parameters(

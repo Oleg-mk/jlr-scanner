@@ -76,6 +76,7 @@ pub fn adapter_trace(trace: &ExchangeTrace) -> AdapterTrace {
             .collect(),
         receive_filter_mode: trace.receive_filter_mode.map(str::to_string),
         narrow_fallback: trace.narrow_fallback.clone(),
+        broken_answer: trace.broken_answer.clone(),
         recovery: trace.recovery.clone(),
         stage_open_ms: trace.stage_ms.open_ms,
         stage_entries_ms: trace.stage_ms.entries_ms,

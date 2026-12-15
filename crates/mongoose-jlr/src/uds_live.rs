@@ -93,6 +93,43 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             timeout,
         );
         self.note_wait(waiting);
+        // The answer began and broke off: the module is there and the entry
+        // lets it through, so the same read is asked once more on the same
+        // entry, on a channel opened anew so that a late frame of the first
+        // answer is not taken for the second (ADR-0043, amendment of
+        // 2026-12-15, decision 16). Reads only: a service operation is never
+        // sent twice.
+        if matches!(result, Err(MongooseDiagnosticError::Timeout)) && self.answer_broke_off() {
+            self.note_answer_behind(filter);
+            let _ = self.close_route();
+            let first = self.take_trace();
+            match self.open_route_internal(route_id, false, filter) {
+                Ok(_) => {
+                    let waiting = Instant::now();
+                    result = self.exchange_uds(
+                        transaction,
+                        transaction.encoded_payload(),
+                        route_id,
+                        timeout,
+                    );
+                    self.note_wait(waiting);
+                    let outcome = match &result {
+                        Ok(_) => "answered in full".to_string(),
+                        Err(_) if self.answer_broke_off() => "it broke off again".to_string(),
+                        Err(error) => error.to_string(),
+                    };
+                    self.merge_repeated_trace(first, &outcome);
+                }
+                Err(error) => {
+                    self.merge_repeated_trace(first, &format!("the channel did not open: {error}"))
+                }
+            }
+            let _ = self.close_route();
+            return result.map(|mut result| {
+                result.trace = self.exchange_trace().clone();
+                result
+            });
+        }
         if result.is_ok() {
             self.note_answer_behind(filter);
         }
@@ -383,14 +420,19 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         let mut budget = timeout;
         let mut pending_responses = 0u32;
         let mut reassembler = isotp::Reassembler::new();
+        // An answer of several frames under way: bytes received, bytes due.
+        let mut under_way: Option<(usize, usize)> = None;
         loop {
-            let Some(remaining) = budget.checked_sub(started.elapsed()) else {
-                return Err(MongooseDiagnosticError::Timeout);
+            let frame = match budget.checked_sub(started.elapsed()) {
+                Some(remaining) => self
+                    .receive_frame(remaining)
+                    .map_err(MongooseDiagnosticError::ResponseReception)?,
+                None => None,
             };
-            let Some(frame) = self
-                .receive_frame(remaining)
-                .map_err(MongooseDiagnosticError::ResponseReception)?
-            else {
+            let Some(frame) = frame else {
+                if let Some((received, expected)) = under_way {
+                    self.note_broken_answer(received, expected);
+                }
                 return Err(MongooseDiagnosticError::Timeout);
             };
             // Other identifiers are other conversations on a shared bus; an
@@ -402,10 +444,19 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
                 continue;
             }
 
-            let first_frame = matches!(
-                isotp::decode_frame(frame.payload())?,
-                isotp::IsoTpFrame::First { .. }
-            );
+            let decoded_frame = isotp::decode_frame(frame.payload())?;
+            let first_frame = matches!(decoded_frame, isotp::IsoTpFrame::First { .. });
+            match &decoded_frame {
+                isotp::IsoTpFrame::First { total_len, initial } => {
+                    under_way = Some((initial.len(), *total_len));
+                }
+                isotp::IsoTpFrame::Consecutive { payload, .. } => {
+                    if let Some((received, expected)) = under_way.as_mut() {
+                        *received = (*received + payload.len()).min(*expected);
+                    }
+                }
+                _ => {}
+            }
             let completed = reassembler.accept(
                 frame.payload(),
                 u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
@@ -429,6 +480,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
                 started = Instant::now();
                 budget = UDS_PENDING_TIMEOUT.max(timeout);
                 reassembler = isotp::Reassembler::new();
+                under_way = None;
                 continue;
             }
             return Ok(MongooseUdsReadResult {
@@ -1355,6 +1407,75 @@ mod tests {
         // One padded Flow Control to the request identifier after the First Frame.
         assert!(writes[4 + E]
             .ends_with(&[0x00, 0x00, 0x07, 0xE0, 0x30, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]));
+    }
+
+    /// The PCM's configuration block of 2026-12-10: the first frame came,
+    /// the flow control went out, and nothing followed, though the same car
+    /// had given the same block whole a month before. The read is asked once
+    /// more on a channel opened anew, and the record says both (ADR-0043,
+    /// amendment of 2026-12-15, decision 16).
+    #[test]
+    fn an_answer_that_breaks_off_after_its_first_frame_is_asked_for_once_more() {
+        let response: Vec<u8> = [0x62, 0x19, 0x45]
+            .into_iter()
+            .chain(b"SYNTH-DATA".iter().copied())
+            .collect();
+        let frames = isotp::segment(&response, None).unwrap();
+
+        let mut steps = opened();
+        steps.push(acknowledged(NEXT, 10));
+        steps.push(Step::Bytes(inbound_can_frame(
+            CHANNEL, 0, 11, 0x7E8, &frames[0],
+        )));
+        steps.push(acknowledged(NEXT + 1, 12));
+        steps.push(Step::Silent);
+        steps.push(answered(NEXT + 2));
+        let next = NEXT + 3;
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            OPEN_CHANNEL_RESPONSE,
+            next,
+            0,
+        )));
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            SET_PIN_RESPONSE,
+            next + 1,
+            0,
+        )));
+        steps.extend(entry_steps(next + 2));
+        steps.push(acknowledged(next + 2 + ENTRIES, 20));
+        steps.push(Step::Bytes(inbound_can_frame(
+            CHANNEL, 0, 21, 0x7E8, &frames[0],
+        )));
+        steps.push(acknowledged(next + 3 + ENTRIES, 22));
+        steps.push(Step::Bytes(inbound_can_frame(
+            CHANNEL, 0, 23, 0x7E8, &frames[1],
+        )));
+        steps.push(answered(next + 4 + ENTRIES));
+        let (transport, writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+
+        let result = device
+            .execute_prepared_uds_read(
+                &did_transaction("normal", "hs-can"),
+                Duration::from_millis(40),
+            )
+            .unwrap();
+        assert_eq!(result.raw_diagnostic_response, response);
+        let trace = &result.trace;
+        assert_eq!(
+            trace.broken_answer.as_deref(),
+            Some("the answer broke off after 6 of 13 bytes; asked once more: answered in full")
+        );
+        assert_eq!(trace.receive_filter_mode, Some("narrow"));
+        assert_eq!(trace.narrow_fallback, None, "not the pass-all fallback");
+        // Both attempts on one record: two requests and two flow controls.
+        assert_eq!(trace.transmits, 4);
+        assert_eq!(trace.inbound_frames, 3);
+        // Board-info, open, pins, the entry, request, flow control, close;
+        // then the same without the board-info.
+        assert_eq!(writes.lock().unwrap().len(), 11 + 2 * E);
     }
 
     #[test]

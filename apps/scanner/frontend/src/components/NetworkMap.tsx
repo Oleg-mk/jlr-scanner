@@ -3,6 +3,7 @@ import type { CcfReading, ConfigurationPresence } from "../contracts.generated";
 import type { ModuleSurveyEntry, VehicleSurveySnapshot } from "../library";
 import type { ModuleReadSnapshot } from "../moduleRead";
 import { configurationWord, lanes, nodeStatus, type NodeState } from "../networkMap";
+import { silentBusText, type SilentBusNotice } from "../silentBus";
 
 /**
  * The one line under the map, in the reader's own language.
@@ -39,6 +40,8 @@ interface NetworkMapProps {
   checking: { done: number; total: number } | null;
   checkable: number;
   includeHypothesis: boolean;
+  /** The buses on which the last check got no answer at all. */
+  silentBuses?: SilentBusNotice[];
   onSelect: (ecuFamily: string) => void;
   onCheckAll: () => void;
   onCancelCheck: () => void;
@@ -158,6 +161,7 @@ export function NetworkMap({
   checking,
   checkable,
   includeHypothesis,
+  silentBuses = [],
   onSelect,
   onCheckAll,
   onCancelCheck,
@@ -286,6 +290,11 @@ export function NetworkMap({
               ? t(" Connect and verify the adapter to read modules; the check sends one read-only fault-code request per module.")
               : t(" The check sends one read-only fault-code request per module and marks what answered.")}
           </p>
+          {silentBuses.map((bus) => (
+            <p key={bus.routeId} className="bus-notice" role="status">
+              {silentBusText(bus)}
+            </p>
+          ))}
           <div className="lanes">
             {lanes(modules).map((lane) => (
               <div key={lane.id} className={`lane lane--${lane.kind}`}>

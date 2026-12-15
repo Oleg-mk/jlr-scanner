@@ -51,6 +51,12 @@ pub struct SessionReportService {
     /// (ADR-0030, amended 2026-11-15). Not a record of the car: it never
     /// makes a report available by itself, and the intake ignores it.
     adapter_voltage_reads: Vec<Value>,
+    /// The service mode switched on and off, and every start or clear that
+    /// was refused before anything was sent, with the reason: a tester's
+    /// file of 2026-12-10 held no self test and could not say whether one
+    /// had been tried. Not a record of the car: it never makes a report
+    /// available by itself.
+    service_events: Vec<Value>,
     /// The service mode (`ADR-0036`): on for this session after the person's
     /// consent, off on every start and every new session, never remembered.
     service_mode: bool,
@@ -76,6 +82,7 @@ impl SessionReportService {
             dtc_clears: Vec::new(),
             routine_runs: Vec::new(),
             adapter_voltage_reads: Vec::new(),
+            service_events: Vec::new(),
             service_mode: false,
             mode: None,
             bench_scenario: None,
@@ -84,7 +91,25 @@ impl SessionReportService {
 
     /// Switch the service mode for this session (`ADR-0036`, decision 2).
     pub fn set_service_mode(&mut self, on: bool) {
+        if self.service_mode != on {
+            self.service_events.push(json!({
+                "at_unix_ms": unix_ms(),
+                "event": if on { "SERVICE_MODE_ON" } else { "SERVICE_MODE_OFF" },
+            }));
+        }
         self.service_mode = on;
+    }
+
+    /// A service operation refused before anything was sent: which one, of
+    /// which module, and the reason in the application's own words.
+    pub fn add_service_refusal(&mut self, operation: &str, ecu_family: &str, reason: &str) {
+        self.service_events.push(json!({
+            "at_unix_ms": unix_ms(),
+            "event": "REFUSED",
+            "operation": operation,
+            "ecu_family": ecu_family,
+            "reason": reason,
+        }));
     }
 
     /// Whether the operations of stage 2 may be offered in this session.
@@ -261,6 +286,8 @@ impl SessionReportService {
             "battery_reads": self.battery_reads,
             "dtc_clears": self.dtc_clears,
             "routine_runs": self.routine_runs,
+            "service_mode": self.service_mode,
+            "service_events": self.service_events,
             "adapter_voltage_reads": self.adapter_voltage_reads,
         });
         serde_json::to_string_pretty(&bundle).map_err(|error| error.to_string())
@@ -364,6 +391,37 @@ mod tests {
             )
             .unwrap_err();
         assert!(error.contains("Nothing has been recorded"));
+    }
+
+    /// A file with no self test in it says whether one was tried: the mode
+    /// switched on, the start refused and why. None of it makes a report of
+    /// a session in which nothing was read.
+    #[test]
+    fn the_service_mode_and_a_refused_start_are_on_the_record() {
+        let mut service = SessionReportService::new();
+        service.set_service_mode(true);
+        service.set_service_mode(true);
+        service.add_service_refusal("ROUTINE", "SYNTHMOD", "a routine is already running");
+        assert!(!service.snapshot().report_available);
+
+        service
+            .add_module_read(r#"{"session":"read-1","dtcs":[]}"#)
+            .unwrap();
+        let json = service
+            .report_json(
+                &AdapterSnapshot::default(),
+                &LibrarySnapshot::default(),
+                None,
+            )
+            .unwrap();
+        let bundle: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(bundle["service_mode"], true);
+        let events = bundle["service_events"].as_array().unwrap();
+        assert_eq!(events.len(), 2, "a switch that changes nothing is none");
+        assert_eq!(events[0]["event"], "SERVICE_MODE_ON");
+        assert_eq!(events[1]["event"], "REFUSED");
+        assert_eq!(events[1]["ecu_family"], "SYNTHMOD");
+        assert_eq!(events[1]["reason"], "a routine is already running");
     }
 
     #[test]
