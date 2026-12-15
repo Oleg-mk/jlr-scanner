@@ -23,7 +23,9 @@ pub use applicability::{
     system_family, Applicability, ApplicabilityResolution, DimensionConstraint, VehicleContext,
     YearConstraint,
 };
-pub use battery::{battery_role, is_headline as is_headline_battery_parameter, BatteryRole};
+pub use battery::{
+    battery_role, battery_unit, is_headline as is_headline_battery_parameter, BatteryRole,
+};
 pub use error::KnowledgeError;
 pub use evidence::{EvidenceClass, EvidenceId, EvidenceRecord, SourceLocator};
 pub use ingestion::{
