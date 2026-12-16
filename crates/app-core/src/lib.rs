@@ -28,12 +28,13 @@ use app_contracts::{
     AdapterSnapshot, AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
     BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CcfReadRequest, CcfReadSnapshot,
     CcfReadState, DiagnosticError, DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot,
-    DtcClearState, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, LiveReadState,
-    MileageSurveyRequest, MileageSurveySnapshot, MileageSurveyState, ModulePassportRequest,
-    ModulePassportSnapshot, ModulePassportState, ModuleReadKind, ModuleReadRequest,
-    ModuleReadSnapshot, ModuleReadState, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState,
-    SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot, VehicleCatalogueSnapshot,
-    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    DtcClearState, DtcHelpRequest, DtcHelpSnapshot, LibrarySnapshot, LiveReadRequest,
+    LiveReadSnapshot, LiveReadState, MileageSurveyRequest, MileageSurveySnapshot,
+    MileageSurveyState, ModulePassportRequest, ModulePassportSnapshot, ModulePassportState,
+    ModuleReadKind, ModuleReadRequest, ModuleReadSnapshot, ModuleReadState, RoutineRunRequest,
+    RoutineRunSnapshot, RoutineRunState, SessionReportSnapshot, StandardObdRequest,
+    StandardObdSnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
+    VinDecodeSnapshot,
 };
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
 use bench_vehicle::BenchVehicle;
@@ -51,7 +52,7 @@ use module_read_service::{
     adapter_unavailable, map_live_error, map_live_error_with_trace, ModuleReadService,
 };
 use mongoose_jlr::bench::{share_bus, SharedBenchBus};
-use mongoose_jlr::{status_name, MongooseDiagnosticError, VehicleRouteId};
+use mongoose_jlr::{status_name, ExchangeTrace, MongooseDiagnosticError, VehicleRouteId};
 use passport_service::{PassportService, PASSPORT_READ_TIMEOUT};
 use routine_run_service::{RoutineDue, RoutineRunService, ROUTINE_STEP_TIMEOUT};
 use run_driver::{
@@ -473,10 +474,11 @@ fn read_kline_module_now(
         let bench = service.is_bench();
         let result = service.execute_kline_read(&prepared.transaction, KLINE_READ_TIMEOUT);
         let trace = service.last_exchange_trace();
+        let there = service.connected_adapter().is_some();
         match (adapter, result) {
             (Some(adapter), Some(result)) => (
                 Some(adapter),
-                result.map_err(|error| map_live_error_with_trace(error, trace.as_ref())),
+                result.map_err(|error| name_read_failure(error, trace.as_ref(), there)),
                 trace,
                 bench,
             ),
@@ -508,6 +510,25 @@ fn read_kline_module_now(
         let _ = session_report.add_module_read(&json);
     }
     snapshot
+}
+
+/// A failed read, named for what failed: when the adapter is not there after
+/// it - the link died and the same cable could not be taken up again - the
+/// failure is the cable's and not the module's, and a check knows to stop
+/// (ADR-0043, decision 17).
+fn name_read_failure(
+    error: MongooseDiagnosticError,
+    trace: Option<&ExchangeTrace>,
+    adapter_is_there: bool,
+) -> DiagnosticError {
+    let named = map_live_error_with_trace(error, trace);
+    if adapter_is_there {
+        return named;
+    }
+    DiagnosticError {
+        technical_details: named.technical_details,
+        ..adapter_unavailable()
+    }
 }
 
 fn read_module_now(
@@ -574,9 +595,10 @@ fn read_module_now(
         };
         // What the adapter did around the read, for the record (ADR-0042).
         let trace = service.last_exchange_trace();
+        let there = service.connected_adapter().is_some();
         (
             adapter,
-            result.map_err(|error| map_live_error_with_trace(error, trace.as_ref())),
+            result.map_err(|error| name_read_failure(error, trace.as_ref(), there)),
             trace,
             service.is_bench(),
         )
@@ -1921,6 +1943,33 @@ impl AppCore {
             request,
         ))
     }
+
+    /// SDD's help for one code, when a person opens it (`ADR-0048`, amended
+    /// 2026-12-16). From a library file it is read here and now, and on an old
+    /// computer that takes its time: the session is let go first, so that a
+    /// check under way goes on beside it.
+    pub fn get_dtc_help(&self, request: DtcHelpRequest) -> Result<DtcHelpSnapshot, String> {
+        let context = diagnostic_session::vehicle_context(&request.context);
+        let failure_type = u8::from_str_radix(&request.failure_type, 16).unwrap_or(0);
+        let (code, module) = (&request.code, &request.ecu_family);
+        let help = {
+            let session = lock_session(&self.session);
+            match session.library().help_shelf() {
+                Some(shelf) => {
+                    drop(session);
+                    shelf.help_for(code, failure_type, module, &context)?
+                }
+                None => session
+                    .library()
+                    .help_in_memory(code, failure_type, module, &context),
+            }
+        };
+        Ok(DtcHelpSnapshot {
+            help: help.lines,
+            help_texts: help.texts,
+            help_note: help.note,
+        })
+    }
     // ---------------------------------------------------------------------------
     // Stage 2, step 1: the service mode and the clear of the codes (ADR-0036)
     // ---------------------------------------------------------------------------
@@ -2280,16 +2329,25 @@ impl AppCore {
         &self,
         folder: impl FnOnce() -> Result<std::path::PathBuf, String>,
     ) -> Result<Option<String>, String> {
+        let nothing_to_write = |report: &SessionReportService| {
+            report.is_bench() || !report.snapshot().report_available
+        };
+        if nothing_to_write(&lock_session_report(&self.session_report)) {
+            return Ok(None);
+        }
+        // The adapter is asked with nothing else held: during a check it is
+        // busy with the next module, and a report held until it is free kept
+        // that module's answer waiting to be recorded.
+        let adapter = lock_service(&self.adapter).snapshot();
+        let (library, survey) = {
+            let session = lock_session(&self.session);
+            (session.library_snapshot(), session.last_survey())
+        };
         let (started, json) = {
             let report = lock_session_report(&self.session_report);
-            if report.is_bench() || !report.snapshot().report_available {
+            if nothing_to_write(&report) {
                 return Ok(None);
             }
-            let adapter = lock_service(&self.adapter).snapshot();
-            let (library, survey) = {
-                let session = lock_session(&self.session);
-                (session.library_snapshot(), session.last_survey())
-            };
             (
                 report.started_unix_ms(),
                 report.report_json(&adapter, &library, survey.as_ref())?,

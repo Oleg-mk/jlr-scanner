@@ -51,6 +51,7 @@ import type { LibraryClient, ModuleSurveyEntry } from "./library";
 import { defaultLibraryClient, markerLabel } from "./library";
 import type { ModuleReadClient, ModuleReadSnapshot } from "./moduleRead";
 import { defaultModuleReadClient } from "./moduleRead";
+import { missingDetail } from "./missingDetail";
 import { checkableModules, configurationWord, lanes } from "./networkMap";
 import { startNewSession } from "./newSession";
 import type { SessionReportClient } from "./sessionReport";
@@ -205,7 +206,20 @@ export function App({
   const passport = usePassportController(passportClient, library.vehicle);
   const ccf = useCcfController(ccfClient, library.vehicle);
   const battery = useBatteryController(batteryClient, library.vehicle);
-  const session = useSessionReportController(sessionReportClient);
+  // Every module's latest read, from single reads and from the network check
+  // alike; what the map colours its nodes by.
+  const [results, setResults] = useState<Record<string, ModuleReadSnapshot>>({});
+  const recordResult = useCallback((snapshot: ModuleReadSnapshot) => {
+    if (snapshot.ecuFamily === "") return;
+    setResults((previous) => ({ ...previous, [snapshot.ecuFamily]: snapshot }));
+  }, []);
+  const check = useNetworkCheckController(
+    moduleReadClient,
+    captureClient,
+    library.vehicle,
+    recordResult,
+  );
+  const session = useSessionReportController(sessionReportClient, check.progress !== null);
   // The bench (ADR-0020): a virtual vehicle behind a stand-in adapter. The
   // whole screen says so, and the session is bench-only or real-only.
   const bench = isBench(controller.snapshot);
@@ -275,13 +289,6 @@ export function App({
     [connectBenchAdapter, switchMode],
   );
 
-  // Every module's latest read, from single reads and from the network check
-  // alike; what the map colours its nodes by.
-  const [results, setResults] = useState<Record<string, ModuleReadSnapshot>>({});
-  const recordResult = useCallback((snapshot: ModuleReadSnapshot) => {
-    if (snapshot.ecuFamily === "") return;
-    setResults((previous) => ({ ...previous, [snapshot.ecuFamily]: snapshot }));
-  }, []);
   // A clear that read the module again says what the module holds now; the
   // list of what the car answered follows it, so a cleared module leaves
   // the list and one whose codes returned at once stays on it. The read
@@ -325,12 +332,6 @@ export function App({
       return { ...previous, [family]: { ...known, dtcs: after } };
     });
   }, [routine.snapshot]);
-  const check = useNetworkCheckController(
-    moduleReadClient,
-    captureClient,
-    library.vehicle,
-    recordResult,
-  );
   // The network check reads the car's configuration first when this session
   // has none, so every optional module's silence is read against it
   // (ADR-0046): the owner's order - the car's blocks, then which of them its
@@ -713,7 +714,7 @@ export function App({
                       decodingVin={library.decodingVin}
                       onVinChange={library.setVin}
                       onDecodeVin={() => void library.decodeVin()}
-                      onVehicleChange={library.setVehicle}
+                      onVehicleChange={library.describe}
                       onSurvey={() => void library.runSurvey()}
                     />
                   </div>
@@ -722,6 +723,8 @@ export function App({
                   <div className="cockpit" aria-label="Vehicle cockpit">
                     <NetworkMap
                       survey={library.survey}
+                      missing={missingDetail(library.survey, library.catalogue)}
+                      onDescribe={library.describe}
                       results={results}
                       readingModule={readingModule}
                       selected={selectedModule}
@@ -730,6 +733,7 @@ export function App({
                       checkable={checkable.length}
                       includeHypothesis={check.includeHypothesis}
                       silentBuses={check.silent}
+                      cableLost={check.cableLost}
                       onSelect={selectModule}
                       onCheckAll={() => void checkAll(checkable)}
                       onCancelCheck={check.stop}
@@ -766,6 +770,7 @@ export function App({
                     />
                     <ModuleDetails
                       module={selected}
+                      vehicle={library.vehicle}
                       outcome={selected !== null ? results[selected.ecuFamily] : undefined}
                       configuration={
                         selected !== null
@@ -882,6 +887,7 @@ export function App({
                 ) : null}
                 {section.id === "listen" ? (
                   <StandardObdPanel
+                    vehicle={library.vehicle}
                     snapshot={standardObd.snapshot}
                     values={standardObd.values}
                     frameValues={standardObd.frameValues}

@@ -2654,6 +2654,32 @@ body,
   color: var(--muted);
 }
 
+/* A detail of the car nobody chose, said before the check it would cut
+   short: one amber sentence, and the choice beside it. */
+.detail-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.25rem;
+  margin: 1rem 0 0;
+  padding: 0.65rem 0.75rem;
+  border-left: 3px solid var(--pending);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.detail-notice p {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+.detail-notice .field {
+  grid-template-columns: auto minmax(11rem, auto);
+  align-items: center;
+  gap: 0.6rem;
+}
+
 /* A whole bus without an answer, said once above the lanes. */
 .bus-notice {
   margin: 0 0 0.75rem;

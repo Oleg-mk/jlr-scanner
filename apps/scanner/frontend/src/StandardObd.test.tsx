@@ -217,6 +217,7 @@ describe("standard OBD-II", () => {
           help: ["Possible causes:", "Ignition, fuel or compression"],
           helpTexts: {},
           helpNote: null,
+          helpPending: false,
         },
       ],
       rawResponseHex: "43 01 03 00",
@@ -225,6 +226,7 @@ describe("standard OBD-II", () => {
     };
     render(
       <StandardObdPanel
+        vehicle={createVehicleDescription()}
         snapshot={snapshot}
         values={[
           { pid: "0x0C", name: "engine speed", unit: "rpm", value: "750", number: 750, rawHex: "0B B8", kind: "number" },
@@ -268,6 +270,7 @@ describe("standard OBD-II", () => {
     setCurrentLanguage("uk");
     render(
       <StandardObdPanel
+        vehicle={createVehicleDescription()}
         snapshot={{
           ...createStandardObdSnapshot(),
           state: "SUCCEEDED",
@@ -305,6 +308,7 @@ describe("standard OBD-II", () => {
   it("says when a list is empty and when the adapter is not there", () => {
     render(
       <StandardObdPanel
+        vehicle={createVehicleDescription()}
         snapshot={{
           ...createStandardObdSnapshot(),
           state: "SUCCEEDED",

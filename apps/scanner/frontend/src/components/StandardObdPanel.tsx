@@ -1,6 +1,7 @@
 import { useHelpLanguage } from "../helpLanguage";
 import { codeText, t, useLanguage } from "../i18n";
 import { DtcHelp } from "./DtcHelp";
+import type { VehicleDescription } from "../library";
 import type {
   LabelledValue,
   StandardObdMonitor,
@@ -11,6 +12,8 @@ import type {
 import { StatusBadge } from "./StatusBadge";
 
 interface StandardObdPanelProps {
+  /** The car as described: it chooses a code's help. */
+  vehicle: VehicleDescription;
   snapshot: StandardObdSnapshot;
   /** Every current-data value gathered so far, across reads. */
   values: StandardObdValue[];
@@ -143,6 +146,7 @@ function valuesTable(rows: StandardObdValue[]) {
 }
 
 export function StandardObdPanel({
+  vehicle,
   snapshot,
   values,
   frameValues,
@@ -289,7 +293,8 @@ export function StandardObdPanel({
                     <td>
                       {wording.shown ?? t("No wording in the loaded data")}
                       {wording.original !== null ? <div className="module-validation">{wording.original}</div> : null}
-                      <DtcHelp dtc={dtc} />
+                      {/* The legislated codes are the engine controller's. */}
+                      <DtcHelp dtc={dtc} ecuFamily="PCM" vehicle={vehicle} />
                     </td>
                   </tr>
                 );

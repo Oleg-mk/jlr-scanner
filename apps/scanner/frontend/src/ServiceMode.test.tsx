@@ -225,6 +225,7 @@ class TwoCodesClient implements ModuleReadClient {
       help: [],
       helpTexts: {},
       helpNote: null,
+      helpPending: false,
     });
     return Promise.resolve({
       ...createModuleReadSnapshot(),
@@ -307,6 +308,7 @@ const loggedByTheTest: DtcSummary = {
   help: [],
   helpTexts: {},
   helpNote: null,
+  helpPending: false,
 };
 
 /** The shell's side of a self test, remembered as the shell remembers it:

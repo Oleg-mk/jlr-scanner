@@ -357,7 +357,11 @@ impl AdapterBackend for SystemAdapterBackend {
 /// Whether an operation's failure is the adapter not answering before
 /// anything reached the car (ADR-0043, amended 2026-11-30, decision 12):
 /// the open timed out, a stale close timed out again, or the firmware holds
-/// a channel it will not free. Any other failure is its own.
+/// a channel it will not free. Since 2026-12-16 also the link itself failing
+/// at the open: a cable moved from one car to another restarts on USB, its
+/// path stays in the system's list, and the handle held before is dead - the
+/// first tester's F-Type was not read for it (decision 17). Any other failure
+/// is its own.
 fn reconnect_reason<T>(result: &Result<T, MongooseDiagnosticError>) -> Option<String> {
     match result {
         Err(MongooseDiagnosticError::CanConnection(error)) => match error {
@@ -366,9 +370,51 @@ fn reconnect_reason<T>(result: &Result<T, MongooseDiagnosticError>) -> Option<St
             | ProtocolError::Transport(transport_api::TransportError::Timeout) => {
                 Some(error.to_string())
             }
+            error if link_is_dead(error) => Some(error.to_string()),
             _ => None,
         },
         _ => None,
+    }
+}
+
+/// The link to the adapter failed, not the adapter's answer: what was opened
+/// is not there any more, or the system refuses every call on it.
+fn link_is_dead(error: &ProtocolError) -> bool {
+    matches!(
+        error,
+        ProtocolError::Transport(
+            transport_api::TransportError::Io(_) | transport_api::TransportError::Closed
+        )
+    )
+}
+
+/// The adapter this service was connected to when the link to it failed
+/// (ADR-0043, decision 17): looked for at every discovery, and connected again
+/// by itself once the system lists it. The serial number names the cable, the
+/// port only the place it was plugged into.
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct LostAdapter {
+    port: String,
+    serial_number: Option<String>,
+}
+
+impl LostAdapter {
+    fn of(adapter: &AdapterInfo) -> Self {
+        Self {
+            port: adapter.port.clone(),
+            serial_number: adapter.serial_number.clone(),
+        }
+    }
+
+    /// The same cable among these: by its serial number where it has one, on
+    /// whatever port; else on the port it was on.
+    fn found_among<'a>(&self, adapters: &'a [AdapterSummary]) -> Option<&'a AdapterSummary> {
+        adapters.iter().find(
+            |adapter| match (&self.serial_number, &adapter.serial_number) {
+                (Some(lost), Some(here)) => lost == here,
+                _ => adapter.port == self.port,
+            },
+        )
     }
 }
 
@@ -385,6 +431,8 @@ pub struct AdapterService<B: AdapterBackend> {
     bench_scenario: Option<u32>,
     /// Same-vendor devices seen while no adapter of ours was found.
     other_vendor_devices: Vec<AdapterSummary>,
+    /// The cable whose link failed while nobody asked for a disconnect.
+    lost: Option<LostAdapter>,
 }
 
 impl<B: AdapterBackend> AdapterService<B> {
@@ -400,6 +448,7 @@ impl<B: AdapterBackend> AdapterService<B> {
             connection: None,
             bench_scenario: None,
             other_vendor_devices: Vec::new(),
+            lost: None,
         }
     }
 
@@ -465,6 +514,7 @@ impl<B: AdapterBackend> AdapterService<B> {
             if let Some(mut connection) = self.connection.take() {
                 let _ = self.backend.disconnect(&mut connection);
             }
+            self.lost = self.adapter.as_ref().map(LostAdapter::of);
             self.adapters = discovered;
             self.adapter = None;
             self.selected_adapter_port = None;
@@ -474,6 +524,17 @@ impl<B: AdapterBackend> AdapterService<B> {
                 "connected adapter is no longer present".to_owned(),
             )));
             return self.snapshot();
+        }
+
+        // The cable that was lost is back: it is connected again, as it was
+        // before anybody pulled it out.
+        if let Some(port) = self
+            .lost
+            .as_ref()
+            .and_then(|lost| lost.found_among(&discovered))
+            .map(|adapter| adapter.port.clone())
+        {
+            return self.take_up_again(port);
         }
 
         if self.state == AdapterState::Error
@@ -491,7 +552,35 @@ impl<B: AdapterBackend> AdapterService<B> {
         self.snapshot()
     }
 
+    /// Connect the lost cable on the port it is on now. What fails while it is
+    /// still starting up is not the person's to solve: it stays lost and is
+    /// tried again at the next discovery. Another application holding it is.
+    fn take_up_again(&mut self, port: String) -> AdapterSnapshot {
+        let lost = self.lost.clone();
+        let snapshot = self.connect(Some(port));
+        if snapshot.state == AdapterState::Connected
+            || self
+                .error
+                .as_ref()
+                .is_some_and(|error| error.code == AdapterErrorCode::AdapterAlreadyInUse)
+        {
+            return snapshot;
+        }
+        self.mark_lost(lost, snapshot.error);
+        self.snapshot()
+    }
+
+    /// The panel says the cable is not there, with what the system said of it.
+    fn mark_lost(&mut self, lost: Option<LostAdapter>, why: Option<UserFacingError>) {
+        let details = why
+            .map(|error| error.technical_details.unwrap_or(error.message))
+            .unwrap_or_else(|| "the link to the adapter failed".to_owned());
+        self.set_error(BackendFailure::Disconnected(details));
+        self.lost = lost;
+    }
+
     pub fn connect(&mut self, requested_port: Option<String>) -> AdapterSnapshot {
+        self.lost = None;
         // Leaving the bench for a real adapter: the bench link goes first,
         // so that no state of it survives whatever the enumeration finds.
         if self.is_bench() {
@@ -566,6 +655,7 @@ impl<B: AdapterBackend> AdapterService<B> {
     }
 
     pub fn disconnect(&mut self) -> AdapterSnapshot {
+        self.lost = None;
         if let Some(mut connection) = self.connection.take() {
             if let Err(error) = self.backend.disconnect(&mut connection) {
                 self.set_error(error);
@@ -667,6 +757,7 @@ impl<B: AdapterBackend> AdapterService<B> {
         if let Some(mut connection) = self.connection.take() {
             let _ = self.backend.disconnect(&mut connection);
         }
+        self.lost = None;
         self.bench_scenario = Some(scenario);
         let summary = bench_summary();
         self.state = AdapterState::Connecting;
@@ -742,6 +833,23 @@ impl AdapterService<SystemAdapterBackend> {
     pub fn read_connector_voltage(
         &mut self,
     ) -> Option<Option<Result<ConnectorVoltage, ProtocolError>>> {
+        let first = self.ask_connector_voltage()?;
+        // The voltage is asked every few seconds, so it is what meets a dead
+        // link first: the cable is taken up again here, before the person
+        // asks the car anything (ADR-0043, decision 17).
+        match &first {
+            Some(Err(error)) if link_is_dead(error) => {
+                if self.reconnect() {
+                    self.ask_connector_voltage()
+                } else {
+                    Some(first)
+                }
+            }
+            _ => Some(first),
+        }
+    }
+
+    fn ask_connector_voltage(&mut self) -> Option<Option<Result<ConnectorVoltage, ProtocolError>>> {
         self.connection.as_mut().map(|connection| {
             if connection.connector_voltage_unsupported {
                 return None;
@@ -790,20 +898,11 @@ impl AdapterService<SystemAdapterBackend> {
         let notes = vec![format!(
             "the adapter stopped answering ({why}): the transport closed and opened again, the board asked"
         )];
-        let reopened = if self.is_bench() {
-            self.connect_bench(
-                self.bench_scenario
-                    .unwrap_or(bench_vehicle::SCENARIO_DEFAULT),
-            )
-        } else {
-            let port = self.selected_adapter_port.clone();
-            let _ = self.disconnect();
-            self.connect(port)
-        };
+        self.reconnect();
         let Some(connection) = self.connection.as_mut() else {
-            // The reconnect failed: the first error stands, and the panel
-            // says what the connect said.
-            let _ = reopened;
+            // The reconnect failed: the first error stands, the panel says
+            // the cable is not there, and the next discovery that sees it
+            // connects it (decision 17).
             return Some(first);
         };
         connection.recovery_notes = notes;
@@ -812,6 +911,37 @@ impl AdapterService<SystemAdapterBackend> {
             .push("reconnected; the operation sent once more".to_string());
         let second = run(connection);
         Some(second)
+    }
+
+    /// Close what is open and connect the same cable again, wherever the
+    /// system lists it now: `false` when it is not there or does not answer
+    /// yet, and then it is kept as lost.
+    fn reconnect(&mut self) -> bool {
+        if self.is_bench() {
+            self.connect_bench(
+                self.bench_scenario
+                    .unwrap_or(bench_vehicle::SCENARIO_DEFAULT),
+            );
+            return self.connection.is_some();
+        }
+        let Some(cable) = self.adapter.as_ref().map(LostAdapter::of) else {
+            return false;
+        };
+        // A dead link refuses its close as well: what it says is no news.
+        let _ = self.disconnect();
+        let port = self
+            .backend
+            .discover()
+            .ok()
+            .and_then(|adapters| cable.found_among(&adapters).map(|found| found.port.clone()));
+        self.lost = Some(cable);
+        match port {
+            Some(port) => {
+                self.take_up_again(port);
+            }
+            None => self.mark_lost(self.lost.clone(), None),
+        }
+        self.connection.is_some()
     }
 
     /// One prepared read-only UDS request, live (ADR-0015). The device method
@@ -1410,6 +1540,108 @@ mod tests {
         let replugged = service.discover();
         assert_eq!(replugged.state, AdapterState::AdapterDetected);
         assert_eq!(replugged.selected_adapter_port.as_deref(), Some("COM9"));
+    }
+
+    /// The same cable, known by its serial number, on whatever port.
+    fn the_same_cable(port: &str) -> AdapterSummary {
+        AdapterSummary {
+            port: port.to_owned(),
+            ..adapter("COM7")
+        }
+    }
+
+    /// ADR-0043, decision 17: a cable pulled out and put back is connected
+    /// again by itself, on the port the system gives it now.
+    #[test]
+    fn a_lost_cable_is_connected_again_by_itself_when_it_is_back() {
+        let backend = FakeBackend::with_discoveries(vec![
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![]),
+            Ok(vec![]),
+            Ok(vec![the_same_cable("COM9")]),
+            Ok(vec![the_same_cable("COM9")]),
+        ]);
+        let mut service = AdapterService::new(backend);
+        assert_eq!(service.connect(None).state, AdapterState::Connected);
+
+        assert_eq!(service.discover().state, AdapterState::Error);
+        let still_away = service.discover();
+        assert_eq!(still_away.state, AdapterState::Error);
+        assert_eq!(
+            still_away.error.unwrap().code,
+            AdapterErrorCode::AdapterDisconnected
+        );
+
+        let back = service.discover();
+        assert_eq!(back.state, AdapterState::Connected, "{:?}", back.error);
+        assert_eq!(back.adapter.unwrap().port, "COM9");
+        assert_eq!(back.error, None);
+    }
+
+    /// One that is back but does not answer yet stays lost, and the next
+    /// discovery tries it again; nothing is asked of the person.
+    #[test]
+    fn a_cable_still_starting_up_is_tried_again_at_the_next_discovery() {
+        let backend = FakeBackend::with_discoveries(vec![
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![]),
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![adapter("COM7")]),
+        ]);
+        let mut service = AdapterService::new(backend.clone());
+        assert_eq!(service.connect(None).state, AdapterState::Connected);
+        assert_eq!(service.discover().state, AdapterState::Error);
+
+        backend.set_connect_result(Err(BackendFailure::BoardCommunication(
+            "no answer yet".to_owned(),
+        )));
+        let starting = service.discover();
+        assert_eq!(starting.state, AdapterState::Error);
+        let error = starting.error.unwrap();
+        assert_eq!(error.code, AdapterErrorCode::AdapterDisconnected);
+        assert_eq!(error.technical_details.as_deref(), Some("no answer yet"));
+
+        assert_eq!(service.discover().state, AdapterState::Connected);
+    }
+
+    /// SDD taken up the cable meanwhile: that is said, as ever, and the cable
+    /// is not fought over.
+    #[test]
+    fn a_lost_cable_another_application_holds_is_said_to_be_in_use() {
+        let backend = FakeBackend::with_discoveries(vec![
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![]),
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![adapter("COM7")]),
+        ]);
+        let mut service = AdapterService::new(backend.clone());
+        assert_eq!(service.connect(None).state, AdapterState::Connected);
+        assert_eq!(service.discover().state, AdapterState::Error);
+
+        backend.set_connect_result(Err(BackendFailure::AlreadyInUse("in use".to_owned())));
+        let held = service.discover();
+        assert_eq!(
+            held.error.unwrap().code,
+            AdapterErrorCode::AdapterAlreadyInUse
+        );
+        assert_eq!(service.discover().state, AdapterState::AdapterDetected);
+    }
+
+    /// What the person disconnected stays disconnected.
+    #[test]
+    fn a_cable_the_person_disconnected_is_not_taken_up_again() {
+        let backend = FakeBackend::with_discoveries(vec![
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![adapter("COM7")]),
+            Ok(vec![adapter("COM7")]),
+        ]);
+        let mut service = AdapterService::new(backend);
+        assert_eq!(service.connect(None).state, AdapterState::Connected);
+        assert_eq!(service.disconnect().state, AdapterState::AdapterDetected);
+        assert_eq!(service.discover().state, AdapterState::AdapterDetected);
     }
 
     #[test]

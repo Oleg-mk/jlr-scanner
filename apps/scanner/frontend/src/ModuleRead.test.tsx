@@ -247,6 +247,7 @@ class ControlledModuleReadClient implements ModuleReadClient {
               help: [],
               helpTexts: {},
               helpNote: null,
+              helpPending: false,
             },
           ],
       negativeResponse: null,

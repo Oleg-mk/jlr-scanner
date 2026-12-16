@@ -120,10 +120,12 @@ impl IngestionAdapter for ModuleDefinitionAdapter {
                 .children()
                 .filter(|node| node.is_element() && node.tag_name().name() == "qualifier")
             {
+                // Two of SDD's files write one car's code in small letters,
+                // `x152`; the timeline and every other table say `X152`.
                 let (Some(program), Some(marker)) = (
                     qualifier
                         .attribute("model")
-                        .map(str::trim)
+                        .map(|text| text.trim().to_ascii_uppercase())
                         .filter(|text| !text.is_empty()),
                     qualifier
                         .attribute("year")
@@ -133,7 +135,7 @@ impl IngestionAdapter for ModuleDefinitionAdapter {
                     continue;
                 };
                 let quals = quals(qualifier);
-                let mut applicability = applicability(&self.timeline, program, marker)?;
+                let mut applicability = applicability(&self.timeline, &program, marker)?;
                 let mut when = Vec::new();
                 for (kind, value) in &quals {
                     if kind.eq_ignore_ascii_case("type") {

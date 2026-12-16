@@ -619,7 +619,32 @@ helpTexts: Record<string, Array<string>>,
 /**
  * Why there is no help, when the reason is worth saying.
  */
-helpNote: string | null, };
+helpNote: string | null, 
+/**
+ * The library may hold help for this code and it was not read: a library
+ * file's help is most of the file, and a check does not stop for it
+ * (`ADR-0048`, amended 2026-12-16). `DtcHelpRequest` brings it.
+ */
+helpPending: boolean, };
+
+/**
+ * The help of one code, asked for when a person opens it.
+ */
+export type DtcHelpRequest = { 
+/**
+ * The code as its row says it, `U0241`.
+ */
+code: string, 
+/**
+ * The failure type byte as its row says it, `87`; empty where the row has
+ * none.
+ */
+failureType: string, ecuFamily: string, context: VehicleContextInput, };
+
+/**
+ * What the library says of it: the three help fields of `DtcSummary`.
+ */
+export type DtcHelpSnapshot = { help: Array<string>, helpTexts: Record<string, Array<string>>, helpNote: string | null, };
 
 /**
  * One decoded parameter of an identifier read.

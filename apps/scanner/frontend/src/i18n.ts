@@ -720,6 +720,9 @@ const uk: Record<string, string> = {
   "reserved by the standard": "резерв стандарту",
   // The fault-code help SDD carries
   "What the data says about this code": "Що кажуть дані про цей код",
+  "Reading it from the library…": "Читаю з бібліотеки…",
+  "It could not be read from the library.": "Не вдалося прочитати з бібліотеки.",
+  "The library holds nothing about this code.": "У бібліотеці про цей код нічого немає.",
   "The loaded data's own words, in its own English.": "Слова завантажених даних, їхньою англійською.",
   "the loaded data holds several help screens for this code; describe the vehicle's model year to choose between them": "у завантажених даних кілька екранів допомоги для цього коду; вкажи модельний рік, щоб обрати між ними",
   // The odometer read from every module (ADR-0024)
@@ -734,6 +737,12 @@ const uk: Record<string, string> = {
   "Listened to for {seconds} s: there is traffic on it, about {rate} frames a second.": "Прослухано {seconds} с: трафік на ній є, близько {rate} кадрів за секунду.",
   "Listened to for {seconds} s: nothing was heard.": "Прослухано {seconds} с: нічого не почуто.",
   "Survey the vehicle first: the modules to ask come from it.": "Спершу огляд автомобіля: список модулів береться з нього.",
+  "The model years are not chosen. The check would leave out: {modules}.": "Модельні роки не вибрано. Перевірка пропустить: {modules}.",
+  "The engine is not chosen. The check would leave out: {modules}.": "Двигун не вибрано. Перевірка пропустить: {modules}.",
+  "The engine variant is not chosen. The check would leave out: {modules}.": "Варіант двигуна не вибрано. Перевірка пропустить: {modules}.",
+  "{named} and {more} more": "{named} і ще {more}",
+  "The cable was disconnected and the check stopped: {done} of {total} modules were asked. Once the cable is connected again, start the check anew.":
+    "Кабель від'єднався, і перевірка зупинилася: опитано {done} з {total} модулів. Коли кабель буде під'єднано, почніть перевірку знову.",
   "{asked} of {planned} module reads, {answered} answered": "{asked} з {planned} читань, відповіли {answered}",
   "The highest reading on this car: {value} {unit}, from {module}": "Найбільше показання на цьому авто: {value} {unit}, з {module}",
   "Reading": "Показання",
@@ -2123,6 +2132,9 @@ const ru: Record<string, string> = {
   "reserved by the standard": "резерв стандарта",
   // The fault-code help SDD carries
   "What the data says about this code": "Что данные говорят об этом коде",
+  "Reading it from the library…": "Читаю из библиотеки…",
+  "It could not be read from the library.": "Не удалось прочитать из библиотеки.",
+  "The library holds nothing about this code.": "В библиотеке об этом коде ничего нет.",
   "The loaded data's own words, in its own English.": "Слова загруженных данных, их английским.",
   "the loaded data holds several help screens for this code; describe the vehicle's model year to choose between them": "в загруженных данных несколько экранов помощи для этого кода; укажите модельный год, чтобы выбрать между ними",
   // The odometer read from every module (ADR-0024)
@@ -2137,6 +2149,12 @@ const ru: Record<string, string> = {
   "Listened to for {seconds} s: there is traffic on it, about {rate} frames a second.": "Прослушано {seconds} с: трафик на ней есть, около {rate} кадров в секунду.",
   "Listened to for {seconds} s: nothing was heard.": "Прослушано {seconds} с: ничего не слышно.",
   "Survey the vehicle first: the modules to ask come from it.": "Сначала осмотр автомобиля: список модулей берётся из него.",
+  "The model years are not chosen. The check would leave out: {modules}.": "Модельные годы не выбраны. Проверка пропустит: {modules}.",
+  "The engine is not chosen. The check would leave out: {modules}.": "Двигатель не выбран. Проверка пропустит: {modules}.",
+  "The engine variant is not chosen. The check would leave out: {modules}.": "Вариант двигателя не выбран. Проверка пропустит: {modules}.",
+  "{named} and {more} more": "{named} и ещё {more}",
+  "The cable was disconnected and the check stopped: {done} of {total} modules were asked. Once the cable is connected again, start the check anew.":
+    "Кабель отсоединился, и проверка остановилась: опрошено {done} из {total} модулей. Когда кабель будет подключён, начните проверку снова.",
   "{asked} of {planned} module reads, {answered} answered": "{asked} из {planned} чтений, ответили {answered}",
   "The highest reading on this car: {value} {unit}, from {module}": "Наибольшее показание на этом автомобиле: {value} {unit}, из {module}",
   "Reading": "Показание",

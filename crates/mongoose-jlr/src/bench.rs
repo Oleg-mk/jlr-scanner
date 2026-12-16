@@ -94,6 +94,10 @@ pub struct BenchFaults {
     pub narrow_entries_pass_nothing: bool,
     pub unanswered_closes: u32,
     pub opens_refused_in_use: u32,
+    /// The link dies once this many channels were closed on it, as it does
+    /// when the cable is moved to another car: from then on the system
+    /// refuses every call on it. None for 0.
+    pub link_dies_after_closes: u32,
 }
 
 /// The stand-in adapter. One per connection; the vehicle behind it is shared.
@@ -109,6 +113,7 @@ pub struct BenchTransport {
     /// as the adapter's is not known to.
     entry_words: u32,
     closed: bool,
+    link_dead: bool,
     faults: BenchFaults,
 }
 
@@ -125,6 +130,7 @@ impl BenchTransport {
             clock_us: 0,
             entry_words: 0x0290,
             closed: false,
+            link_dead: false,
             faults: BenchFaults::default(),
         }
     }
@@ -243,6 +249,10 @@ impl BenchTransport {
                 }
                 self.channels.remove(&route);
                 self.accept(route, passive::CLOSE_CHANNEL_RESPONSE, sequence);
+                if self.faults.link_dies_after_closes > 0 {
+                    self.faults.link_dies_after_closes -= 1;
+                    self.link_dead = self.faults.link_dies_after_closes == 0;
+                }
             }
             passive::OUTBOUND_DATA => self.outbound(route, sequence, &body),
             passive::TABLE_ADD_ENTRY => self.table_entry(route, sequence, &body),
@@ -547,10 +557,19 @@ impl BenchTransport {
     }
 }
 
+/// What Windows said of every call on the first tester's cable after it was
+/// moved from one car to another, 2026-12-15.
+fn dead_link() -> TransportError {
+    TransportError::Io("The device does not recognize the command. (0x80070016)".to_owned())
+}
+
 impl ByteTransport for BenchTransport {
     fn write_all(&mut self, bytes: &[u8]) -> Result<(), TransportError> {
         if self.closed {
             return Err(TransportError::Closed);
+        }
+        if self.link_dead {
+            return Err(dead_link());
         }
         self.decoder.push(bytes);
         loop {
@@ -571,6 +590,10 @@ impl ByteTransport for BenchTransport {
     fn read(&mut self, buffer: &mut [u8]) -> Result<usize, TransportError> {
         if self.closed {
             return Err(TransportError::Closed);
+        }
+        // What the adapter said before the link went is still delivered.
+        if self.link_dead && self.outbox.is_empty() {
+            return Err(dead_link());
         }
         if self.outbox.is_empty() {
             self.poll_broadcast();

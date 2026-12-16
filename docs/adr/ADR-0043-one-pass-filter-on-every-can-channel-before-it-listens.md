@@ -569,3 +569,43 @@ verdict: a cable that does not reach the pair, a bus that is down and an
 adapter that never says the word look the same.
 
 `IMPLEMENTED` / `FIXTURE_TESTED`: one scripted test, 96 in `mongoose-jlr`.
+
+## Amendment, 2026-12-16: the cable is taken up again by itself
+
+On the owner's word («спочатку повідом джефу що зараз буде 20 версія і зроби
+повідомлення що ми поправимо»), from the first tester's second session of
+2026-12-15 on 1.2.19. He had read his Discovery 4, moved the cable to an
+F-Type with the application running, and checked every module. All 31 failed
+to open the bus with Windows' own `The device does not recognize the command.
+(0x80070016)`, 81 readings of the connector voltage failed with it, and the
+panel said connected throughout. By his words SDD read the same car through
+the same cable.
+
+What the error says is that the path was still in the system's list while
+everything opened on it before was dead. That the cable restarted on USB when
+it changed cars is the reading of it and not a measurement. Decision 12 takes
+up again an adapter that does not answer; this it took for the module's own
+failure.
+
+**Decision 17.** A link that fails at the open - the system refuses the call,
+or the port is closed - is taken up again as decision 12 takes up a silent
+adapter: once per operation, the request sent once more, the record saying so.
+
+- The cable is the same one by its serial number, on whatever port the system
+  lists it now; where it has none, by the port it was on.
+- The connector voltage, asked every few seconds, does the same, so that the
+  cable is usually back before anybody asks the car anything.
+- A cable that is not there is said to be disconnected, and is connected again
+  by the first discovery that sees it. One that does not answer yet is tried
+  again at the next; one another application holds is said to be held, and not
+  fought over. A disconnect asked for, or another adapter connected, ends it.
+- A read that left no cable behind is the adapter's failure and not the
+  module's, with what the system said of it. The check of every module stops
+  there, says how many modules were asked, and draws nothing on the one that
+  met the missing cable.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: the stand-in adapter's link dies after a
+read, and the next read, and the voltage, are answered through the whole
+stack; a cable gone, back on another port, still starting up, and held by
+another application; the check that stops. Not yet seen on a cable moved
+between two cars.

@@ -271,7 +271,7 @@ fn fill(
                     // The legislated codes belong to the engine controller;
                     // the help SDD holds for one is chosen for this car too.
                     let described = library
-                        .map(|library| library.describe_dtc_with_help(&code, 0, "PCM", context))
+                        .map(|library| library.describe_dtc_at_once(&code, 0, "PCM", context))
                         .unwrap_or_default();
                     DtcSummary {
                         code,
@@ -286,6 +286,7 @@ fn fill(
                         help: described.help,
                         help_texts: described.help_texts,
                         help_note: described.help_note,
+                        help_pending: described.help_pending,
                     }
                 })
                 .collect();

@@ -21,7 +21,8 @@ const MANIFEST: &str = include_str!("../../../fixtures/knowledge/synthetic/f5_ar
 const TODAY: &str = "2026-09-06";
 /// A test key; the application trusts only the owner's, never this one.
 const TEST_SEED: &str = "0102030405060708091011121314151617181920212223242526272829303132";
-const CODE: &str = "0x1234";
+/// As SDD's help bundle names its codes.
+const CODE: &str = "U0241";
 const MODULE: &str = "ECU-FAMILY-A";
 
 fn temp(tag: &str) -> PathBuf {
@@ -174,8 +175,8 @@ fn a_library_file_is_read_by_the_car_and_answers_as_the_folder_does() {
             "common",
             "programme/PROGRAM-A",
             "programme/PROGRAM-B",
-            "help/en/12",
-            "help/ru/12",
+            "help/en/U02",
+            "help/ru/U02",
         ]
     );
     let help: Vec<_> = pack
@@ -190,7 +191,7 @@ fn a_library_file_is_read_by_the_car_and_answers_as_the_folder_does() {
         .collect();
     assert_eq!(
         help,
-        vec![(Some("12"), Some("en"), 2), (Some("12"), Some("ru"), 1)]
+        vec![(Some("U02"), Some("en"), 2), (Some("U02"), Some("ru"), 1)]
     );
 
     let folder = KnowledgeLibrary::load_directory_with(&source, TODAY, &[], false);
@@ -222,12 +223,109 @@ fn a_library_file_is_read_by_the_car_and_answers_as_the_folder_does() {
     assert_eq!(from_file, from_folder);
 }
 
+/// Two of SDD's files write one car's code in small letters; whatever reads
+/// them says of the car what the rest of its data says, and offers it once.
+#[test]
+fn a_car_written_in_small_letters_is_the_same_car() {
+    let source = folder();
+    std::fs::write(
+        source.join("module_presence.json"),
+        Value::Array(vec![variant("small", Some(&["program-a"]), false)]).to_string(),
+    )
+    .expect("bundle written");
+    let out = temp("small");
+    write_pack(&source, &out.join(PACK_FILE_NAME)).expect("packs");
+
+    let folder = KnowledgeLibrary::load_directory_with(&source, TODAY, &[], false);
+    let mut file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    assert!(file.ensure_programme("PROGRAM-A"));
+    let car = context("PROGRAM-A");
+    for library in [&folder, &file] {
+        let records = library
+            .store()
+            .query(&knowledge::KnowledgeQuery::for_vehicle(car.clone()).include_indeterminate(true))
+            .records;
+        assert!(
+            records.iter().any(|one| one.record.id.ends_with("-small")),
+            "the record written of program-a is about PROGRAM-A"
+        );
+    }
+}
+
+/// The same file as the packer wrote it before 2026-12-16, when it looked for
+/// the codes in a form the bundle does not use: all the help in one piece,
+/// `other`. The copies issued on 2026-12-15 are packed so.
+fn as_packed_before(file: &Path) {
+    let bytes = std::fs::read(file).expect("reads");
+    let contents_end = 20 + u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
+    let mut contents: Value = serde_json::from_slice(&bytes[20..contents_end]).expect("JSON");
+    for piece in contents["pieces"].as_array_mut().expect("pieces") {
+        if piece["bucket"] == json!("U02") {
+            piece["bucket"] = json!("other");
+            piece["name"] = json!(piece["name"].as_str().unwrap().replace("U02", "other"));
+        }
+    }
+    let contents = contents.to_string().into_bytes();
+    let mut rewritten = bytes[..12].to_vec();
+    rewritten.extend((contents.len() as u64).to_le_bytes());
+    rewritten.extend(contents);
+    rewritten.extend(&bytes[contents_end..]);
+    std::fs::write(file, rewritten).expect("writes");
+}
+
+/// ADR-0048, amended 2026-12-16: a check says a code at once and leaves its
+/// help unread, also from a file packed before, where that help lies among
+/// everybody's; whoever opens the code has it read then, without the library.
+#[test]
+fn a_codes_help_waits_until_somebody_opens_it_and_then_is_the_folders() {
+    let car = context("PROGRAM-A");
+    for before in [false, true] {
+        let (source, out) = packed();
+        if before {
+            as_packed_before(&out.join(PACK_FILE_NAME));
+        }
+        let folder = KnowledgeLibrary::load_directory_with(&source, TODAY, &[], false);
+        let file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+        assert_eq!(file.snapshot().state, LibraryState::Loaded);
+
+        let at_once = file.describe_dtc_at_once(CODE, 0, MODULE, &car);
+        assert!(at_once.help_pending, "packed before: {before}");
+        assert!(at_once.help.is_empty() && at_once.help_texts.is_empty());
+
+        let shelf = file.help_shelf().expect("a file has its help apart");
+        let opened = shelf.help_for(CODE, 0, MODULE, &car).expect("reads");
+        let in_folder = folder.describe_dtc_with_help(CODE, 0, MODULE, &car);
+        assert!(!in_folder.help_pending);
+        assert_eq!(opened.lines, in_folder.help, "packed before: {before}");
+        assert_eq!(opened.texts, in_folder.help_texts);
+
+        // Read once, it is at hand: the next time the code comes with it.
+        assert_eq!(file.describe_dtc_at_once(CODE, 0, MODULE, &car), in_folder);
+    }
+
+    // A folder's help is in memory, and no code waits for it.
+    let (source, out) = packed();
+    let folder = KnowledgeLibrary::load_directory_with(&source, TODAY, &[], false);
+    assert!(folder.help_shelf().is_none());
+    assert!(!folder
+        .describe_dtc_at_once(CODE, 0, MODULE, &car)
+        .help
+        .is_empty());
+    // Nor does a code the file can have no help for.
+    let file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    assert!(
+        !file
+            .describe_dtc_at_once("P0301", 0, MODULE, &car)
+            .help_pending
+    );
+}
+
 #[test]
 fn a_piece_changed_after_packing_is_never_read_in() {
     // The help piece of one language: the load stands, the code is described
     // without that language's help.
     let (source, out) = packed();
-    damage(&out.join(PACK_FILE_NAME), "help/ru/12");
+    damage(&out.join(PACK_FILE_NAME), "help/ru/U02");
     let folder = KnowledgeLibrary::load_directory_with(&source, TODAY, &[], false);
     let file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
     assert_eq!(file.snapshot().state, LibraryState::Loaded);
@@ -239,6 +337,18 @@ fn a_piece_changed_after_packing_is_never_read_in() {
             .help
     );
     assert!(!described.help_texts.contains_key("rus"));
+
+    // The code's help in every language: it was not read, which is not the
+    // same as a library that says nothing, and it is tried again next time.
+    damage(&out.join(PACK_FILE_NAME), "help/en/U02");
+    let file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    let car = context("PROGRAM-A");
+    let shelf = file.help_shelf().expect("a file has its help apart");
+    assert!(shelf.help_for(CODE, 0, MODULE, &car).is_err());
+    assert!(
+        file.describe_dtc_at_once(CODE, 0, MODULE, &car)
+            .help_pending
+    );
 
     // A programme's piece: the car is described without it, and the failure
     // is said.

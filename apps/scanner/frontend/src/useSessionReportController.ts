@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { t } from "./i18n";
 import {
   REPORT_STYLES,
@@ -15,7 +15,15 @@ import {
   type SessionReportSnapshot,
 } from "./sessionReport";
 
-export function useSessionReportController(client: SessionReportClient) {
+/** How often the session's own copy is written while a check is running. */
+export const AUTOSAVE_DURING_CHECK_MS = 10_000;
+
+/**
+ * @param checking A check of every module is running: it records an answer
+ * every second or so, and the copy, which holds the whole session, is written
+ * every ten seconds and once more the moment the check ends.
+ */
+export function useSessionReportController(client: SessionReportClient, checking = false) {
   const [snapshot, setSnapshot] = useState<SessionReportSnapshot>(createSessionReportSnapshot);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -30,6 +38,8 @@ export function useSessionReportController(client: SessionReportClient) {
   // recorded operation (2026-12-03); null until the first record, and
   // again after a new session empties the report.
   const [autosavedPath, setAutosavedPath] = useState<string | null>(null);
+  // What the copy held when it was last written, and when that was.
+  const lastCopy = useRef<{ records: number; atMs: number } | null>(null);
 
   const refresh = useCallback(async () => {
     try {
@@ -59,23 +69,36 @@ export function useSessionReportController(client: SessionReportClient) {
     snapshot.routineRuns;
   useEffect(() => {
     if (!snapshot.reportAvailable) {
+      lastCopy.current = null;
       setAutosavedPath(null);
       return;
     }
     if (snapshot.mode !== "real" || client.autosave === undefined) return;
-    let cancelled = false;
-    void client
-      .autosave()
-      .then((path) => {
-        if (!cancelled) setAutosavedPath(path);
-      })
-      .catch((caught: unknown) => {
-        if (!cancelled) setError(caught instanceof Error ? caught.message : String(caught));
-      });
-    return () => {
-      cancelled = true;
+    if (lastCopy.current?.records === recordCount) return;
+    const autosave = client.autosave.bind(client);
+    const write = () => {
+      const copy = { records: recordCount, atMs: Date.now() };
+      lastCopy.current = copy;
+      // A copy overtaken by the next record still says where it is kept; one
+      // of a session that is over does not.
+      const ofThisSession = () => lastCopy.current !== null && lastCopy.current.atMs >= copy.atMs;
+      void autosave()
+        .then((path) => {
+          if (ofThisSession()) setAutosavedPath(path);
+        })
+        .catch((caught: unknown) => {
+          if (ofThisSession()) setError(caught instanceof Error ? caught.message : String(caught));
+        });
     };
-  }, [client, recordCount, snapshot.mode, snapshot.reportAvailable]);
+    const last = lastCopy.current;
+    const wait = checking && last !== null ? last.atMs + AUTOSAVE_DURING_CHECK_MS - Date.now() : 0;
+    if (wait <= 0) {
+      write();
+      return;
+    }
+    const timer = window.setTimeout(write, wait);
+    return () => window.clearTimeout(timer);
+  }, [checking, client, recordCount, snapshot.mode, snapshot.reportAvailable]);
 
   const save = useCallback(async () => {
     setSaving(true);

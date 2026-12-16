@@ -126,6 +126,8 @@ fn contracts() -> Vec<Declared> {
         RoutineRunState,
         RoutineRunSnapshot,
         DtcSummary,
+        DtcHelpRequest,
+        DtcHelpSnapshot,
         DecodedParameterSummary,
         MarkerEntry,
         ProgrammeEntry,

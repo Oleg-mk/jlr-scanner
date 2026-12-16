@@ -326,6 +326,7 @@ function dtc(
     help: [],
     helpTexts: {},
     helpNote: null,
+    helpPending: false,
   };
 }
 

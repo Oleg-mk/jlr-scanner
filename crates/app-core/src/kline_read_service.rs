@@ -349,7 +349,7 @@ fn dtc_row(
 ) -> DtcSummary {
     let described = library
         .map(|library| {
-            library.describe_dtc_with_help(
+            library.describe_dtc_at_once(
                 &code,
                 status,
                 &request.ecu_family,
@@ -370,6 +370,7 @@ fn dtc_row(
         help: described.help,
         help_texts: described.help_texts,
         help_note: described.help_note,
+        help_pending: described.help_pending,
     }
 }
 

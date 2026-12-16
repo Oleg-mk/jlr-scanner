@@ -4,7 +4,7 @@ import { codeText, dataText, helpLines, parameterNote, sddText, t, useLanguage }
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DtcHelp } from "./DtcHelp";
 import { HelpLanguageSwitch } from "./HelpLanguageSwitch";
-import type { ModuleSurveyEntry } from "../library";
+import type { ModuleSurveyEntry, VehicleDescription } from "../library";
 import {
   dtcStatusWords,
   isFaultCodesRead,
@@ -21,6 +21,8 @@ import { StatusBadge } from "./StatusBadge";
 
 interface ModuleDetailsProps {
   module: ModuleSurveyEntry | null;
+  /** The car as described: it chooses a code's help. */
+  vehicle: VehicleDescription;
   outcome: ModuleReadSnapshot | undefined;
   /** What the car's configuration says of this module (ADR-0046), if it speaks of it. */
   configuration?: ConfigurationWord;
@@ -166,6 +168,7 @@ function tone(state: string): "positive" | "pending" | "negative" | "neutral" {
 
 export function ModuleDetails({
   module,
+  vehicle,
   outcome,
   configuration,
   kind,
@@ -462,7 +465,7 @@ export function ModuleDetails({
                       {dtc.descriptionScope === "generic" ? (
                         <div className="module-validation">{t("generic wording")}</div>
                       ) : null}
-                      <DtcHelp dtc={dtc} />
+                      <DtcHelp dtc={dtc} ecuFamily={outcome.ecuFamily} vehicle={vehicle} />
                     </td>
                     <td>
                       <code>{dtc.failureType}</code>

@@ -78,3 +78,47 @@ registry so that a refused manifest could drop the copy.
 - `pack_library` makes the file from an export and needs the memory of a
   whole load to work out the overview; `stamp_library` issues it with a card;
   `library_memory` measures a library phase by phase.
+
+## Amendment, 2026-12-16: a code's help is read when the code is opened
+
+From the first tester's session of 2026-12-15, the first on a library in one
+file (1.2.19). His check of 39 modules took 310 s, of which 89 s were the
+adapter's and the car's. Of the rest 81 s went in one place: the first module
+that had a fault code. Two causes, both in decisions 2 and 5:
+
+- The packer filed the help by a code's first byte where the code is written
+  as a number (`DTC-0x1A2B`). SDD's bundle writes nearly all of them as the
+  standard does (`DTC-U0241`), and 3,613 manifests of the 3,719, 146 MB of
+  JSON, went into the one piece kept for what is no code.
+- The first code shown had its piece read whole, under the session's lock, and
+  every screen in it kept. On the owner's computer that is 1.2 s; on a laptop
+  of 4 GB it was the 81.
+
+Two more silences, 35 s at a later module with two codes and 27 s at one with
+none, have no proved cause. All of the help was in memory by then, and a
+computer short of it is the likelier place.
+
+**Decision 2, amended.** The help pieces go by how the code begins: `U02` for
+`U0241`, and the first byte for a code written as a number. The same three
+programmes packed anew make 121 pieces instead of 22, in 11.0 MB instead of
+10.9.
+
+**Decision 5, amended.** Saying what a code is reads nothing. The code says
+that its help is unread, and the help is read when a person opens it: only the
+manifests that name the code, with nothing of the session held, and kept by
+code. A check never waits for it. A file packed before is read the same way
+from its one large piece, so no copy has to be issued again.
+
+Measured on the owner's computer, release builds. A code said in a check:
+0.4 ms for the first and 5 to 12 microseconds after it, where the first took
+1.2 s. A code's help opened: 0.9 s from the tester's file, 3 to 57 ms from the
+same library packed anew. What is said is the same: 47,795 answers asked the
+old way and the new of the tester's own file, over 121 codes, 79 modules and
+five failure types, none different; and the nine codes his car gave, from both
+files. How long his laptop takes to open one is not known.
+
+With it, the programmes' codes are read in capitals. Two of SDD's files write
+one car's in small letters, `x152`, and the list of models offered that car
+twice. The exporter writes them in capitals from now on.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`.

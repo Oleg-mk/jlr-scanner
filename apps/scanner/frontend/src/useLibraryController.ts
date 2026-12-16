@@ -94,6 +94,15 @@ export function useLibraryController(client: LibraryClient) {
   const [vinDecode, setVinDecode] = useState<VinDecodeSnapshot | null>(null);
   const [decodingVin, setDecodingVin] = useState(false);
 
+  /** Which survey is the current one: a slower answer about the car as it was described before is dropped. */
+  const surveyed = useRef(0);
+  /** Nothing surveyed stands, and nothing being surveyed will land. */
+  const dropSurvey = useCallback(() => {
+    surveyed.current += 1;
+    setSurveying(false);
+    setSurvey(null);
+  }, []);
+
   useEffect(() => {
     let active = true;
     void client
@@ -145,7 +154,7 @@ export function useLibraryController(client: LibraryClient) {
         // launch reads it by itself rather than asking again.
         storeDirectory(loaded.state === "LOADED" ? folder : "");
         // A different library can answer differently; do not keep an old answer.
-        setSurvey(null);
+        dropSurvey();
         const next = await client.getCatalogue();
         if (ticket === request.current) setCatalogue(next);
         const generics = await client.getGenericIdentifiers().catch(() => []);
@@ -159,7 +168,7 @@ export function useLibraryController(client: LibraryClient) {
         }
       }
     },
-    [client],
+    [client, dropSurvey],
   );
 
   const load = useCallback(async () => {
@@ -190,16 +199,44 @@ export function useLibraryController(client: LibraryClient) {
     if (chosen) setDirectory(chosen);
   }, []);
 
-  const runSurvey = useCallback(async () => {
-    setSurveying(true);
-    try {
-      setSurvey(await client.surveyVehicle(vehicle));
-    } catch (error) {
-      setSurvey(failedSurvey(vehicle, error));
-    } finally {
+  const surveyOf = useCallback(
+    async (car: VehicleDescription) => {
+      const ticket = (surveyed.current += 1);
+      setSurveying(true);
+      let next: VehicleSurveySnapshot;
+      try {
+        next = await client.surveyVehicle(car);
+      } catch (error) {
+        next = failedSurvey(car, error);
+      }
+      if (ticket !== surveyed.current) return;
+      setSurvey(next);
       setSurveying(false);
-    }
-  }, [client, vehicle]);
+    },
+    [client],
+  );
+  const runSurvey = useCallback(() => surveyOf(vehicle), [surveyOf, vehicle]);
+
+  /**
+   * The car described otherwise. A survey answers for one description, and
+   * the modules a check asks come from it: an engine chosen after the survey
+   * used to change nothing until somebody surveyed the car again. The same
+   * programme is surveyed again by itself - it transmits nothing; another
+   * one is another car, and waits to be described.
+   */
+  const describe = useCallback(
+    (car: VehicleDescription) => {
+      setVehicle(car);
+      if (survey === null && !surveying) return;
+      const known = catalogue.programmes.some((entry) => entry.program === car.vehicleProgram);
+      if (known && car.vehicleProgram === vehicle.vehicleProgram) {
+        void surveyOf(car);
+        return;
+      }
+      dropSurvey();
+    },
+    [catalogue, dropSurvey, survey, surveyOf, surveying, vehicle.vehicleProgram],
+  );
 
   const decodeVin = useCallback(async () => {
     setDecodingVin(true);
@@ -229,7 +266,7 @@ export function useLibraryController(client: LibraryClient) {
           powertrain: decoded.suggestedPowertrain ?? null,
           variant: decoded.suggestedVariant ?? null,
         }));
-        setSurvey(null);
+        dropSurvey();
       }
     } catch (error) {
       setVinDecode({
@@ -246,7 +283,7 @@ export function useLibraryController(client: LibraryClient) {
     } finally {
       setDecodingVin(false);
     }
-  }, [catalogue, client, vin]);
+  }, [catalogue, client, dropSurvey, vin]);
 
   return {
     library,
@@ -261,7 +298,7 @@ export function useLibraryController(client: LibraryClient) {
     setDirectory,
     chooseDirectory,
     vehicle,
-    setVehicle,
+    describe,
     survey,
     busy,
     restoring,

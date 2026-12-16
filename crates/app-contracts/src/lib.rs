@@ -1006,6 +1006,36 @@ pub struct DtcSummary {
     /// Why there is no help, when the reason is worth saying.
     #[serde(default)]
     pub help_note: Option<String>,
+    /// The library may hold help for this code and it was not read: a library
+    /// file's help is most of the file, and a check does not stop for it
+    /// (`ADR-0048`, amended 2026-12-16). `DtcHelpRequest` brings it.
+    #[serde(default)]
+    pub help_pending: bool,
+}
+
+/// The help of one code, asked for when a person opens it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DtcHelpRequest {
+    /// The code as its row says it, `U0241`.
+    pub code: String,
+    /// The failure type byte as its row says it, `87`; empty where the row has
+    /// none.
+    pub failure_type: String,
+    pub ecu_family: String,
+    pub context: VehicleContextInput,
+}
+
+/// What the library says of it: the three help fields of `DtcSummary`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct DtcHelpSnapshot {
+    pub help: Vec<String>,
+    #[cfg_attr(test, ts(type = "Record<string, Array<string>>"))]
+    pub help_texts: BTreeMap<String, Vec<String>>,
+    pub help_note: Option<String>,
 }
 
 /// One decoded parameter of an identifier read.

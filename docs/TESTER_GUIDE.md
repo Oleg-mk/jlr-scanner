@@ -443,6 +443,9 @@ remembered on your machine. There is no Ukrainian version: SDD never wrote one
 and this application does not translate it. A library issued before
 2026-09-13 carries no Russian and says so.
 
+From 1.2.20 the text is read when you open the fold, so that a check does not
+wait for it; on an older computer that can take some seconds.
+
 The data writes different text for different model years, so the screen is
 chosen for the car: by module, programme, model year and fault type. **If the
 model year is not given and the data offers more than one, nothing is shown**
@@ -520,7 +523,9 @@ socket. Then, in order:
    too, so save that as well.
 2. **VIN.** Enter the VIN; the application decodes it with SDD's tables and
    offers the matching programme and model year. Correct them if you know
-   better.
+   better, and choose the engine if it is not filled in: on some cars the
+   engine module is not reached without it. From 1.2.20 the application says
+   above the check which modules that leaves out, and you can choose there.
 3. **Survey.** The network map shows the modules SDD expects on this car,
    by bus, with each one's reachability and why. Click **Check all
    modules**: the application asks every reachable module to identify
@@ -536,7 +541,10 @@ socket. Then, in order:
    report again afterwards.
 7. For the next car, or to start over, click **New session** in the header:
    the report, survey and reads are dropped after you confirm; the adapter
-   and the library stay.
+   and the library stay. From 1.2.20 the cable can be moved to the next car
+   while the application runs, and is found again by itself. With 1.2.19 and
+   earlier, close the application first and start it again once the cable is
+   in the other car.
 
 If a step fails, save the report anyway and go on to the next step. A car
 that stays silent is evidence too.

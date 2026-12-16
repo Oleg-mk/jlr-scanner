@@ -141,6 +141,7 @@ class BrowserStandardObdClient implements StandardObdClient {
             help: ["Possible causes:", "Browser preview: the loaded data would say them here."],
             helpTexts: {},
             helpNote: null,
+            helpPending: false,
           },
         ];
         break;

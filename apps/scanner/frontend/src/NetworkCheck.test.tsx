@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { App } from "./App";
 import { createEmptySnapshot, type AdapterClient, type AdapterSnapshot } from "./adapter";
@@ -9,6 +9,7 @@ import {
 } from "./diagnostic";
 import {
   createLibrarySnapshot,
+  createVehicleDescription,
   type LibraryClient,
   type LibrarySnapshot,
   type ModuleSurveyEntry,
@@ -23,6 +24,7 @@ import {
   type ModuleReadRequest,
   type ModuleReadSnapshot,
 } from "./moduleRead";
+import { missingDetail } from "./missingDetail";
 import { checkableModules, configurationWord, lanes, moduleReasons, nodeStatus } from "./networkMap";
 import { createCcfSnapshot, type CcfClient, type CcfReadSnapshot, type CcfReading } from "./ccf";
 import type { ConfigurationPresence } from "./contracts.generated";
@@ -303,6 +305,64 @@ class SurveyingWithTelevisionClient extends SurveyingLibraryClient {
   }
 }
 
+/**
+ * A programme whose engine module's data turns on the engine, as the first
+ * tester's F-Type's does: surveyed without one, the PCM has no route.
+ */
+class EngineBoundLibraryClient extends SurveyingLibraryClient {
+  surveys: VehicleDescription[] = [];
+  getCatalogue(): Promise<VehicleCatalogueSnapshot> {
+    return Promise.resolve({
+      programmes: [
+        {
+          program: "PROGRAM-A",
+          markers: [{ marker: "MY14", modelYearFrom: 2014, modelYearTo: null }],
+          powertrains: ["V6SC", "V8SC"],
+          variants: [],
+        },
+      ],
+    });
+  }
+  surveyVehicle(vehicle: VehicleDescription): Promise<VehicleSurveySnapshot> {
+    this.surveys.push(vehicle);
+    const unresolved = {
+      status: "NOT_APPLICABLE" as const,
+      reasons: ["the vehicle description lacks a detail this module's data is qualified by"],
+    };
+    const modules = surveyed.map((module) =>
+      module.ecuFamily === "PCM" && vehicle.powertrain === null
+        ? {
+            ...module,
+            applicability: "INSUFFICIENT_CONTEXT" as const,
+            backendRoute: null,
+            identifierRead: unresolved,
+            dtcRead: unresolved,
+          }
+        : module,
+    );
+    return Promise.resolve({ context: vehicle, modules, reachable: 0, hypothesis: 0, unreachable: 0, message: "" });
+  }
+}
+
+/** The cable is gone from the second module on. */
+class CableGoneClient extends ScriptedModuleReadClient {
+  read(request: ModuleReadRequest): Promise<ModuleReadSnapshot> {
+    if (this.requests.length === 0) return super.read(request);
+    this.requests.push(request);
+    return Promise.resolve({
+      ...createModuleReadSnapshot(),
+      ecuFamily: request.ecuFamily,
+      state: "FAILED",
+      error: {
+        category: "ADAPTER_NOT_FOUND",
+        message: "Adapter not found",
+        technicalDetails: "The device does not recognize the command. (0x80070016)",
+        stage: "ADAPTER_VALIDATION",
+      },
+    });
+  }
+}
+
 function renderApp(client: ScriptedModuleReadClient) {
   return render(
     <App
@@ -376,6 +436,102 @@ describe("network check", () => {
       "title",
       "No answer, as the car's configuration says: TV screen: Without TV.",
     );
+  });
+
+  it("says before the check what a missing engine leaves out, and surveys again once it is chosen", async () => {
+    const library = new EngineBoundLibraryClient();
+    render(
+      <App
+        client={new FixedAdapterClient(connectedSnapshot())}
+        diagnosticClient={new IdleDiagnosticClient()}
+        libraryClient={library}
+        moduleReadClient={new ScriptedModuleReadClient()}
+        pollIntervalMs={60_000}
+      />,
+    );
+    await screen.findByRole("option", { name: "PROGRAM-A" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "PROGRAM-A" } });
+    fireEvent.change(screen.getByLabelText("Model years"), { target: { value: "MY14" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+
+    const said = await screen.findByText("The engine is not chosen. The check would leave out: PCM.");
+    expect(screen.getByRole("button", { name: "Check all modules (2)" })).toBeEnabled();
+
+    // Chosen where it is said: the car is surveyed again by itself, and the
+    // module it turned on is in the check.
+    const notice = said.parentElement!;
+    fireEvent.change(within(notice).getByLabelText("Engine"), { target: { value: "V6SC" } });
+    expect(await screen.findByRole("button", { name: "Check all modules (3)" })).toBeEnabled();
+    expect(screen.queryByText(/The engine is not chosen/)).not.toBeInTheDocument();
+    expect(library.surveys.map((vehicle) => vehicle.powertrain)).toEqual([null, "V6SC"]);
+    // The car's card says the same.
+    expect(screen.getByLabelText("Engine")).toHaveValue("V6SC");
+  });
+
+  it("names the detail to choose: the years, then the engine, then its variant, and never one the data has not", () => {
+    const programme = {
+      program: "PROGRAM-A",
+      markers: [
+        { marker: "MY05", modelYearFrom: 2005, modelYearTo: 2009 },
+        { marker: "MY10", modelYearFrom: 2010, modelYearTo: null },
+      ],
+      powertrains: ["V6DIESEL", "V8NA"],
+      variants: ["2.7L", "3L"],
+      variantsByPowertrain: [
+        { powertrain: "V6DIESEL", variants: ["2.7L", "3L"] },
+        { powertrain: "V8NA", variants: [] },
+      ],
+    };
+    const left = { ...documented("PCM", "CAN_HS"), applicability: "INSUFFICIENT_CONTEXT" as const };
+    const asked = (car: Partial<VehicleDescription>, modules: ModuleSurveyEntry[] = [left]) =>
+      missingDetail(
+        {
+          context: { ...createVehicleDescription(), vehicleProgram: "PROGRAM-A", ...car },
+          modules,
+          reachable: 0,
+          hypothesis: 0,
+          unreachable: 0,
+          message: "",
+        },
+        { programmes: [programme] },
+      );
+
+    const years = asked({});
+    expect(years?.detail).toBe("years");
+    expect(years?.choose("MY10")).toMatchObject({ yearBreakpoint: "MY10", modelYear: 2010 });
+    const engine = asked({ yearBreakpoint: "MY10" });
+    expect(engine?.detail).toBe("engine");
+    expect(engine?.options.map((option) => option.value)).toEqual(["V6DIESEL", "V8NA"]);
+    const variant = asked({ yearBreakpoint: "MY10", powertrain: "V6DIESEL" });
+    expect(variant?.detail).toBe("variant");
+    expect(variant?.choose("3L")).toMatchObject({ powertrain: "V6DIESEL", variant: "3L" });
+    // The V8 has no variants: what it lacks is not the person's to choose.
+    expect(asked({ yearBreakpoint: "MY10", powertrain: "V8NA" })).toBeNull();
+    expect(asked({ yearBreakpoint: "MY10", powertrain: "V6DIESEL", variant: "3L" })).toBeNull();
+    // Nothing is left out, or the car is none the library names.
+    expect(asked({}, [documented("PCM", "CAN_HS")])).toBeNull();
+    expect(asked({ vehicleProgram: "PROGRAM-Z" })).toBeNull();
+  });
+
+  it("stops when the cable is gone, and blames no module for it", async () => {
+    const client = new CableGoneClient();
+    renderApp(client);
+    await screen.findByRole("button", { name: "Read" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    await screen.findByRole("button", { name: "TCM: Not reachable" });
+    fireEvent.click(screen.getByRole("button", { name: "Check all modules (3)" }));
+
+    expect(
+      await screen.findByText(
+        /^The cable was disconnected and the check stopped: 1 of 3 modules were asked\./,
+      ),
+    ).toHaveAttribute("role", "alert");
+    // ABS answered, PCM met the missing cable, and BCM was never asked.
+    expect(client.requests.map((request) => request.ecuFamily)).toEqual(["ABS", "PCM"]);
+    expect(screen.getByRole("button", { name: "ABS: Answered" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "PCM: Reachable" })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Check all modules (3)" })).toBeEnabled();
   });
 
   it("names the gateway and the way through it from the data (ADR-0039)", () => {

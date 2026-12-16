@@ -17,12 +17,15 @@
 //! - `common`: what is tied to no programme;
 //! - `programme/<P>`: what is tied to programme `P` (a record naming two
 //!   programmes is in both);
-//! - `help/<language>/<XX>`: SDD's fault-code help screens - which screen a
-//!   code is given, and what the screen says - for the codes whose first two
-//!   hex digits are `XX`, in one language: the bulk of the library, 502 of its
-//!   846 MB, read only when a code is shown. They go by code, not by module,
-//!   because SDD's Russian help carries no module. The rest of what the help
-//!   bundle holds (a code's own names) goes by programme like everything else.
+//! - `help/<language>/<X00>`: SDD's fault-code help screens - which screen a
+//!   code is given, and what the screen says - for the codes that begin so,
+//!   `U02` for U0241, in one language: the bulk of the library, 502 of its
+//!   846 MB, read only when a person opens a code's help. They go by code, not
+//!   by module, because SDD's Russian help carries no module. The rest of what
+//!   the help bundle holds (a code's own names) goes by programme like
+//!   everything else. A file packed before 2026-12-16 has nearly all of it in
+//!   one piece, `other`: the codes were looked for in their hexadecimal form,
+//!   which the bundle does not use. Both are read.
 //!
 //! The server hands out the same pieces as files (`ADR-0047`, ProwlOne
 //! Cloud). File layout: the eight bytes `PROWLONE`, the format version and
@@ -56,7 +59,8 @@ const HEADER_BYTES: u64 = 20;
 const MAX_CONTENTS_BYTES: u64 = 64 << 20;
 /// Sources of SDD's Russian packs are named `<stem>-rus` by the exporter.
 const RUSSIAN_SOURCE_SUFFIX: &str = "-rus";
-/// The help piece of help claims about no fault code.
+/// The help piece of help claims about no fault code; in a file packed before
+/// 2026-12-16, of nearly every code as well.
 pub const OTHER_BUCKET: &str = "other";
 
 /// What a piece covers.
@@ -119,15 +123,22 @@ pub struct Overview {
     pub failure_type_texts: BTreeMap<String, BTreeMap<String, String>>,
 }
 
-/// The help piece a fault code's help is in: `DTC-0x1A2B` → `1A`.
+/// The help piece a fault code's help is in: `DTC-U0241` → `U02`, and by the
+/// first byte for a code written as a number, `DTC-0x1A2B` → `1A`.
 pub fn help_bucket(entity_id: &str) -> String {
-    let hex = entity_id
-        .strip_prefix("DTC-0x")
-        .or_else(|| entity_id.strip_prefix("DTC-0X"));
-    match hex {
-        Some(hex) if hex.len() >= 2 && hex.is_char_boundary(2) => hex[..2].to_ascii_uppercase(),
-        _ => OTHER_BUCKET.to_string(),
-    }
+    let code = entity_id.strip_prefix("DTC-").unwrap_or_default();
+    let number = code.strip_prefix("0x").or_else(|| code.strip_prefix("0X"));
+    let start = match number {
+        Some(number) => number.get(..2),
+        None if code.starts_with(['P', 'C', 'B', 'U'])
+            && code.len() == 5
+            && code[1..].bytes().all(|digit| digit.is_ascii_hexdigit()) =>
+        {
+            code.get(..3)
+        }
+        None => None,
+    };
+    start.map_or_else(|| OTHER_BUCKET.to_string(), str::to_ascii_uppercase)
 }
 
 /// Whether a claim is one of SDD's fault-code help: which screen a code is
@@ -599,4 +610,32 @@ fn invalid(message: String) -> io::Error {
 
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::help_bucket;
+
+    /// Every form a help claim's code has in the bundles: the codes as the
+    /// standard writes them, which is nearly all of them, a number, and the
+    /// handful of ids that are no code.
+    #[test]
+    fn a_codes_help_is_filed_by_how_the_code_begins() {
+        for (entity, bucket) in [
+            ("DTC-U0241", "U02"),
+            ("DTC-P1806", "P18"),
+            ("DTC-B1A11", "B1A"),
+            ("DTC-C1b10", "C1B"),
+            ("DTC-0x1A2B", "1A"),
+            ("DTC-0X0f00", "0F"),
+            ("DTC-DTC_100", "other"),
+            ("DTC-c-a67", "other"),
+            ("DTC-U024", "other"),
+            ("DTC-0x1", "other"),
+            ("FTB-17", "other"),
+            ("DTC-", "other"),
+        ] {
+            assert_eq!(help_bucket(entity), bucket, "{entity}");
+        }
+    }
 }

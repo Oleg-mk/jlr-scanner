@@ -26,6 +26,10 @@ function failedCheck(ecuFamily: string, error: unknown): ModuleReadSnapshot {
  * A bus on which every module stayed silent is listened to for a few
  * seconds at the end, so the session's file says by itself whether there is
  * traffic on that pair of pins. Listening transmits nothing.
+ *
+ * A cable that is gone ends the check: every module after it would fail the
+ * same way, and none of it would be about the car (the first tester's
+ * F-Type, 2026-12-15: 31 failures, and the panel said connected).
  */
 export function useNetworkCheckController(
   client: ModuleReadClient,
@@ -37,6 +41,8 @@ export function useNetworkCheckController(
   const [current, setCurrent] = useState<string | null>(null);
   const [includeHypothesis, setIncludeHypothesis] = useState(true);
   const [silent, setSilent] = useState<SilentBusNotice[]>([]);
+  // How far the last check got before the cable was gone.
+  const [cableLost, setCableLost] = useState<{ done: number; total: number } | null>(null);
   const stopRequested = useRef(false);
 
   const run = useCallback(
@@ -44,6 +50,7 @@ export function useNetworkCheckController(
       if (modules.length === 0) return;
       stopRequested.current = false;
       setSilent([]);
+      setCableLost(null);
       const asked: { module: ModuleSurveyEntry; snapshot: ModuleReadSnapshot }[] = [];
       setProgress({ done: 0, total: modules.length });
       for (const [index, module] of modules.entries()) {
@@ -59,6 +66,11 @@ export function useNetworkCheckController(
           });
         } catch (error) {
           snapshot = failedCheck(module.ecuFamily, error);
+        }
+        if (snapshot.error?.category === "ADAPTER_NOT_FOUND") {
+          setCableLost({ done: index, total: modules.length });
+          stopRequested.current = true;
+          break;
         }
         asked.push({ module, snapshot });
         onResult(snapshot);
@@ -89,11 +101,24 @@ export function useNetworkCheckController(
   );
 
   /** Another car: what the last check said of its buses is not about it. */
-  const forget = useCallback(() => setSilent([]), []);
+  const forget = useCallback(() => {
+    setSilent([]);
+    setCableLost(null);
+  }, []);
 
   const stop = useCallback(() => {
     stopRequested.current = true;
   }, []);
 
-  return { progress, current, includeHypothesis, setIncludeHypothesis, silent, run, stop, forget };
+  return {
+    progress,
+    current,
+    includeHypothesis,
+    setIncludeHypothesis,
+    silent,
+    cableLost,
+    run,
+    stop,
+    forget,
+  };
 }

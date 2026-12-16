@@ -48,12 +48,12 @@ use diagnostic_environment::{
 };
 use knowledge::{
     manifest_file, ApplicabilityResolution, ClaimKey, DimensionConstraint, EntityKind,
-    EvidenceClass, JsonManifestAdapter, KnowledgeQuery, KnowledgeRecord, KnowledgeStore,
-    KnowledgeValue, YearConstraint,
+    EvidenceClass, IngestionAdapter, IngestionBatch, JsonManifestAdapter, KnowledgeError,
+    KnowledgeQuery, KnowledgeRecord, KnowledgeStore, KnowledgeValue, YearConstraint,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, PoisonError};
 use uds_execution::{
     READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY, UDS_PROTOCOL_FAMILY,
 };
@@ -275,6 +275,9 @@ pub struct DtcDescription {
     pub help_texts: BTreeMap<String, Vec<String>>,
     /// Why there is no help, when the reason is worth saying.
     pub help_note: Option<String>,
+    /// The library file may hold help for this code, and it was not read:
+    /// `describe_dtc_at_once` leaves it for whoever asks to see it.
+    pub help_pending: bool,
 }
 
 /// One help screen SDD gives a car for a code: what a car must be to be given
@@ -363,9 +366,9 @@ struct PackState {
     /// The model choice, the module names and the codes' wording, from the
     /// whole library.
     overview: Option<pack::Overview>,
-    /// The help read so far. Behind a lock because a code is described
-    /// through a shared reference to the library.
-    help: Mutex<HelpCache>,
+    /// The codes' help, read off the file a code at a time. Shared, so that
+    /// whoever reads one does not hold the library meanwhile.
+    help: Arc<HelpShelf>,
     /// Whether the codes' wording has moved from the overview into the
     /// indexes, where it lives from then on.
     wording_taken: bool,
@@ -379,41 +382,130 @@ struct DtcWording {
     failure_type_texts: BTreeMap<String, BTreeMap<String, String>>,
 }
 
-/// The help pieces read so far, indexed as the store's help is.
-#[derive(Default)]
-struct HelpCache {
-    pieces: BTreeSet<String>,
-    index: DtcIndex,
+/// The help of a library file, taken off it a code at a time (`ADR-0048`,
+/// amended 2026-12-16). It is most of the library, and until then the first
+/// code of a check had all of it read and held: on the first tester's laptop
+/// the check stood still for 81 seconds over it.
+pub struct HelpShelf {
+    file: pack::PackFile,
+    /// What was read, by code, indexed as the store's help is. Not held while
+    /// the file is being read: a check under way looks in here at every code,
+    /// and must not wait for the help somebody opened beside it.
+    read: Mutex<BTreeMap<String, Arc<DtcIndex>>>,
 }
 
-impl PackState {
-    /// Read the help pieces of the code bucket this entity is in, every
-    /// language, if they are not read yet; a piece that cannot be read is
-    /// left out and the code is described without its help.
-    fn read_help_for(&self, entity: &str, cache: &mut HelpCache) {
-        let bucket = pack::help_bucket(entity);
-        let names: Vec<String> = self
-            .file
-            .pieces_of(pack::PieceKind::Help)
-            .filter(|piece| piece.bucket.as_deref() == Some(bucket.as_str()))
-            .map(|piece| piece.name.clone())
-            .filter(|name| !cache.pieces.contains(name))
-            .collect();
-        for name in names {
-            cache.pieces.insert(name.clone());
-            let Some(piece) = self.file.piece(&name) else {
-                continue;
-            };
-            let index = &mut cache.index;
-            let _ = self.file.for_each_manifest(piece, |_, text| {
-                if let Ok(batch) = serde_json::from_str::<knowledge::IngestionBatch>(text) {
-                    for record in &batch.records {
-                        index_help_record(index, record);
-                    }
-                }
-            });
+impl HelpShelf {
+    fn of(file: pack::PackFile) -> Self {
+        Self {
+            file,
+            read: Mutex::default(),
         }
     }
+
+    /// The pieces this code's help is in, every language: those of its own
+    /// bucket, or the one piece a file packed before 2026-12-16 keeps nearly
+    /// everything in.
+    fn pieces_for(&self, entity: &str) -> Vec<&pack::Piece> {
+        let in_bucket = |bucket: &str| {
+            self.file
+                .pieces_of(pack::PieceKind::Help)
+                .filter(|piece| piece.bucket.as_deref() == Some(bucket))
+                .collect::<Vec<_>>()
+        };
+        let own = in_bucket(&pack::help_bucket(entity));
+        if own.is_empty() {
+            in_bucket(pack::OTHER_BUCKET)
+        } else {
+            own
+        }
+    }
+
+    /// This code's help as it was read; `None` when nobody has asked for it
+    /// and the file may hold some.
+    fn at_hand(&self, entity: &str) -> Option<Arc<DtcIndex>> {
+        let read = self.read.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(index) = read.get(entity) {
+            return Some(Arc::clone(index));
+        }
+        drop(read);
+        self.pieces_for(entity).is_empty().then(Arc::default)
+    }
+
+    /// This code's help off the file, kept for the next time. Only the
+    /// manifests that name the code are taken in; a piece that cannot be read
+    /// is left out, and the code has no help in that language. When none can
+    /// be, that is an error and is not kept: a library that was not read is not
+    /// one that says nothing.
+    fn read_off(&self, entity: &str) -> Result<Arc<DtcIndex>, String> {
+        let named = format!("\"{entity}\"");
+        let mut index = DtcIndex::default();
+        let pieces = self.pieces_for(entity);
+        let mut failures = Vec::new();
+        for piece in &pieces {
+            let read = self.file.for_each_manifest(piece, |_, text| {
+                if !text.contains(&named) {
+                    return;
+                }
+                let Ok(batch) = serde_json::from_str::<IngestionBatch>(text) else {
+                    return;
+                };
+                for record in batch.records.iter().filter(|one| one.entity.id == entity) {
+                    index_help_record(&mut index, record);
+                }
+            });
+            failures.extend(read.err());
+        }
+        if !pieces.is_empty() && failures.len() == pieces.len() {
+            return Err(failures.join("; "));
+        }
+        let index = Arc::new(index);
+        self.read
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(entity.to_string(), Arc::clone(&index));
+        Ok(index)
+    }
+
+    /// SDD's help for a code on this car, read off the file the first time, or
+    /// why the file could not be read.
+    pub fn help_for(
+        &self,
+        code: &str,
+        failure_type: u8,
+        module: &str,
+        context: &VehicleContext,
+    ) -> Result<DtcHelpText, String> {
+        let entity = format!("DTC-{code}");
+        let index = match self.at_hand(&entity) {
+            Some(index) => index,
+            None => self.read_off(&entity)?,
+        };
+        Ok(help_in(&index, &entity, failure_type, module, context))
+    }
+}
+
+impl DtcDescription {
+    /// The same description with this help.
+    fn with(self, help: DtcHelpText) -> Self {
+        Self {
+            help: help.lines,
+            help_texts: help.texts,
+            help_note: help.note,
+            help_pending: false,
+            ..self
+        }
+    }
+}
+
+/// SDD's help for one code on one car.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DtcHelpText {
+    /// `DtcDescription::help`.
+    pub lines: Vec<String>,
+    /// `DtcDescription::help_texts`.
+    pub texts: BTreeMap<String, Vec<String>>,
+    /// `DtcDescription::help_note`.
+    pub note: Option<String>,
 }
 
 impl Default for KnowledgeLibrary {
@@ -608,7 +700,7 @@ impl KnowledgeLibrary {
             let read =
                 match open(path) {
                     Ok(reader) => manifest_stream::for_each_manifest(reader, |index, text| {
-                        match library.store.ingest(&JsonManifestAdapter, text) {
+                        match library.store.ingest(&LibraryManifestAdapter, text) {
                             Ok(_) => library.snapshot.manifests_loaded += 1,
                             Err(error) => failures.push((index, error.to_string())),
                         }
@@ -685,10 +777,14 @@ impl KnowledgeLibrary {
         // Read by the car (ADR-0048, decision 5): what is needed before a car
         // is known now - the overview, the VIN tables, what no programme is
         // tied to - and the rest when a car is described or a code is shown.
-        let overview = match pack.overview() {
+        let mut overview = match pack.overview() {
             Ok(overview) => overview,
             Err(_) => return Self::changed_while_reading(directory, verdict),
         };
+        if let Some(overview) = overview.as_mut() {
+            let programmes = std::mem::take(&mut overview.catalogue.programmes);
+            overview.catalogue.programmes = one_entry_per_programme(programmes);
+        }
         let mut loaded = BTreeSet::new();
         let first: Vec<pack::Piece> = pack
             .contents
@@ -710,10 +806,10 @@ impl KnowledgeLibrary {
         }
         let pieces = pack.contents.pieces.len();
         library.pack = Some(PackState {
+            help: Arc::new(HelpShelf::of(pack.clone())),
             file: pack,
             loaded,
             overview,
-            help: Mutex::new(HelpCache::default()),
             wording_taken: false,
         });
         library.snapshot.issue = verdict;
@@ -728,7 +824,7 @@ impl KnowledgeLibrary {
         let store = &mut self.store;
         let snapshot = &mut self.snapshot;
         let read = pack.for_each_manifest(piece, |index, text| {
-            match store.ingest(&JsonManifestAdapter, text) {
+            match store.ingest(&LibraryManifestAdapter, text) {
                 Ok(_) => snapshot.manifests_loaded += 1,
                 Err(error) => failures.push((index, error.to_string())),
             }
@@ -986,111 +1082,66 @@ impl KnowledgeLibrary {
         module: &str,
         context: &VehicleContext,
     ) -> DtcDescription {
-        let mut description = self.describe_dtc(code, failure_type, module);
+        let help = match &self.pack {
+            // A library file keeps its help out of the store and has a code's
+            // read off it the first time it is asked for (ADR-0048).
+            Some(state) => state
+                .help
+                .help_for(code, failure_type, module, context)
+                .unwrap_or_default(),
+            None => self.help_in_memory(code, failure_type, module, context),
+        };
+        self.describe_dtc(code, failure_type, module).with(help)
+    }
+
+    /// What can be said of a code without reading anything: its description
+    /// and, when it is at hand, its help. A library file's help is most of the
+    /// file, so a check of forty modules does not stop to read it: the code
+    /// says that it is pending, and it is read when a person opens it
+    /// (`ADR-0048`, amended 2026-12-16).
+    pub fn describe_dtc_at_once(
+        &self,
+        code: &str,
+        failure_type: u8,
+        module: &str,
+        context: &VehicleContext,
+    ) -> DtcDescription {
+        let said = self.describe_dtc(code, failure_type, module);
         let entity = format!("DTC-{code}");
-        // A library file keeps its help out of the store and reads a code's
-        // help pieces the first time the code is shown (ADR-0048).
-        let cache;
-        let help_index = match &self.pack {
-            Some(state) => {
-                let mut guard = state
-                    .help
-                    .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner);
-                state.read_help_for(&entity, &mut guard);
-                cache = guard;
-                &cache.index
-            }
-            None => &self.indexes.dtc_index,
+        let at_hand = match &self.pack {
+            Some(state) => state.help.at_hand(&entity),
+            None => return said.with(self.help_in_memory(code, failure_type, module, context)),
         };
-        let Some(selections) = help_index.help.get(&entity) else {
-            return description;
-        };
-        // The module is part of what chooses a screen, so it is part of the
-        // context the record is resolved against.
-        let mut context = context.clone();
-        context.ecu_family = Some(module.to_string());
+        match at_hand {
+            Some(index) => said.with(help_in(&index, &entity, failure_type, module, context)),
+            None => DtcDescription {
+                help_pending: true,
+                ..said
+            },
+        }
+    }
 
-        let wanted = failure_type.to_string();
-        let mut screens: Vec<&str> = Vec::new();
-        for exact in [true, false] {
-            for selection in selections {
-                let names_it = selection.fault_type.as_deref() == Some(wanted.as_str());
-                let names_none = selection.fault_type.is_none();
-                if exact && !names_it {
-                    continue;
-                }
-                if !exact && !names_none {
-                    continue;
-                }
-                if matches!(
-                    selection.applicability.resolve(&context),
-                    ApplicabilityResolution::NotApplicable
-                ) {
-                    continue;
-                }
-                if !screens.contains(&selection.screen.as_str()) {
-                    screens.push(&selection.screen);
-                }
-            }
-            if !screens.is_empty() {
-                break;
-            }
-        }
+    /// The help of a library read from one file, to be read without holding
+    /// the library; `None` for a folder's, whose help is in memory.
+    pub fn help_shelf(&self) -> Option<Arc<HelpShelf>> {
+        self.pack.as_ref().map(|state| Arc::clone(&state.help))
+    }
 
-        let Some(screen) = screens.first() else {
-            return description;
-        };
-        if screens.len() > 1 {
-            description.help_note = Some(
-                "the loaded data holds several help screens for this code; describe the vehicle's model year to choose between them".into(),
-            );
-            return description;
-        }
-        // The library says which lines this car is given, and the words are
-        // SDD's own (`ADR-0034`): English from the screen, and the same
-        // screen in each other language the library carries, joined line to
-        // line by the mnemonic's name. A library that names the screen's
-        // items is read by name; an older one is read by the text of each
-        // line and has no other language.
-        if let Some(items) = help_index
-            .help_screen_items
-            .get(&entity)
-            .and_then(|screens| screens.get(*screen))
-        {
-            description.help = items.iter().map(|(_, text)| text.clone()).collect();
-            if let Some(in_languages) = help_index
-                .help_screen_items_in
-                .get(&entity)
-                .and_then(|screens| screens.get(*screen))
-            {
-                for (language, theirs) in in_languages {
-                    let by_name: BTreeMap<&str, &str> = theirs
-                        .iter()
-                        .map(|(name, text)| (name.as_str(), text.as_str()))
-                        .collect();
-                    // A name the other language's screen lacks keeps the
-                    // English on that line: the lists stay the same length.
-                    let lines = items
-                        .iter()
-                        .map(|(name, english)| {
-                            by_name
-                                .get(name.as_str())
-                                .map(|text| text.to_string())
-                                .unwrap_or_else(|| english.clone())
-                        })
-                        .collect();
-                    description.help_texts.insert(language.clone(), lines);
-                }
-            }
-        } else if let Some(lines) = help_index
-            .help_screens
-            .get(&entity)
-            .and_then(|screens| screens.get(*screen))
-        {
-            description.help = lines.clone();
-        }
-        description
+    /// A folder's help for a code on this car.
+    pub fn help_in_memory(
+        &self,
+        code: &str,
+        failure_type: u8,
+        module: &str,
+        context: &VehicleContext,
+    ) -> DtcHelpText {
+        help_in(
+            &self.indexes.dtc_index,
+            &format!("DTC-{code}"),
+            failure_type,
+            module,
+            context,
+        )
     }
 
     /// The mileage a module can be asked for (ADR-0024): every identifier
@@ -1547,7 +1598,7 @@ impl KnowledgeLibrary {
         let mut failures = Vec::new();
         let read =
             manifest_stream::for_each_manifest(text.as_bytes(), |index, manifest| {
-                match self.store.ingest(&JsonManifestAdapter, manifest) {
+                match self.store.ingest(&LibraryManifestAdapter, manifest) {
                     Ok(_) => self.snapshot.manifests_loaded += 1,
                     Err(error) => failures.push((index, error.to_string())),
                 }
@@ -1681,6 +1732,106 @@ fn base_mnemonic(mnemonic: &str) -> &str {
     }
 }
 
+/// The screen SDD gives this code on this car, out of what was read of the
+/// help. What chooses it is said at `describe_dtc_with_help`.
+fn help_in(
+    help_index: &DtcIndex,
+    entity: &str,
+    failure_type: u8,
+    module: &str,
+    context: &VehicleContext,
+) -> DtcHelpText {
+    let mut said = DtcHelpText::default();
+    let Some(selections) = help_index.help.get(entity) else {
+        return said;
+    };
+    // The module is part of what chooses a screen, so it is part of the
+    // context the record is resolved against.
+    let mut context = context.clone();
+    context.ecu_family = Some(module.to_string());
+
+    let wanted = failure_type.to_string();
+    let mut screens: Vec<&str> = Vec::new();
+    for exact in [true, false] {
+        for selection in selections {
+            let names_it = selection.fault_type.as_deref() == Some(wanted.as_str());
+            let names_none = selection.fault_type.is_none();
+            if exact && !names_it {
+                continue;
+            }
+            if !exact && !names_none {
+                continue;
+            }
+            if matches!(
+                selection.applicability.resolve(&context),
+                ApplicabilityResolution::NotApplicable
+            ) {
+                continue;
+            }
+            if !screens.contains(&selection.screen.as_str()) {
+                screens.push(&selection.screen);
+            }
+        }
+        if !screens.is_empty() {
+            break;
+        }
+    }
+
+    let Some(screen) = screens.first() else {
+        return said;
+    };
+    if screens.len() > 1 {
+        said.note = Some(
+            "the loaded data holds several help screens for this code; describe the vehicle's model year to choose between them".into(),
+        );
+        return said;
+    }
+    // The library says which lines this car is given, and the words are
+    // SDD's own (`ADR-0034`): English from the screen, and the same
+    // screen in each other language the library carries, joined line to
+    // line by the mnemonic's name. A library that names the screen's
+    // items is read by name; an older one is read by the text of each
+    // line and has no other language.
+    if let Some(items) = help_index
+        .help_screen_items
+        .get(entity)
+        .and_then(|screens| screens.get(*screen))
+    {
+        said.lines = items.iter().map(|(_, text)| text.clone()).collect();
+        if let Some(in_languages) = help_index
+            .help_screen_items_in
+            .get(entity)
+            .and_then(|screens| screens.get(*screen))
+        {
+            for (language, theirs) in in_languages {
+                let by_name: BTreeMap<&str, &str> = theirs
+                    .iter()
+                    .map(|(name, text)| (name.as_str(), text.as_str()))
+                    .collect();
+                // A name the other language's screen lacks keeps the
+                // English on that line: the lists stay the same length.
+                let lines = items
+                    .iter()
+                    .map(|(name, english)| {
+                        by_name
+                            .get(name.as_str())
+                            .map(|text| text.to_string())
+                            .unwrap_or_else(|| english.clone())
+                    })
+                    .collect();
+                said.texts.insert(language.clone(), lines);
+            }
+        }
+    } else if let Some(lines) = help_index
+        .help_screens
+        .get(entity)
+        .and_then(|screens| screens.get(*screen))
+    {
+        said.lines = lines.clone();
+    }
+    said
+}
+
 /// One record of the help layer into an index (ADR-0022 is the live read;
 /// this is the DTC help SDD carries). A car is given a screen by name; what
 /// the screen says is a claim of its own, so a screen dozens of cars select is
@@ -1757,6 +1908,92 @@ fn index_help_record(dtc_index: &mut DtcIndex, record: &KnowledgeRecord) {
                 .or_insert_with(|| value.lines().map(str::to_string).collect());
         }
     }
+}
+
+/// A library's manifest as it is read in: the one JSON shape, with the
+/// programmes' codes in capitals. Every table of SDD's writes them so but two
+/// files of one car's, `x152`, and the list of models offered that car twice
+/// (the first tester, 2026-12-15).
+struct LibraryManifestAdapter;
+
+impl IngestionAdapter for LibraryManifestAdapter {
+    fn parser_id(&self) -> &'static str {
+        JsonManifestAdapter.parser_id()
+    }
+
+    fn parser_version(&self) -> &'static str {
+        JsonManifestAdapter.parser_version()
+    }
+
+    fn parse(&self, input: &str) -> Result<IngestionBatch, KnowledgeError> {
+        let mut batch = JsonManifestAdapter.parse(input)?;
+        for record in &mut batch.records {
+            let DimensionConstraint::OneOf { values } = &mut record.applicability.vehicle_program
+            else {
+                continue;
+            };
+            if values
+                .iter()
+                .any(|value| *value != value.to_ascii_uppercase())
+            {
+                values
+                    .iter_mut()
+                    .for_each(|value| value.make_ascii_uppercase());
+                values.sort();
+                values.dedup();
+            }
+        }
+        Ok(batch)
+    }
+}
+
+/// The list of models with one entry for each, whatever letters its code was
+/// written in: the overview of a file packed before 2026-12-16 was made from
+/// records that carried `x152` beside `X152`.
+fn one_entry_per_programme(programmes: Vec<ProgrammeEntry>) -> Vec<ProgrammeEntry> {
+    fn join(known: &mut Vec<String>, more: Vec<String>) {
+        known.extend(more);
+        known.sort();
+        known.dedup();
+    }
+    let mut found: BTreeMap<String, ProgrammeEntry> = BTreeMap::new();
+    for mut entry in programmes {
+        entry.program.make_ascii_uppercase();
+        let Some(known) = found.get_mut(&entry.program) else {
+            found.insert(entry.program.clone(), entry);
+            continue;
+        };
+        for marker in entry.markers {
+            match known
+                .markers
+                .iter_mut()
+                .find(|one| one.marker == marker.marker)
+            {
+                Some(one) if one.model_year_from.is_none() && one.model_year_to.is_none() => {
+                    *one = marker;
+                }
+                Some(_) => {}
+                None => known.markers.push(marker),
+            }
+        }
+        known.markers.sort_by(|a, b| a.marker.cmp(&b.marker));
+        join(&mut known.powertrains, entry.powertrains);
+        join(&mut known.variants, entry.variants);
+        for pair in entry.variants_by_powertrain {
+            match known
+                .variants_by_powertrain
+                .iter_mut()
+                .find(|one| one.powertrain == pair.powertrain)
+            {
+                Some(one) => join(&mut one.variants, pair.variants),
+                None => known.variants_by_powertrain.push(pair),
+            }
+        }
+        known
+            .variants_by_powertrain
+            .sort_by(|a, b| a.powertrain.cmp(&b.powertrain));
+    }
+    found.into_values().collect()
 }
 
 /// One pass over the store for what the UI needs to offer before any vehicle
@@ -1860,7 +2097,10 @@ fn build_indexes(store: &KnowledgeStore) -> Indexes {
                             _ => (None, None),
                         };
                         for marker in values {
-                            slot.0.entry(marker.clone()).or_insert(years);
+                            let known = slot.0.entry(marker.clone()).or_insert(years);
+                            if *known == (None, None) {
+                                *known = years;
+                            }
                         }
                     }
                 }
@@ -3138,6 +3378,81 @@ fn refusal_message(issue: &LibraryIssue) -> String {
         LibraryIssueIntegrity::StampRemoved => format!("The stamp file is missing; the data carries copy {}. The library was not loaded; ask for a new copy.", issue.issue_code),
         LibraryIssueIntegrity::Expired => format!("This copy, issued to {} until {}, has expired. The library was not loaded; ask for a new copy.", issue.issued_to, issue.valid_until),
         LibraryIssueIntegrity::Matches => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod programme_tests {
+    use super::*;
+
+    fn entry(
+        program: &str,
+        markers: &[(&str, Option<u16>)],
+        engines: &[(&str, &[&str])],
+    ) -> ProgrammeEntry {
+        ProgrammeEntry {
+            program: program.into(),
+            markers: markers
+                .iter()
+                .map(|(marker, from)| MarkerEntry {
+                    marker: marker.to_string(),
+                    model_year_from: *from,
+                    model_year_to: None,
+                })
+                .collect(),
+            powertrains: engines
+                .iter()
+                .map(|(engine, _)| engine.to_string())
+                .collect(),
+            variants: engines
+                .iter()
+                .flat_map(|(_, variants)| variants.iter().map(|one| one.to_string()))
+                .collect(),
+            variants_by_powertrain: engines
+                .iter()
+                .map(|(engine, variants)| PowertrainVariants {
+                    powertrain: engine.to_string(),
+                    variants: variants.iter().map(|one| one.to_string()).collect(),
+                })
+                .collect(),
+        }
+    }
+
+    /// The overview of a file packed before 2026-12-16: a car whose code two
+    /// of SDD's files write in small letters was listed twice, the second time
+    /// with markers of no known year. It is one car, with the years known and
+    /// nothing of either entry lost.
+    #[test]
+    fn a_programme_written_in_small_letters_is_the_same_programme() {
+        let whole = entry(
+            "PROGRAM-A",
+            &[("MY14", Some(2014)), ("MY18", None)],
+            &[("V6", &[]), ("V8", &["5L"])],
+        );
+        let small = entry(
+            "program-a",
+            &[("MY14", None), ("MY16", Some(2016)), ("MY18", Some(2018))],
+            &[("I4", &["2L"]), ("V8", &["4.2L"])],
+        );
+        let other = entry("PROGRAM-B", &[("MY10", Some(2010))], &[]);
+        let expected = vec![
+            entry(
+                "PROGRAM-A",
+                &[
+                    ("MY14", Some(2014)),
+                    ("MY16", Some(2016)),
+                    ("MY18", Some(2018)),
+                ],
+                &[("I4", &["2L"]), ("V6", &[]), ("V8", &["4.2L", "5L"])],
+            ),
+            other.clone(),
+        ];
+        assert_eq!(
+            one_entry_per_programme(vec![whole, other.clone(), small]),
+            expected
+        );
+        // A list without such a car comes out as it went in.
+        assert_eq!(one_entry_per_programme(expected.clone()), expected);
     }
 }
 

@@ -6,30 +6,45 @@
 use app_contracts::{
     AdapterSnapshot, AdapterVoltageSnapshot, BatteryReadRequest, BatteryReadSnapshot,
     CaptureSnapshot, CcfReadRequest, CcfReadSnapshot, DiagnosticSnapshot, DtcClearRequest,
-    DtcClearSnapshot, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, MileageSurveyRequest,
-    MileageSurveySnapshot, ModulePassportRequest, ModulePassportSnapshot, ModuleReadRequest,
-    ModuleReadSnapshot, RoutineRunRequest, RoutineRunSnapshot, SessionReportSnapshot,
-    StandardObdRequest, StandardObdSnapshot, VehicleCatalogueSnapshot, VehicleContextInput,
-    VehicleSurveySnapshot, VinDecodeSnapshot,
+    DtcClearSnapshot, DtcHelpRequest, DtcHelpSnapshot, LibrarySnapshot, LiveReadRequest,
+    LiveReadSnapshot, MileageSurveyRequest, MileageSurveySnapshot, ModulePassportRequest,
+    ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot, RoutineRunRequest,
+    RoutineRunSnapshot, SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot,
+    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use app_core::AppCore;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use tauri::State;
 
+/// What the core answers, waited for on a thread of its own. The core's
+/// methods wait - for the cable, for a file, for each other - and the window
+/// has as many threads for its commands as the computer has cores: on an old
+/// laptop a module being read and a report being written left none for the
+/// rest (2026-12-16).
+async fn at_work<T: Send + 'static>(
+    core: &Arc<AppCore>,
+    ask: impl FnOnce(&Arc<AppCore>) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let core = Arc::clone(core);
+    tauri::async_runtime::spawn_blocking(move || ask(&core))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
 #[tauri::command]
 async fn get_adapter_state(core: State<'_, Arc<AppCore>>) -> Result<AdapterSnapshot, String> {
-    core.get_adapter_state()
+    at_work(&core, move |core| core.get_adapter_state()).await
 }
 
 #[tauri::command]
 async fn get_diagnostic_state(core: State<'_, Arc<AppCore>>) -> Result<DiagnosticSnapshot, String> {
-    core.get_diagnostic_state()
+    at_work(&core, move |core| core.get_diagnostic_state()).await
 }
 
 #[tauri::command]
 async fn get_diagnostic_report_json(core: State<'_, Arc<AppCore>>) -> Result<String, String> {
-    core.get_diagnostic_report_json()
+    at_work(&core, move |core| core.get_diagnostic_report_json()).await
 }
 
 #[tauri::command]
@@ -37,26 +52,26 @@ async fn get_parameter_names(
     core: State<'_, Arc<AppCore>>,
     language: String,
 ) -> Result<BTreeMap<String, String>, String> {
-    core.get_parameter_names(language)
+    at_work(&core, move |core| core.get_parameter_names(language)).await
 }
 
 #[tauri::command]
 async fn get_data_library(core: State<'_, Arc<AppCore>>) -> Result<LibrarySnapshot, String> {
-    core.get_data_library()
+    at_work(&core, move |core| core.get_data_library()).await
 }
 
 #[tauri::command]
 async fn get_vehicle_catalogue(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<VehicleCatalogueSnapshot, String> {
-    core.get_vehicle_catalogue()
+    at_work(&core, move |core| core.get_vehicle_catalogue()).await
 }
 
 #[tauri::command]
 async fn get_generic_identifiers(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<Vec<app_contracts::ReadableIdentifierSummary>, String> {
-    core.get_generic_identifiers()
+    at_work(&core, move |core| core.get_generic_identifiers()).await
 }
 
 #[tauri::command]
@@ -64,46 +79,46 @@ async fn decode_vin(
     core: State<'_, Arc<AppCore>>,
     vin: String,
 ) -> Result<VinDecodeSnapshot, String> {
-    core.decode_vin(vin)
+    at_work(&core, move |core| core.decode_vin(vin)).await
 }
 
 #[tauri::command]
 async fn get_capture_state(core: State<'_, Arc<AppCore>>) -> Result<CaptureSnapshot, String> {
-    core.get_capture_state()
+    at_work(&core, move |core| core.get_capture_state()).await
 }
 
 #[tauri::command]
 async fn get_capture_json(core: State<'_, Arc<AppCore>>) -> Result<String, String> {
-    core.get_capture_json()
+    at_work(&core, move |core| core.get_capture_json()).await
 }
 
 #[tauri::command]
 async fn get_module_read_state(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<ModuleReadSnapshot, String> {
-    core.get_module_read_state()
+    at_work(&core, move |core| core.get_module_read_state()).await
 }
 
 #[tauri::command]
 async fn get_module_read_report_json(core: State<'_, Arc<AppCore>>) -> Result<String, String> {
-    core.get_module_read_report_json()
+    at_work(&core, move |core| core.get_module_read_report_json()).await
 }
 
 #[tauri::command]
 async fn get_session_report_state(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<SessionReportSnapshot, String> {
-    core.get_session_report_state()
+    at_work(&core, move |core| core.get_session_report_state()).await
 }
 
 #[tauri::command]
 async fn get_session_report_json(core: State<'_, Arc<AppCore>>) -> Result<String, String> {
-    core.get_session_report_json()
+    at_work(&core, move |core| core.get_session_report_json()).await
 }
 
 #[tauri::command]
 async fn discover_adapters(core: State<'_, Arc<AppCore>>) -> Result<AdapterSnapshot, String> {
-    core.discover_adapters()
+    at_work(&core, move |core| core.discover_adapters()).await
 }
 
 #[tauri::command]
@@ -111,7 +126,7 @@ async fn connect_adapter(
     core: State<'_, Arc<AppCore>>,
     port: Option<String>,
 ) -> Result<AdapterSnapshot, String> {
-    core.connect_adapter(port)
+    at_work(&core, move |core| core.connect_adapter(port)).await
 }
 
 #[tauri::command]
@@ -119,19 +134,19 @@ async fn connect_bench(
     core: State<'_, Arc<AppCore>>,
     scenario: Option<u32>,
 ) -> Result<AdapterSnapshot, String> {
-    core.connect_bench(scenario)
+    at_work(&core, move |core| core.connect_bench(scenario)).await
 }
 
 #[tauri::command]
 async fn disconnect_adapter(core: State<'_, Arc<AppCore>>) -> Result<AdapterSnapshot, String> {
-    core.disconnect_adapter()
+    at_work(&core, move |core| core.disconnect_adapter()).await
 }
 
 #[tauri::command]
 async fn read_calibration_identification(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<DiagnosticSnapshot, String> {
-    core.read_calibration_identification()
+    at_work(&core, move |core| core.read_calibration_identification()).await
 }
 
 #[tauri::command]
@@ -139,7 +154,7 @@ async fn load_data_library(
     core: State<'_, Arc<AppCore>>,
     directory: String,
 ) -> Result<LibrarySnapshot, String> {
-    core.load_data_library(directory)
+    at_work(&core, move |core| core.load_data_library(directory)).await
 }
 
 #[tauri::command]
@@ -147,7 +162,7 @@ async fn survey_vehicle(
     core: State<'_, Arc<AppCore>>,
     context: VehicleContextInput,
 ) -> Result<VehicleSurveySnapshot, String> {
-    core.survey_vehicle(context)
+    at_work(&core, move |core| core.survey_vehicle(context)).await
 }
 
 #[tauri::command]
@@ -157,7 +172,10 @@ async fn capture_bus(
     seconds: u32,
     context: VehicleContextInput,
 ) -> Result<CaptureSnapshot, String> {
-    core.capture_bus(route_id, seconds, context)
+    at_work(&core, move |core| {
+        core.capture_bus(route_id, seconds, context)
+    })
+    .await
 }
 
 #[tauri::command]
@@ -165,7 +183,17 @@ async fn read_module(
     core: State<'_, Arc<AppCore>>,
     request: ModuleReadRequest,
 ) -> Result<ModuleReadSnapshot, String> {
-    core.read_module(request)
+    at_work(&core, move |core| core.read_module(request)).await
+}
+
+/// SDD's help for one code, when a person opens it (ADR-0048, amended
+/// 2026-12-16).
+#[tauri::command]
+async fn get_dtc_help(
+    core: State<'_, Arc<AppCore>>,
+    request: DtcHelpRequest,
+) -> Result<DtcHelpSnapshot, String> {
+    at_work(&core, move |core| core.get_dtc_help(request)).await
 }
 
 #[tauri::command]
@@ -173,12 +201,12 @@ async fn set_service_mode(
     core: State<'_, Arc<AppCore>>,
     on: bool,
 ) -> Result<SessionReportSnapshot, String> {
-    core.set_service_mode(on)
+    at_work(&core, move |core| core.set_service_mode(on)).await
 }
 
 #[tauri::command]
 async fn get_dtc_clear_state(core: State<'_, Arc<AppCore>>) -> Result<DtcClearSnapshot, String> {
-    core.get_dtc_clear_state()
+    at_work(&core, move |core| core.get_dtc_clear_state()).await
 }
 
 #[tauri::command]
@@ -186,14 +214,14 @@ async fn clear_dtcs(
     core: State<'_, Arc<AppCore>>,
     request: DtcClearRequest,
 ) -> Result<DtcClearSnapshot, String> {
-    core.clear_dtcs(request)
+    at_work(&core, move |core| core.clear_dtcs(request)).await
 }
 
 #[tauri::command]
 async fn get_standard_obd_state(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<StandardObdSnapshot, String> {
-    core.get_standard_obd_state()
+    at_work(&core, move |core| core.get_standard_obd_state()).await
 }
 
 #[tauri::command]
@@ -201,24 +229,24 @@ async fn read_standard_obd(
     core: State<'_, Arc<AppCore>>,
     request: StandardObdRequest,
 ) -> Result<StandardObdSnapshot, String> {
-    core.read_standard_obd(request)
+    at_work(&core, move |core| core.read_standard_obd(request)).await
 }
 
 #[tauri::command]
 async fn live_read_csv(core: State<'_, Arc<AppCore>>) -> Result<String, String> {
-    core.live_read_csv()
+    at_work(&core, move |core| core.live_read_csv()).await
 }
 
 #[tauri::command]
 async fn get_live_read_state(core: State<'_, Arc<AppCore>>) -> Result<LiveReadSnapshot, String> {
-    core.get_live_read_state()
+    at_work(&core, move |core| core.get_live_read_state()).await
 }
 
 #[tauri::command]
 async fn get_routine_run_state(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<RoutineRunSnapshot, String> {
-    core.get_routine_run_state()
+    at_work(&core, move |core| core.get_routine_run_state()).await
 }
 
 #[tauri::command]
@@ -226,12 +254,12 @@ async fn start_routine_run(
     core: State<'_, Arc<AppCore>>,
     request: RoutineRunRequest,
 ) -> Result<RoutineRunSnapshot, String> {
-    core.start_routine_run(request)
+    at_work(&core, move |core| core.start_routine_run(request)).await
 }
 
 #[tauri::command]
 async fn stop_routine_run(core: State<'_, Arc<AppCore>>) -> Result<RoutineRunSnapshot, String> {
-    core.stop_routine_run()
+    at_work(&core, move |core| core.stop_routine_run()).await
 }
 
 #[tauri::command]
@@ -239,17 +267,17 @@ async fn start_live_read(
     core: State<'_, Arc<AppCore>>,
     request: LiveReadRequest,
 ) -> Result<LiveReadSnapshot, String> {
-    core.start_live_read(request)
+    at_work(&core, move |core| core.start_live_read(request)).await
 }
 
 #[tauri::command]
 async fn stop_live_read(core: State<'_, Arc<AppCore>>) -> Result<LiveReadSnapshot, String> {
-    core.stop_live_read()
+    at_work(&core, move |core| core.stop_live_read()).await
 }
 
 #[tauri::command]
 async fn get_mileage_state(core: State<'_, Arc<AppCore>>) -> Result<MileageSurveySnapshot, String> {
-    core.get_mileage_state()
+    at_work(&core, move |core| core.get_mileage_state()).await
 }
 
 #[tauri::command]
@@ -257,21 +285,21 @@ async fn start_mileage_survey(
     core: State<'_, Arc<AppCore>>,
     request: MileageSurveyRequest,
 ) -> Result<MileageSurveySnapshot, String> {
-    core.start_mileage_survey(request)
+    at_work(&core, move |core| core.start_mileage_survey(request)).await
 }
 
 #[tauri::command]
 async fn finish_mileage_survey(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<MileageSurveySnapshot, String> {
-    core.finish_mileage_survey()
+    at_work(&core, move |core| core.finish_mileage_survey()).await
 }
 
 #[tauri::command]
 async fn get_passport_state(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<ModulePassportSnapshot, String> {
-    core.get_passport_state()
+    at_work(&core, move |core| core.get_passport_state()).await
 }
 
 #[tauri::command]
@@ -279,19 +307,19 @@ async fn start_module_passport(
     core: State<'_, Arc<AppCore>>,
     request: ModulePassportRequest,
 ) -> Result<ModulePassportSnapshot, String> {
-    core.start_module_passport(request)
+    at_work(&core, move |core| core.start_module_passport(request)).await
 }
 
 #[tauri::command]
 async fn finish_module_passport(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<ModulePassportSnapshot, String> {
-    core.finish_module_passport()
+    at_work(&core, move |core| core.finish_module_passport()).await
 }
 
 #[tauri::command]
 async fn get_ccf_state(core: State<'_, Arc<AppCore>>) -> Result<CcfReadSnapshot, String> {
-    core.get_ccf_state()
+    at_work(&core, move |core| core.get_ccf_state()).await
 }
 
 #[tauri::command]
@@ -299,24 +327,24 @@ async fn start_ccf_read(
     core: State<'_, Arc<AppCore>>,
     request: CcfReadRequest,
 ) -> Result<CcfReadSnapshot, String> {
-    core.start_ccf_read(request)
+    at_work(&core, move |core| core.start_ccf_read(request)).await
 }
 
 #[tauri::command]
 async fn finish_ccf_read(core: State<'_, Arc<AppCore>>) -> Result<CcfReadSnapshot, String> {
-    core.finish_ccf_read()
+    at_work(&core, move |core| core.finish_ccf_read()).await
 }
 
 #[tauri::command]
 async fn read_adapter_voltage(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<AdapterVoltageSnapshot, String> {
-    core.read_adapter_voltage()
+    at_work(&core, move |core| core.read_adapter_voltage()).await
 }
 
 #[tauri::command]
 async fn get_battery_state(core: State<'_, Arc<AppCore>>) -> Result<BatteryReadSnapshot, String> {
-    core.get_battery_state()
+    at_work(&core, move |core| core.get_battery_state()).await
 }
 
 #[tauri::command]
@@ -324,12 +352,12 @@ async fn start_battery_read(
     core: State<'_, Arc<AppCore>>,
     request: BatteryReadRequest,
 ) -> Result<BatteryReadSnapshot, String> {
-    core.start_battery_read(request)
+    at_work(&core, move |core| core.start_battery_read(request)).await
 }
 
 #[tauri::command]
 async fn finish_battery_read(core: State<'_, Arc<AppCore>>) -> Result<BatteryReadSnapshot, String> {
-    core.finish_battery_read()
+    at_work(&core, move |core| core.finish_battery_read()).await
 }
 
 /// The session's own copy of its report, written by the shell without a
@@ -345,12 +373,15 @@ async fn autosave_session_report(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<Option<String>, String> {
     use tauri::Manager;
-    core.autosave_session_report(|| {
-        app.path()
-            .download_dir()
-            .or_else(|_| app.path().home_dir())
-            .map_err(|error| format!("no folder to keep the session in: {error}"))
+    at_work(&core, move |core| {
+        core.autosave_session_report(|| {
+            app.path()
+                .download_dir()
+                .or_else(|_| app.path().home_dir())
+                .map_err(|error| format!("no folder to keep the session in: {error}"))
+        })
     })
+    .await
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -522,6 +553,7 @@ pub fn run() {
             get_capture_json,
             get_module_read_state,
             read_module,
+            get_dtc_help,
             get_standard_obd_state,
             read_standard_obd,
             get_live_read_state,

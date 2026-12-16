@@ -487,6 +487,102 @@ fn the_choked_adapter_is_reconnected_once_and_the_read_sent_again() {
     assert!(adapter.last_exchange_trace().unwrap().recovery.is_empty());
 }
 
+/// ADR-0043, decision 17, through the whole stack: the cable is moved to
+/// another car, its link dies while the service believes it connected, and
+/// the next read takes the cable up again and is answered - or the voltage
+/// does, which is asked every few seconds and comes first.
+#[test]
+fn a_cable_moved_to_another_car_is_taken_up_again_by_the_read_and_by_the_voltage() {
+    let bench = share_bus(Box::new(EmptyBench));
+    let mut session = SessionService::with_library(library());
+    let _ = session.survey(&vehicle());
+    let built = BenchBuild(Mutex::new(None));
+    assert!(refresh_bench(
+        &bench,
+        &built,
+        &session,
+        bench_vehicle::SCENARIO_DEFAULT
+    ));
+    let prepared = ModuleReadService::prepare(
+        session.library(),
+        &ModuleReadRequest {
+            ecu_family: "SYNTHMOD".into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: vehicle(),
+        },
+    )
+    .unwrap();
+    // A service whose first read is answered, and whose link is dead after it.
+    let after_the_move = || {
+        let mut adapter =
+            AdapterService::new(SystemAdapterBackend::new(bench.clone()).with_bench_faults(
+                mongoose_jlr::bench::BenchFaults {
+                    link_dies_after_closes: 1,
+                    ..Default::default()
+                },
+            ));
+        let connected = adapter.connect_bench(bench_vehicle::SCENARIO_DEFAULT);
+        assert_eq!(connected.state, AdapterState::Connected, "{connected:?}");
+        let read = adapter
+            .execute_uds_read(&prepared.transaction, Duration::from_secs(2))
+            .expect("the bench is connected")
+            .expect("the module answers");
+        assert_eq!(read.raw_diagnostic_response[0], 0x59);
+        adapter
+    };
+
+    let mut adapter = after_the_move();
+    let read = adapter
+        .execute_uds_read(&prepared.transaction, Duration::from_secs(2))
+        .expect("the bench is connected")
+        .expect("answered after the cable was taken up again");
+    assert_eq!(read.raw_diagnostic_response[0], 0x59);
+    let recovery = adapter.last_exchange_trace().expect("connected").recovery;
+    assert!(
+        recovery.iter().any(|line| line.contains("0x80070016"))
+            && recovery.iter().any(|line| line.contains("sent once more")),
+        "{recovery:?}"
+    );
+    assert_eq!(adapter.snapshot().state, AdapterState::Connected);
+
+    let mut adapter = after_the_move();
+    let voltage = adapter
+        .read_connector_voltage()
+        .expect("the bench is connected")
+        .expect("the bench measures its voltage")
+        .expect("measured after the cable was taken up again");
+    assert!(voltage.measured(), "{voltage:?}");
+    assert_eq!(adapter.snapshot().state, AdapterState::Connected);
+}
+
+/// The same cable gone for good: the read that met the dead link says that the
+/// adapter is not there, with what the system said of it, and not that the
+/// module's bus could not be opened. The check stops on it.
+#[test]
+fn a_read_that_left_no_cable_behind_is_the_cables_failure_and_not_the_modules() {
+    let dead = || {
+        mongoose_jlr::MongooseDiagnosticError::CanConnection(
+            mongoose_jlr::ProtocolError::Transport(transport_api::TransportError::Io(
+                "The device does not recognize the command. (0x80070016)".into(),
+            )),
+        )
+    };
+    let there = crate::name_read_failure(dead(), None, true);
+    assert_eq!(
+        there.category,
+        app_contracts::DiagnosticErrorCategory::CanConnectionFailed
+    );
+    let gone = crate::name_read_failure(dead(), None, false);
+    assert_eq!(
+        gone.category,
+        app_contracts::DiagnosticErrorCategory::AdapterNotFound
+    );
+    assert!(gone
+        .technical_details
+        .is_some_and(|details| details.contains("0x80070016")));
+}
+
 #[test]
 fn a_scenario_ending_in_nine_reads_a_low_battery_through_the_whole_stack() {
     fn headline_voltage(scenario: u32) -> (String, Option<String>, u32, f64) {

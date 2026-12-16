@@ -291,7 +291,7 @@ impl ModuleReadService {
                                 let code = record.j2012_code();
                                 let described = library
                                     .map(|library| {
-                                        library.describe_dtc_with_help(
+                                        library.describe_dtc_at_once(
                                             &code,
                                             record.failure_type_byte(),
                                             &request.ecu_family,
@@ -312,6 +312,7 @@ impl ModuleReadService {
                                     help: described.help,
                                     help_texts: described.help_texts,
                                     help_note: described.help_note,
+                                    help_pending: described.help_pending,
                                 }
                             })
                             .collect();

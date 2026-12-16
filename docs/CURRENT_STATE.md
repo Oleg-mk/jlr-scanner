@@ -1,6 +1,6 @@
 # Current State
 
-**As of 2026-12-15.** Where the product is, in one table. What happened and
+**As of 2026-12-16.** Where the product is, in one table. What happened and
 why, day by day, is in `docs/journal/`. What is ahead — the queue of work
 in the owner's order, and his standing decisions — is in `ROADMAP.md`. None
 may live only in a chat session.
@@ -49,7 +49,7 @@ may live only in a chat session.
 | Discovery, connect, board identity — Windows' own serial driver | `HARDWARE_CONFIRMED` | The owner's adapter, Windows 11 (F3). |
 | The same on the MongoosePro package's own driver (`ADR-0041`) | `HARDWARE_CONFIRMED` | The first tester's SDD laptop, 2026-11-12; every car session since has run on it. |
 | The cable on macOS | `HARDWARE_CONFIRMED` on Apple silicon | A tester's clone cable on macOS 27, found, connected, board-info answered (2026-11-28, by his words). On the owner's Intel Mac the build found the adapter (2026-10-01). No car on a Mac yet. |
-| CAN channels on both pairs: open, pins, receive entries, transmit, close (`ADR-0042`, `ADR-0043`) | `VEHICLE_CONFIRMED` | L319 MY10, HS-CAN and MS-CAN, 11-bit identifiers. Of the amendment of 2026-11-30: decisions 10, 11, 13, 14 confirmed on the car (2026-12-01); decision 12, the recovery, `FIXTURE_TESTED`; decision 15 `FIXTURE_TESTED` — its line is in the silent modules' records of the session of 2026-12-03, and no entry has promoted it; decision 16 (2026-12-15), a read asked once more after its answer broke off, `FIXTURE_TESTED`. 29-bit identifiers not exercised. |
+| CAN channels on both pairs: open, pins, receive entries, transmit, close (`ADR-0042`, `ADR-0043`) | `VEHICLE_CONFIRMED` | L319 MY10, HS-CAN and MS-CAN, 11-bit identifiers. Of the amendment of 2026-11-30: decisions 10, 11, 13, 14 confirmed on the car (2026-12-01); decision 12, the recovery, `FIXTURE_TESTED`; decision 15 `FIXTURE_TESTED` — its line is in the silent modules' records of the session of 2026-12-03, and no entry has promoted it; decision 16 (2026-12-15), a read asked once more after its answer broke off, and decision 17 (2026-12-16, not released), a cable moved or pulled out taken up again by itself, `FIXTURE_TESTED`. 29-bit identifiers not exercised. |
 | MOST modules by their own address (`ADR-0039`) | `VEHICLE_CONFIRMED` for four modules | The four MOST modules of the L319 MY10 that answered; a hypothesis for the five that did not, and for the L320 and L322. |
 | Voltage at the connector, read from the adapter (`ADR-0030`) | `VEHICLE_CONFIRMED` | 11.7 V against 11.8 V on the tester's meter, 14.78 V with the engine running (2026-11-30). |
 | Listen-only capture of a bus | captured on a car | Both pairs of the L319 MY10, 2026-11-14: evidence of bus activity, no identifier attributed to a module. |
@@ -59,8 +59,8 @@ may live only in a chat session.
 
 | Function | State | Where it was earned, and what was not |
 | --- | --- | --- |
-| Fault codes of one module (UDS `19 02`, mask `0xAF`) and "Check all modules" | `VEHICLE_CONFIRMED` | 28 of 39 modules of the L319 MY10 on both buses; the codes agree with the tester's Autel code for code (2026-12-01, 2026-12-03). The eleven silent modules are the same in every session and all `optional` on SDD's fitment map. A whole bus without an answer is said once and listened to (2026-12-15, `FIXTURE_TESTED`). |
-| Fault-code wording and help (the library's text) | `FIXTURE_TESTED` | Shown for the codes the car reported; the text is the library's, not the car's. |
+| Fault codes of one module (UDS `19 02`, mask `0xAF`) and "Check all modules" | `VEHICLE_CONFIRMED` | 28 of 39 modules of the L319 MY10 on both buses; the codes agree with the tester's Autel code for code (2026-12-01, 2026-12-03). The eleven silent modules are the same in every session and all `optional` on SDD's fitment map. A whole bus without an answer is said once and listened to (2026-12-15, `FIXTURE_TESTED`). Since 2026-12-16, not released: the detail of the car whose want leaves modules out is asked for above the check, and a check whose cable is gone stops (`FIXTURE_TESTED`). |
+| Fault-code wording and help (the library's text) | `FIXTURE_TESTED` | Shown for the codes the car reported; the text is the library's, not the car's. Since 2026-12-16, not released, the help is read when a person opens the code (`ADR-0048`, amended): the first tester's check had stood still over it. |
 | Survey, network map, fitment, vehicle picker, VIN decoding | `FIXTURE_TESTED` | The map drew the tester's car as his SDD draws it (2026-11-30); the open last breakpoint worked in the second tester's hands (2026-11-28). |
 | Live reading of identifiers (`ADR-0022`, `ADR-0044`) | `FIXTURE_TESTED` | On the car the PCM answered and declined the two identifiers the dials had chosen (2026-11-14); the choice was corrected (2026-11-15). No value has been read from a car in a recorded session. |
 | Car configuration file (`ADR-0028`) | `FIXTURE_TESTED` | One read from the tester's car (2026-11-15) was replayed to correct the decoder (2026-11-23); no state was recorded for the read itself. Gateway cars of 2014 and later are not read. |
@@ -69,7 +69,7 @@ may live only in a chat session.
 | Module passport (`ADR-0027`, `ADR-0033`) | `FIXTURE_TESTED` | Bench only. |
 | Battery read (`ADR-0030`) | `FIXTURE_TESTED` | Bench only; the connector voltage above is a separate source. Since 2026-12-15 400 more values have their bytes described, from the modules' own indexes (in the libraries issued that day). |
 | Legislated OBD-II (J1979) | `FIXTURE_TESTED` | Bench only. |
-| Session report: saved, printed, kept by the shell as the session goes | `FIXTURE_TESTED` | Every car session arrived as this report. The autosave of 1.2.15 has not yet come back in a tester's file. Since 2026-12-15 it also holds the service mode and what was refused. |
+| Session report: saved, printed, kept by the shell as the session goes | `FIXTURE_TESTED` | Every car session arrived as this report. The autosave of 1.2.15 has not yet come back in a tester's file. From 2026-12-16, not released, it is written every ten seconds during a check and at its end. Since 2026-12-15 it also holds the service mode and what was refused. |
 | Report intake (`ADR-0016`) | `FIXTURE_TESTED` | Run on the session of 2026-11-14; the capture manifest of that day was copied into the libraries re-issued on 2026-11-23. |
 
 ### Service functions — stage 2 (`ADR-0036`)
@@ -92,25 +92,27 @@ may live only in a chat session.
 | The interface's contract types generated from the core (`ADR-0045`) | in use | 95 types written by `app-contracts`; a test fails while the committed file differs. The commands' names and arguments are still written on both sides. |
 | A captured session replayed (`fixtures/captured/`) | in use | The first tester's session of 2026-12-03, 42 exchanges, identity removed, with his consent. It holds the modules' answers and the adapter's counts, not the adapter's bytes. `scripts/session_to_fixture.py` makes the next one. |
 | Installers: Windows x64, Windows x86, macOS universal | built by CI, unsigned | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |
-| The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Cut and stamped by hand for each tester; no issuing service is built. A folder loads whole in about 16 s and holds about 4 GB (45 s before 2026-12-09). One file (`ADR-0048`) is read by the car: 0.7 s and 227 MB at load, about 360 to 480 MB with a car surveyed and its codes described, the same answers as the folder (measured 2026-12-09 on the owner's copy, `FIXTURE_TESTED` in tests). The built application runs on one: 258 MB at its highest after a start, against 4.3 GB on the folder (Windows, 2026-12-15). Every copy in use was re-issued as a file with 1.2.19, the first version that reads one; none has come back from a tester's machine yet. |
+| The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Cut and stamped by hand for each tester; no issuing service is built. A folder loads whole in about 16 s and holds about 4 GB (45 s before 2026-12-09). One file (`ADR-0048`) is read by the car: 0.7 s and 227 MB at load, about 360 to 480 MB with a car surveyed and its codes described, the same answers as the folder (measured 2026-12-09 on the owner's copy, `FIXTURE_TESTED` in tests). The built application runs on one: 258 MB at its highest after a start, against 4.3 GB on the folder (Windows, 2026-12-15). Every copy in use was re-issued as a file with 1.2.19, the first version that reads one. The first back from a tester's machine (2026-12-15) was read, and its check was held up by the help of fault codes: 81 s of 310 in one place. Mended 2026-12-16 for the copies already issued, not released. |
 | The window's content security policy | set, 2026-12-05 | Only the application's own script, stylesheet and font, and the shell's channel; nothing inline. Seen holding in the built application on Windows, no violation over a bench session; not seen on a Mac. |
 | Interface languages: English, Ukrainian, Russian | built | SDD's own text exists in English and Russian only. |
 
 ## Open, and waited for
 
-1. **The first tester's next file:** step 2 of `ADR-0036` on a car — one
-   on-demand self test on a module that declares it, his Autel as witness
-   (the plan of 2026-12-03). His file of 2026-12-10 held none; he is
-   asked again on 1.2.19, with a library in one file.
+1. **The first tester's next files:** his F-Type (X152, MY14), the
+   first car that is not an L319, which the session of 2026-12-15 did not
+   reach; and step 2 of `ADR-0036` on a car — one on-demand self test on a
+   module that declares it, his Autel as witness (the plan of 2026-12-03).
 2. **The second tester's file** (L322, 2012, on a Mac): the second car, the
    first car behind a Mac, and why its medium-speed bus was silent - the
    session report and a listen on both pairs. His gearbox's `Clear adaption
    values` is among the reviewed resets.
 3. **Step 3 of stage 2**, the actuators: not started; its amendment first.
 4. **Not known, and not guessed:** why the pass of 2026-12-03 took 115 s
-   against 82 s on 2026-12-01, and that of 2026-12-10 324 s; why the adapter answered late while the
-   engine ran on 2026-11-15; what `VIM_CONNECT_01` sends; the map-converter
-   scale of 404 parameters; whether SDD's tenth on the ABS's odometer is
+   against 82 s on 2026-12-01, and how long one takes on the tester's laptop
+   since 2026-12-16 (310 s the day before, 81 of them over the help of one
+   fault code); why the adapter answered late while the engine ran on
+   2026-11-15; what `VIM_CONNECT_01` sends; the map-converter scale of 404
+   parameters; whether SDD's tenth on the ABS's odometer is
    wrong on cars other than the L319 of MY10; whether the battery's four
    charge counters are in 90 A·h, as JLR describes them, or in per cent of
    it, as 34 documents write (`ADR-0030`): one car's battery read decides.

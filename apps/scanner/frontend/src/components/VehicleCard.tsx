@@ -7,6 +7,7 @@ import type {
   VinDecodeSnapshot,
 } from "../library";
 import { markerLabel } from "../library";
+import { variantsFor } from "../missingDetail";
 
 interface VehicleCardProps {
   vehicle: VehicleDescription;
@@ -27,23 +28,6 @@ interface VehicleCardProps {
 function optionalText(value: string): string | null {
   const trimmed = value.trim();
   return trimmed === "" ? null : trimmed;
-}
-
-
-/**
- * The variants to offer: those SDD's data pairs with the chosen engine, so
- * the diesels' 2.7 and 3.0 are not offered under a Discovery 4's V8 (the
- * first tester, 2026-11-12); every variant while no engine is chosen, or
- * when the snapshot predates the pairing.
- */
-function variantsFor(
-  programme: { variants: string[]; variantsByPowertrain?: { powertrain: string; variants: string[] }[] } | undefined,
-  powertrain: string | null,
-): string[] {
-  if (programme === undefined) return [];
-  const pairs = programme.variantsByPowertrain;
-  if (powertrain === null || pairs === undefined || pairs.length === 0) return programme.variants;
-  return pairs.find((pair) => pair.powertrain === powertrain)?.variants ?? [];
 }
 
 export function VehicleCard({

@@ -1,6 +1,7 @@
 import { dataText, t, useLanguage } from "../i18n";
 import type { CcfReading, ConfigurationPresence } from "../contracts.generated";
-import type { ModuleSurveyEntry, VehicleSurveySnapshot } from "../library";
+import type { ModuleSurveyEntry, VehicleDescription, VehicleSurveySnapshot } from "../library";
+import type { MissingDetail } from "../missingDetail";
 import type { ModuleReadSnapshot } from "../moduleRead";
 import { configurationWord, lanes, nodeStatus, type NodeState } from "../networkMap";
 import { silentBusText, type SilentBusNotice } from "../silentBus";
@@ -31,8 +32,67 @@ function surveyCount(survey: VehicleSurveySnapshot): string {
   );
 }
 
+/**
+ * The detail of the car nobody chose, said before the check it would cut
+ * short, and chosen on the spot.
+ */
+function DetailNotice({
+  missing,
+  disabled,
+  onDescribe,
+}: {
+  missing: MissingDetail;
+  disabled: boolean;
+  onDescribe: (vehicle: VehicleDescription) => void;
+}) {
+  const modules = missing.leavesOut.map((module) => module.ecuFamily);
+  const named = modules.slice(0, NAMED_MODULES).join(", ");
+  const more = modules.length - NAMED_MODULES;
+  const list = more > 0 ? t("{named} and {more} more", { named, more }) : named;
+  const words = {
+    years: {
+      label: t("Model years"),
+      said: t("The model years are not chosen. The check would leave out: {modules}.", { modules: list }),
+    },
+    engine: {
+      label: t("Engine"),
+      said: t("The engine is not chosen. The check would leave out: {modules}.", { modules: list }),
+    },
+    variant: {
+      label: t("Engine variant"),
+      said: t("The engine variant is not chosen. The check would leave out: {modules}.", { modules: list }),
+    },
+  }[missing.detail];
+  return (
+    <div className="detail-notice" role="status">
+      <p>{words.said}</p>
+      <label className="field">
+        <span>{words.label}</span>
+        <select
+          value=""
+          disabled={disabled}
+          onChange={(event) => onDescribe(missing.choose(event.target.value))}
+        >
+          <option value="">{t("Choose")}</option>
+          {missing.options.map((option) => (
+            <option key={option.value} value={option.value}>
+              {option.text}
+            </option>
+          ))}
+        </select>
+      </label>
+    </div>
+  );
+}
+
+/** How many of the modules left out are named before the rest are counted. */
+const NAMED_MODULES = 4;
+
 interface NetworkMapProps {
   survey: VehicleSurveySnapshot | null;
+  /** The detail the car was described without, when modules turn on it. */
+  missing?: MissingDetail | null;
+  onDescribe?: (vehicle: VehicleDescription) => void;
   results: Record<string, ModuleReadSnapshot>;
   readingModule: string | null;
   selected: string | null;
@@ -42,6 +102,8 @@ interface NetworkMapProps {
   includeHypothesis: boolean;
   /** The buses on which the last check got no answer at all. */
   silentBuses?: SilentBusNotice[];
+  /** How far the last check got before the cable was gone. */
+  cableLost?: { done: number; total: number } | null;
   onSelect: (ecuFamily: string) => void;
   onCheckAll: () => void;
   onCancelCheck: () => void;
@@ -154,6 +216,8 @@ const legend: Array<{ state: NodeState; text: string }> = [
 
 export function NetworkMap({
   survey,
+  missing = null,
+  onDescribe,
   results,
   readingModule,
   selected,
@@ -162,6 +226,7 @@ export function NetworkMap({
   checkable,
   includeHypothesis,
   silentBuses = [],
+  cableLost = null,
   onSelect,
   onCheckAll,
   onCancelCheck,
@@ -266,6 +331,9 @@ export function NetworkMap({
       ) : survey === null ? (
         <p className="button-hint">{t("Survey the vehicle first: the modules to ask come from it.")}</p>
       ) : null}
+      {missing !== null && onDescribe !== undefined ? (
+        <DetailNotice missing={missing} disabled={busy} onDescribe={onDescribe} />
+      ) : null}
       <label className="check-option network-option">
         <input
           type="checkbox"
@@ -290,6 +358,14 @@ export function NetworkMap({
               ? t(" Connect and verify the adapter to read modules; the check sends one read-only fault-code request per module.")
               : t(" The check sends one read-only fault-code request per module and marks what answered.")}
           </p>
+          {cableLost !== null ? (
+            <p className="bus-notice" role="alert">
+              {t(
+                "The cable was disconnected and the check stopped: {done} of {total} modules were asked. Once the cable is connected again, start the check anew.",
+                { done: cableLost.done, total: cableLost.total },
+              )}
+            </p>
+          ) : null}
           {silentBuses.map((bus) => (
             <p key={bus.routeId} className="bus-notice" role="status">
               {silentBusText(bus)}
