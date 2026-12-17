@@ -46,8 +46,17 @@ const MOST: Bus = {
   routeValidation: "",
   status: "INDETERMINATE",
   reasons: SUB_NETWORK_REASONS,
-  gateway: { mainNet: "CAN_MS", subNet: "SUB_MOST", module: "ICM_SYSTEM_A", accessMethod: "ROUTINE_CONTROL", layout: null },
+  gateway: {
+    mainNet: "CAN_MS",
+    subNet: "SUB_MOST",
+    module: "ICM_SYSTEM_A",
+    accessMethod: "ROUTINE_CONTROL",
+    layout: null,
+    gatewayFamily: "ICM",
+  },
 };
+/** The modules' own addresses behind that gateway; invented, as the rest is. */
+const RING_ADDRESSES: Record<string, string> = { AAM: "0x86", TEL: "0x80", IMC: "0x82" };
 const hypothesised = (name: string, base: Bus): Bus => ({
   ...base,
   logicalNetwork: name,
@@ -254,7 +263,10 @@ function entry([family, requestId, responseId, bus, identifier, parameter]: Row)
     names,
     applicability: "APPLICABLE",
     logicalNetwork: bus.logicalNetwork,
-    gateway: bus.gateway ?? null,
+    gateway:
+      bus.gateway === undefined
+        ? null
+        : { ...bus.gateway, nodeAddress: RING_ADDRESSES[family] ?? null },
     requestId,
     responseId,
     backendRoute: bus.backendRoute,

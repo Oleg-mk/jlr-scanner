@@ -2654,6 +2654,27 @@ body,
   color: var(--muted);
 }
 
+/* The modules behind a gateway are read from the lane they stand in: the key,
+   one line beside it, and under them what was not passed on. */
+.lane-operation {
+  grid-column: 1 / -1;
+}
+
+.lane-operation .mode-operation {
+  margin: 0.35rem 0 0.25rem;
+}
+
+.lane-operation .button-hint {
+  flex: 1 1 18rem;
+  margin: 0;
+}
+
+.lane-operation .clear-outcome-codes {
+  margin: 0.25rem 0 0.35rem;
+  font-size: 0.82rem;
+  line-height: 1.45;
+}
+
 /* A detail of the car nobody chose, said before the check it would cut
    short: one amber sentence, and the choice beside it. */
 .detail-notice {

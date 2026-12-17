@@ -47,9 +47,10 @@ use diagnostic_environment::{
     ReadableParameter,
 };
 use knowledge::{
-    manifest_file, ApplicabilityResolution, ClaimKey, DimensionConstraint, EntityKind,
-    EvidenceClass, IngestionAdapter, IngestionBatch, JsonManifestAdapter, KnowledgeError,
-    KnowledgeQuery, KnowledgeRecord, KnowledgeStore, KnowledgeValue, YearConstraint,
+    manifest_file, names_a_text, ApplicabilityResolution, ClaimKey, DimensionConstraint,
+    EntityKind, EvidenceClass, IngestionAdapter, IngestionBatch, JsonManifestAdapter,
+    KnowledgeError, KnowledgeQuery, KnowledgeRecord, KnowledgeStore, KnowledgeValue,
+    YearConstraint,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -105,6 +106,9 @@ const CONNECT_METHOD_CLAIM: &str = "sdd_connect_method";
 /// `MODULE_CODE_CLAIM`), and SDD's two statements of which optional module
 /// a car carries (`sdd-ingest`'s `presence.rs`, ADR-0046).
 const MODULE_CODE_CLAIM: &str = "sdd_module_code";
+/// The platform document's one-byte address of a module that has no CAN
+/// identifiers of its own (`sdd-ingest`'s `PHYSICAL_ADDRESS_CLAIM`).
+const PHYSICAL_ADDRESS_CLAIM: &str = diagnostic_environment::SDD_PHYSICAL_ADDRESS_CLAIM;
 const DEFINITION_CONDITION_CLAIM: &str = "sdd_definition_condition";
 const MENU_CONDITION_CLAIM: &str = "sdd_menu_condition";
 
@@ -323,6 +327,15 @@ struct DtcIndex {
     help_screen_items_in: BTreeMap<String, ScreenItemsByLanguage>,
 }
 
+/// The codes whose wording is words: the names of texts taken out, and a code
+/// left with none of its own. Copies packed before 2026-12-17 carry them.
+fn words_only(descriptions: &mut BTreeMap<String, ScopedTexts>) {
+    descriptions.retain(|_, wordings| {
+        wordings.retain(|(_, wording)| !names_a_text(wording));
+        !wordings.is_empty()
+    });
+}
+
 /// Split a screen claim's remainder into the screen's name and the language
 /// the text is in: `FLT_TYPE_17_X_001` is English, `FLT_TYPE_17_X_001.rus`
 /// is Russian. A screen name carries no dot, so the last dot is the split.
@@ -347,11 +360,55 @@ struct Indexes {
     generic_identifiers: Vec<ReadableIdentifier>,
 }
 
+/// The routes worked out for the car in front of us. Working one out reads
+/// everything the library holds of the module, and every read of a check asked
+/// for three of them anew: up to 40 MB walked through for the engine
+/// controller, the module the first tester's laptop stood still on for seven
+/// seconds and more in every session (2026-12-17). A route turns on the car,
+/// the module, the service and what is loaded, so it is worked out once and
+/// kept until one of those is another.
+#[derive(Default)]
+struct KnownRoutes {
+    car: VehicleContext,
+    /// By module, then by capability.
+    routes: BTreeMap<String, BTreeMap<String, Route>>,
+}
+
+/// A module's route for one capability: what the resolver made of it.
+pub type Route = Result<Arc<DiagnosticEnvironmentResolution>, QueryError>;
+
+/// A resolution as it is kept: the route and the proofs of the route. The two
+/// lists that place the module on this car name every record of the module,
+/// thousands for the engine controller, and no read asks for them; one proof
+/// of each stays.
+fn for_keeping(mut resolution: DiagnosticEnvironmentResolution) -> DiagnosticEnvironmentResolution {
+    let long_lists = match &mut resolution {
+        DiagnosticEnvironmentResolution::Resolved(plan) => [
+            Some(&mut plan.vehicle_applicability.evidence),
+            Some(&mut plan.ecu_family.evidence),
+        ],
+        DiagnosticEnvironmentResolution::Indeterminate { partial, .. }
+        | DiagnosticEnvironmentResolution::Conflict { partial, .. } => [
+            partial
+                .vehicle_applicability
+                .as_mut()
+                .map(|field| &mut field.evidence),
+            partial.ecu_family.as_mut().map(|field| &mut field.evidence),
+        ],
+    };
+    for proofs in long_lists.into_iter().flatten() {
+        proofs.truncate(1);
+        proofs.shrink_to_fit();
+    }
+    resolution
+}
+
 /// The loaded knowledge and an honest account of how it was loaded.
 pub struct KnowledgeLibrary {
     store: KnowledgeStore,
     snapshot: LibrarySnapshot,
     indexes: Indexes,
+    routes: Mutex<KnownRoutes>,
     /// A library read from one file (`ADR-0048`): what of it is in.
     pack: Option<PackState>,
 }
@@ -520,6 +577,7 @@ impl KnowledgeLibrary {
         let mut library = Self {
             store: KnowledgeStore::new(),
             indexes: Indexes::default(),
+            routes: Mutex::default(),
             pack: None,
             snapshot: LibrarySnapshot {
                 issue: None,
@@ -784,6 +842,11 @@ impl KnowledgeLibrary {
         if let Some(overview) = overview.as_mut() {
             let programmes = std::mem::take(&mut overview.catalogue.programmes);
             overview.catalogue.programmes = one_entry_per_programme(programmes);
+            words_only(&mut overview.descriptions);
+            overview.descriptions_in.retain(|_, languages| {
+                words_only(languages);
+                !languages.is_empty()
+            });
         }
         let mut loaded = BTreeSet::new();
         let first: Vec<pack::Piece> = pack
@@ -1003,7 +1066,8 @@ impl KnowledgeLibrary {
 
     /// SDD's wording for a fault code as read from `module`: the module-scoped
     /// entry when one exists, otherwise the programme-independent one, plus
-    /// the failure type byte's wording. Absent wording stays absent.
+    /// the failure type byte's wording. Absent wording stays absent, and the
+    /// name of a text nobody has is no wording (`names_a_text`).
     pub fn describe_dtc(&self, code: &str, failure_type: u8, module: &str) -> DtcDescription {
         let mut description = DtcDescription::default();
         if let Some(entries) = self
@@ -1581,7 +1645,67 @@ impl KnowledgeLibrary {
     /// What the loaded knowledge says a vehicle carries and how far each
     /// module can be reached over the adapter.
     pub fn survey(&self, input: &VehicleContextInput) -> VehicleSurveySnapshot {
-        survey_vehicle(&self.store, input, &|mnemonic| self.module_names(mnemonic))
+        let survey = survey_by(
+            &self.store,
+            input,
+            &|mnemonic| self.module_names(mnemonic),
+            &|context, family, capability| self.route(context, family, capability),
+        );
+        // A read asks first whether the module is on a K-line. It is asked
+        // here of every module a read may be made of, so that a check finds
+        // each route worked out already.
+        let context = vehicle_context(input);
+        for module in survey.modules.iter().filter(|module| {
+            matches!(
+                module.dtc_read.status,
+                RouteStatus::Reachable | RouteStatus::Hypothesis
+            )
+        }) {
+            for capability in [
+                ds2::FAULT_MEMORY_CAPABILITY,
+                kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
+            ] {
+                let _ = self.route(&context, &module.ecu_family, capability);
+            }
+        }
+        survey
+    }
+
+    /// The route to a module for one capability on this car: worked out the
+    /// first time it is asked for, then kept (`KnownRoutes`).
+    pub fn route(&self, context: &VehicleContext, ecu_family: &str, capability: &str) -> Route {
+        // The module is the question, not the car.
+        let car = VehicleContext {
+            ecu_family: None,
+            ..context.clone()
+        };
+        let mut known = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.car != car {
+            *known = KnownRoutes {
+                car,
+                routes: BTreeMap::new(),
+            };
+        }
+        if let Some(route) = known
+            .routes
+            .get(ecu_family)
+            .and_then(|services| services.get(capability))
+        {
+            return route.clone();
+        }
+        let route = DiagnosticEnvironmentResolver::resolve_ecu_family(
+            &self.store,
+            context,
+            ecu_family,
+            capability,
+        )
+        .map(|resolution| Arc::new(for_keeping(resolution)));
+        known
+            .routes
+            .entry(ecu_family.to_string())
+            .or_default()
+            .insert(capability.to_string(), route.clone());
+        route
     }
 
     /// Ingest one manifest file's text. A bundle — a JSON array of manifests —
@@ -1638,6 +1762,11 @@ impl KnowledgeLibrary {
     }
 
     fn refresh_counts(&mut self) {
+        // More is loaded than the routes were worked out from.
+        *self
+            .routes
+            .get_mut()
+            .unwrap_or_else(PoisonError::into_inner) = KnownRoutes::default();
         self.snapshot.sources = self.store.sources().iter().count() as u32;
         self.snapshot.records = self.store.record_count() as u32;
         // A library file read by the car: what the packer worked out from the
@@ -2139,6 +2268,9 @@ fn build_indexes(store: &KnowledgeStore) -> Indexes {
                 if id.starts_with("DTC-")
                     && (record.key == ClaimKey::Alias || description_language.is_some())
                 {
+                    if names_a_text(value) {
+                        continue;
+                    }
                     let module = match &record.applicability.ecu_family {
                         DimensionConstraint::OneOf { values } if values.len() == 1 => {
                             Some(values[0].clone())
@@ -2246,6 +2378,25 @@ pub fn survey_vehicle(
     input: &VehicleContextInput,
     module_names: &dyn Fn(&str) -> BTreeMap<String, String>,
 ) -> VehicleSurveySnapshot {
+    survey_by(
+        store,
+        input,
+        module_names,
+        &|context, family, capability| {
+            DiagnosticEnvironmentResolver::resolve_ecu_family(store, context, family, capability)
+                .map(Arc::new)
+        },
+    )
+}
+
+/// The survey, its routes worked out by whoever asks for it: a library keeps
+/// them for the reads that follow.
+fn survey_by(
+    store: &KnowledgeStore,
+    input: &VehicleContextInput,
+    module_names: &dyn Fn(&str) -> BTreeMap<String, String>,
+    route: &dyn Fn(&VehicleContext, &str, &str) -> Route,
+) -> VehicleSurveySnapshot {
     let context = vehicle_context(input);
     if context.vehicle_program.is_none() {
         return VehicleSurveySnapshot {
@@ -2318,9 +2469,7 @@ pub fn survey_vehicle(
         }
 
         let family = presence.ecu_family.as_str();
-        let resolve = |capability: &str| {
-            DiagnosticEnvironmentResolver::resolve_ecu_family(store, &context, family, capability)
-        };
+        let resolve = |capability: &str| route(&context, family, capability);
         entry.identifier_read =
             route_summary(&mut entry, resolve(READ_DATA_BY_IDENTIFIER_CAPABILITY));
         // ADR-0029: a module on a K-line speaks DS2 or KWP2000, whose
@@ -3045,6 +3194,10 @@ fn module_facts_for(store: &KnowledgeStore, context: &VehicleContext) -> ModuleF
         store.query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
     let mut facts = ModuleFacts::default();
     let mut fitments: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    // SDD's own names of the modules, and the addresses of those that have
+    // no identifiers: what a gateway and what is behind it are told by.
+    let mut families: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut addresses: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for entry in &result.records {
         if entry.applicability_resolution == ApplicabilityResolution::NotApplicable
             || entry.record.entity.kind != EntityKind::EcuFamily
@@ -3058,6 +3211,20 @@ fn module_facts_for(store: &KnowledgeStore, context: &VehicleContext) -> ModuleF
         };
         if name == FITMENT_CLAIM {
             fitments
+                .entry(entry.record.entity.id.clone())
+                .or_default()
+                .insert(value.trim().to_string());
+            continue;
+        }
+        if name == MODULE_CODE_CLAIM {
+            families
+                .entry(value.trim().to_string())
+                .or_default()
+                .insert(entry.record.entity.id.clone());
+            continue;
+        }
+        if name == PHYSICAL_ADDRESS_CLAIM {
+            addresses
                 .entry(entry.record.entity.id.clone())
                 .or_default()
                 .insert(value.trim().to_string());
@@ -3109,7 +3276,18 @@ fn module_facts_for(store: &KnowledgeStore, context: &VehicleContext) -> ModuleF
                 module,
                 access_method,
                 layout: (!layout.is_empty()).then(|| layout.join(";")),
+                gateway_family: None,
+                node_address: None,
             });
+    }
+    // One answer or none: two that disagree are not chosen between.
+    let only = |found: Option<&BTreeSet<String>>| match found {
+        Some(values) if values.len() == 1 => values.first().cloned(),
+        _ => None,
+    };
+    for (module, gateway) in &mut facts.gateways {
+        gateway.gateway_family = only(families.get(&gateway.module));
+        gateway.node_address = only(addresses.get(module));
     }
     facts.fitments = fitments
         .into_iter()
@@ -3155,7 +3333,7 @@ fn gateway_reason(gateway: &GatewaySummary) -> String {
             ),
         },
         "ROUTINE_CONTROL" => format!(
-            "behind the gateway {}, which SDD opens with a routine command this read-only build does not send; stage 2, and the command needs evidence first",
+            "behind the gateway {}, which passes requests on only when told to by a routine command: read in the service mode, by a button of its own (ADR-0036, amendment of 2026-12-17)",
             gateway.module
         ),
         "NGI_NETWORK_ADDRESSED" => format!(
@@ -3166,19 +3344,16 @@ fn gateway_reason(gateway: &GatewaySummary) -> String {
     }
 }
 
-fn route_summary(
-    entry: &mut ModuleSurveyEntry,
-    resolution: Result<DiagnosticEnvironmentResolution, QueryError>,
-) -> RouteSummary {
-    match resolution {
+fn route_summary(entry: &mut ModuleSurveyEntry, route: Route) -> RouteSummary {
+    match route.as_deref() {
         Err(error) => RouteSummary {
             status: RouteStatus::Indeterminate,
             reasons: vec![format!("query rejected: {error}")],
         },
         Ok(DiagnosticEnvironmentResolution::Resolved(plan)) => {
-            fill_from_plan(entry, &plan);
+            fill_from_plan(entry, plan);
             entry.route_validation = validation_label(plan.validation_state).to_string();
-            if route_is_hypothesis(&plan) {
+            if route_is_hypothesis(plan) {
                 RouteSummary {
                     status: RouteStatus::Hypothesis,
                     reasons: vec![hypothesis_reason(entry.gateway.as_ref())],
@@ -3194,7 +3369,7 @@ fn route_summary(
             partial,
             unresolved_facts,
         }) => {
-            fill_from_partial(entry, &partial);
+            fill_from_partial(entry, partial);
             let mut reasons: Vec<String> = unresolved_facts
                 .iter()
                 .map(|fact| format!("{}: {}", field_label(fact.field), fact.reason))
@@ -3208,7 +3383,7 @@ fn route_summary(
             }
         }
         Ok(DiagnosticEnvironmentResolution::Conflict { partial, conflicts }) => {
-            fill_from_partial(entry, &partial);
+            fill_from_partial(entry, partial);
             RouteSummary {
                 status: RouteStatus::Conflict,
                 reasons: conflicts

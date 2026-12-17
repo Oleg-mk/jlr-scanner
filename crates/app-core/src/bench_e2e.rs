@@ -16,13 +16,15 @@ use super::routine_run_service::{self, RoutineDue, RoutineRunService, ROUTINE_ST
 use super::session_report_service::{SessionReportService, SESSION_MODE_BENCH, SESSION_MODE_REAL};
 use super::session_service::SessionService;
 use super::standard_obd_service::{StandardObdService, STANDARD_OBD_TIMEOUT};
-use super::{refresh_bench, BenchBuild};
+use super::sub_network_service::{SubNetworkDue, SubNetworkService};
+use super::{lock_session_report, lock_sub_network, refresh_bench, unix_ms, AppCore, BenchBuild};
 use app_contracts::{
     AdapterErrorCode, AdapterInfo, AdapterState, BatteryReadState, CcfReadState,
-    LiveReadEntryRequest, LiveReadRequest, LiveReadState, MileageKind, MileageSurveyState,
-    ModulePassportState, ModuleReadKind, ModuleReadRequest, ModuleReadState, RouteStatus,
-    RoutineRunRequest, RoutineRunState, StandardObdReadKind, StandardObdRequest,
-    VehicleContextInput,
+    DiagnosticErrorCategory, LiveReadEntryRequest, LiveReadRequest, LiveReadState, MileageKind,
+    MileageSurveyState, ModulePassportState, ModuleReadKind, ModuleReadRequest, ModuleReadState,
+    RouteStatus, RoutineRunRequest, RoutineRunState, StandardObdReadKind, StandardObdRequest,
+    SubNetworkModuleRead, SubNetworkOutcome, SubNetworkReadRequest, SubNetworkReadSnapshot,
+    SubNetworkReadState, VehicleContextInput,
 };
 use app_contracts::{DtcClearRequest, DtcClearState};
 use diagnostic_session::KnowledgeLibrary;
@@ -31,7 +33,7 @@ use knowledge::{
     SourceRecord, SourceType,
 };
 use mongoose_jlr::bench::share_bus;
-use mongoose_jlr::VehicleRouteId;
+use mongoose_jlr::{MongooseSubNetworkResult, SubNetworkExchange, VehicleRouteId};
 use sdd_ingest::{
     BatteryFormatting, CcfAdapter, ConverterCatalogue, DidFormattingAdapter, ModelYearTimeline,
     ModuleAccessAdapter, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, VinDecodeAdapter,
@@ -40,8 +42,13 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use transport_api::{BenchBus, BenchRoute, CanFrame, EmptyBench};
+use uds_execution::SubNetworkStep;
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
+/// A car whose multimedia ring is opened by a routine command (ADR-0036,
+/// amendment of 2026-12-17).
+const PLATFORM_ROUTINE_GATEWAY: &str =
+    include_str!("../../../fixtures/knowledge/synthetic/f9_platform_routine_gateway.xml");
 const DIDS: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_did_formatting.xml");
 const CONVERTER: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_converter.xml");
 /// The Russian twins (ADR-0034, amended 2026-10-03).
@@ -1978,17 +1985,19 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     assert!(report.accepts(SESSION_MODE_BENCH));
     assert!(!report.accepts(SESSION_MODE_REAL));
     let bundle = report
-        .report_json(
+        .bundle(
             &adapter.snapshot(),
             &session.library_snapshot(),
-            session.last_survey().as_ref(),
+            session.last_survey().map(|survey| survey.json().unwrap()),
         )
+        .unwrap()
+        .to_json()
         .unwrap();
-    assert!(bundle.contains("\"session_mode\": \"bench\""));
+    assert!(bundle.contains("\"session_mode\":\"bench\""));
     assert!(bundle.contains("\"dtc_clears\""), "{bundle}");
     assert!(bundle.contains("\"routine_runs\""), "{bundle}");
     // The number that reproduces this session's codes travels with it.
-    assert!(bundle.contains("\"bench_scenario\": 1"), "{bundle}");
+    assert!(bundle.contains("\"bench_scenario\":1"), "{bundle}");
     let refused = report_intake::intake(&bundle, "bench-session.json", session.library())
         .expect_err("the intake refuses a bench session");
     assert!(refused.to_string().contains("bench session"), "{refused}");
@@ -2302,4 +2311,530 @@ fn the_library_folder_is_recognised_however_it_is_spelled() {
     assert!(super::same_folder(&library, &spelled));
     assert!(!super::same_folder(&library, &other));
     let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A check goes on while the session's own copy is written (2026-12-17): when
+/// the file's folder is asked for, nothing that the next module's answer needs
+/// is held, and a record made meanwhile is not waited for.
+#[test]
+fn the_sessions_own_copy_is_written_with_nothing_held() {
+    let core = AppCore::new();
+    {
+        let mut report = lock_session_report(&core.session_report);
+        report.set_mode(SESSION_MODE_REAL);
+        report.add_module_read(r#"{"session":"read-1"}"#).unwrap();
+    }
+    let base = std::env::temp_dir().join(format!("prowlone-copy-{}", std::process::id()));
+    let path = core
+        .autosave_session_report(|| {
+            assert!(core.adapter.try_lock().is_ok());
+            assert!(core.session.try_lock().is_ok());
+            assert!(core.module_read.try_lock().is_ok());
+            core.session_report
+                .try_lock()
+                .expect("the report is free while its copy is written")
+                .add_module_read(r#"{"session":"read-2"}"#)
+                .unwrap();
+            Ok(base.clone())
+        })
+        .unwrap()
+        .expect("there was something to write");
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(written["module_reads"].as_array().unwrap().len(), 1);
+    assert_eq!(written["module_reads"][0]["session"], "read-1");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Every read of a module says when it was asked for, when its request was
+/// ready and when its answer was on the record, so that a tester's file tells
+/// a slow window from a slow library and both from a slow cable (2026-12-17).
+#[test]
+fn a_module_read_says_where_its_time_went() {
+    let core = AppCore {
+        session: Mutex::new(SessionService::with_library(library())),
+        ..AppCore::new()
+    };
+    core.survey_vehicle(vehicle()).unwrap();
+    core.connect_bench(None).unwrap();
+    let began = unix_ms();
+    // One over CAN, one on the K-line.
+    for family in ["SYNTHMOD", "DS2MOD"] {
+        let read = core
+            .read_module(ModuleReadRequest {
+                ecu_family: family.into(),
+                kind: ModuleReadKind::FaultCodes,
+                identifier: None,
+                context: vehicle(),
+            })
+            .unwrap();
+        assert!(read.report_available, "{family}: {:?}", read.error);
+    }
+    let ended = unix_ms();
+
+    let session: serde_json::Value =
+        serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
+    let mut moments = vec![began];
+    let reads = session["module_reads"].as_array().unwrap();
+    assert_eq!(reads.len(), 2);
+    for read in reads {
+        let timing = &read["timing"];
+        moments.push(timing["askedUnixMs"].as_u64().unwrap());
+        moments.push(timing["readyUnixMs"].as_u64().unwrap());
+        moments.push(read["timestampUnixMs"].as_u64().unwrap());
+        moments.push(timing["recordedUnixMs"].as_u64().unwrap());
+    }
+    moments.push(ended);
+    assert!(moments.is_sorted(), "{moments:?}");
+}
+
+/// The car of `PLATFORM_ROUTINE_GATEWAY`, as a library.
+fn library_with_a_ring() -> KnowledgeLibrary {
+    let mut timeline = ModelYearTimeline::new();
+    timeline.observe("SYNTHG", "MY10").unwrap();
+    let batch = PlatformAdapter::new(synthetic_source("ring-plat", PLATFORM_ROUTINE_GATEWAY))
+        .unwrap()
+        .with_timeline(timeline)
+        .parse(PLATFORM_ROUTINE_GATEWAY)
+        .unwrap();
+    KnowledgeLibrary::from_manifests([(
+        "ring.json",
+        serde_json::to_string(&batch).unwrap().as_str(),
+    )])
+}
+
+fn car_with_a_ring() -> VehicleContextInput {
+    VehicleContextInput {
+        vehicle_program: "SYNTHG".into(),
+        model_year: Some(2010),
+        powertrain: None,
+        variant: None,
+        market: None,
+        year_breakpoint: Some("MY10".into()),
+    }
+}
+
+fn the_ring(context: VehicleContextInput) -> SubNetworkReadRequest {
+    SubNetworkReadRequest {
+        sub_network: "SUB_RING".into(),
+        context,
+    }
+}
+
+fn core_with_a_ring(scenario: u32) -> Arc<AppCore> {
+    let core = AppCore {
+        session: Mutex::new(SessionService::with_library(library_with_a_ring())),
+        ..AppCore::new()
+    };
+    lock_sub_network(&core.sub_network).without_rest();
+    core.survey_vehicle(car_with_a_ring()).unwrap();
+    core.connect_bench(Some(scenario)).unwrap();
+    Arc::new(core)
+}
+
+/// Follow a run the core drives by itself to its end.
+fn run_to_its_end(core: &AppCore) -> SubNetworkReadSnapshot {
+    let began = std::time::Instant::now();
+    loop {
+        let seen = core.get_sub_network_state().unwrap();
+        // The record joins the session one step after the last module.
+        if seen.state == SubNetworkReadState::Finished && !seen.report_available {
+            return seen;
+        }
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "the run never ended: {seen:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// ADR-0036, amendment of 2026-12-17: the modules behind a gateway are
+/// surveyed with the gateway and their own address, no check reaches them,
+/// and in the service mode each is read through the gateway, told apart from
+/// it by its part number, with every exchange on the session's record.
+#[test]
+fn the_modules_behind_a_gateway_are_read_one_at_a_time_and_the_gateway_is_left() {
+    let core = core_with_a_ring(bench_vehicle::SCENARIO_DEFAULT);
+    let survey = core.survey_vehicle(car_with_a_ring()).unwrap();
+    let amplifier = survey
+        .modules
+        .iter()
+        .find(|module| module.ecu_family == "RINGAMP")
+        .expect("surveyed");
+    let gateway = amplifier.gateway.as_ref().expect("behind a gateway");
+    assert_eq!(gateway.access_method, "ROUTINE_CONTROL");
+    assert_eq!(gateway.gateway_family.as_deref(), Some("GATEMOD"));
+    assert_eq!(gateway.node_address.as_deref(), Some("0x86"));
+    assert_eq!(amplifier.dtc_read.status, RouteStatus::Indeterminate);
+
+    core.set_service_mode(true).unwrap();
+    let started = core
+        .start_sub_network_read(the_ring(car_with_a_ring()))
+        .unwrap();
+    assert_eq!(started.state, SubNetworkReadState::Running, "{started:?}");
+    assert_eq!(started.planned, 2, "RINGLOST has no one address to ask at");
+
+    let ended = run_to_its_end(&core);
+    assert_eq!((ended.asked, ended.answered), (2, 2), "{ended:?}");
+    assert_eq!(ended.route_validation, "SYNTHETIC");
+    for row in &ended.modules {
+        assert_eq!(row.outcome, SubNetworkOutcome::Answered, "{row:?}");
+        assert_eq!(row.gateway, "GATEMOD");
+        assert!(row.told_apart, "{row:?}");
+        assert_ne!(row.part_number, row.gateway_part_number);
+        assert_eq!(row.read.state, ModuleReadState::Succeeded);
+        assert_eq!(row.read.ecu_family, row.ecu_family);
+        assert_eq!(
+            row.read.responder.as_deref(),
+            Some(row.node_address.as_str())
+        );
+    }
+
+    let session: serde_json::Value =
+        serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
+    let runs = session["sub_network_reads"].as_array().unwrap();
+    assert_eq!(runs.len(), 1);
+    assert_eq!(runs[0]["operation"], "SUB_NETWORK_READ");
+    assert_eq!(runs[0]["sub_network"], "SUB_RING");
+    assert_eq!(runs[0]["safety_class"], "SERVICE_ROUTINE");
+    assert_eq!(runs[0]["not_planned"][0]["ecu_family"], "RINGLOST");
+    for module in runs[0]["modules"].as_array().unwrap() {
+        let steps: Vec<&str> = module["exchanges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|exchange| exchange["step"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            steps,
+            [
+                "GATEWAY_PART_NUMBER",
+                "OPEN_SESSION",
+                "ENTER",
+                "PART_NUMBER",
+                "FAULT_CODES",
+                "LEAVE",
+                "CLOSE_SESSION"
+            ]
+        );
+    }
+    assert_eq!(
+        runs[0]["modules"][0]["exchanges"][2]["request"],
+        "31 01 03 00 00 86"
+    );
+    assert_eq!(runs[0]["modules"][0]["gateway_left"], true);
+    assert!(runs[0]["ended_early"].is_null());
+    // That it was begun is on the record by itself.
+    let events = session["service_events"].as_array().unwrap();
+    assert!(events
+        .iter()
+        .any(|event| event["event"] == "STARTED" && event["on"] == "SUB_RING"));
+    assert!(
+        session["module_reads"].as_array().unwrap().is_empty(),
+        "what came back with the gateway's identifiers is no read of a module by its own"
+    );
+
+    // The gateway answers for itself again: the run left it.
+    let itself = core
+        .read_module(ModuleReadRequest {
+            ecu_family: "GATEMOD".into(),
+            kind: ModuleReadKind::Identifier,
+            identifier: Some("0xF113".into()),
+            context: car_with_a_ring(),
+        })
+        .unwrap();
+    assert_eq!(itself.state, ModuleReadState::Succeeded, "{itself:?}");
+    let said = itself.parameters[0].value.clone().unwrap();
+    assert_eq!(Some(said), ended.modules[0].gateway_part_number);
+}
+
+/// Without the service mode nothing is sent, and the session says that it was
+/// asked for.
+#[test]
+fn the_modules_behind_a_gateway_are_read_only_in_the_service_mode() {
+    let core = core_with_a_ring(bench_vehicle::SCENARIO_DEFAULT);
+    let refused = core
+        .start_sub_network_read(the_ring(car_with_a_ring()))
+        .unwrap();
+    assert_eq!(refused.state, SubNetworkReadState::Idle);
+    let why = refused.error.expect("refused").technical_details.unwrap();
+    assert!(why.contains("the service mode is off"), "{why}");
+
+    // A car without such a gateway is refused by what its data says.
+    let plain = Arc::new(AppCore {
+        session: Mutex::new(SessionService::with_library(library())),
+        ..AppCore::new()
+    });
+    plain.survey_vehicle(vehicle()).unwrap();
+    plain.connect_bench(None).unwrap();
+    plain.set_service_mode(true).unwrap();
+    let refused = plain.start_sub_network_read(the_ring(vehicle())).unwrap();
+    assert_eq!(refused.state, SubNetworkReadState::Idle);
+    assert!(refused.error.is_some());
+}
+
+/// The service mode switched off ends the run between two modules.
+#[test]
+fn the_reading_behind_a_gateway_ends_with_the_service_mode() {
+    let core = core_with_a_ring(bench_vehicle::SCENARIO_HEALTHY);
+    core.set_service_mode(true).unwrap();
+    let started = core
+        .start_sub_network_read(the_ring(car_with_a_ring()))
+        .unwrap();
+    core.set_service_mode(false).unwrap();
+    let ended = run_to_its_end(&core);
+    assert!(ended.asked < started.planned, "{ended:?}");
+}
+
+/// While a gateway is in use nothing else of the service mode starts: what is
+/// sent to it may reach a module behind it.
+#[test]
+fn no_other_service_operation_starts_while_a_gateway_is_in_use() {
+    let core = core_with_a_ring(bench_vehicle::SCENARIO_HEALTHY);
+    // This once the gateway is given its time, so that the run is still on.
+    *lock_sub_network(&core.sub_network) = SubNetworkService::new();
+    core.set_service_mode(true).unwrap();
+    let read = core
+        .read_module(ModuleReadRequest {
+            ecu_family: "GATEMOD".into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: car_with_a_ring(),
+        })
+        .unwrap();
+    assert_eq!(read.state, ModuleReadState::Succeeded);
+    core.start_sub_network_read(the_ring(car_with_a_ring()))
+        .unwrap();
+
+    let refused = core
+        .clear_dtcs(DtcClearRequest {
+            ecu_family: "GATEMOD".into(),
+            context: car_with_a_ring(),
+        })
+        .unwrap();
+    assert_eq!(refused.state, DtcClearState::Failed);
+    let why = refused.error.and_then(|error| error.technical_details);
+    assert!(
+        why.as_deref().is_some_and(|why| why.contains("being read")),
+        "{why:?}"
+    );
+    let refused = core
+        .start_routine_run(RoutineRunRequest {
+            ecu_family: "GATEMOD".into(),
+            test_id: String::new(),
+            routine: None,
+            context: car_with_a_ring(),
+        })
+        .unwrap();
+    assert_eq!(refused.state, RoutineRunState::Failed);
+    let why = refused.error.and_then(|error| error.technical_details);
+    assert!(
+        why.as_deref().is_some_and(|why| why.contains("being read")),
+        "{why:?}"
+    );
+    core.finish_sub_network_read().unwrap();
+
+    // Nor does it start for a car described otherwise than the surveyed one.
+    let core = core_with_a_ring(bench_vehicle::SCENARIO_HEALTHY);
+    core.set_service_mode(true).unwrap();
+    let refused = core
+        .start_sub_network_read(the_ring(VehicleContextInput {
+            powertrain: Some("ANOTHER".into()),
+            ..car_with_a_ring()
+        }))
+        .unwrap();
+    assert_eq!(refused.state, SubNetworkReadState::Idle);
+    assert!(refused.error.is_some());
+}
+
+/// A reading of `RINGAMP` as the gateway and the module answered it, told by
+/// the service: what each case says of the module, and what the run does then.
+struct ToldCase {
+    part_number: Option<&'static [u8]>,
+    fault_codes: Option<&'static [u8]>,
+    broke_off: bool,
+}
+
+fn told_of(case: ToldCase) -> SubNetworkModuleRead {
+    let exchange = |step, answer: Option<&[u8]>| SubNetworkExchange {
+        step,
+        request: Vec::new(),
+        answer: answer.map(<[u8]>::to_vec),
+        late: Vec::new(),
+        failure: None,
+    };
+    let mut codes = exchange(SubNetworkStep::FaultCodes, case.fault_codes);
+    codes.failure = case
+        .broke_off
+        .then(|| "the answer broke off before its last frame".to_string());
+    let (_, snapshot) = recorded(
+        SubNetworkService::new(),
+        Ok(MongooseSubNetworkResult {
+            exchanges: vec![
+                exchange(
+                    SubNetworkStep::GatewayPartNumber,
+                    Some(&[0x62, 0xF1, 0x13, 0x41]),
+                ),
+                exchange(SubNetworkStep::OpenSession, Some(&[0x50, 0x03])),
+                exchange(SubNetworkStep::Enter, Some(&[0x71, 0x01, 0x03, 0x00])),
+                exchange(SubNetworkStep::PartNumber, case.part_number),
+                codes,
+                exchange(SubNetworkStep::Leave, Some(&[0x71, 0x02, 0x03, 0x00])),
+                exchange(SubNetworkStep::CloseSession, Some(&[0x50, 0x01])),
+            ],
+            ..nothing_asked()
+        }),
+    );
+    snapshot.modules[0].clone()
+}
+
+fn nothing_asked() -> MongooseSubNetworkResult {
+    MongooseSubNetworkResult {
+        route: VehicleRouteId::HsCan,
+        responder: 0x7AD,
+        exchanges: Vec::new(),
+        gateway_left: true,
+        still_passing_on: false,
+        link_lost: false,
+        trace: mongoose_jlr::ExchangeTrace::default(),
+    }
+}
+
+/// The first module of a run planned for the ring, with this result.
+fn recorded(
+    mut service: SubNetworkService,
+    result: Result<MongooseSubNetworkResult, app_contracts::DiagnosticError>,
+) -> (SubNetworkService, SubNetworkReadSnapshot) {
+    let library = library_with_a_ring();
+    let survey = library.survey(&car_with_a_ring());
+    service
+        .start(&library, &survey, None, &the_ring(car_with_a_ring()), false)
+        .unwrap();
+    let index = loop {
+        match service.next_due() {
+            Some(SubNetworkDue::Module { index, .. }) => break index,
+            Some(_) => {}
+            None => panic!("a module is due"),
+        }
+    };
+    let snapshot = service.record(&library, index, result, None);
+    (service, snapshot)
+}
+
+/// What broke off is not silence, a refusal is the module's only when the
+/// module has shown that it is there, and one that gave its part number is
+/// not told as missing.
+#[test]
+fn what_is_said_of_a_module_behind_a_gateway_is_what_is_known_of_it() {
+    const OWN: &[u8] = &[0x62, 0xF1, 0x13, 0x42];
+    let read = |part_number, fault_codes, broke_off| {
+        told_of(ToldCase {
+            part_number,
+            fault_codes,
+            broke_off,
+        })
+    };
+    let category = |row: &SubNetworkModuleRead| row.read.error.as_ref().map(|error| error.category);
+
+    let there = read(Some(OWN), Some(&[0x59, 0x02, 0xFF]), false);
+    assert_eq!(there.outcome, SubNetworkOutcome::Answered);
+    assert!(there.told_apart);
+
+    let gateway = read(
+        Some(&[0x62, 0xF1, 0x13, 0x41]),
+        Some(&[0x59, 0x02, 0xFF]),
+        false,
+    );
+    assert_eq!(gateway.outcome, SubNetworkOutcome::GatewayAnswered);
+
+    let silent = read(None, None, false);
+    assert_eq!(silent.outcome, SubNetworkOutcome::Silent);
+    assert_eq!(
+        category(&silent),
+        Some(DiagnosticErrorCategory::NoResponseFromEcu)
+    );
+
+    let broken = read(None, None, true);
+    assert_eq!(broken.outcome, SubNetworkOutcome::Failed);
+    assert_eq!(
+        category(&broken),
+        Some(DiagnosticErrorCategory::MalformedDiagnosticResponse)
+    );
+
+    // The gateway's word that nobody is there; and a refusal that may be its
+    // own, with no part number to tell.
+    let absent = read(Some(&[0x7F, 0x22, 0x25]), Some(&[0x7F, 0x19, 0x25]), false);
+    assert_eq!(absent.outcome, SubNetworkOutcome::Silent);
+    let refused = read(Some(&[0x7F, 0x22, 0x31]), Some(&[0x7F, 0x19, 0x22]), false);
+    assert_eq!(refused.outcome, SubNetworkOutcome::NotPassedOn);
+    assert_eq!(refused.refusal.as_deref(), Some("ConditionsNotCorrect"));
+
+    // The same refusal from a module that gave its number is its own.
+    let declined = read(Some(OWN), Some(&[0x7F, 0x19, 0x22]), false);
+    assert_eq!(declined.outcome, SubNetworkOutcome::Answered);
+    assert_eq!(
+        declined.read.negative_response.as_deref(),
+        Some("ConditionsNotCorrect")
+    );
+
+    let half = read(Some(OWN), None, false);
+    assert_eq!(half.outcome, SubNetworkOutcome::Answered);
+    assert_ne!(
+        category(&half),
+        Some(DiagnosticErrorCategory::NoResponseFromEcu),
+        "a module that gave its part number is fitted"
+    );
+}
+
+/// The run ends where going on could reach another car or another module, and
+/// a gateway that did not confirm the stop is given the time its session
+/// lives.
+#[test]
+fn a_run_behind_a_gateway_ends_where_it_cannot_be_sure() {
+    let without_rest = || {
+        let mut service = SubNetworkService::new();
+        service.without_rest();
+        service
+    };
+    for result in [
+        Ok(MongooseSubNetworkResult {
+            link_lost: true,
+            gateway_left: false,
+            ..nothing_asked()
+        }),
+        Ok(MongooseSubNetworkResult {
+            still_passing_on: true,
+            ..nothing_asked()
+        }),
+        Err(map_live_error(
+            mongoose_jlr::MongooseDiagnosticError::CanConnection(
+                mongoose_jlr::ProtocolError::Transport(transport_api::TransportError::Closed),
+            ),
+        )),
+    ] {
+        let (mut service, snapshot) = recorded(without_rest(), result);
+        assert!(snapshot.error.is_some(), "{snapshot:?}");
+        assert!(service.next_due().is_none(), "nothing more is due");
+        let ended = service.snapshot();
+        assert_eq!((ended.asked, ended.planned), (1, 2));
+        assert_eq!(ended.state, SubNetworkReadState::Finished);
+        let (record, bench) = service.take_report_json().unwrap();
+        assert!(!bench);
+        assert!(record.contains("ended_early") && !record.contains("\"ended_early\":null"));
+    }
+
+    // An unconfirmed stop: the run goes on, and later.
+    for (gateway_left, rests_s) in [(true, 2.0), (false, 6.0)] {
+        let (service, snapshot) = recorded(
+            SubNetworkService::new(),
+            Ok(MongooseSubNetworkResult {
+                gateway_left,
+                ..nothing_asked()
+            }),
+        );
+        assert!(snapshot.error.is_none());
+        let rest = service.rest_left().as_secs_f64();
+        assert!((rests_s - 1.0..=rests_s).contains(&rest), "{rest} s");
+    }
 }

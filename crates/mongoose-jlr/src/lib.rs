@@ -11,6 +11,7 @@ pub mod kline;
 mod kline_live;
 mod passive;
 mod status;
+mod sub_network;
 mod uds_live;
 
 pub use capture::{CapturedFrame, RouteCapture, CAPTURE_IDLE_TIMEOUT, CAPTURE_MAX_FRAMES};
@@ -31,4 +32,5 @@ pub use passive::{
     RawCanFrame, VehicleRoute, VehicleRouteId,
 };
 pub use status::{status_name, status_words};
+pub use sub_network::{MongooseSubNetworkResult, SubNetworkExchange};
 pub use uds_live::{MongooseUdsReadResult, MongooseUdsServiceResult, UDS_PENDING_TIMEOUT};

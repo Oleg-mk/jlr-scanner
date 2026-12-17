@@ -1,9 +1,9 @@
 //! Generic UDS message correlation and a deliberately narrow request API:
 //! the reads of stage 1, the session control and tester present that keep a
-//! session, and - since ADR-0036 - the first service operation, clearing the
-//! diagnostic information (0x14). Nothing here writes an identifier, runs a
-//! routine, drives an output or touches security; those constructors do not
-//! exist until their own step adds them.
+//! session, and - since ADR-0036 - the service operations its steps name:
+//! clearing the diagnostic information (0x14) and controlling a routine
+//! (0x31). Nothing here writes an identifier, drives an output or touches
+//! security; those constructors do not exist until their own step adds them.
 
 use std::fmt;
 
@@ -79,6 +79,26 @@ impl UdsRequest {
         }
     }
 
+    /// Start a routine that takes the address of one node and nothing else
+    /// (`ADR-0036`, amendment of 2026-12-17): `0x31 0x01`, the routine's
+    /// identifier, the address with its high byte first. The second routine
+    /// constructor and the last: an option record of any other shape cannot
+    /// be built. Class SERVICE_ROUTINE, sent only as a prepared operation.
+    pub fn routine_start_for_node(routine: u16, node: u16) -> Self {
+        let [high, low] = routine.to_be_bytes();
+        let [node_high, node_low] = node.to_be_bytes();
+        Self {
+            bytes: vec![
+                SID_ROUTINE_CONTROL,
+                ROUTINE_CONTROL_START,
+                high,
+                low,
+                node_high,
+                node_low,
+            ],
+        }
+    }
+
     pub fn tester_present(suppress_positive_response: bool) -> Self {
         Self {
             bytes: vec![
@@ -106,10 +126,14 @@ pub enum NegativeResponseCode {
     ServiceNotSupported,
     SubFunctionNotSupported,
     IncorrectMessageLengthOrInvalidFormat,
+    /// `0x21`: busy, ask again.
+    BusyRepeatRequest,
     ConditionsNotCorrect,
     /// `0x24`: a step out of order - a request for the results of a
     /// routine that keeps none, for one.
     RequestSequenceError,
+    /// `0x25`: a gateway's word that the module behind it did not answer.
+    NoResponseFromSubnetComponent,
     RequestOutOfRange,
     SecurityAccessDenied,
     InvalidKey,
@@ -128,8 +152,10 @@ impl NegativeResponseCode {
             0x11 => Self::ServiceNotSupported,
             0x12 => Self::SubFunctionNotSupported,
             0x13 => Self::IncorrectMessageLengthOrInvalidFormat,
+            0x21 => Self::BusyRepeatRequest,
             0x22 => Self::ConditionsNotCorrect,
             0x24 => Self::RequestSequenceError,
+            0x25 => Self::NoResponseFromSubnetComponent,
             0x31 => Self::RequestOutOfRange,
             0x33 => Self::SecurityAccessDenied,
             0x35 => Self::InvalidKey,
@@ -386,6 +412,26 @@ mod tests {
         assert_eq!(
             UdsRequest::clear_diagnostic_information(ALL_DTC_GROUPS).as_bytes(),
             &[0x14, 0xff, 0xff, 0xff]
+        );
+    }
+
+    /// ADR-0036, amendment of 2026-12-17: the address goes out high byte
+    /// first, and the answer is matched by the routine, not by the address.
+    #[test]
+    fn a_routine_started_for_a_node_carries_its_address_and_nothing_else() {
+        let request = UdsRequest::routine_start_for_node(0x1234, 0x0086);
+        assert_eq!(request.as_bytes(), &[0x31, 0x01, 0x12, 0x34, 0x00, 0x86]);
+        assert_eq!(
+            decode(&request, &[0x71, 0x01, 0x12, 0x34, 0x00]).unwrap(),
+            TypedDiagnosticResult::RoutineControl {
+                sub_function: ROUTINE_CONTROL_START,
+                routine: 0x1234,
+                status: vec![0x00],
+            }
+        );
+        assert_eq!(
+            decode(&request, &[0x71, 0x01, 0x12, 0x35]),
+            Err(UdsError::CorrelationMismatch)
         );
     }
 

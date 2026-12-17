@@ -114,6 +114,19 @@ impl ClaimKey {
     }
 }
 
+/// Whether a wording is only the name of one.
+///
+/// SDD keeps its sentences under names, and for 2,162 of the descriptions its
+/// fault-code documents give, the name is all there is: `J_14229_DTC_U0256`,
+/// `LR_DTC_SEAT_060_`, `CmpCctFlt$F`, the sentence nowhere in the data. Shown
+/// to a person it says nothing. A name is one word with an underscore or a
+/// dollar sign in it; of the other 10,457 wordings of the whole library none
+/// has either (measured 2026-12-17), one-word ones such as `Display` and
+/// `Torque/pressure` among them.
+pub fn names_a_text(wording: &str) -> bool {
+    !wording.trim().contains(char::is_whitespace) && wording.contains(['_', '$'])
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum KnowledgeValue {
@@ -271,5 +284,34 @@ impl KnowledgeRecord {
             ));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::names_a_text;
+
+    #[test]
+    fn a_name_is_told_from_a_wording_of_one_word() {
+        for name in [
+            "J_14229_DTC_U0256",
+            "LR_DTC_SEAT_060_",
+            "LR_DTC_DDE4_010_0x010004",
+            "V12ECM_DTC_P0300",
+            "CmpCctFlt$F",
+            " J_DTC_B1026 ",
+        ] {
+            assert!(names_a_text(name), "{name}");
+        }
+        for wording in [
+            "Display",
+            "Torque/pressure",
+            "Вентилятор",
+            "Lost communication with ABS control module",
+            "Sensor supply A_B open",
+            "",
+        ] {
+            assert!(!names_a_text(wording), "{wording}");
+        }
     }
 }

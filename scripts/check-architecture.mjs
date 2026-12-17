@@ -641,14 +641,23 @@ for (const forbidden of [
 ]) {
   if (forbidden.test(udsSource)) failures.push("UDS exposes an out-of-scope active/programming service");
 }
-// ADR-0036 step 2: the one routine constructor - the sub-function and the
-// routine, no option record - and no other routine constructor.
+// ADR-0036 step 2: the routine constructor - the sub-function and the routine,
+// no option record. Since the amendment of 2026-12-17 a second one, which
+// takes one node's address and nothing else, and no third.
 const udsRoutineConstructors = (udsSource.match(/^\s*pub\s+fn\s+routine\w*\s*\(/gm) ?? []).length;
 if (
-  udsRoutineConstructors !== 1 ||
-  !/^\s*pub\s+fn\s+routine_control\(sub_function: u8, routine: u16\) -> Self/m.test(udsSource)
+  udsRoutineConstructors !== 2 ||
+  !/^\s*pub\s+fn\s+routine_control\(sub_function: u8, routine: u16\) -> Self/m.test(udsSource) ||
+  !/^\s*pub\s+fn\s+routine_start_for_node\(routine: u16, node: u16\) -> Self/m.test(udsSource)
 ) {
-  failures.push("UDS must have exactly the one routine constructor ADR-0036 step 2 names: routine_control(sub_function, routine)");
+  failures.push("UDS must have exactly the two routine constructors ADR-0036 names: routine_control(sub_function, routine) and routine_start_for_node(routine, node)");
+}
+// Every request this product can make is one of these, whatever a new one is
+// called: a rule by the name's beginning sees only the names it expects.
+const udsRequestBlock = udsSource.slice(udsSource.indexOf("impl UdsRequest {"));
+const udsRequests = [...udsRequestBlock.slice(0, udsRequestBlock.indexOf(String.fromCharCode(10) + "}")).matchAll(/^ {4}pub fn (\w+)\([^)]*\) -> (?:Self|Option<Self>|Result<Self)/gm)].map((found) => found[1]).sort().join(" ");
+if (udsRequests !== "clear_diagnostic_information diagnostic_session_control read_data_by_identifier read_dtc_information routine_control routine_start_for_node tester_present") {
+  failures.push(`UDS makes other requests than the seven its ADRs name: ${udsRequests}`);
 }
 
 // ADR-0029 decision 7, amended by ADR-0036 step 1: the K-line protocol
@@ -801,6 +810,59 @@ if (reviewedConstructors !== 1) {
 }
 if (!/routine: StageTwoRoutine,/.test(udsServiceBlock)) {
   failures.push("uds-execution's routine intent must take the closed routine type, not a number");
+}
+// ADR-0036, amendment of 2026-12-17: the mode in which a gateway passes
+// requests on to one module behind it is the one routine SDD uses for it, and
+// the gateway and the address come from the loaded data through one closed
+// type. The reading is its own prepared type, which the read path refuses.
+if (!/pub const GATEWAY_MODE_ROUTINE: u16 = 0x0300;/.test(udsExecutionSource)) {
+  failures.push("uds-execution must name the gateway mode, 0x0300, as ADR-0036 (2026-12-17) does");
+}
+if ((udsExecutionSource.match(/routine_start_for_node\(/g) ?? []).length !== 1 ||
+    !/routine_start_for_node\(GATEWAY_MODE_ROUTINE, node\.address\(\)\)/.test(udsExecutionSource) ||
+    !/leave: UdsRequest::routine_control\(uds::ROUTINE_CONTROL_STOP, GATEWAY_MODE_ROUTINE\),/.test(udsExecutionSource)) {
+  failures.push("uds-execution must start exactly one routine for a node, the gateway mode for a declared node, and stop that one (ADR-0036, 2026-12-17)");
+}
+// The node has one way to be built: the data's words, the one way through a
+// gateway checked, the address never a number handed over.
+const nodeBlockStart = udsExecutionSource.indexOf("impl SubNetworkNode {");
+const nodeBlock = nodeBlockStart < 0 ? "" : udsExecutionSource.slice(nodeBlockStart, udsExecutionSource.indexOf(String.fromCharCode(10) + "}", nodeBlockStart));
+const nodeMakers = [...nodeBlock.matchAll(/^ {4}pub fn (\w+)\([^)]*\) -> (?:Self|Option<Self>|Result<Self)/gm)].map((found) => found[1]);
+if (nodeMakers.join(" ") !== "declared" ||
+    (udsExecutionSource.match(/\bimpl SubNetworkNode\b/g) ?? []).length !== 1 ||
+    !/if access_method != GATEWAY_OPENED_BY_ROUTINE \{\s*return Err\(/.test(nodeBlock) ||
+    !/pub fn declared\(\s*ecu_family: &str,\s*gateway_family: &str,\s*access_method: &str,\s*address: &str,\s*\) -> Result<Self, PreparationError>/.test(nodeBlock)) {
+  failures.push("uds-execution's SubNetworkNode must be built only from the data's words, and only where the data opens the gateway by the routine (ADR-0036, 2026-12-17)");
+}
+for (const closed of ["SubNetworkNode", "PreparedSubNetworkRead"]) {
+  const start = udsExecutionSource.indexOf(`pub struct ${closed} {`);
+  const end = start >= 0 ? udsExecutionSource.indexOf(String.fromCharCode(10) + "}", start) : -1;
+  const body = start >= 0 && end > start ? udsExecutionSource.slice(start, end) : "";
+  if (body === "" || /^\s{4}pub /m.test(body)) {
+    failures.push(`uds-execution's ${closed} must keep its fields private (ADR-0036, 2026-12-17)`);
+  }
+}
+const subNetworkLive = await readFile(new URL("crates/mongoose-jlr/src/sub_network.rs", root), "utf8");
+if (!/pub fn execute_prepared_sub_network_read\(\s*&mut self,\s*read: &PreparedSubNetworkRead,\s*timeout: Duration,\s*\)/.test(subNetworkLive) ||
+    (subNetworkLive.match(/\bpub(?:\([^)]*\))?\s+fn\b/g) ?? []).length !== 1) {
+  failures.push("the live reading behind a gateway must be the one function that takes a PreparedSubNetworkRead and a time, and nothing else (ADR-0036, 2026-12-17)");
+}
+// What the interface may say of it: which of the car's sub-networks, and the
+// car. No gateway, no address, no routine.
+const contractsSource = await readFile(new URL("crates/app-contracts/src/lib.rs", root), "utf8");
+const subNetworkRequest = /pub struct SubNetworkReadRequest \{([\s\S]*?)\n\}/.exec(contractsSource.replaceAll("\r\n", "\n"))?.[1] ?? "";
+if ([...subNetworkRequest.matchAll(/^ {4}pub (\w+):/gm)].map((found) => found[1]).join(" ") !== "sub_network context") {
+  failures.push("the request to read behind a gateway must name the sub-network and the car, and nothing else (ADR-0036, 2026-12-17)");
+}
+for (const path of [
+  ...(await rustFiles(fileURLToPath(new URL("crates/app-core/src/", root)))),
+  ...(await rustFiles(fileURLToPath(new URL("crates/mongoose-jlr/src/", root)))),
+  ...(await rustFiles(fileURLToPath(new URL("apps/scanner/src-tauri/src/", root)))),
+]) {
+  const source = await readFile(path, "utf8");
+  if (/routine_start_for_node\s*\(/.test(source) || /(?<!-> )\b(SubNetworkNode|PreparedSubNetworkRead)\s*\{/.test(source)) {
+    failures.push(`${path} builds a reading behind a gateway by hand; only uds-execution may (ADR-0036, 2026-12-17)`);
+  }
 }
 // The application core and the shell may look a declaration up in the table
 // and may not build the type any other way: no struct literal of it anywhere

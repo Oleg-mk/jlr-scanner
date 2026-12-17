@@ -16,6 +16,7 @@ import { SELF_TEST_IDS, SELF_TEST_ROUTINE, type RoutineRunSnapshot } from "../ro
 import { RoutineOutcome } from "./RoutineOutcome";
 import { moduleReasons, moduleRoute, nodeStatus, routeText, type ConfigurationWord } from "../networkMap";
 import { parameterName, parameterTexts, stateName } from "../parameterNames";
+import { mayBeTheGateways, readThroughGateway, type SubNetworkModuleRead } from "../subNetworkRead";
 import { withUnit } from "../units";
 import { StatusBadge } from "./StatusBadge";
 
@@ -26,6 +27,10 @@ interface ModuleDetailsProps {
   outcome: ModuleReadSnapshot | undefined;
   /** What the car's configuration says of this module (ADR-0046), if it speaks of it. */
   configuration?: ConfigurationWord;
+  /** The module as it was read through its gateway (ADR-0036, 2026-12-17). */
+  throughGateway?: SubNetworkModuleRead;
+  /** Modules behind a gateway are being read: nothing else is sent meanwhile. */
+  gatewayInUse?: boolean;
   kind: ModuleReadKind;
   identifier: string;
   adapterReady: boolean;
@@ -171,6 +176,8 @@ export function ModuleDetails({
   vehicle,
   outcome,
   configuration,
+  throughGateway,
+  gatewayInUse = false,
   kind,
   identifier,
   adapterReady,
@@ -221,13 +228,17 @@ export function ModuleDetails({
   }
 
   const route = moduleRoute(module);
-  const status = nodeStatus(module, outcome, busy, configuration);
+  const status = nodeStatus(module, outcome, busy, configuration, throughGateway);
   const readable = route !== "none";
   // A module on a K-line is read over its own protocol (ADR-0029): the
   // operations are that protocol's, and there is no identifier to choose.
   const serial = module.protocol === "DS2" || module.protocol === "KW2000";
   const canRead =
-    adapterReady && !busy && readable && (serial || kind === "FAULT_CODES" || identifier !== "");
+    adapterReady &&
+    !busy &&
+    !gatewayInUse &&
+    readable &&
+    (serial || kind === "FAULT_CODES" || identifier !== "");
   const reasons = moduleReasons(module);
 
   return (
@@ -380,7 +391,7 @@ export function ModuleDetails({
             <p className="button-hint">{t("Connect and verify MongoosePro JLR to enable reads.")}</p>
           ) : null}
         </>
-      ) : (
+      ) : readThroughGateway(module) ? null : (
         <button className="button button--primary" type="button" disabled>
           {t("Read")}
         </button>
@@ -398,6 +409,17 @@ export function ModuleDetails({
         </div>
       ) : null}
 
+      {throughGateway !== undefined && throughGateway.outcome === "ANSWERED" ? (
+        <p className="survey-summary">
+          {throughGateway.partNumber !== null
+            ? t("Part number {number}, read through {gateway}.", {
+                number: throughGateway.partNumber,
+                gateway: throughGateway.gateway,
+              })
+            : null}
+          {throughGateway.toldApart ? null : ` ${mayBeTheGateways(throughGateway)}`}
+        </p>
+      ) : null}
       {outcome !== undefined && outcome.state === "SUCCEEDED" ? (
         <>
           {outcome.parameters.length > 0 ? (
@@ -490,12 +512,12 @@ export function ModuleDetails({
           ) : outcome.negativeResponse === null && outcome.dataHex === null ? (
             <p className="survey-summary">{t("No fault codes reported.")}</p>
           ) : null}
-          {serviceMode && onClearCodes !== undefined && isFaultCodesRead(outcome) ? (
+          {serviceMode && readable && onClearCodes !== undefined && isFaultCodesRead(outcome) ? (
             <div className="mode-operation">
               <button
                 className="button button--service"
                 type="button"
-                disabled={clearing || busy || !adapterReady}
+                disabled={clearing || busy || gatewayInUse || !adapterReady}
                 onClick={() => setConfirmClear(true)}
               >
                 {clearing ? t("Clearing…") : t("Clear the fault codes")}
@@ -622,6 +644,7 @@ export function ModuleDetails({
                       ),
                     )}
                     {serviceMode &&
+                    readable &&
                     onRunTest !== undefined &&
                     declaresSelfTest(module) &&
                     SELF_TEST_IDS.includes(test.testId) &&
@@ -631,7 +654,13 @@ export function ModuleDetails({
                         <button
                           className="button button--service"
                           type="button"
-                          disabled={routineBusy || busy || !adapterReady || routineRun?.state === "RUNNING"}
+                          disabled={
+                            routineBusy ||
+                            busy ||
+                            gatewayInUse ||
+                            !adapterReady ||
+                            routineRun?.state === "RUNNING"
+                          }
                           onClick={() => setConfirmTest(test.testId)}
                         >
                           {t("Run the test")}
@@ -754,6 +783,7 @@ export function ModuleDetails({
                         one key inside the service mode, one plain question,
                         the answer as the module gave it. */}
                     {serviceMode &&
+                    readable &&
                     onRunReset !== undefined &&
                     operation.kind === "ROUTINE" &&
                     (operation.runnable ?? null) !== null ? (
@@ -761,7 +791,13 @@ export function ModuleDetails({
                         <button
                           className="button button--service"
                           type="button"
-                          disabled={routineBusy || busy || !adapterReady || routineRun?.state === "RUNNING"}
+                          disabled={
+                            routineBusy ||
+                            busy ||
+                            gatewayInUse ||
+                            !adapterReady ||
+                            routineRun?.state === "RUNNING"
+                          }
                           onClick={() => setConfirmReset(operation.identifier)}
                         >
                           {t("Run the routine")}

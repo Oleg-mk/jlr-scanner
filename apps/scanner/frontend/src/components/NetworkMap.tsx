@@ -5,6 +5,12 @@ import type { MissingDetail } from "../missingDetail";
 import type { ModuleReadSnapshot } from "../moduleRead";
 import { configurationWord, lanes, nodeStatus, type NodeState } from "../networkMap";
 import { silentBusText, type SilentBusNotice } from "../silentBus";
+import {
+  readThroughGateway,
+  type SubNetworkModuleRead,
+  type SubNetworkReadSnapshot,
+} from "../subNetworkRead";
+import { GatewayReading } from "./GatewayReading";
 
 /**
  * The one line under the map, in the reader's own language.
@@ -19,6 +25,21 @@ function surveyCount(survey: VehicleSurveySnapshot): string {
   if (survey.modules.length === 0) {
     return t(
       "No modules are known for this vehicle in the loaded data. Check the programme name and the SDD breakpoint marker, and that a library is loaded.",
+    );
+  }
+  // Those read from their own lane, through a gateway, are told apart from
+  // those nothing reaches.
+  const behind = survey.modules.filter(readThroughGateway).length;
+  if (behind > 0) {
+    return t(
+      "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {behind} behind a gateway, {unreachable} not reachable.",
+      {
+        known: survey.modules.length,
+        reachable: survey.reachable,
+        hypothesis: survey.hypothesis,
+        behind,
+        unreachable: survey.unreachable - behind,
+      },
     );
   }
   return t(
@@ -129,6 +150,22 @@ interface NetworkMapProps {
    */
   presence?: ConfigurationPresence[];
   ccfReadings?: CcfReading[];
+  /**
+   * The modules behind a gateway (ADR-0036, amendment of 2026-12-17): read
+   * from their own lane, in the service mode, apart from the check.
+   */
+  behindGateway?: SubNetworkReadSnapshot;
+  /** What the answers of such modules were read through, by module. */
+  throughGateway?: Record<string, SubNetworkModuleRead>;
+  /** The gateway is in use, also by a run of the car before. */
+  gatewayInUse?: boolean;
+  /** Another run is using the adapter. */
+  adapterBusy?: boolean;
+  serviceMode?: boolean;
+  serviceConsentOpen?: boolean;
+  onAskServiceMode?: () => void;
+  onReadBehindGateway?: (subNetwork: string) => void;
+  onStopBehindGateway?: () => void;
 }
 
 function NodeIcon({ state }: { state: NodeState }) {
@@ -245,6 +282,15 @@ export function NetworkMap({
   onStopCcf,
   presence,
   ccfReadings = [],
+  behindGateway,
+  throughGateway,
+  gatewayInUse = false,
+  adapterBusy = false,
+  serviceMode = false,
+  serviceConsentOpen = false,
+  onAskServiceMode,
+  onReadBehindGateway,
+  onStopBehindGateway,
 }: NetworkMapProps) {
   const language = useLanguage();
   const modules: ModuleSurveyEntry[] = survey?.modules ?? [];
@@ -274,7 +320,7 @@ export function NetworkMap({
               className="button button--primary"
               type="button"
               onClick={onCheckAll}
-              disabled={!adapterReady || checkable === 0}
+              disabled={!adapterReady || checkable === 0 || gatewayInUse}
             >
               {t("Check all modules ({count})", { count: checkable })}
             </button>
@@ -288,7 +334,7 @@ export function NetworkMap({
               className="button button--secondary"
               type="button"
               onClick={onReadMileage}
-              disabled={!adapterReady || survey === null || busy || mileageBusy}
+              disabled={!adapterReady || survey === null || busy || mileageBusy || gatewayInUse}
             >
               {t("Mileage")}
             </button>
@@ -302,7 +348,9 @@ export function NetworkMap({
               className="button button--secondary"
               type="button"
               onClick={onReadPassports}
-              disabled={!adapterReady || survey === null || busy || passportBusy || mileageRunning}
+              disabled={
+                !adapterReady || survey === null || busy || passportBusy || mileageRunning || gatewayInUse
+              }
             >
               {t("Module passports")}
             </button>
@@ -317,7 +365,13 @@ export function NetworkMap({
               type="button"
               onClick={onReadCcf}
               disabled={
-                !adapterReady || survey === null || busy || ccfBusy || mileageRunning || passportRunning
+                !adapterReady ||
+                survey === null ||
+                busy ||
+                ccfBusy ||
+                mileageRunning ||
+                passportRunning ||
+                gatewayInUse
               }
             >
               {t("Configuration (CCF)")}
@@ -372,7 +426,9 @@ export function NetworkMap({
             </p>
           ))}
           <div className="lanes">
-            {lanes(modules).map((lane) => (
+            {lanes(modules).map((lane) => {
+              const behind = lane.modules.filter(readThroughGateway);
+              return (
               <div key={lane.id} className={`lane lane--${lane.kind}`}>
                 <div className="lane-label">
                   <strong>{lane.name}</strong>
@@ -385,6 +441,7 @@ export function NetworkMap({
                       results[module.ecuFamily],
                       readingModule === module.ecuFamily,
                       configurationWord(module.ecuFamily, presence, ccfReadings),
+                      throughGateway?.[module.ecuFamily],
                     );
                     const isSelected = selected === module.ecuFamily;
                     return (
@@ -411,8 +468,26 @@ export function NetworkMap({
                   })}
                 </ul>
                 {lane.note !== null ? <p className="lane-note">{lane.note}</p> : null}
+                {behind.length > 0 &&
+                behindGateway !== undefined &&
+                onAskServiceMode !== undefined &&
+                onReadBehindGateway !== undefined &&
+                onStopBehindGateway !== undefined ? (
+                  <GatewayReading
+                    modules={behind}
+                    snapshot={behindGateway}
+                    adapterReady={adapterReady}
+                    busy={busy || adapterBusy || gatewayInUse}
+                    serviceMode={serviceMode}
+                    consentOpen={serviceConsentOpen}
+                    onAskServiceMode={onAskServiceMode}
+                    onStart={onReadBehindGateway}
+                    onStop={onStopBehindGateway}
+                  />
+                ) : null}
               </div>
-            ))}
+              );
+            })}
           </div>
           <ul className="map-legend" aria-label={t("Legend")}>
             {legend.map((entry) => (

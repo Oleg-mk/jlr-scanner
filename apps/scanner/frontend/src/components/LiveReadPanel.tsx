@@ -146,12 +146,15 @@ export function LiveReadPanel({
   const restartPending = useRef(false);
   useEffect(() => {
     if (seededFor.current !== modules) {
-      // A survey: seed the set, and let the next render see it.
+      // A survey: seed the set, and let the next render see it. With nothing
+      // to add there is no next render to wait for.
       seededFor.current = modules;
       startedFor.current = null;
       const wanted = dialList.filter((entry) => !chosen.has(entryKey(entry)));
-      if (wanted.length > 0 && !running) onChoose(wanted);
-      return;
+      if (wanted.length > 0 && !running) {
+        onChoose(wanted);
+        return;
+      }
     }
     if (startedFor.current !== modules && dialsChosen && adapterReady && !running && !busy) {
       startedFor.current = modules;

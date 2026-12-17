@@ -183,6 +183,7 @@ describe("session flow", () => {
       modulePassports: 0,
       dtcClears: 0,
       routineRuns: 0,
+      subNetworkReads: 0,
       serviceMode: false,
       ccfReads: 0,
       batteryReads: 0,

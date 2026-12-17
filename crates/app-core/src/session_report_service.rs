@@ -6,11 +6,12 @@
 //! Nothing is re-interpreted: each item carries its own validation state, and
 //! the bundle says so about itself.
 
-use app_contracts::{
-    AdapterSnapshot, LibrarySnapshot, SessionReportSnapshot, VehicleSurveySnapshot,
-};
-use serde_json::{json, Value};
+use app_contracts::{AdapterSnapshot, LibrarySnapshot, SessionReportSnapshot};
+use serde::Serialize;
+use serde_json::json;
+use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub const SESSION_REPORT_SCHEMA: &str = "jlr-scanner.session-report";
@@ -23,40 +24,48 @@ pub const SESSION_MODE_REAL: &str = "real";
 /// How many answers about the voltage at the connector a bundle keeps.
 pub const ADAPTER_VOLTAGE_READS_KEPT: usize = 5_000;
 
+/// One thing the session recorded: its own JSON, on one line. It is kept as
+/// text because it never changes again, and the session is written to its file
+/// over and over while a check runs (2026-12-17).
+type Record = Arc<str>;
+
 pub struct SessionReportService {
     started_unix_ms: u128,
-    captures: Vec<Value>,
-    module_reads: Vec<Value>,
-    calibration_reads: Vec<Value>,
+    captures: Vec<Record>,
+    module_reads: Vec<Record>,
+    calibration_reads: Vec<Record>,
     /// Legislated OBD-II reads (ADR-0022, decision 7).
-    standard_obd_reads: Vec<Value>,
+    standard_obd_reads: Vec<Record>,
     /// Live read runs, each with its own series (ADR-0022).
-    live_read_runs: Vec<Value>,
+    live_read_runs: Vec<Record>,
     /// Mileage surveys: every module's answer side by side (ADR-0024).
-    mileage_surveys: Vec<Value>,
+    mileage_surveys: Vec<Record>,
     /// Module passports: what each module says it is (ADR-0027).
-    module_passports: Vec<Value>,
+    module_passports: Vec<Record>,
     /// Configuration reads: the car's configuration as its modules hold it
     /// (ADR-0028).
-    ccf_reads: Vec<Value>,
+    ccf_reads: Vec<Record>,
     /// Battery readings (ADR-0030).
-    battery_reads: Vec<Value>,
+    battery_reads: Vec<Record>,
     /// Clears of fault codes (`ADR-0036`): the first records of an operation
     /// that changed what a module holds, each with what it erased.
-    dtc_clears: Vec<Value>,
+    dtc_clears: Vec<Record>,
     /// Runs of a routine a module declares (`ADR-0036`, step 2), each with
     /// every exchange and the result as the module wrote it.
-    routine_runs: Vec<Value>,
+    routine_runs: Vec<Record>,
+    /// The modules behind a gateway (ADR-0036, amendment of 2026-12-17), one
+    /// record per run with every exchange of it.
+    sub_network_reads: Vec<Record>,
     /// The voltage at the connector, each answer the adapter gave
     /// (ADR-0030, amended 2026-11-15). Not a record of the car: it never
     /// makes a report available by itself, and the intake ignores it.
-    adapter_voltage_reads: Vec<Value>,
+    adapter_voltage_reads: Vec<Record>,
     /// The service mode switched on and off, and every start or clear that
     /// was refused before anything was sent, with the reason: a tester's
     /// file of 2026-12-10 held no self test and could not say whether one
     /// had been tried. Not a record of the car: it never makes a report
     /// available by itself.
-    service_events: Vec<Value>,
+    service_events: Vec<Record>,
     /// The service mode (`ADR-0036`): on for this session after the person's
     /// consent, off on every start and every new session, never remembered.
     service_mode: bool,
@@ -81,6 +90,7 @@ impl SessionReportService {
             battery_reads: Vec::new(),
             dtc_clears: Vec::new(),
             routine_runs: Vec::new(),
+            sub_network_reads: Vec::new(),
             adapter_voltage_reads: Vec::new(),
             service_events: Vec::new(),
             service_mode: false,
@@ -92,10 +102,11 @@ impl SessionReportService {
     /// Switch the service mode for this session (`ADR-0036`, decision 2).
     pub fn set_service_mode(&mut self, on: bool) {
         if self.service_mode != on {
-            self.service_events.push(json!({
+            let event = json!({
                 "at_unix_ms": unix_ms(),
                 "event": if on { "SERVICE_MODE_ON" } else { "SERVICE_MODE_OFF" },
-            }));
+            });
+            self.service_events.push(event.to_string().into());
         }
         self.service_mode = on;
     }
@@ -103,13 +114,26 @@ impl SessionReportService {
     /// A service operation refused before anything was sent: which one, of
     /// which module, and the reason in the application's own words.
     pub fn add_service_refusal(&mut self, operation: &str, ecu_family: &str, reason: &str) {
-        self.service_events.push(json!({
+        let event = json!({
             "at_unix_ms": unix_ms(),
             "event": "REFUSED",
             "operation": operation,
             "ecu_family": ecu_family,
             "reason": reason,
-        }));
+        });
+        self.service_events.push(event.to_string().into());
+    }
+
+    /// A run of a service operation that begins, and on what: should the
+    /// computer die on the way, the file still says that it was begun.
+    pub fn add_service_start(&mut self, operation: &str, on: &str) {
+        let event = json!({
+            "at_unix_ms": unix_ms(),
+            "event": "STARTED",
+            "operation": operation,
+            "on": on,
+        });
+        self.service_events.push(event.to_string().into());
     }
 
     /// Whether the operations of stage 2 may be offered in this session.
@@ -141,11 +165,6 @@ impl SessionReportService {
         self.mode.as_deref() == Some(SESSION_MODE_BENCH)
     }
 
-    /// When this session began, the number that names its file on disk.
-    pub fn started_unix_ms(&self) -> u128 {
-        self.started_unix_ms
-    }
-
     pub fn snapshot(&self) -> SessionReportSnapshot {
         let total = self.captures.len()
             + self.module_reads.len()
@@ -157,7 +176,8 @@ impl SessionReportService {
             + self.ccf_reads.len()
             + self.battery_reads.len()
             + self.dtc_clears.len()
-            + self.routine_runs.len();
+            + self.routine_runs.len()
+            + self.sub_network_reads.len();
         SessionReportSnapshot {
             captures: self.captures.len() as u32,
             module_reads: self.module_reads.len() as u32,
@@ -170,6 +190,7 @@ impl SessionReportService {
             battery_reads: self.battery_reads.len() as u32,
             dtc_clears: self.dtc_clears.len() as u32,
             routine_runs: self.routine_runs.len() as u32,
+            sub_network_reads: self.sub_network_reads.len() as u32,
             service_mode: self.service_mode,
             report_available: total > 0,
             mode: self.mode.clone(),
@@ -177,52 +198,52 @@ impl SessionReportService {
     }
 
     pub fn add_capture(&mut self, json: &str) -> Result<(), String> {
-        self.captures.push(parse(json)?);
+        self.captures.push(record(json)?);
         Ok(())
     }
 
     pub fn add_module_read(&mut self, json: &str) -> Result<(), String> {
-        self.module_reads.push(parse(json)?);
+        self.module_reads.push(record(json)?);
         Ok(())
     }
 
     pub fn add_standard_obd_read(&mut self, json: &str) -> Result<(), String> {
-        self.standard_obd_reads.push(parse(json)?);
+        self.standard_obd_reads.push(record(json)?);
         Ok(())
     }
 
     /// One whole run of live reading, series and all (ADR-0022).
     pub fn add_live_read_run(&mut self, json: &str) -> Result<(), String> {
-        self.live_read_runs.push(parse(json)?);
+        self.live_read_runs.push(record(json)?);
         Ok(())
     }
 
     /// One whole mileage survey, every module's answer (ADR-0024).
     pub fn add_mileage_survey(&mut self, json: &str) -> Result<(), String> {
-        self.mileage_surveys.push(parse(json)?);
+        self.mileage_surveys.push(record(json)?);
         Ok(())
     }
 
     /// One whole module passport run, every identifier's text (ADR-0027).
     pub fn add_module_passport(&mut self, json: &str) -> Result<(), String> {
-        self.module_passports.push(parse(json)?);
+        self.module_passports.push(record(json)?);
         Ok(())
     }
 
     /// One whole configuration read, every block of every module (ADR-0028).
     pub fn add_ccf_read(&mut self, json: &str) -> Result<(), String> {
-        self.ccf_reads.push(parse(json)?);
+        self.ccf_reads.push(record(json)?);
         Ok(())
     }
 
     pub fn add_battery_read(&mut self, json: &str) -> Result<(), String> {
-        self.battery_reads.push(parse(json)?);
+        self.battery_reads.push(record(json)?);
         Ok(())
     }
 
     /// One clear of a module's fault codes, with what it erased (`ADR-0036`).
     pub fn add_dtc_clear(&mut self, json: &str) -> Result<(), String> {
-        self.dtc_clears.push(parse(json)?);
+        self.dtc_clears.push(record(json)?);
         Ok(())
     }
 
@@ -231,7 +252,7 @@ impl SessionReportService {
     /// past `ADAPTER_VOLTAGE_READS_KEPT`: a reading every five seconds is a
     /// few thousand in an afternoon.
     pub fn add_adapter_voltage_read(&mut self, json: &str) -> Result<(), String> {
-        self.adapter_voltage_reads.push(parse(json)?);
+        self.adapter_voltage_reads.push(record(json)?);
         if self.adapter_voltage_reads.len() > ADAPTER_VOLTAGE_READS_KEPT {
             let excess = self.adapter_voltage_reads.len() - ADAPTER_VOLTAGE_READS_KEPT;
             self.adapter_voltage_reads.drain(..excess);
@@ -240,57 +261,128 @@ impl SessionReportService {
     }
 
     pub fn add_routine_run(&mut self, json: &str) -> Result<(), String> {
-        self.routine_runs.push(parse(json)?);
+        self.routine_runs.push(record(json)?);
+        Ok(())
+    }
+
+    pub fn add_sub_network_read(&mut self, json: &str) -> Result<(), String> {
+        self.sub_network_reads.push(record(json)?);
         Ok(())
     }
 
     pub fn add_calibration_read(&mut self, json: &str) -> Result<(), String> {
-        self.calibration_reads.push(parse(json)?);
+        self.calibration_reads.push(record(json)?);
         Ok(())
     }
 
-    /// The whole session as one JSON document, or why there is none yet.
-    pub fn report_json(
+    /// The whole session ready to be written, or why there is nothing to
+    /// write. `survey` is the survey's own JSON.
+    pub fn bundle(
         &self,
         adapter: &AdapterSnapshot,
         library: &LibrarySnapshot,
-        survey: Option<&VehicleSurveySnapshot>,
-    ) -> Result<String, String> {
+        survey: Option<Record>,
+    ) -> Result<SessionBundle, String> {
         if !self.snapshot().report_available {
             return Err("Nothing has been recorded in this session yet.".into());
         }
-        let bundle = json!({
-            "schema": SESSION_REPORT_SCHEMA,
-            "schema_version": SESSION_REPORT_SCHEMA_VERSION,
-            "application_version": env!("CARGO_PKG_VERSION"),
-            "application_build": build_id(),
-            "session_mode": self.mode.as_deref().unwrap_or(SESSION_MODE_REAL),
-            // Which picture the bench painted: null for a real session, and
-            // for a bench one the number that reproduces exactly these codes
-            // from the same library.
-            "bench_scenario": self.bench_scenario,
-            "session_started_unix_ms": self.started_unix_ms,
-            "saved_unix_ms": unix_ms(),
-            "validation": "session bundle; every item carries its own validation state and none is vehicle-confirmed by being here",
-            "adapter": adapter,
-            "library": library,
-            "survey": survey,
-            "captures": self.captures,
-            "module_reads": self.module_reads,
-            "calibration_reads": self.calibration_reads,
-            "standard_obd_reads": self.standard_obd_reads,
-            "live_read_runs": self.live_read_runs,
-            "mileage_surveys": self.mileage_surveys,
-            "module_passports": self.module_passports,
-            "ccf_reads": self.ccf_reads,
-            "battery_reads": self.battery_reads,
-            "dtc_clears": self.dtc_clears,
-            "routine_runs": self.routine_runs,
-            "service_mode": self.service_mode,
-            "service_events": self.service_events,
-            "adapter_voltage_reads": self.adapter_voltage_reads,
-        });
-        serde_json::to_string_pretty(&bundle).map_err(|error| error.to_string())
+        Ok(SessionBundle {
+            started_unix_ms: self.started_unix_ms,
+            fields: vec![
+                ("schema", one(SESSION_REPORT_SCHEMA)?),
+                ("schema_version", one(&SESSION_REPORT_SCHEMA_VERSION)?),
+                ("application_version", one(env!("CARGO_PKG_VERSION"))?),
+                ("application_build", one(build_id())?),
+                (
+                    "session_mode",
+                    one(self.mode.as_deref().unwrap_or(SESSION_MODE_REAL))?,
+                ),
+                // Which picture the bench painted: null for a real session,
+                // and for a bench one the number that reproduces exactly
+                // these codes from the same library.
+                ("bench_scenario", one(&self.bench_scenario)?),
+                ("session_started_unix_ms", one(&self.started_unix_ms)?),
+                ("saved_unix_ms", one(&unix_ms())?),
+                (
+                    "validation",
+                    one("session bundle; every item carries its own validation state and none is vehicle-confirmed by being here")?,
+                ),
+                ("adapter", one(adapter)?),
+                ("library", one(library)?),
+                ("survey", Field::One(survey.unwrap_or_else(|| "null".into()))),
+                ("captures", many(&self.captures)),
+                ("module_reads", many(&self.module_reads)),
+                ("calibration_reads", many(&self.calibration_reads)),
+                ("standard_obd_reads", many(&self.standard_obd_reads)),
+                ("live_read_runs", many(&self.live_read_runs)),
+                ("mileage_surveys", many(&self.mileage_surveys)),
+                ("module_passports", many(&self.module_passports)),
+                ("ccf_reads", many(&self.ccf_reads)),
+                ("battery_reads", many(&self.battery_reads)),
+                ("dtc_clears", many(&self.dtc_clears)),
+                ("routine_runs", many(&self.routine_runs)),
+                ("sub_network_reads", many(&self.sub_network_reads)),
+                ("service_mode", one(&self.service_mode)?),
+                ("service_events", many(&self.service_events)),
+                ("adapter_voltage_reads", many(&self.adapter_voltage_reads)),
+            ],
+        })
+    }
+}
+
+/// The session as it goes into its file. The records in it are the ones the
+/// session keeps, shared and not copied, so putting it together takes no time
+/// worth the name and it is written with the session let go: no module's
+/// answer waits for a file.
+pub struct SessionBundle {
+    started_unix_ms: u128,
+    fields: Vec<(&'static str, Field)>,
+}
+
+enum Field {
+    One(Record),
+    /// A list, each record on a line of its own.
+    Many(Vec<Record>),
+}
+
+fn one(value: &(impl Serialize + ?Sized)) -> Result<Field, String> {
+    serde_json::to_string(value)
+        .map(|json| Field::One(json.into()))
+        .map_err(|error| error.to_string())
+}
+
+fn many(records: &[Record]) -> Field {
+    Field::Many(records.to_vec())
+}
+
+impl SessionBundle {
+    /// The bundle as one JSON document, a field to a line.
+    pub fn write_to(&self, out: &mut dyn Write) -> std::io::Result<()> {
+        out.write_all(b"{")?;
+        for (index, (name, field)) in self.fields.iter().enumerate() {
+            let comma = if index == 0 { "" } else { "," };
+            write!(out, "{comma}\n\"{name}\":")?;
+            match field {
+                Field::One(json) => out.write_all(json.as_bytes())?,
+                Field::Many(records) => {
+                    out.write_all(b"[")?;
+                    for (index, record) in records.iter().enumerate() {
+                        out.write_all(if index == 0 { b"\n" } else { b",\n" })?;
+                        out.write_all(record.as_bytes())?;
+                    }
+                    out.write_all(b"]")?;
+                }
+            }
+        }
+        out.write_all(b"\n}\n")
+    }
+
+    /// The same as text, for the window: the person saves or prints it.
+    pub fn to_json(&self) -> Result<String, String> {
+        let mut json = Vec::new();
+        self.write_to(&mut json)
+            .map_err(|error| error.to_string())?;
+        String::from_utf8(json).map_err(|error| error.to_string())
     }
 }
 
@@ -319,21 +411,46 @@ pub fn autosave_path(base: &Path, started_unix_ms: u128) -> PathBuf {
 /// pressed. Now the shell writes the bundle after every recorded operation:
 /// to a temporary file first, then into place, so a crash mid-write leaves
 /// the last complete copy and not half a file. Resolves to the path written.
-pub fn write_autosave(base: &Path, started_unix_ms: u128, json: &str) -> Result<PathBuf, String> {
+pub fn write_autosave(base: &Path, bundle: &SessionBundle) -> Result<PathBuf, String> {
     let folder = autosave_folder(base);
     std::fs::create_dir_all(&folder)
         .map_err(|error| format!("could not create {}: {error}", folder.display()))?;
-    let path = autosave_path(base, started_unix_ms);
+    let path = autosave_path(base, bundle.started_unix_ms);
     let staging = path.with_extension("json.part");
-    std::fs::write(&staging, json)
+    std::fs::File::create(&staging)
+        .and_then(|file| {
+            let mut file = BufWriter::new(file);
+            bundle.write_to(&mut file)?;
+            file.flush()
+        })
         .map_err(|error| format!("could not write {}: {error}", staging.display()))?;
     std::fs::rename(&staging, &path)
         .map_err(|error| format!("could not replace {}: {error}", path.display()))?;
     Ok(path)
 }
 
-fn parse(json: &str) -> Result<Value, String> {
-    serde_json::from_str(json).map_err(|error| format!("report is not JSON: {error}"))
+/// A record as it is kept: checked to be JSON, and its line breaks and
+/// indents, which are for a person's eye, left out.
+fn record(json: &str) -> Result<Record, String> {
+    serde_json::from_str::<serde::de::IgnoredAny>(json)
+        .map_err(|error| format!("report is not JSON: {error}"))?;
+    let mut line = String::with_capacity(json.len());
+    let (mut quoted, mut escaped) = (false, false);
+    for character in json.chars() {
+        if quoted {
+            line.push(character);
+            match character {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => quoted = false,
+                _ => {}
+            }
+        } else if !character.is_ascii_whitespace() {
+            quoted = character == '"';
+            line.push(character);
+        }
+    }
+    Ok(line.into())
 }
 
 fn unix_ms() -> u128 {
@@ -358,20 +475,42 @@ fn build_id() -> &'static str {
 mod tests {
     use super::*;
     use app_contracts::AdapterSnapshot;
+    use serde_json::Value;
+
+    fn bundle_of(service: &SessionReportService) -> SessionBundle {
+        service
+            .bundle(
+                &AdapterSnapshot::default(),
+                &LibrarySnapshot::default(),
+                None,
+            )
+            .unwrap()
+    }
 
     #[test]
     fn the_autosave_is_one_file_per_session_replaced_on_every_write() {
         let base = std::env::temp_dir().join(format!("prowlone-autosave-test-{}", unix_ms()));
-        let first = write_autosave(&base, 1_796_281_506_891, "{\"a\":1}").unwrap();
+        let mut service = SessionReportService {
+            started_unix_ms: 1_796_281_506_891,
+            ..SessionReportService::new()
+        };
+        let reads_in = |path: &Path| {
+            let written: Value =
+                serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+            written["module_reads"].as_array().unwrap().len()
+        };
+        service.add_module_read(r#"{"session":"read-1"}"#).unwrap();
+        let first = write_autosave(&base, &bundle_of(&service)).unwrap();
         assert_eq!(
             first,
             base.join("ProwlOne")
                 .join("prowlone-session-1796281506891.json")
         );
-        assert_eq!(std::fs::read_to_string(&first).unwrap(), "{\"a\":1}");
-        let second = write_autosave(&base, 1_796_281_506_891, "{\"a\":2}").unwrap();
+        assert_eq!(reads_in(&first), 1);
+        service.add_module_read(r#"{"session":"read-2"}"#).unwrap();
+        let second = write_autosave(&base, &bundle_of(&service)).unwrap();
         assert_eq!(first, second);
-        assert_eq!(std::fs::read_to_string(&second).unwrap(), "{\"a\":2}");
+        assert_eq!(reads_in(&second), 2);
         assert!(
             !first.with_extension("json.part").exists(),
             "no staging file is left behind"
@@ -384,12 +523,13 @@ mod tests {
         let service = SessionReportService::new();
         assert!(!service.snapshot().report_available);
         let error = service
-            .report_json(
+            .bundle(
                 &AdapterSnapshot::default(),
                 &LibrarySnapshot::default(),
                 None,
             )
-            .unwrap_err();
+            .err()
+            .unwrap();
         assert!(error.contains("Nothing has been recorded"));
     }
 
@@ -407,13 +547,7 @@ mod tests {
         service
             .add_module_read(r#"{"session":"read-1","dtcs":[]}"#)
             .unwrap();
-        let json = service
-            .report_json(
-                &AdapterSnapshot::default(),
-                &LibrarySnapshot::default(),
-                None,
-            )
-            .unwrap();
+        let json = bundle_of(&service).to_json().unwrap();
         let bundle: Value = serde_json::from_str(&json).unwrap();
         assert_eq!(bundle["service_mode"], true);
         let events = bundle["service_events"].as_array().unwrap();
@@ -441,13 +575,7 @@ mod tests {
         assert_eq!(snapshot.calibration_reads, 0);
         assert!(snapshot.report_available);
 
-        let json = service
-            .report_json(
-                &AdapterSnapshot::default(),
-                &LibrarySnapshot::default(),
-                None,
-            )
-            .unwrap();
+        let json = bundle_of(&service).to_json().unwrap();
         let bundle: Value = serde_json::from_str(&json).unwrap();
         assert_eq!(bundle["schema"], SESSION_REPORT_SCHEMA);
         assert_eq!(bundle["captures"][0]["name"], "cap-1");
@@ -457,5 +585,123 @@ mod tests {
             .as_str()
             .unwrap()
             .contains("none is vehicle-confirmed"));
+    }
+
+    /// A person's indents are left out of a record as it is kept; nothing
+    /// inside a string is.
+    #[test]
+    fn a_record_is_kept_on_one_line_and_says_the_same() {
+        let written = "{\n  \"name\" : \"two  spaces, a \\\"quote\\\" and a \\\\\",\r\n\t\"list\": [ 1, 2 ],\n  \"line\": \"a\\nb\"\n}";
+        let kept = record(written).unwrap();
+        assert!(!kept.contains('\n') && !kept.contains("\": "));
+        assert_eq!(
+            serde_json::from_str::<Value>(&kept).unwrap(),
+            serde_json::from_str::<Value>(written).unwrap()
+        );
+        assert!(record("not json").is_err());
+    }
+
+    /// The file is written every ten seconds of a check. Until 2026-12-17
+    /// each time copied every record and built its text again, 1.7 MB of it,
+    /// with the session held; now the records in it are the session's own.
+    #[test]
+    fn a_bundle_shares_the_records_and_builds_none_again() {
+        let mut service = SessionReportService::new();
+        service.add_ccf_read(r#"{"ccf_read_id":"ccf-1"}"#).unwrap();
+        service.add_module_read(r#"{"session":"read-1"}"#).unwrap();
+        let records = |bundle: &SessionBundle, wanted: &str| {
+            let (_, field) = bundle
+                .fields
+                .iter()
+                .find(|(name, _)| *name == wanted)
+                .unwrap();
+            match field {
+                Field::Many(records) => records.clone(),
+                Field::One(_) => panic!("{wanted} is a list"),
+            }
+        };
+        let first = bundle_of(&service);
+        service.add_module_read(r#"{"session":"read-2"}"#).unwrap();
+        let second = bundle_of(&service);
+        assert!(Arc::ptr_eq(
+            &records(&first, "ccf_reads")[0],
+            &records(&second, "ccf_reads")[0]
+        ));
+        assert_eq!(records(&first, "module_reads").len(), 1);
+        assert_eq!(records(&second, "module_reads").len(), 2);
+    }
+
+    /// The names a session's file has had since 1.2.15 and before, which the
+    /// intake, the readable report and the owner's tools read it by.
+    #[test]
+    fn the_bundle_has_every_field_it_always_had() {
+        let mut service = SessionReportService::new();
+        for add in [
+            SessionReportService::add_capture,
+            SessionReportService::add_module_read,
+            SessionReportService::add_calibration_read,
+            SessionReportService::add_standard_obd_read,
+            SessionReportService::add_live_read_run,
+            SessionReportService::add_mileage_survey,
+            SessionReportService::add_module_passport,
+            SessionReportService::add_ccf_read,
+            SessionReportService::add_battery_read,
+            SessionReportService::add_dtc_clear,
+            SessionReportService::add_routine_run,
+            SessionReportService::add_sub_network_read,
+            SessionReportService::add_adapter_voltage_read,
+        ] {
+            add(&mut service, "{ \"one\": 1 }").unwrap();
+        }
+        service.set_service_mode(true);
+        let written: Value = serde_json::from_str(&bundle_of(&service).to_json().unwrap()).unwrap();
+        let mut lists = Vec::new();
+        let mut others = Vec::new();
+        for (name, value) in written.as_object().unwrap() {
+            match value.as_array() {
+                Some(list) => {
+                    assert_eq!(list.len(), 1, "{name}");
+                    lists.push(name.as_str());
+                }
+                None => others.push(name.as_str()),
+            }
+        }
+        assert_eq!(
+            lists,
+            [
+                "adapter_voltage_reads",
+                "battery_reads",
+                "calibration_reads",
+                "captures",
+                "ccf_reads",
+                "dtc_clears",
+                "live_read_runs",
+                "mileage_surveys",
+                "module_passports",
+                "module_reads",
+                "routine_runs",
+                "service_events",
+                "standard_obd_reads",
+                "sub_network_reads",
+            ]
+        );
+        assert_eq!(
+            others,
+            [
+                "adapter",
+                "application_build",
+                "application_version",
+                "bench_scenario",
+                "library",
+                "saved_unix_ms",
+                "schema",
+                "schema_version",
+                "service_mode",
+                "session_mode",
+                "session_started_unix_ms",
+                "survey",
+                "validation",
+            ]
+        );
     }
 }

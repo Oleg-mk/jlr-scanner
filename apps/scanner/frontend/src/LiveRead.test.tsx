@@ -510,6 +510,38 @@ describe("live reading", () => {
     window.localStorage.removeItem("prowlone.liveDashboard");
   });
 
+  it("starts it at once when a survey finds the dials already in the set", () => {
+    // Surveyed again, with the two still chosen: nothing is added, so nothing
+    // draws the panel again, and the start must not wait for it.
+    const dials = [
+      { ecuFamily: "PCM", identifier: "0xDA02" },
+      { ecuFamily: "PCM", identifier: "0xDA48" },
+    ];
+    const onChoose = vi.fn();
+    const onStart = vi.fn();
+    render(
+      <LiveReadPanel
+        snapshot={createLiveReadSnapshot()}
+        set={dials}
+        modules={[
+          namedModule("PCM", [
+            ["0xDA02", "Vehicle speed"],
+            ["0xDA48", "Engine speed"],
+          ]),
+        ]}
+        running={false}
+        busy={false}
+        adapterReady
+        {...idleHandlers}
+        onChoose={onChoose}
+        onStart={onStart}
+      />,
+    );
+    expect(onChoose).not.toHaveBeenCalled();
+    expect(onStart).toHaveBeenCalledTimes(1);
+    window.localStorage.removeItem("prowlone.liveDashboard");
+  });
+
   it("shows the values with what the run has seen, the achieved round, and why an entry was dropped", async () => {
     const snapshot: LiveReadSnapshot = {
       ...createLiveReadSnapshot(),

@@ -27,14 +27,15 @@ use uds::{
 };
 use uds_execution::{
     PreparedUdsService, PreparedUdsTransaction, SessionUse, TransactionSafetyClass,
-    CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY, READ_DATA_BY_IDENTIFIER_CAPABILITY,
-    READ_DTC_INFORMATION_CAPABILITY, ROUTINE_CONTROL_CAPABILITY, UDS_PROTOCOL_FAMILY,
+    CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY, GATEWAY_MODE_CAPABILITY,
+    READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY,
+    ROUTINE_CONTROL_CAPABILITY, UDS_PROTOCOL_FAMILY,
 };
 
 /// How long to keep waiting once a module has answered ResponsePending.
 pub const UDS_PENDING_TIMEOUT: Duration = Duration::from_secs(5);
 /// ISO 15765-4 frames are eight bytes; JLR modules are strict about it.
-const PADDING: u8 = 0x00;
+pub(crate) const PADDING: u8 = 0x00;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MongooseUdsReadResult {
@@ -495,12 +496,12 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
     }
 }
 
-fn is_response_pending(payload: &[u8], service_id: u8) -> bool {
+pub(crate) fn is_response_pending(payload: &[u8], service_id: u8) -> bool {
     matches!(payload, [0x7F, sid, 0x78, ..] if *sid == service_id)
 }
 
 /// A positive response: anything that is not a negative response frame.
-fn is_positive(payload: &[u8]) -> bool {
+pub(crate) fn is_positive(payload: &[u8]) -> bool {
     matches!(uds::parse_message(payload), Ok(UdsResponse::Positive(_)))
 }
 
@@ -524,7 +525,7 @@ fn refused_in_this_session(payload: &[u8]) -> bool {
 /// service operation of ADR-0036 - ISO 14229 over normal 11-bit or normal
 /// fixed 29-bit addressing, on one of the adapter's own routes with that
 /// route's pins and rate.
-fn validate_uds_transaction(
+pub(crate) fn validate_uds_transaction(
     transaction: &PreparedUdsTransaction,
     expected_class: TransactionSafetyClass,
 ) -> Result<VehicleRouteId, MongooseDiagnosticError> {
@@ -542,6 +543,7 @@ fn validate_uds_transaction(
         TransactionSafetyClass::ServiceRoutine => {
             capability == CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY
                 || capability == ROUTINE_CONTROL_CAPABILITY
+                || capability == GATEWAY_MODE_CAPABILITY
         }
     };
     if !allowed {
@@ -597,6 +599,7 @@ mod tests {
         pass_everything_entry_request, CAN1_RESOURCE_ROUTE, CAN2_RESOURCE_ROUTE,
         TABLE_ADD_ENTRY_RESPONSE,
     };
+    use crate::sub_network::MongooseSubNetworkResult;
     use crate::ProtocolError;
     use diagnostic_environment::{
         CanIdFormat as IdFormat, DiagnosticEnvironmentResolution, ReadableIdentifier,
@@ -608,13 +611,17 @@ mod tests {
     use transport_api::CanId;
     use transport_api::TransportError;
     use uds_execution::{
-        prepare_read_only_transaction, prepare_service_transaction, DiagnosticTargetIdentity,
-        DtcStatusMask, PreparedUdsService, ReadOnlyUdsIntent, ServiceUdsIntent,
+        prepare_read_only_transaction, prepare_service_transaction, prepare_sub_network_read,
+        DiagnosticTargetIdentity, DtcStatusMask, GatewaysWord, PreparedSubNetworkRead,
+        PreparedUdsService, ReadOnlyUdsIntent, ServiceUdsIntent, SubNetworkNode, SubNetworkStep,
+        GATEWAY_OPENED_BY_ROUTINE,
     };
 
     enum Step {
         Bytes(Vec<u8>),
         Silent,
+        /// The link is dead from here on.
+        Gone,
     }
 
     struct ScriptedTransport {
@@ -647,6 +654,7 @@ mod tests {
         fn read(&mut self, buffer: &mut [u8]) -> Result<usize, TransportError> {
             match self.steps.front() {
                 Some(Step::Silent) | None => Err(TransportError::Timeout),
+                Some(Step::Gone) => Err(TransportError::Closed),
                 Some(Step::Bytes(_)) => {
                     let Some(Step::Bytes(bytes)) = self.steps.pop_front() else {
                         unreachable!()
@@ -1279,6 +1287,399 @@ mod tests {
         assert_eq!(result.raw_diagnostic_response, [0x7F, 0x14, 0x22]);
         assert_eq!(result.exchanges.len(), 1);
         assert_eq!(writes.lock().unwrap().len(), 5 + E);
+    }
+
+    /// A module behind the profile's module, as if it were a gateway: the
+    /// reading of ADR-0036's amendment of 2026-12-17, with 0x1945 standing
+    /// for the part number.
+    fn sub_network_read() -> PreparedSubNetworkRead {
+        let part_number = ReadableIdentifier {
+            identifier: 0x1945,
+            parameters: Vec::new(),
+            evidence: Vec::new(),
+            validation_state: ValidationState::SourceBacked,
+            qualification: diagnostic_environment::ReadableQualification::Module,
+        };
+        prepare_sub_network_read(
+            &plan(READ_DTC_INFORMATION_CAPABILITY, "normal", "hs-can"),
+            SubNetworkNode::declared("BEHIND", ECU_FAMILY, GATEWAY_OPENED_BY_ROUTINE, "0x86")
+                .unwrap(),
+            Some(&part_number),
+        )
+        .unwrap()
+    }
+
+    const THE_GATEWAYS: &[u8; 8] = &[0x05, 0x62, 0x19, 0x45, 0x41, 0x42, 0, 0];
+    const THE_MODULES: &[u8; 8] = &[0x05, 0x62, 0x19, 0x45, 0x43, 0x44, 0, 0];
+    const SESSION_OPENED: &[u8; 8] = &[0x06, 0x50, 0x03, 0x00, 0x32, 0x01, 0xF4, 0];
+    const SESSION_LEFT: &[u8; 8] = &[0x06, 0x50, 0x01, 0x00, 0x32, 0x01, 0xF4, 0];
+    const PASSING_ON: &[u8; 8] = &[0x04, 0x71, 0x01, 0x03, 0x00, 0, 0, 0];
+    const STOPPED: &[u8; 8] = &[0x04, 0x71, 0x02, 0x03, 0x00, 0, 0, 0];
+    const ONE_CODE: &[u8; 8] = &[0x07, 0x59, 0x02, 0xFF, 0xC1, 0x40, 0x00, 0x08];
+
+    /// The adapter's side of a reading behind a gateway, question by
+    /// question: every request acknowledged, then the frames that come with
+    /// the gateway's identifier. After `silence` nothing comes until the next
+    /// request.
+    struct Script {
+        steps: Vec<Step>,
+        sequence: u16,
+        tick: u32,
+    }
+
+    impl Script {
+        fn new() -> Self {
+            Self {
+                steps: opened(),
+                sequence: NEXT,
+                tick: 0,
+            }
+        }
+
+        fn acknowledge(&mut self) {
+            self.tick += 10;
+            self.steps.push(acknowledged(self.sequence, self.tick));
+            self.sequence += 1;
+        }
+
+        fn question(mut self, frames: &[&[u8; 8]]) -> Self {
+            self.acknowledge();
+            for frame in frames {
+                self.tick += 1;
+                self.steps.push(Step::Bytes(inbound_can_frame(
+                    CHANNEL, 0, self.tick, 0x7E8, *frame,
+                )));
+                if frame[0] >> 4 == 1 {
+                    // A first frame draws the flow control, acknowledged too.
+                    self.acknowledge();
+                }
+            }
+            self
+        }
+
+        fn silence(mut self) -> Self {
+            self.steps.push(Step::Silent);
+            self
+        }
+
+        fn then_the_link_dies(mut self) -> Self {
+            self.steps.push(Step::Gone);
+            self
+        }
+
+        fn plays(mut self, read: &PreparedSubNetworkRead) -> MongooseSubNetworkResult {
+            self.steps.push(answered(self.sequence));
+            let (transport, _) = ScriptedTransport::new(self.steps);
+            MongooseJlrDevice::open(transport)
+                .execute_prepared_sub_network_read(read, Duration::from_millis(60))
+                .unwrap()
+        }
+    }
+
+    /// The steps that were asked, and whether each was answered.
+    fn told(result: &MongooseSubNetworkResult) -> Vec<(SubNetworkStep, bool)> {
+        result
+            .exchanges
+            .iter()
+            .map(|exchange| (exchange.step, exchange.answer.is_some()))
+            .collect()
+    }
+
+    /// ADR-0036, amendment of 2026-12-17: the whole sequence on one open
+    /// route - the gateway's own part number first, then the session, the
+    /// mode, the module's two reads, and the way back.
+    #[test]
+    fn a_module_behind_a_gateway_is_read_and_the_gateway_is_brought_back() {
+        let result = Script::new()
+            .question(&[THE_GATEWAYS])
+            .question(&[SESSION_OPENED])
+            .question(&[PASSING_ON])
+            .question(&[THE_MODULES])
+            .question(&[ONE_CODE])
+            .question(&[STOPPED])
+            .question(&[SESSION_LEFT])
+            .plays(&sub_network_read());
+        let requests: Vec<(SubNetworkStep, &[u8])> = result
+            .exchanges
+            .iter()
+            .map(|exchange| (exchange.step, exchange.request.as_slice()))
+            .collect();
+        assert_eq!(
+            requests,
+            [
+                (SubNetworkStep::GatewayPartNumber, &[0x22, 0x19, 0x45][..]),
+                (SubNetworkStep::OpenSession, &[0x10, 0x03]),
+                (SubNetworkStep::Enter, &[0x31, 0x01, 0x03, 0x00, 0x00, 0x86]),
+                (SubNetworkStep::PartNumber, &[0x22, 0x19, 0x45]),
+                (SubNetworkStep::FaultCodes, &[0x19, 0x02, 0xAF]),
+                (SubNetworkStep::Leave, &[0x31, 0x02, 0x03, 0x00]),
+                (SubNetworkStep::CloseSession, &[0x10, 0x01]),
+            ]
+        );
+        assert!(result
+            .exchanges
+            .iter()
+            .all(|exchange| exchange.answer.is_some()
+                && exchange.late.is_empty()
+                && exchange.failure.is_none()));
+        assert_eq!(
+            result.exchanges[4].answer.as_deref(),
+            Some(&[0x59, 0x02, 0xFF, 0xC1, 0x40, 0x00, 0x08][..])
+        );
+        assert!(result.gateway_left && !result.still_passing_on && !result.link_lost);
+        assert_eq!(result.trace.transmits, 7);
+    }
+
+    /// The stop follows every start, also one that was refused or not
+    /// answered; the module is asked only after a start that was accepted.
+    #[test]
+    fn a_gateway_that_does_not_start_the_mode_is_told_to_stop_and_the_module_is_not_asked() {
+        let refused: &[u8; 8] = &[0x03, 0x7F, 0x31, 0x31, 0, 0, 0, 0];
+        let out_of_order: &[u8; 8] = &[0x03, 0x7F, 0x31, 0x24, 0, 0, 0, 0];
+        let script = || {
+            Script::new()
+                .question(&[THE_GATEWAYS])
+                .question(&[SESSION_OPENED])
+        };
+        for (started, result) in [
+            (
+                true,
+                script()
+                    .question(&[refused])
+                    .question(&[out_of_order])
+                    .question(&[SESSION_LEFT])
+                    .plays(&sub_network_read()),
+            ),
+            (
+                false,
+                script()
+                    .question(&[])
+                    .silence()
+                    .question(&[STOPPED])
+                    .question(&[SESSION_LEFT])
+                    .plays(&sub_network_read()),
+            ),
+        ] {
+            assert_eq!(
+                told(&result)[2..],
+                [
+                    (SubNetworkStep::Enter, started),
+                    (SubNetworkStep::Leave, true),
+                    (SubNetworkStep::CloseSession, true),
+                ]
+            );
+            assert!(result.gateway_left);
+        }
+    }
+
+    /// A gateway silent to an ordinary read is not commanded at all; one that
+    /// may have opened the session unheard is asked to leave it.
+    #[test]
+    fn a_gateway_that_is_silent_is_not_commanded() {
+        let result = Script::new()
+            .question(&[])
+            .silence()
+            .plays(&sub_network_read());
+        assert_eq!(told(&result), [(SubNetworkStep::GatewayPartNumber, false)]);
+        assert!(result.gateway_left);
+
+        let result = Script::new()
+            .question(&[THE_GATEWAYS])
+            .question(&[])
+            .silence()
+            .question(&[SESSION_LEFT])
+            .plays(&sub_network_read());
+        assert_eq!(
+            told(&result)[1..],
+            [
+                (SubNetworkStep::OpenSession, false),
+                (SubNetworkStep::CloseSession, true),
+            ]
+        );
+        assert!(result.gateway_left);
+    }
+
+    /// A module that is silent behind its gateway is recorded as silent, and
+    /// the gateway is still stopped and its session left. An answer that
+    /// comes after its time is kept as late, not taken for the next
+    /// question's.
+    #[test]
+    fn a_silent_module_behind_a_gateway_never_leaves_the_gateway_open() {
+        let result = Script::new()
+            .question(&[THE_GATEWAYS])
+            .question(&[SESSION_OPENED])
+            .question(&[PASSING_ON])
+            .question(&[])
+            .silence()
+            .question(&[THE_MODULES])
+            .silence()
+            .question(&[STOPPED])
+            .question(&[SESSION_LEFT])
+            .plays(&sub_network_read());
+        assert_eq!(
+            told(&result)[3..],
+            [
+                (SubNetworkStep::PartNumber, false),
+                (SubNetworkStep::FaultCodes, false),
+                (SubNetworkStep::Leave, true),
+                (SubNetworkStep::CloseSession, true),
+            ]
+        );
+        assert_eq!(
+            result.exchanges[4].late,
+            [vec![0x62, 0x19, 0x45, 0x43, 0x44]]
+        );
+        assert!(result
+            .exchanges
+            .iter()
+            .all(|exchange| exchange.failure.is_none()));
+        assert!(result.gateway_left);
+    }
+
+    /// An answer of several frames that broke off is told from silence, and
+    /// the rest of it, arriving later, costs the next questions nothing.
+    #[test]
+    fn an_answer_that_broke_off_costs_the_next_questions_nothing() {
+        let first: &[u8; 8] = &[0x10, 0x0D, 0x62, 0x19, 0x45, 0x43, 0x44, 0x45];
+        let second: &[u8; 8] = &[0x21, 0x46, 0x47, 0x48, 0x49, 0x4A, 0x4B, 0x4C];
+        let result = Script::new()
+            .question(&[THE_GATEWAYS])
+            .question(&[SESSION_OPENED])
+            .question(&[PASSING_ON])
+            .question(&[first])
+            .silence()
+            .question(&[second, ONE_CODE])
+            .question(&[second, STOPPED])
+            .question(&[second, SESSION_LEFT])
+            .plays(&sub_network_read());
+        assert_eq!(
+            told(&result)[3..],
+            [
+                (SubNetworkStep::PartNumber, false),
+                (SubNetworkStep::FaultCodes, true),
+                (SubNetworkStep::Leave, true),
+                (SubNetworkStep::CloseSession, true),
+            ]
+        );
+        assert!(result.exchanges[3]
+            .failure
+            .as_deref()
+            .is_some_and(|failure| failure.contains("broke off")));
+        assert!(result.gateway_left);
+    }
+
+    /// The start's answer, coming late, is not the stop's word; and a gateway
+    /// that confirms neither the stop nor the session is not told as left.
+    #[test]
+    fn a_gateway_is_left_only_by_its_own_word() {
+        let script = || {
+            Script::new()
+                .question(&[THE_GATEWAYS])
+                .question(&[SESSION_OPENED])
+                .question(&[])
+                .silence()
+        };
+        let result = script()
+            .question(&[PASSING_ON])
+            .silence()
+            .question(&[])
+            .silence()
+            .plays(&sub_network_read());
+        assert_eq!(
+            told(&result)[2..],
+            [
+                (SubNetworkStep::Enter, false),
+                (SubNetworkStep::Leave, false),
+                (SubNetworkStep::CloseSession, false),
+            ]
+        );
+        assert_eq!(result.exchanges[3].late, [vec![0x71, 0x01, 0x03, 0x00]]);
+        assert!(!result.gateway_left);
+
+        // Either of the two is enough.
+        let result = script()
+            .question(&[])
+            .silence()
+            .question(&[SESSION_LEFT])
+            .plays(&sub_network_read());
+        assert!(result.gateway_left);
+    }
+
+    /// What the gateway calls itself is known from the module before: another
+    /// number in its place is another module's, and nothing is started over
+    /// it - the gateway is told to stop.
+    #[test]
+    fn a_gateway_still_passing_on_is_told_to_stop_and_not_started_again() {
+        let read = sub_network_read().knowing_the_gateway(&[GatewaysWord {
+            question: vec![0x22, 0x19, 0x45],
+            answer: vec![0x62, 0x19, 0x45, 0x41, 0x42],
+        }]);
+        let result = Script::new()
+            .question(&[THE_MODULES])
+            .question(&[STOPPED])
+            .question(&[SESSION_LEFT])
+            .plays(&read);
+        assert_eq!(
+            told(&result),
+            [
+                (SubNetworkStep::GatewayPartNumber, true),
+                (SubNetworkStep::Leave, true),
+                (SubNetworkStep::CloseSession, true),
+            ]
+        );
+        assert!(result.still_passing_on && result.gateway_left);
+
+        // Its own number, and the reading goes on.
+        let result = Script::new()
+            .question(&[THE_GATEWAYS])
+            .question(&[SESSION_OPENED])
+            .question(&[PASSING_ON])
+            .question(&[THE_MODULES])
+            .question(&[ONE_CODE])
+            .question(&[STOPPED])
+            .question(&[SESSION_LEFT])
+            .plays(&read);
+        assert!(!result.still_passing_on);
+        assert_eq!(result.exchanges.len(), 7);
+    }
+
+    /// With the link gone nothing more is asked, what was read stands, and
+    /// the gateway is not told as left.
+    #[test]
+    fn a_link_that_dies_on_the_way_ends_the_reading_and_says_so() {
+        let result = Script::new()
+            .question(&[THE_GATEWAYS])
+            .question(&[SESSION_OPENED])
+            .question(&[PASSING_ON])
+            .question(&[THE_MODULES])
+            .then_the_link_dies()
+            .plays(&sub_network_read());
+        assert_eq!(
+            told(&result)[3..],
+            [
+                (SubNetworkStep::PartNumber, true),
+                (SubNetworkStep::FaultCodes, false),
+            ]
+        );
+        assert!(result.link_lost && !result.gateway_left);
+        assert!(result.exchanges[4].failure.is_some());
+    }
+
+    /// A reading behind a gateway is handed out to no other path: its class
+    /// keeps it from the read function, which would take the module's answer
+    /// for the gateway's.
+    #[test]
+    fn a_reading_behind_a_gateway_never_runs_as_a_read() {
+        let (transport, writes) = ScriptedTransport::new(Vec::new());
+        let mut device = MongooseJlrDevice::open(transport);
+        assert!(matches!(
+            device.execute_prepared_uds_read(
+                sub_network_read().transaction(),
+                Duration::from_millis(50)
+            ),
+            Err(MongooseDiagnosticError::UnsupportedTransaction(_))
+        ));
+        assert!(writes.lock().unwrap().is_empty(), "nothing was written");
     }
 
     /// The read function refuses a service and the service function refuses

@@ -7,8 +7,9 @@
 
 use knowledge::{
     sha256_bytes, ApplicabilityResolution, ContentFingerprint, DimensionConstraint, EntityKind,
-    EvidenceClass, KnowledgeQuery, KnowledgeStore, KnowledgeValue, RedistributionStatus, SourceId,
-    SourceRecord, SourceType, ValidationState, VehicleContext, YearConstraint,
+    EvidenceClass, IngestionAdapter, KnowledgeQuery, KnowledgeStore, KnowledgeValue,
+    RedistributionStatus, SourceId, SourceRecord, SourceType, ValidationState, VehicleContext,
+    YearConstraint,
 };
 use sdd_ingest::{
     DtcHelpAdapter, DTC_FAULT_TYPE_DIMENSION, DTC_HELP_CLAIM, DTC_HELP_ITEM_SEPARATOR,
@@ -214,6 +215,39 @@ fn a_selection_without_a_defined_description_is_skipped() {
             "f9-dtc.dtc.0x0000.helpscreenitems.flt-type-17-synth-default-hlp-002",
         ]
     );
+}
+
+/// SDD gives some codes the name of a sentence its data does not hold
+/// (2026-12-17). It is no description and is not written as one; the help of
+/// the code is.
+#[test]
+fn the_name_of_a_text_is_not_a_description() {
+    let record = |input: &str, id: &str| {
+        let adapter = DtcHelpAdapter::new(source(SourceType::Documented)).unwrap();
+        let mut store = KnowledgeStore::new();
+        store.ingest(&adapter, input).unwrap();
+        store.get_record(id).is_some()
+    };
+    let named = FIXTURE.replace("Synthetic watchdog reset", "SYNTH_14229_DTC_0000");
+    assert!(record(FIXTURE, "f9-dtc.dtc.0x0000.1001.0"));
+    assert!(!record(&named, "f9-dtc.dtc.0x0000.1001.0"));
+    assert!(record(&named, "f9-dtc.dtc.0x0000.1002.0"));
+    assert!(record(
+        &named,
+        "f9-dtc.dtc.0x0000.help.synthmod-syntha-my06-17"
+    ));
+
+    // Names and nothing else: the document has nothing to say, which is not a
+    // fault of it.
+    let silent = named
+        .replace("Synthetic sensor short circuit to ground", "SynthShort$F")
+        .replace("<helpScreenList>", "<unusedList>")
+        .replace("</helpScreenList>", "</unusedList>");
+    let batch = DtcHelpAdapter::new(source(SourceType::Documented))
+        .unwrap()
+        .parse(&silent)
+        .unwrap();
+    assert!(batch.records.is_empty());
 }
 
 #[test]

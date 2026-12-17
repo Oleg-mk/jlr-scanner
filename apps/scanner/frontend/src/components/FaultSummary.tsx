@@ -4,7 +4,8 @@ import { codeText, dataText, t, useLanguage } from "../i18n";
 import { useHelpLanguage } from "../helpLanguage";
 import { FAULT_CODE_OPERATIONS, type ModuleReadSnapshot } from "../moduleRead";
 import type { ModuleSurveyEntry } from "../library";
-import { isOptional, needsWakeup } from "../networkMap";
+import { isOptional, moduleRoute, needsWakeup } from "../networkMap";
+import { mayBeTheGateways, type SubNetworkModuleRead } from "../subNetworkRead";
 import type { ClearSequence } from "../useServiceModeController";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { StatusBadge } from "./StatusBadge";
@@ -14,6 +15,8 @@ interface FaultSummaryProps {
   results: Record<string, ModuleReadSnapshot>;
   /** The surveyed modules, for the names SDD gives them. */
   modules: ModuleSurveyEntry[];
+  /** What the answers of modules behind a gateway were read through. */
+  throughGateway?: Record<string, SubNetworkModuleRead>;
   /** Jump to a module's own panel. */
   onSelect: (ecuFamily: string) => void;
   /**
@@ -49,6 +52,7 @@ interface FaultSummaryProps {
 export function FaultSummary({
   results,
   modules,
+  throughGateway,
   onSelect,
   serviceMode = false,
   adapterReady = false,
@@ -76,6 +80,12 @@ export function FaultSummary({
   const withCodes = answered
     .filter((outcome) => outcome.dtcs.length > 0)
     .sort((left, right) => left.ecuFamily.localeCompare(right.ecuFamily));
+  // A module read through a gateway answers with its codes and is cleared by
+  // nothing here: it has no route of its own for the clear.
+  const clearable = withCodes.filter((outcome) =>
+    modules.some((module) => module.ecuFamily === outcome.ecuFamily && moduleRoute(module) !== "none"),
+  );
+  const clearableCodes = clearable.reduce((total, outcome) => total + outcome.dtcs.length, 0);
   const clean = answered.length - withCodes.length;
   const failed = read.length - answered.length;
   const codes = withCodes.reduce((total, outcome) => total + outcome.dtcs.length, 0);
@@ -140,7 +150,7 @@ export function FaultSummary({
           : null}
       </p>
 
-      {serviceMode && onClearAll !== undefined && codes > 0 ? (
+      {serviceMode && onClearAll !== undefined && clearable.length > 0 ? (
         <div className="mode-operation">
           <button
             className="button button--service"
@@ -148,7 +158,7 @@ export function FaultSummary({
             disabled={clearing || !adapterReady}
             onClick={() => setConfirmAll(true)}
           >
-            {t("Clear the codes of all {count} modules", { count: withCodes.length })}
+            {t("Clear the codes of all {count} modules", { count: clearable.length })}
           </button>
           <span className="button-hint">
             {t("SERVICE_ROUTINE · one question, then each module in turn; every answer is recorded.")}
@@ -198,18 +208,18 @@ export function FaultSummary({
       ) : null}
       {confirmAll ? (
         <ConfirmDialog
-          title={t("Clear the fault codes of {count} modules", { count: withCodes.length })}
-          confirmLabel={t("Clear the codes of {count} modules", { count: withCodes.length })}
+          title={t("Clear the fault codes of {count} modules", { count: clearable.length })}
+          confirmLabel={t("Clear the codes of {count} modules", { count: clearable.length })}
           cancelLabel={t("Cancel")}
           onConfirm={() => {
             setConfirmAll(false);
-            onClearAll?.(withCodes.map((outcome) => outcome.ecuFamily));
+            onClearAll?.(clearable.map((outcome) => outcome.ecuFamily));
           }}
           onCancel={() => setConfirmAll(false)}
         >
           <p>{t("Operation: clear the fault codes · class SERVICE_ROUTINE")}</p>
           <ul className="clear-outcome-codes">
-            {withCodes.map((outcome) => {
+            {clearable.map((outcome) => {
               const name = nameOf(outcome.ecuFamily);
               return (
                 <li key={outcome.ecuFamily}>
@@ -224,7 +234,7 @@ export function FaultSummary({
           <p>
             {t(
               "{codes} code(s) will be erased from {modules} module(s), one module after another; each answer is recorded. They stay in this session's report.",
-              { codes, modules: withCodes.length },
+              { codes: clearableCodes, modules: clearable.length },
             )}
           </p>
           {batteryNotice !== null ? <p className="battery-precondition">{batteryNotice}</p> : null}
@@ -236,6 +246,7 @@ export function FaultSummary({
       {codes > 0 && open
         ? withCodes.map((outcome) => {
             const name = nameOf(outcome.ecuFamily);
+            const through = throughGateway?.[outcome.ecuFamily];
             return (
               <div className="fault-summary-module" key={outcome.ecuFamily}>
                 <div className="fault-summary-heading">
@@ -251,6 +262,9 @@ export function FaultSummary({
                     {t("{count} code(s)", { count: outcome.dtcs.length })}
                   </StatusBadge>
                 </div>
+                {through !== undefined && !through.toldApart ? (
+                  <p className="module-validation">{mayBeTheGateways(through)}</p>
+                ) : null}
                 <ul className="fault-summary-codes">
                   {outcome.dtcs.map((dtc) => {
                     const wording = codeText(

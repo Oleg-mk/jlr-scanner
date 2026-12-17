@@ -14,8 +14,8 @@ use mongoose_jlr::{list_vehicle_routes, ConnectorVoltage, MongooseJlrDevice, Veh
 /// device" (`docs/evidence/MONGOOSE_VBATT_2026-11-15.md`).
 pub const CONNECTOR_VOLTAGE_UNSUPPORTED: u32 = 1;
 use mongoose_jlr::{
-    ExchangeTrace, MongooseUdsReadResult, MongooseUdsServiceResult, ProtocolError, RouteCapture,
-    CAPTURE_IDLE_TIMEOUT, CAPTURE_MAX_FRAMES,
+    ExchangeTrace, MongooseSubNetworkResult, MongooseUdsReadResult, MongooseUdsServiceResult,
+    ProtocolError, RouteCapture, CAPTURE_IDLE_TIMEOUT, CAPTURE_MAX_FRAMES,
 };
 use mongoose_jlr::{MongooseCalibrationIdentificationResult, MongooseDiagnosticError};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -26,7 +26,7 @@ use transport_serial::{
     matching_devices, vendor_devices, SerialDevice, SerialTransport, SystemSerialDeviceEnumerator,
     MONGOOSE_JLR_USB_PID, MONGOOSE_JLR_USB_VID,
 };
-use uds_execution::{PreparedUdsService, PreparedUdsTransaction};
+use uds_execution::{PreparedSubNetworkRead, PreparedUdsService, PreparedUdsTransaction};
 
 const ADAPTER_NAME: &str = "MongoosePro JLR";
 const TRANSPORT_NAME: &str = "USB CDC / Serial";
@@ -196,6 +196,16 @@ impl Link {
         timeout: Duration,
     ) -> Result<MongooseUdsServiceResult, MongooseDiagnosticError> {
         on_link!(self, device => device.execute_prepared_uds_keep_alive(service, timeout))
+    }
+
+    /// One module behind a gateway (`ADR-0036`, amendment of 2026-12-17), on
+    /// any link.
+    fn execute_prepared_sub_network_read(
+        &mut self,
+        read: &PreparedSubNetworkRead,
+        timeout: Duration,
+    ) -> Result<MongooseSubNetworkResult, MongooseDiagnosticError> {
+        on_link!(self, device => device.execute_prepared_sub_network_read(read, timeout))
     }
 
     /// One service operation on a serial line (`ADR-0036`), on any link.
@@ -1001,6 +1011,31 @@ impl AdapterService<SystemAdapterBackend> {
                 .device
                 .execute_prepared_uds_keep_alive(service, timeout)
         })
+    }
+
+    /// One module behind a gateway, live (`ADR-0036`, amendment of
+    /// 2026-12-17): the gateway told to pass requests on, the module's two
+    /// reads, the gateway told to stop - one call, and the gateway is left
+    /// before it returns. The cable is taken up again only for the first
+    /// module of a run: in the middle of one it may by then be in another
+    /// car, and this is a command and not a question.
+    pub fn execute_sub_network_read(
+        &mut self,
+        read: &PreparedSubNetworkRead,
+        timeout: Duration,
+        first: bool,
+    ) -> Option<Result<MongooseSubNetworkResult, MongooseDiagnosticError>> {
+        let run = |connection: &mut SystemConnection| {
+            connection
+                .device
+                .execute_prepared_sub_network_read(read, timeout)
+        };
+        if first {
+            return self.with_reconnect(run);
+        }
+        let connection = self.connection.as_mut()?;
+        connection.recovery_notes.clear();
+        Some(run(connection))
     }
 
     /// One prepared service operation on a serial line, live (`ADR-0036`).

@@ -20,6 +20,7 @@ mod run_driver;
 mod session_report_service;
 mod session_service;
 mod standard_obd_service;
+mod sub_network_service;
 
 use adapter_service::{
     lock_service, shared_service, SharedAdapterService, CONNECTOR_VOLTAGE_UNSUPPORTED,
@@ -31,9 +32,10 @@ use app_contracts::{
     DtcClearState, DtcHelpRequest, DtcHelpSnapshot, LibrarySnapshot, LiveReadRequest,
     LiveReadSnapshot, LiveReadState, MileageSurveyRequest, MileageSurveySnapshot,
     MileageSurveyState, ModulePassportRequest, ModulePassportSnapshot, ModulePassportState,
-    ModuleReadKind, ModuleReadRequest, ModuleReadSnapshot, ModuleReadState, RoutineRunRequest,
-    RoutineRunSnapshot, RoutineRunState, SessionReportSnapshot, StandardObdRequest,
-    StandardObdSnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
+    ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot, ModuleReadState,
+    ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState, SessionReportSnapshot,
+    StandardObdRequest, StandardObdSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot,
+    SubNetworkReadState, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
     VinDecodeSnapshot,
 };
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
@@ -57,6 +59,7 @@ use passport_service::{PassportService, PASSPORT_READ_TIMEOUT};
 use routine_run_service::{RoutineDue, RoutineRunService, ROUTINE_STEP_TIMEOUT};
 use run_driver::{
     RunDrivers, RunKind, LIST_READ_STEP_EVERY, LIVE_READ_STEP_EVERY, ROUTINE_STEP_EVERY,
+    SUB_NETWORK_STEP_EVERY,
 };
 use session_report_service::SessionReportService;
 use session_report_service::{SESSION_MODE_BENCH, SESSION_MODE_REAL};
@@ -65,7 +68,8 @@ use standard_obd_service::{StandardObdService, STANDARD_OBD_TIMEOUT};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard, TryLockError};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use sub_network_service::{SubNetworkDue, SubNetworkService, SUB_NETWORK_STEP_TIMEOUT};
 use transport_api::{BenchBus, EmptyBench};
 
 type SharedDiagnosticService = Mutex<DiagnosticService>;
@@ -91,6 +95,8 @@ type SharedBatteryService = Mutex<BatteryService>;
 type SharedDtcClearService = Mutex<DtcClearService>;
 
 type SharedRoutineRunService = Mutex<RoutineRunService>;
+
+type SharedSubNetworkService = Mutex<SubNetworkService>;
 
 fn lock_battery<'a>(state: &'a SharedBatteryService) -> MutexGuard<'a, BatteryService> {
     state
@@ -203,6 +209,12 @@ fn lock_dtc_clear<'a>(state: &'a SharedDtcClearService) -> MutexGuard<'a, DtcCle
 }
 
 fn lock_routine_run<'a>(state: &'a SharedRoutineRunService) -> MutexGuard<'a, RoutineRunService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_sub_network<'a>(state: &'a SharedSubNetworkService) -> MutexGuard<'a, SubNetworkService> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -444,6 +456,42 @@ fn capture_bus_now(
 /// Longest wait for one module answer, before ResponsePending extends it.
 const MODULE_READ_TIMEOUT: Duration = Duration::from_secs(2);
 
+/// When a module read was asked for, and when its request was ready.
+struct ReadClock {
+    asked_unix_ms: u64,
+    ready_unix_ms: u64,
+}
+
+fn unix_ms() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|elapsed| u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX))
+        .unwrap_or(0)
+}
+
+/// One module read on the session's record, with where its time went.
+fn record_module_read(
+    report_state: &SharedSessionReportService,
+    bench: bool,
+    mut record: ModuleReadReport,
+    clock: &ReadClock,
+) {
+    let mut session_report = lock_session_report(report_state);
+    session_report.set_mode(if bench {
+        SESSION_MODE_BENCH
+    } else {
+        SESSION_MODE_REAL
+    });
+    record.timing = Some(ReadTiming {
+        asked_unix_ms: clock.asked_unix_ms,
+        ready_unix_ms: clock.ready_unix_ms,
+        recorded_unix_ms: unix_ms(),
+    });
+    if let Ok(json) = serde_json::to_string(&record) {
+        let _ = session_report.add_module_read(&json);
+    }
+}
+
 /// One read on a serial line, from the plan to the record (`ADR-0029`
 /// slice B). The shape is the CAN read's: refuse without an adapter, execute
 /// once, record whatever came back, hand the record to the session bundle.
@@ -454,6 +502,7 @@ fn read_kline_module_now(
     report_state: &SharedSessionReportService,
     request: ModuleReadRequest,
     prepared: Result<PreparedKlineRead, DiagnosticError>,
+    clock: &ReadClock,
 ) -> ModuleReadSnapshot {
     let prepared = match prepared {
         Ok(prepared) => prepared,
@@ -498,17 +547,8 @@ fn read_kline_module_now(
             trace.as_ref(),
         )
     };
-    let json = serde_json::to_string(&record).ok();
-    let snapshot = lock_module_read(module_read_state).adopt(snapshot, record);
-    if let Some(json) = json {
-        let mut session_report = lock_session_report(report_state);
-        session_report.set_mode(if bench {
-            SESSION_MODE_BENCH
-        } else {
-            SESSION_MODE_REAL
-        });
-        let _ = session_report.add_module_read(&json);
-    }
+    let snapshot = lock_module_read(module_read_state).adopt(snapshot, record.clone());
+    record_module_read(report_state, bench, record, clock);
     snapshot
 }
 
@@ -538,6 +578,7 @@ fn read_module_now(
     report_state: &SharedSessionReportService,
     request: ModuleReadRequest,
 ) -> ModuleReadSnapshot {
+    let asked_unix_ms = unix_ms();
     // A module on a K-line is read over the K-line (`ADR-0029` slice B);
     // every other module is read the way it always was.
     let kline = {
@@ -552,6 +593,10 @@ fn read_module_now(
             report_state,
             request,
             kline,
+            &ReadClock {
+                asked_unix_ms,
+                ready_unix_ms: unix_ms(),
+            },
         );
     }
 
@@ -570,6 +615,10 @@ fn read_module_now(
                 Err(error),
             )
         }
+    };
+    let clock = ReadClock {
+        asked_unix_ms,
+        ready_unix_ms: unix_ms(),
     };
 
     let (adapter, result, trace, bench) = {
@@ -604,7 +653,7 @@ fn read_module_now(
         )
     };
 
-    let (snapshot, report) = {
+    let (snapshot, record) = {
         let session = lock_session(session_state);
         let mut reads = lock_module_read(module_read_state);
         let mut snapshot = reads.finish_with_trace(
@@ -618,16 +667,10 @@ fn read_module_now(
         if bench {
             snapshot = reads.mark_synthetic();
         }
-        (snapshot, reads.report_json())
+        (snapshot, reads.last_record())
     };
-    if let Ok(json) = report {
-        let mut session_report = lock_session_report(report_state);
-        session_report.set_mode(if bench {
-            SESSION_MODE_BENCH
-        } else {
-            SESSION_MODE_REAL
-        });
-        let _ = session_report.add_module_read(&json);
+    if let Some(record) = record {
+        record_module_read(report_state, bench, record, &clock);
     }
     snapshot
 }
@@ -686,11 +729,18 @@ fn note_refusal(
     lock_session_report(report_state).add_service_refusal(operation, ecu_family, &reason);
 }
 
+/// Why no other operation of the service mode starts while the modules behind
+/// a gateway are read: what is sent to the gateway in that time may reach a
+/// module behind it, and a routine's keep-alive would wait for the adapter.
+const GATEWAY_IN_USE: &str =
+    "the modules behind a gateway are being read; wait for the end or stop it first";
+
 fn clear_dtcs_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
     module_read_state: &SharedModuleReadService,
     clear_state: &SharedDtcClearService,
+    sub_network_state: &SharedSubNetworkService,
     report_state: &SharedSessionReportService,
     request: DtcClearRequest,
 ) -> DtcClearSnapshot {
@@ -702,6 +752,16 @@ fn clear_dtcs_now(
             None,
             None,
             Err(not_offered("the service mode is off for this session")),
+        );
+        return note_refused_clear(report_state, refused);
+    }
+    if lock_sub_network(sub_network_state).is_running() {
+        let refused = lock_dtc_clear(clear_state).finish(
+            &request,
+            None,
+            None,
+            None,
+            Err(not_offered(GATEWAY_IN_USE)),
         );
         return note_refused_clear(report_state, refused);
     }
@@ -999,6 +1059,7 @@ fn start_routine_run_now(
     session_state: &SharedSessionService,
     module_read_state: &SharedModuleReadService,
     routine_state: &SharedRoutineRunService,
+    sub_network_state: &SharedSubNetworkService,
     report_state: &SharedSessionReportService,
     request: RoutineRunRequest,
 ) -> RoutineRunSnapshot {
@@ -1008,6 +1069,14 @@ fn start_routine_run_now(
             report_state,
             &request,
             routine_run_service::not_offered("the service mode is off for this session"),
+        );
+    }
+    if lock_sub_network(sub_network_state).is_running() {
+        return refuse_routine(
+            routine_state,
+            report_state,
+            &request,
+            routine_run_service::not_offered(GATEWAY_IN_USE),
         );
     }
     if lock_routine_run(routine_state).is_running() {
@@ -1023,8 +1092,9 @@ fn start_routine_run_now(
         let module = session.last_survey().and_then(|survey| {
             survey
                 .modules
-                .into_iter()
+                .iter()
                 .find(|module| module.ecu_family == request.ecu_family)
+                .cloned()
         });
         match module {
             Some(module) => {
@@ -1150,6 +1220,156 @@ fn stop_routine_run_now(
     );
     record_routine_run(routine_state, report_state, bench);
     lock_routine_run(routine_state).snapshot()
+}
+
+/// The modules behind a gateway (`ADR-0036`, amendment of 2026-12-17):
+/// planned from the survey of this session, only while the service mode is
+/// on. A refusal sends nothing and is on the session's record.
+fn start_sub_network_read_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    routine_state: &SharedRoutineRunService,
+    sub_network_state: &SharedSubNetworkService,
+    report_state: &SharedSessionReportService,
+    request: SubNetworkReadRequest,
+) -> SubNetworkReadSnapshot {
+    let refuse = |error: DiagnosticError| {
+        let refused = lock_sub_network(sub_network_state).refuse(&request.sub_network, error);
+        note_refusal(
+            report_state,
+            uds_execution::SUB_NETWORK_READ_OPERATION,
+            "",
+            refused.error.as_ref(),
+        );
+        refused
+    };
+    if !lock_session_report(report_state).service_mode() {
+        return refuse(sub_network_service::not_offered(
+            "the service mode is off for this session",
+        ));
+    }
+    if lock_sub_network(sub_network_state).is_running() {
+        return refuse(sub_network_service::not_offered(
+            "the modules behind the gateway are already being read",
+        ));
+    }
+    // A routine holds its module's session by keep-alives, and the gateway
+    // may be that module.
+    if lock_routine_run(routine_state).is_running() {
+        return refuse(sub_network_service::not_offered(
+            "a routine is running; stop it first",
+        ));
+    }
+    let (adapter, bench) = {
+        let service = lock_service(adapter_state);
+        (service.connected_adapter(), service.is_bench())
+    };
+    let Some(adapter) = adapter else {
+        return refuse(adapter_unavailable());
+    };
+    let started = {
+        let mut session = lock_session(session_state);
+        // The gateway and the addresses are the surveyed car's, so it has to
+        // be the car that was described.
+        let surveyed = session
+            .last_survey()
+            .filter(|_| session.last_context().as_ref() == Some(&request.context));
+        match surveyed {
+            Some(survey) => lock_sub_network(sub_network_state).start(
+                session.library_for(&request.context),
+                &survey,
+                Some(&adapter),
+                &request,
+                bench,
+            ),
+            None => Err(sub_network_service::not_offered(
+                "survey the vehicle as it is described now: the modules come from the survey",
+            )),
+        }
+    };
+    if started.is_ok() {
+        // On the record before anything is sent: the run's own record joins
+        // the session when it ends.
+        lock_session_report(report_state).add_service_start(
+            uds_execution::SUB_NETWORK_READ_OPERATION,
+            &request.sub_network,
+        );
+    }
+    started.unwrap_or_else(refuse)
+}
+
+/// One step of the run: an ordinary read of the gateway, or one module
+/// behind it, from the gateway told to pass requests on to the gateway told
+/// to stop, all under the adapter's lock.
+fn sub_network_step_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    sub_network_state: &SharedSubNetworkService,
+    report_state: &SharedSessionReportService,
+) -> SubNetworkReadSnapshot {
+    // The mode switched off ends the run as its own stop does: after the
+    // module in flight, with the gateway left.
+    if !lock_session_report(report_state).service_mode() {
+        lock_sub_network(sub_network_state).finish();
+    }
+    let due = { lock_sub_network(sub_network_state).next_due() };
+    match due {
+        Some(SubNetworkDue::Rest) => {}
+        Some(SubNetworkDue::Gateway {
+            ecu_family,
+            identifier,
+        }) => {
+            let context = { lock_sub_network(sub_network_state).context() };
+            if let Some(context) = context {
+                read_module_now(
+                    adapter_state,
+                    session_state,
+                    module_read_state,
+                    report_state,
+                    ModuleReadRequest {
+                        ecu_family,
+                        kind: ModuleReadKind::Identifier,
+                        identifier: Some(format!("0x{identifier:04X}")),
+                        context,
+                    },
+                );
+            }
+        }
+        Some(SubNetworkDue::Module { index, read, first }) => {
+            let (result, trace) = {
+                let mut service = lock_service(adapter_state);
+                let result =
+                    service.execute_sub_network_read(&read, SUB_NETWORK_STEP_TIMEOUT, first);
+                let trace = service.last_exchange_trace();
+                let there = service.connected_adapter().is_some();
+                let result = match result {
+                    Some(result) => {
+                        result.map_err(|error| name_read_failure(error, trace.as_ref(), there))
+                    }
+                    None => Err(adapter_unavailable()),
+                };
+                (result, trace)
+            };
+            let session = lock_session(session_state);
+            lock_sub_network(sub_network_state).record(session.library(), index, result, trace);
+        }
+        None => {
+            // Taken and added in one: whoever sees that the run has nothing
+            // left to hand over finds its record in the session.
+            let mut run = lock_sub_network(sub_network_state);
+            if let Some((json, bench)) = run.take_report_json() {
+                let mut session_report = lock_session_report(report_state);
+                session_report.set_mode(if bench {
+                    SESSION_MODE_BENCH
+                } else {
+                    SESSION_MODE_REAL
+                });
+                let _ = session_report.add_sub_network_read(&json);
+            }
+        }
+    }
+    lock_sub_network(sub_network_state).snapshot()
 }
 
 fn start_live_read_now(
@@ -1664,7 +1884,11 @@ pub struct AppCore {
     battery: SharedBatteryService,
     dtc_clear: SharedDtcClearService,
     routine_run: SharedRoutineRunService,
+    sub_network: SharedSubNetworkService,
     session_report: SharedSessionReportService,
+    /// Held while the session's own copy is written: one at a time, so that
+    /// the one put in place last is the newest.
+    copying: Mutex<()>,
     bench: SharedBench,
     bench_build: BenchBuild,
     bench_scenario: BenchScenario,
@@ -1696,7 +1920,9 @@ impl AppCore {
             battery: Mutex::new(BatteryService::new()),
             dtc_clear: Mutex::new(DtcClearService::new()),
             routine_run: Mutex::new(RoutineRunService::new()),
+            sub_network: Mutex::new(SubNetworkService::new()),
             session_report: Mutex::new(SessionReportService::new()),
+            copying: Mutex::new(()),
             bench,
             bench_build: BenchBuild(Mutex::new(None)),
             bench_scenario: BenchScenario(Mutex::new(bench_vehicle::SCENARIO_DEFAULT)),
@@ -1803,16 +2029,27 @@ impl AppCore {
     }
 
     pub fn get_session_report_json(&self) -> Result<String, String> {
-        let adapter_state = &self.adapter;
-        let session_state = &self.session;
-        let report_state = &self.session_report;
+        let (adapter, library, survey) = self.around_the_report()?;
+        let bundle =
+            lock_session_report(&self.session_report).bundle(&adapter, &library, survey)?;
+        // Written out with the session let go.
+        bundle.to_json()
+    }
 
-        let adapter = lock_service(adapter_state).snapshot();
+    /// What goes into the session's file beside its records. Each holder is
+    /// asked with nothing else held: during a check the adapter is busy with
+    /// the next module, and a report held until it is free kept that module's
+    /// answer waiting to be recorded.
+    fn around_the_report(
+        &self,
+    ) -> Result<(AdapterSnapshot, LibrarySnapshot, Option<Arc<str>>), String> {
+        let adapter = lock_service(&self.adapter).snapshot();
         let (library, survey) = {
-            let session = lock_session(session_state);
+            let session = lock_session(&self.session);
             (session.library_snapshot(), session.last_survey())
         };
-        lock_session_report(report_state).report_json(&adapter, &library, survey.as_ref())
+        let survey = survey.map(|survey| survey.json()).transpose()?;
+        Ok((adapter, library, survey))
     }
     // ---------------------------------------------------------------------------
     // The slow commands, off the window's thread
@@ -2006,6 +2243,7 @@ impl AppCore {
             session_state,
             module_read_state,
             clear_state,
+            &self.sub_network,
             report_state,
             request,
         ))
@@ -2074,6 +2312,7 @@ impl AppCore {
             &self.session,
             &self.module_read,
             &self.routine_run,
+            &self.sub_network,
             &self.session_report,
             request,
         );
@@ -2110,6 +2349,51 @@ impl AppCore {
             routine_state,
             report_state,
         ))
+    }
+
+    // ---------------------------------------------------------------------------
+    // The modules behind a gateway (ADR-0036, amendment of 2026-12-17): one at a
+    // time, the gateway told to pass the requests on and told to stop around each.
+    // ---------------------------------------------------------------------------
+    pub fn get_sub_network_state(&self) -> Result<SubNetworkReadSnapshot, String> {
+        Ok(lock_sub_network(&self.sub_network).snapshot())
+    }
+
+    pub fn start_sub_network_read(
+        self: &Arc<Self>,
+        request: SubNetworkReadRequest,
+    ) -> Result<SubNetworkReadSnapshot, String> {
+        let snapshot = start_sub_network_read_now(
+            &self.adapter,
+            &self.session,
+            &self.routine_run,
+            &self.sub_network,
+            &self.session_report,
+            request,
+        );
+        // The core drives the run from here; the interface reads its state.
+        if snapshot.state == SubNetworkReadState::Running && snapshot.error.is_none() {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::SubNetwork, SUB_NETWORK_STEP_EVERY, move || {
+                    sub_network_step_now(
+                        &core.adapter,
+                        &core.session,
+                        &core.module_read,
+                        &core.sub_network,
+                        &core.session_report,
+                    )
+                    .state
+                        == SubNetworkReadState::Running
+                });
+        }
+        Ok(snapshot)
+    }
+
+    /// Stop after the module being read: its gateway is told to stop first,
+    /// as after any module.
+    pub fn finish_sub_network_read(&self) -> Result<SubNetworkReadSnapshot, String> {
+        Ok(lock_sub_network(&self.sub_network).finish())
     }
 
     pub fn start_live_read(
@@ -2335,26 +2619,21 @@ impl AppCore {
         if nothing_to_write(&lock_session_report(&self.session_report)) {
             return Ok(None);
         }
-        // The adapter is asked with nothing else held: during a check it is
-        // busy with the next module, and a report held until it is free kept
-        // that module's answer waiting to be recorded.
-        let adapter = lock_service(&self.adapter).snapshot();
-        let (library, survey) = {
-            let session = lock_session(&self.session);
-            (session.library_snapshot(), session.last_survey())
-        };
-        let (started, json) = {
+        let _copying = self
+            .copying
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (adapter, library, survey) = self.around_the_report()?;
+        let bundle = {
             let report = lock_session_report(&self.session_report);
             if nothing_to_write(&report) {
                 return Ok(None);
             }
-            (
-                report.started_unix_ms(),
-                report.report_json(&adapter, &library, survey.as_ref())?,
-            )
+            report.bundle(&adapter, &library, survey)?
         };
+        // Nothing is held from here on but the copy itself.
         let base = folder()?;
-        session_report_service::write_autosave(&base, started, &json)
+        session_report_service::write_autosave(&base, &bundle)
             .map(|path| Some(path.display().to_string()))
     }
 
@@ -2398,6 +2677,7 @@ impl AppCore {
         // off in the new one until the person turns it on again (ADR-0036).
         replace(&self.dtc_clear, DtcClearService::new());
         replace(&self.routine_run, RoutineRunService::new());
+        replace(&self.sub_network, SubNetworkService::new());
         lock_session(&self.session).clear_session();
         // A refused bench/adapter switch was about the old session.
         lock_service(&self.adapter).clear_session_error();

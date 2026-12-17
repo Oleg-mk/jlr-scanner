@@ -33,8 +33,8 @@ pub use ingestion::{
     KNOWLEDGE_SCHEMA_VERSION,
 };
 pub use model::{
-    CanIdFormat, ClaimKey, DiagnosticSafetyClass, EntityKind, ImplementationMarkerKind,
-    KnowledgeEntity, KnowledgeRecord, KnowledgeValue, ValidationState,
+    names_a_text, CanIdFormat, ClaimKey, DiagnosticSafetyClass, EntityKind,
+    ImplementationMarkerKind, KnowledgeEntity, KnowledgeRecord, KnowledgeValue, ValidationState,
     ISO9141_NODE_ADDRESSING_MODE,
 };
 pub use source::{

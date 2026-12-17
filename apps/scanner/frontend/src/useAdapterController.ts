@@ -5,6 +5,7 @@ import {
   type AdapterSnapshot,
 } from "./adapter";
 import { t } from "./i18n";
+import { saysTheSame } from "./steady";
 
 const DEFAULT_POLL_INTERVAL_MS = 1_500;
 
@@ -88,7 +89,12 @@ export function useAdapterController(
     try {
       const next = await client.discover();
       // Nothing the person did overtook this poll while it was out.
-      if (ticket === answer.current) setSnapshot(next);
+      if (ticket === answer.current) {
+        // A poll that found nothing new is no reason to draw the page again:
+        // it is asked every second and a half, also while a check runs.
+        setSnapshot((current) => (saysTheSame(current, next) ? current : next));
+        if (next.selectedAdapterPort !== null) setSelectedPort(next.selectedAdapterPort);
+      }
     } catch (error) {
       if (ticket === answer.current) {
         setSnapshot((current) => frontendFailure(current, error));

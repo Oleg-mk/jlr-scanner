@@ -278,3 +278,28 @@ Built, 2026-10-03, the same day — on the owner's word («так»):
   show the Russian under the switch.
 - *Not yet.* The browser demo carries no Russian names. Nothing has met a
   car.
+
+## Amendment, 2026-12-17: the name of a text is no description
+
+For 1,531 of the library's 6,168 codes SDD's fault-code documents give no
+description, only the name of one (`J_14229_DTC_U0256`, `CmpCctFlt$F`), and
+none of its text stores holds the sentence. The name was shown as the
+description; five of the thirteen codes the first tester's F-Type reported
+read so.
+
+- **A name is not shown and not exported.** It is one word with an underscore
+  or a dollar sign in it. 2,162 wordings of the whole library are names by that
+  rule; of the other 10,457 none has either character, so no description is
+  lost. The rule works on the copies already issued.
+- **The standard's codes among them have words of our own, in English too.**
+  381 of the 549 that the standard defines, written from what the standard
+  says the code means and checked against JLR's causes for the code. The other
+  168, more than half of them a hybrid drive's, say that the data has no
+  wording. So does a manufacturer's code: its words are the manufacturer's.
+- **Our English comes first where it exists,** as our Ukrainian and Russian do,
+  with the data's English beside it. Besides the 381 that is two codes whose
+  text in SDD is another code's: `U0011` and `U0232` are both "High speed CAN
+  communication bus" there.
+
+`FIXTURE_TESTED`; the thirteen codes of the F-Type looked up in its tester's
+own library, where one is left without words.

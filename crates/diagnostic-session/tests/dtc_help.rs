@@ -14,7 +14,9 @@ use knowledge::{
     sha256_bytes, ContentFingerprint, IngestionAdapter, RedistributionStatus, SourceId,
     SourceRecord, SourceType, VehicleContext,
 };
-use sdd_ingest::{DtcHelpAdapter, ModelYearTimeline, DTC_HELP_LANGUAGE_RUSSIAN};
+use sdd_ingest::{
+    DtcDescriptionAdapter, DtcHelpAdapter, ModelYearTimeline, DTC_HELP_LANGUAGE_RUSSIAN,
+};
 
 const FIXTURE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_dtc_help.xml");
 const FIXTURE_RUS: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_dtc_help_rus.xml");
@@ -131,6 +133,63 @@ fn the_model_year_chooses_the_screen_and_the_fault_type_chooses_the_wording() {
             "Synthetic sensor circuit – short to ground".to_string(),
         ]
     );
+}
+
+/// A library exported before 2026-12-17 gives 1,531 codes the name of a text
+/// for a description, and `J_14229_DTC_U0256` stood on the screen where the
+/// words belong. Such a name is never said: the words another entry has are,
+/// the generic one's; with none, there is no description and the help stands.
+#[test]
+fn the_name_of_a_text_is_never_said_for_a_description() {
+    let english = DtcHelpAdapter::new(source(
+        "dtc-help-test",
+        "fixtures/knowledge/synthetic/f9_dtc_help.xml",
+        FIXTURE,
+    ))
+    .unwrap()
+    .with_timeline(timeline())
+    .parse(FIXTURE)
+    .unwrap();
+    let exported_before = serde_json::to_string(&english)
+        .unwrap()
+        .replace("Synthetic watchdog reset", "SYNTH_14229_DTC_0000");
+    let index = r#"<dtcDescriptionList><dtc id="0x0000">Synthetic generic wording</dtc></dtcDescriptionList>"#;
+    let generic = DtcDescriptionAdapter::new(source("dtc-index-test", "synthetic", index))
+        .unwrap()
+        .parse(index)
+        .unwrap();
+    let generic = serde_json::to_string(&generic).unwrap();
+    let named_too = generic
+        .replace("dtc-index-test", "dtc-index-test-rus")
+        .replace(
+            r#"{"kind":"alias"}"#,
+            r#"{"kind":"custom","name":"sdd_dtc_description.rus"}"#,
+        )
+        .replace("Synthetic generic wording", "SYNTH_14229_DTC_0000_RUS");
+    assert_ne!(named_too, generic);
+
+    let car = car(Some(2006));
+    let nameless = diagnostic_session::KnowledgeLibrary::from_manifests([(
+        "dtc_help.json",
+        exported_before.as_str(),
+    )]);
+    let said = nameless.describe_dtc_with_help("0x0000", 17, "SYNTHMOD", &car);
+    assert_eq!(said.description, None);
+    assert_eq!(said.description_scope, None);
+    assert_eq!(said.help.len(), 4, "the help is still offered");
+
+    let worded = diagnostic_session::KnowledgeLibrary::from_manifests([
+        ("dtc_help.json", exported_before.as_str()),
+        ("dtc_index.json", generic.as_str()),
+        ("dtc_index.json", named_too.as_str()),
+    ]);
+    let said = worded.describe_dtc("0x0000", 17, "SYNTHMOD");
+    assert_eq!(
+        said.description.as_deref(),
+        Some("Synthetic generic wording")
+    );
+    assert_eq!(said.description_scope.as_deref(), Some("generic"));
+    assert!(said.description_data_texts.is_empty());
 }
 
 #[test]

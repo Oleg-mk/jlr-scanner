@@ -31,6 +31,14 @@ describe("fault-code wording by language", () => {
     expect(codeText(undefined, english, "uk")).toEqual({ shown: english, original: null });
   });
 
+  it("says ours in English where the loaded data names the code and has no words for it", () => {
+    const worded = { ...ours, eng: "Control module shut down improperly" };
+    expect(codeText(worded, null, "en")).toEqual({ shown: worded.eng, original: null });
+    expect(codeText(worded, null, "uk")).toEqual({ shown: ours.ukr, original: null });
+    // Where the data's English is another code's, it stays beside ours.
+    expect(codeText(worded, english, "en")).toEqual({ shown: worded.eng, original: english });
+  });
+
   it("says nothing rather than inventing when the library has no wording either", () => {
     expect(codeText({}, null, "uk")).toEqual({ shown: null, original: null });
   });

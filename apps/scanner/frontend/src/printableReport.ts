@@ -62,6 +62,25 @@ export interface SessionBundle {
   dtc_clears?: DtcClearRecord[];
   /** The routine runs (ADR-0036, step 2): the self tests, with their results as bytes. */
   routine_runs?: RoutineRunRecord[];
+  /** The modules behind a gateway (ADR-0036, 2026-12-17), one record per run. */
+  sub_network_reads?: SubNetworkRunRecord[];
+}
+
+interface SubNetworkRunRecord {
+  route_validation?: string;
+  /** Why the run ended before its last module. */
+  ended_early?: { message?: string } | null;
+  modules?: Array<{
+    ecu_family?: string;
+    gateway?: string;
+    outcome?: string;
+    refusal?: string | null;
+    part_number?: string | null;
+    told_apart?: boolean;
+    fault_codes?: Array<{ code?: string; failure_type?: string }>;
+    negative_response?: string | null;
+    recorded_unix_ms?: number;
+  }>;
 }
 
 interface RoutineRunRecord {
@@ -522,6 +541,64 @@ export function buildReport(
       note: t(
         "Each run was confirmed by the person and is a service routine; the result is the bytes the module answered with, and this library does not describe them. Found: the codes the module held once the run had ended and not before it.",
       ),
+    });
+  }
+
+  // The modules behind a gateway (ADR-0036, amendment of 2026-12-17): read
+  // through it, one at a time, after one confirmation.
+  for (const [index, run] of (bundle.sub_network_reads ?? []).entries()) {
+    const rows = run.modules ?? [];
+    if (rows.length === 0) continue;
+    type Row = (typeof rows)[number];
+    const answer = (row: Row): string => {
+      const gateway = text(row.gateway);
+      switch (row.outcome) {
+        case "ANSWERED": {
+          const refused = row.negative_response;
+          if (refused !== null && refused !== undefined) return `${t("refused")}: ${refused}`;
+          const codes = (row.fault_codes ?? []).map((dtc) => `${dtc.code ?? "?"}-${dtc.failure_type ?? "?"}`);
+          const said = codes.length === 0 ? t("no fault codes") : codes.join(", ");
+          return row.told_apart === false
+            ? `${said} · ${t(
+                "Neither part number tells this module from {gateway}, so these codes may be {gateway}'s.",
+                { gateway },
+              )}`
+            : said;
+        }
+        case "SILENT":
+          return t("No answer");
+        case "NOT_PASSED_ON":
+          return row.refusal !== null && row.refusal !== undefined
+            ? t("{gateway} did not pass the request on ({refusal}).", { gateway, refusal: row.refusal })
+            : t("{gateway} did not pass the request on.", { gateway });
+        case "GATEWAY_SILENT":
+          return t("{gateway} did not answer.", { gateway });
+        case "GATEWAY_ANSWERED":
+          return t("{gateway} answered for itself, so nothing is known of this module.", { gateway });
+        default:
+          return t("not made");
+      }
+    };
+    sections.push({
+      id: `sub-network-${index}`,
+      title: t("Modules read through a gateway"),
+      worth: worthOf(run.route_validation),
+      columns: [t("Time"), t("Module"), t("Through"), t("Part number"), t("Fault codes")],
+      rows: rows.map((row) => [
+        stamp(row.recorded_unix_ms),
+        text(row.ecu_family),
+        text(row.gateway),
+        text(row.part_number),
+        answer(row),
+      ]),
+      note: [
+        t(
+          "The gateway was told to pass the requests on to one module at a time, after one confirmation, and told to stop after each. Nothing was written to any module.",
+        ),
+        run.ended_early?.message !== undefined ? `${t(run.ended_early.message)}.` : "",
+      ]
+        .filter((said) => said !== "")
+        .join(" "),
     });
   }
 

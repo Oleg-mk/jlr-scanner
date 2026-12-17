@@ -8,7 +8,7 @@ use crate::read_record::adapter_trace;
 use app_contracts::{
     AdapterInfo, DecodedParameterSummary, DiagnosticError, DiagnosticErrorCategory,
     DiagnosticExecutionStage, DtcSummary, ModuleReadKind, ModuleReadReport, ModuleReadRequest,
-    ModuleReadSnapshot, ModuleReadState,
+    ModuleReadSnapshot, ModuleReadState, VehicleContextInput,
 };
 use diagnostic_environment::{DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver};
 use diagnostic_session::decode::decode_parameters;
@@ -16,11 +16,12 @@ use diagnostic_session::{validation_label, vehicle_context, KnowledgeLibrary};
 use mongoose_jlr::{ExchangeTrace, MongooseDiagnosticError, MongooseUdsReadResult};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uds_execution::{
     decode_response, prepare_read_only_transaction, DiagnosticTargetIdentity, DtcStatusMask,
-    PreparedUdsTransaction, ReadOnlyUdsIntent, UdsReadOutcome, READ_DATA_BY_IDENTIFIER_CAPABILITY,
-    READ_DTC_INFORMATION_CAPABILITY,
+    DtcStatusReport, PreparedUdsTransaction, ReadOnlyUdsIntent, UdsReadOutcome,
+    READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY,
 };
 
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -142,15 +143,11 @@ fn resolve_route(
     context: &diagnostic_session::VehicleContext,
     ecu_family: &str,
     capability: &str,
-) -> Result<(DiagnosticEnvironmentResolution, String), DiagnosticError> {
-    let resolution = DiagnosticEnvironmentResolver::resolve_ecu_family(
-        library.store(),
-        context,
-        ecu_family,
-        capability,
-    )
-    .map_err(|error| preparation_error(error.to_string()))?;
-    let route_validation = match &resolution {
+) -> Result<(Arc<DiagnosticEnvironmentResolution>, String), DiagnosticError> {
+    let resolution = library
+        .route(context, ecu_family, capability)
+        .map_err(|error| preparation_error(error.to_string()))?;
+    let route_validation = match resolution.as_ref() {
         DiagnosticEnvironmentResolution::Resolved(plan) => {
             validation_label(plan.validation_state).to_string()
         }
@@ -284,38 +281,8 @@ impl ModuleReadService {
                         ));
                     }
                     UdsReadOutcome::DtcReport(report) => {
-                        snapshot.dtcs = report
-                            .records
-                            .iter()
-                            .map(|record| {
-                                let code = record.j2012_code();
-                                let described = library
-                                    .map(|library| {
-                                        library.describe_dtc_at_once(
-                                            &code,
-                                            record.failure_type_byte(),
-                                            &request.ecu_family,
-                                            &vehicle_context(&request.context),
-                                        )
-                                    })
-                                    .unwrap_or_default();
-                                DtcSummary {
-                                    code,
-                                    failure_type: format!("{:02X}", record.failure_type_byte()),
-                                    status: format!("{:02X}", record.status),
-                                    description: described.description,
-                                    description_scope: described.description_scope,
-                                    failure_type_text: described.failure_type_text,
-                                    failure_type_texts: described.failure_type_texts,
-                                    description_data_texts: described.description_data_texts,
-                                    description_texts: described.description_texts,
-                                    help: described.help,
-                                    help_texts: described.help_texts,
-                                    help_note: described.help_note,
-                                    help_pending: described.help_pending,
-                                }
-                            })
-                            .collect();
+                        snapshot.dtcs =
+                            dtc_summaries(report, library, &request.ecu_family, &request.context);
                         decoded_result = Some(format!(
                             "{} fault code(s), availability mask 0x{:02X}",
                             report.records.len(),
@@ -405,6 +372,11 @@ impl ModuleReadService {
         snapshot
     }
 
+    /// The last read's record, for the session's own.
+    pub fn last_record(&self) -> Option<ModuleReadReport> {
+        self.last.as_ref().map(|(_, report)| report.clone())
+    }
+
     pub fn report_json(&self) -> Result<String, String> {
         let (_, report) = self
             .last
@@ -448,7 +420,49 @@ pub fn adapter_unavailable() -> DiagnosticError {
     }
 }
 
-fn idle() -> ModuleReadSnapshot {
+/// The codes of one answer, worded as the loaded data words them for the
+/// module that gave it.
+pub(crate) fn dtc_summaries(
+    report: &DtcStatusReport,
+    library: Option<&KnowledgeLibrary>,
+    ecu_family: &str,
+    context: &VehicleContextInput,
+) -> Vec<DtcSummary> {
+    report
+        .records
+        .iter()
+        .map(|record| {
+            let code = record.j2012_code();
+            let described = library
+                .map(|library| {
+                    library.describe_dtc_at_once(
+                        &code,
+                        record.failure_type_byte(),
+                        ecu_family,
+                        &vehicle_context(context),
+                    )
+                })
+                .unwrap_or_default();
+            DtcSummary {
+                code,
+                failure_type: format!("{:02X}", record.failure_type_byte()),
+                status: format!("{:02X}", record.status),
+                description: described.description,
+                description_scope: described.description_scope,
+                failure_type_text: described.failure_type_text,
+                failure_type_texts: described.failure_type_texts,
+                description_data_texts: described.description_data_texts,
+                description_texts: described.description_texts,
+                help: described.help,
+                help_texts: described.help_texts,
+                help_note: described.help_note,
+                help_pending: described.help_pending,
+            }
+        })
+        .collect()
+}
+
+pub(crate) fn idle() -> ModuleReadSnapshot {
     ModuleReadSnapshot {
         state: ModuleReadState::Idle,
         ecu_family: String::new(),
@@ -580,6 +594,7 @@ fn build_report(
             .as_ref()
             .map(app_contracts::DiagnosticError::words),
         adapter_trace: trace.or(raw.map(|value| &value.trace)).map(adapter_trace),
+        timing: None,
         execution_stage: snapshot
             .error
             .as_ref()

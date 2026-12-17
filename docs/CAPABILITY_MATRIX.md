@@ -21,7 +21,7 @@ Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row 
 | `not found in the data` | not found in SDD 169's data; may still exist in its runtime |
 | `—` | not applicable, or already answered by the column before |
 
-**Counts.** 99 rows. SDD does 63 of them. ProwlOne today: 46 built, 1 partly, none open inside stage 1 — the graphs and gauges of F15 were built on 2026-09-17, and on 2026-09-18 stage 2 began with the clear of the codes and the extended session around it. The roadmap: 18 in stage 2, 8 in stage 3. The ceiling: 40 already reached, 47 possible, 3 need other hardware, 8 excluded for good, 1 no. 10 rows are things SDD does not do and ProwlOne already does; 8 rows are things SDD does that ProwlOne will never do.
+**Counts.** 99 rows. SDD does 63 of them. ProwlOne today: 47 built, 1 partly, none open inside stage 1 — the graphs and gauges of F15 were built on 2026-09-17, and on 2026-09-18 stage 2 began with the clear of the codes and the extended session around it. The roadmap: 18 in stage 2, 8 in stage 3. The ceiling: 41 already reached, 46 possible, 3 need other hardware, 8 excluded for good, 1 no. 10 rows are things SDD does not do and ProwlOne already does; 8 rows are things SDD does that ProwlOne will never do.
 
 ## Vehicle, modules, network
 
@@ -40,7 +40,7 @@ Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row 
 | Mileage from every module in one click, differences, event stamps | **no** — one module at a time; and it can write one | **built** — 92 module families declare 0xDD01 | **—** | **possible** — + compared with earlier sessions | ADR-0024; SA_OdoWrite, F2_CAL_ODO on SDD's side |
 | K-line and DS2: the early Range Rover, ABS/VIM on the Defender L316 | **yes** | **built** — ADR-0029, both slices: the buses, the protocols, the adapter's own K-line words confirmed on the bench, and the read in the module panel; no K-line module has answered yet | **—** | **built** | ADR-0029; CURRENT_JLR_KCODEC_RUNTIME; PLATFORM networks KW2000/DS2/ISO |
 | SCP (J1850 PWM) and NVJCOM (JAGCAN) of the older Jaguars | **yes** | **no** — modules shown with the reason | **no** — not in the plan | **possible** — the adapter has the hardware; protocol stacks needed | PLATFORM_X100..X404 networks; F9 2026-09-07 |
-| Modules behind a gateway (MOST, SUB_CAN1, NGI) | **yes** | **no** — gateway access is ROUTINE_CONTROL | **stage 2** | **possible** | PLATFORM gateway access_method |
+| Modules behind a gateway (MOST, SUB_CAN1, NGI) | **yes** | **built** — fault codes and part number, one module at a time through the gateway, in the service mode (`ADR-0036`, 2026-12-17); no car yet. NGI and the 29-bit layout: no | **stage 2** | **built** | PLATFORM gateway access_method; ADR-0036, amendment of 2026-12-17 |
 | Battery state during the session | **yes** | **built** — a card in the session column with the state of charge, voltage, current and temperature; the rest — parked drain, ageing, history, traction battery — in the battery panel (ADR-0030) | **—** | **possible** — the same card refreshed at a cadence, as live reading does | ADR-0030; PLATFORM NET sets, DID formatting; SDD keeps no state of health |
 
 ## Fault codes

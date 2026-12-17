@@ -66,7 +66,8 @@ export function useSessionReportController(client: SessionReportClient, checking
     snapshot.ccfReads +
     snapshot.batteryReads +
     snapshot.dtcClears +
-    snapshot.routineRuns;
+    snapshot.routineRuns +
+    snapshot.subNetworkReads;
   useEffect(() => {
     if (!snapshot.reportAvailable) {
       lastCopy.current = null;

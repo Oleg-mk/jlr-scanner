@@ -1,0 +1,97 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  SYNTHETIC FIXTURE. Not JLR evidence and not promotable to evidence.
+
+  Reproduces the shape of an SDD platform document whose sub-network is opened
+  by a routine command (ADR-0036, amendment of 2026-12-17):
+    * GATEMOD, an ordinary module of the main bus, fronts SUB_RING;
+    * RINGAMP and RINGNAV sit behind it and have nothing but a one-byte
+      address of their own, as a MOST module has on such a car;
+    * RINGLOST sits there too, at one address or another by a detail of the
+      car its description does not settle, so it has none to be asked at.
+-->
+<platform>
+	<platform_name>SYNTHG_10MY</platform_name>
+	<network_architecture>
+		<connector>
+			<name>J1962</name>
+			<pin><name>CAN_P_HS</name><number>6</number></pin>
+			<pin><name>CAN_N_HS</name><number>14</number></pin>
+		</connector>
+		<network net_id="CAN_HS" main_net="CAN_HS">
+			<protocol type="diagnostic">ISO14229</protocol>
+			<can>
+				<rate>500</rate>
+				<identifier>11</identifier>
+			</can>
+			<addressing><can_iso15765><normal/></can_iso15765></addressing>
+		</network>
+		<network net_id="SUB_RING" main_net="CAN_HS" sub_net="SUB_RING">
+			<protocol type="diagnostic">ISO14229</protocol>
+			<protocol type="network">MOST</protocol>
+			<gateway>
+				<gateway_module>GATEMOD_SYSTEM_A</gateway_module>
+				<access_method>ROUTINE_CONTROL</access_method>
+			</gateway>
+			<can>
+				<rate>500</rate>
+				<identifier>11</identifier>
+			</can>
+			<addressing><can_iso15765><normal/></can_iso15765></addressing>
+		</network>
+	</network_architecture>
+	<car_configuration>
+		<master>
+			<ccf_source upload="did">GATEMOD_SYSTEM_A</ccf_source>
+			<qualifier model="SYNTHG" year="MY10"/>
+		</master>
+	</car_configuration>
+	<module_fitment>
+		<module>
+			<module_code_name acronym="GATEMOD" ISOName="GATEMOD">GATEMOD_SYSTEM_A</module_code_name>
+			<address type="can_tx" session="diag">0x7A5</address>
+			<address type="can_rx" session="diag">0x7AD</address>
+			<network>CAN_HS</network>
+			<data_identifier_set type="PDI">ring_pdi</data_identifier_set>
+			<fitment>mandatory</fitment>
+		</module>
+		<module>
+			<module_code_name acronym="RINGAMP" ISOName="RINGAMP">RINGAMP_SYSTEM_A</module_code_name>
+			<address type="phys" session="diag">0x86</address>
+			<address type="phys" session="prog">0x86</address>
+			<network>SUB_RING</network>
+			<data_identifier_set type="PDI">ring_pdi</data_identifier_set>
+			<fitment>mandatory</fitment>
+		</module>
+		<module>
+			<module_code_name acronym="RINGNAV" ISOName="RINGNAV">RINGNAV_SYSTEM_A</module_code_name>
+			<address type="phys" session="diag">0x68</address>
+			<address type="phys" session="prog">0x68</address>
+			<network>SUB_RING</network>
+			<data_identifier_set type="PDI">ring_pdi</data_identifier_set>
+			<fitment>mandatory</fitment>
+		</module>
+		<module>
+			<module_code_name acronym="RINGLOST" ISOName="RINGLOST">RINGLOST_SYSTEM_A</module_code_name>
+			<address type="phys" session="diag">0x50</address>
+			<network>SUB_RING</network>
+			<fitment>optional</fitment>
+			<qualifier><qual type="CM_QUAL_SYNTH_RING" value="VAL_ONE"/></qualifier>
+		</module>
+		<module>
+			<module_code_name acronym="RINGLOST" ISOName="RINGLOST">RINGLOST_SYSTEM_A</module_code_name>
+			<address type="phys" session="diag">0x51</address>
+			<network>SUB_RING</network>
+			<fitment>optional</fitment>
+			<qualifier><qual type="CM_QUAL_SYNTH_RING" value="VAL_TWO"/></qualifier>
+		</module>
+	</module_fitment>
+	<data_identifier_set id="ring_pdi">
+		<did id="0xF111" name="ecu_core_assembly_pn" service_id="0x22">
+			<tm>ECU Core Assembly Number</tm>
+		</did>
+		<did id="0xF113" name="ecu_delivery_assembly_pn" service_id="0x22">
+			<tm>ECU Delivery Assembly Number</tm>
+		</did>
+	</data_identifier_set>
+</platform>

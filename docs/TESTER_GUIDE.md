@@ -18,19 +18,19 @@ listens to the bus for a few seconds and records the traffic.
 Since version 1.2 it can also do two things that change what a module
 holds — clear its fault codes, and run its on-demand self test — but only in
 the **service mode**, which is off every time the application starts; see
-"The service mode" below. Adaptations, coding and programming it does not
-do.
+"The service mode" below. Since 1.2.21 the same mode also reads the modules
+behind a gateway, which changes nothing in them. Adaptations, coding and
+programming it does not do.
 
-One consequence you will see on the map: the modules on the MOST ring and
-other sub-networks — audio, telematics, navigation — show as "not
-reachable" on most cars. SDD reaches them through a gateway module that
-it opens with a routine command, and this version does not send that
-command. Everything needed for those modules is already known — the
-gateway, the command, the addresses — and they come in a later step, once
-that operation has its own safety rules. The map says so under the bus,
-naming the gateway. One exception: on a Discovery 3 or
-Range Rover Sport of 2010–2011 and a Range Rover of 2010–2012, SDD's data
-reaches the MOST ring by each module's own address with no command, so
+One consequence you will see on the map: on most cars the modules on the
+MOST ring and other sub-networks — audio, telematics, navigation — carry the
+name of the module they sit behind, "Behind FCDIM" for one, and **Check all
+modules** leaves them out. That module is a gateway and passes a request on
+only after a command. Since 1.2.21 they are read from their own line on the
+map, in the service mode: see **Read these modules** below. One exception: on
+a Discovery 3 or Range Rover Sport of 2010–2011 and a Range Rover of
+2010–2012, SDD's data reaches the MOST ring by each module's own address with
+no command, so
 the map shows those modules as an unverified route on pins 3/11 and the
 check may try them; an answer confirms the route for your car, silence
 refutes it, and the report records either.
@@ -391,6 +391,14 @@ In the mode:
   answered with codes, after one question, one module after another; each
   answer is recorded.
 - **Run the test**, under a module's self tests, as described above.
+- **Read these modules**, on the line of a sub-network behind a gateway. The
+  gateway is told to pass the requests on to one module, that module's part
+  number and fault codes are read, and the gateway is told to stop; then the
+  next module. One question first, which names the modules; nothing is
+  written to them and no code is cleared. The answers join the map and the
+  list of codes. Where the gateway did not pass a request on, or answered for
+  itself, the line says so. While it runs, the other operations wait. With
+  the service mode off the same button asks for the mode first.
 
 Every operation carries the class `SERVICE_ROUTINE` and leaves its record in
 the session report: what was asked, what the module answered, the codes

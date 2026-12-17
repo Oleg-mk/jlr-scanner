@@ -28,6 +28,9 @@ use std::time::{Duration, Instant};
 pub const LIVE_READ_STEP_EVERY: Duration = Duration::from_millis(60);
 /// One module after another, for the reads that walk a list once.
 pub const LIST_READ_STEP_EVERY: Duration = Duration::from_millis(40);
+/// The reading behind a gateway (`ADR-0036`, amendment of 2026-12-17): the
+/// service keeps the gateway's own pause, this is how often it is asked.
+pub const SUB_NETWORK_STEP_EVERY: Duration = Duration::from_millis(100);
 /// A routine's step: the service decides by its own clock whether it is a
 /// keep-alive (due every 1.5 s) or the request for results.
 pub const ROUTINE_STEP_EVERY: Duration = Duration::from_millis(1000);
@@ -41,9 +44,10 @@ pub enum RunKind {
     Passport,
     Ccf,
     Battery,
+    SubNetwork,
 }
 
-const KINDS: usize = 6;
+const KINDS: usize = 7;
 
 /// One counter per kind: a new run of a kind takes the next number, and a
 /// thread still driving the run before it sees the number has moved and

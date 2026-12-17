@@ -22,12 +22,14 @@ use transport_api::CanId;
 use transport_replay::{PlaybackMode, ReplaySource};
 use uds::NegativeResponseCode;
 use uds_execution::{
-    decode_service_response, execute_replay, execute_simulator, prepare_read_only_transaction,
-    prepare_service_transaction, DiagnosticTargetIdentity, DtcStatusMask, OfflineExecutionSource,
-    PreparationError, ProvenanceField, ReadOnlyUdsIntent, ServiceUdsIntent, SessionUse,
-    TransactionSafetyClass, UdsReadOutcome, UdsServiceOutcome, ALL_DTC_GROUPS,
-    CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY, DTC_CLEAR_OPERATION,
-    READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY,
+    decode_service_response, decode_sub_network_answer, execute_replay, execute_simulator,
+    prepare_read_only_transaction, prepare_service_transaction, prepare_sub_network_read,
+    DiagnosticTargetIdentity, DtcStatusMask, OfflineExecutionSource, PreparationError,
+    ProvenanceField, ReadOnlyUdsIntent, ServiceUdsIntent, SessionUse, SubNetworkAnswer,
+    SubNetworkNode, SubNetworkStep, TransactionSafetyClass, UdsReadOutcome, UdsServiceOutcome,
+    ALL_DTC_GROUPS, CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY, DTC_CLEAR_OPERATION,
+    GATEWAY_MODE_CAPABILITY, GATEWAY_OPENED_BY_ROUTINE, READ_DATA_BY_IDENTIFIER_CAPABILITY,
+    READ_DTC_INFORMATION_CAPABILITY, SUB_NETWORK_READ_OPERATION,
 };
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
@@ -571,4 +573,118 @@ fn a_clear_prepares_as_a_service_on_the_reads_route_with_its_own_class() {
     }
     // A read's answer is not the clear's.
     assert!(decode_service_response(&service, &[0x59, 0x02, 0xFF]).is_err());
+}
+
+/// ADR-0036, amendment of 2026-12-17: the reading of a module behind a
+/// gateway takes the gateway's own route, a class the read path refuses, and
+/// exactly the three requests the amendment names besides the part number.
+#[test]
+fn a_reading_behind_a_gateway_prepares_on_the_gateways_route_with_its_own_class() {
+    let node =
+        SubNetworkNode::declared("BEHIND", "SYNTHMOD", GATEWAY_OPENED_BY_ROUTINE, "0x86").unwrap();
+    let readable =
+        DiagnosticEnvironmentResolver::readable_identifiers(&store(true), &context(), "SYNTHMOD");
+    let listed = readable
+        .iter()
+        .find(|entry| entry.identifier == 0x1945)
+        .expect("the fixture lists 0x1945");
+    let read = prepare_sub_network_read(
+        &resolved(READ_DTC_INFORMATION_CAPABILITY),
+        node,
+        Some(listed),
+    )
+    .expect("prepared from the gateway's plan");
+
+    let transaction = read.transaction();
+    assert_eq!(
+        transaction.safety_class(),
+        TransactionSafetyClass::ServiceRoutine
+    );
+    assert_eq!(transaction.capability_id(), GATEWAY_MODE_CAPABILITY);
+    assert_eq!(transaction.target().ecu_family(), "SYNTHMOD");
+    assert_eq!(read.operation(), SUB_NETWORK_READ_OPERATION);
+    assert_eq!(read.node().ecu_family(), "BEHIND");
+    let gateway_read = prepared_did_read(0x1945);
+    assert_eq!(
+        transaction.physical_request_id(),
+        gateway_read.physical_request_id()
+    );
+    assert_eq!(transaction.backend_route(), gateway_read.backend_route());
+
+    let asked = |step| read.payload(step).map(<[u8]>::to_vec);
+    assert_eq!(
+        asked(SubNetworkStep::Enter),
+        Some(vec![0x31, 0x01, 0x03, 0x00, 0x00, 0x86])
+    );
+    assert_eq!(
+        asked(SubNetworkStep::PartNumber),
+        Some(vec![0x22, 0x19, 0x45])
+    );
+    assert_eq!(
+        asked(SubNetworkStep::GatewayPartNumber),
+        asked(SubNetworkStep::PartNumber)
+    );
+    assert_eq!(
+        asked(SubNetworkStep::FaultCodes),
+        Some(vec![0x19, 0x02, 0xAF])
+    );
+    assert_eq!(
+        asked(SubNetworkStep::Leave),
+        Some(vec![0x31, 0x02, 0x03, 0x00])
+    );
+    // The sessions are not this crate's to build.
+    assert_eq!(asked(SubNetworkStep::OpenSession), None);
+    assert_eq!(asked(SubNetworkStep::CloseSession), None);
+
+    // Each answer is told by the step it answers.
+    let told = |step, bytes: &[u8]| decode_sub_network_answer(&read, step, bytes);
+    assert_eq!(
+        told(SubNetworkStep::Enter, &[0x71, 0x01, 0x03, 0x00]).unwrap(),
+        SubNetworkAnswer::Done
+    );
+    match told(SubNetworkStep::Enter, &[0x7F, 0x31, 0x31]).unwrap() {
+        SubNetworkAnswer::Negative(negative) => {
+            assert_eq!(negative.code, NegativeResponseCode::RequestOutOfRange)
+        }
+        other => panic!("a refusal was expected, got {other:?}"),
+    }
+    match told(
+        SubNetworkStep::FaultCodes,
+        &[0x59, 0x02, 0xFF, 0xC1, 0x40, 0x00, 0x08],
+    )
+    .unwrap()
+    {
+        SubNetworkAnswer::FaultCodes(report) => {
+            assert_eq!(report.records.len(), 1);
+            assert_eq!(report.records[0].j2012_code(), "U0140");
+        }
+        other => panic!("fault codes were expected, got {other:?}"),
+    }
+    assert!(
+        told(SubNetworkStep::FaultCodes, &[0x62, 0x19, 0x45, 0x41]).is_err(),
+        "the part number's late answer is not the fault codes'"
+    );
+}
+
+/// The node is made from what the data declares and from nothing else: the
+/// one way through a gateway, and an address that is there.
+#[test]
+fn a_node_behind_a_gateway_is_only_what_the_data_declares() {
+    assert!(matches!(
+        SubNetworkNode::declared("BEHIND", "SYNTHMOD", "NETWORK_ADDRESSED", "0x86"),
+        Err(PreparationError::GatewayNotOpenedByRoutine(method)) if method == "NETWORK_ADDRESSED"
+    ));
+    for address in ["", "86", "0x", "0x00", "0x12345", "0xZZ"] {
+        assert!(
+            matches!(
+                SubNetworkNode::declared("BEHIND", "SYNTHMOD", GATEWAY_OPENED_BY_ROUTINE, address),
+                Err(PreparationError::InvalidNodeAddress(_))
+            ),
+            "{address:?} is no address"
+        );
+    }
+    assert!(matches!(
+        SubNetworkNode::declared("", "SYNTHMOD", GATEWAY_OPENED_BY_ROUTINE, "0x86"),
+        Err(PreparationError::EmptyTargetIdentity)
+    ));
 }

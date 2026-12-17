@@ -27,7 +27,7 @@
 //! a different number paints a different one, and a tester who quotes the
 //! number can be shown the same screen again.
 
-use app_contracts::VehicleContextInput;
+use app_contracts::{ModuleSurveyEntry, VehicleContextInput};
 use diagnostic_environment::{DiagnosticEnvironmentResolver, ReadableParameter};
 use diagnostic_session::decode::{is_text, parameters_span, parse_encoding, placed_span, Encoding};
 use diagnostic_session::{vehicle_context, KnowledgeLibrary};
@@ -126,6 +126,11 @@ const FALLBACK_FAULT: (&str, u8) = ("U0100", 0x87);
 const FAULTS_PER_MODULE: usize = 2;
 /// UDS status byte of every reported fault: test failed and confirmed.
 const FAULT_STATUS: u8 = 0x09;
+/// The gateway mode of ADR-0036's amendment of 2026-12-17 as it goes on the
+/// wire, and how the data writes that a gateway is opened by it. Written here
+/// and not taken from the code the bench is there to check.
+const GATEWAY_MODE: [u8; 2] = [0x03, 0x00];
+const OPENED_BY_ROUTINE: &str = "ROUTINE_CONTROL";
 
 struct ModuleResponder {
     family: String,
@@ -159,6 +164,10 @@ struct ModuleResponder {
     /// A clear (ADR-0036) empties the list for the rest of the session; the
     /// scenario's faults return with the next connection.
     faults: Vec<[u8; 3]>,
+    /// The module behind it that a gateway is passing requests on to, by
+    /// its address; none until a tester starts the mode, and none again when
+    /// it is stopped or the default session comes back.
+    passing_on: Option<u16>,
     /// The diagnostic session the module is in: the default one until a
     /// tester opens another (ADR-0036). Half the bench's modules clear
     /// their codes in the default session and half ask for the extended
@@ -171,11 +180,32 @@ struct ModuleResponder {
     answered: u32,
 }
 
+/// How a module behind a gateway meets the bench's scenario: an optional one
+/// may be missing from the ring, or sit on it and say nothing, as on a car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BehindGateway {
+    Answers,
+    Silent,
+    Missing,
+}
+
+/// One module of a sub-network the data opens with a routine command
+/// (`ADR-0036`, amendment of 2026-12-17). It has no identifiers of its own:
+/// its answers go out as the gateway's.
+struct SubNetworkResponder {
+    gateway: String,
+    address: u16,
+    presence: BehindGateway,
+    module: ModuleResponder,
+}
+
 /// The vehicle described in the session, as far as the library describes it.
 pub struct BenchVehicle {
     label: String,
     vin: String,
     modules: Vec<ModuleResponder>,
+    /// The modules behind a gateway that passes requests on when told to.
+    behind: Vec<SubNetworkResponder>,
     /// The scenario put the rail in SDD's low band (`ADR-0030`).
     low_battery: bool,
 }
@@ -199,15 +229,11 @@ impl BenchVehicle {
             .map(str::trim)
             .filter(|vin| vin.len() == 17)
             .unwrap_or(BENCH_VIN);
-        let mut modules = Vec::new();
-        for entry in &survey.modules {
-            let (Some(request), Some(response), Some(route)) = (
-                entry.request_id.as_deref().and_then(parse_id),
-                entry.response_id.as_deref().and_then(parse_id),
-                entry.backend_route.as_deref().and_then(parse_route),
-            ) else {
-                continue;
-            };
+        let responder = |entry: &ModuleSurveyEntry,
+                         request: u32,
+                         response: u32,
+                         route: BenchRoute|
+         -> ModuleResponder {
             let mut readable = DiagnosticEnvironmentResolver::readable_identifiers(
                 store,
                 &context,
@@ -260,8 +286,9 @@ impl BenchVehicle {
                     )
                 })
                 .collect();
-            modules.push(ModuleResponder {
+            ModuleResponder {
                 family: entry.ecu_family.clone(),
+                passing_on: None,
                 low_battery: low_battery_scenario(scenario),
                 protocol: entry.protocol.clone().unwrap_or_default(),
                 route,
@@ -276,6 +303,51 @@ impl BenchVehicle {
                 session: DEFAULT_SESSION,
                 pending: Vec::new(),
                 answered: 0,
+            }
+        };
+        let mut modules = Vec::new();
+        for entry in &survey.modules {
+            let (Some(request), Some(response), Some(route)) = (
+                entry.request_id.as_deref().and_then(parse_id),
+                entry.response_id.as_deref().and_then(parse_id),
+                entry.backend_route.as_deref().and_then(parse_route),
+            ) else {
+                continue;
+            };
+            modules.push(responder(entry, request, response, route));
+        }
+        // What sits behind a gateway the data opens with a routine command
+        // answers through that gateway, where the gateway is on the bench.
+        let mut behind = Vec::new();
+        for entry in &survey.modules {
+            let Some(gateway) = entry.gateway.as_ref() else {
+                continue;
+            };
+            if gateway.access_method != OPENED_BY_ROUTINE {
+                continue;
+            }
+            let (Some(family), Some(address)) = (
+                gateway.gateway_family.as_deref(),
+                gateway
+                    .node_address
+                    .as_deref()
+                    .and_then(parse_id)
+                    .and_then(|address| u16::try_from(address).ok()),
+            ) else {
+                continue;
+            };
+            let Some(front) = modules
+                .iter()
+                .find(|module: &&ModuleResponder| module.family == family)
+            else {
+                continue;
+            };
+            let module = responder(entry, front.request_id, front.response_id, front.route);
+            behind.push(SubNetworkResponder {
+                gateway: family.to_string(),
+                address,
+                presence: presence_behind_gateway(entry, scenario),
+                module,
             });
         }
         let label = match (&input.year_breakpoint, input.model_year) {
@@ -291,6 +363,7 @@ impl BenchVehicle {
                 .unwrap_or(BENCH_VIN)
                 .to_string(),
             modules,
+            behind,
             low_battery: low_battery_scenario(scenario),
         }
     }
@@ -460,6 +533,43 @@ impl BenchVehicle {
         })
     }
 
+    /// What a gateway answers to the mode that passes requests on
+    /// (`ADR-0036`, amendment of 2026-12-17), and `None` when it was asked
+    /// something else: in the extended session only, and only for an address
+    /// that is on the ring; anything else is refused as a module refuses it.
+    fn answer_gateway_mode(
+        module: &mut ModuleResponder,
+        on_the_ring: &[u16],
+        request: &[u8],
+    ) -> Option<Vec<u8>> {
+        let [0x31, sub, high, low, address @ ..] = request else {
+            return None;
+        };
+        if [*high, *low] != GATEWAY_MODE || on_the_ring.is_empty() {
+            return None;
+        }
+        if module.session != EXTENDED_SESSION {
+            return Some(vec![0x7F, 0x31, 0x7F]);
+        }
+        Some(match (*sub, address) {
+            (0x01, [node_high, node_low]) => {
+                let node = u16::from_be_bytes([*node_high, *node_low]);
+                if on_the_ring.contains(&node) {
+                    module.passing_on = Some(node);
+                    vec![0x71, 0x01, *high, *low]
+                } else {
+                    vec![0x7F, 0x31, 0x31]
+                }
+            }
+            (0x02, []) => {
+                module.passing_on = None;
+                vec![0x71, 0x02, *high, *low]
+            }
+            (0x01 | 0x02, _) => vec![0x7F, 0x31, 0x13],
+            _ => vec![0x7F, 0x31, 0x12],
+        })
+    }
+
     /// Whether a module sits at one of the standard's eight addresses.
     fn speaks_legislated(module: &ModuleResponder) -> bool {
         !module.extended && OBD_RESPONDER_REQUEST_IDS.contains(&module.request_id)
@@ -618,6 +728,19 @@ impl BenchVehicle {
         }
     }
 
+    /// The first frame of an answer; the rest waits for the flow control.
+    fn send(module: &mut ModuleResponder, route: BenchRoute, payload: &[u8]) -> Vec<CanFrame> {
+        let Ok(mut frames) = isotp::segment(payload, Some(PADDING)) else {
+            return Vec::new();
+        };
+        if frames.is_empty() {
+            return Vec::new();
+        }
+        let first = frames.remove(0);
+        module.pending = frames;
+        Self::reply(module, route, first).into_iter().collect()
+    }
+
     fn reply(module: &ModuleResponder, route: BenchRoute, data: Vec<u8>) -> Option<CanFrame> {
         let id = if module.extended {
             CanId::extended(module.response_id).ok()?
@@ -737,7 +860,7 @@ impl BenchBus for BenchVehicle {
         // A frame at the functional request reaches whoever sits at one of
         // the standard's addresses; on the bench that is the first of them.
         let asked = frame.id.value();
-        let Some(module) = self.modules.iter_mut().find(|module| {
+        let Some(gateway) = self.modules.iter_mut().find(|module| {
             module.route == route
                 && (module.request_id == asked
                     || (asked == OBD_FUNCTIONAL_REQUEST_ID && Self::speaks_legislated(module)))
@@ -747,6 +870,46 @@ impl BenchBus for BenchVehicle {
         let Some(pci) = frame.data.first() else {
             return Vec::new();
         };
+        // The gateway mode, and what is passed on while it runs: every
+        // request but the gateway's own session, routine and keep-alive.
+        let mut module = gateway;
+        if let Some(request) = frame
+            .data
+            .get(1..1 + usize::from(pci & 0x0F))
+            .filter(|_| pci >> 4 == 0)
+        {
+            let on_the_ring: Vec<u16> = self
+                .behind
+                .iter()
+                .filter(|node| {
+                    node.gateway == module.family && node.presence != BehindGateway::Missing
+                })
+                .map(|node| node.address)
+                .collect();
+            if let Some(payload) = Self::answer_gateway_mode(module, &on_the_ring, request) {
+                return Self::send(module, route, &payload);
+            }
+            if request.first() == Some(&0x10) {
+                module.passing_on = None;
+            }
+        }
+        if let Some(address) = module.passing_on {
+            let own = matches!(frame.data.get(1), Some(0x10 | 0x31 | 0x3E)) && pci >> 4 == 0;
+            if !own {
+                let family = module.family.clone();
+                let Some(node) = self
+                    .behind
+                    .iter_mut()
+                    .find(|node| node.gateway == family && node.address == address)
+                else {
+                    return Vec::new();
+                };
+                if node.presence == BehindGateway::Silent {
+                    return Vec::new();
+                }
+                module = &mut node.module;
+            }
+        }
         match pci >> 4 {
             // Single frame: the whole request is here.
             0x0 => {
@@ -757,15 +920,7 @@ impl BenchBus for BenchVehicle {
                 let Some(payload) = Self::answer(&vin, module, request) else {
                     return Vec::new();
                 };
-                let Ok(mut frames) = isotp::segment(&payload, Some(PADDING)) else {
-                    return Vec::new();
-                };
-                if frames.is_empty() {
-                    return Vec::new();
-                }
-                let first = frames.remove(0);
-                module.pending = frames;
-                Self::reply(module, route, first).into_iter().collect()
+                Self::send(module, route, &payload)
             }
             // Flow control from the tester: the consecutive frames follow.
             0x3 => {
@@ -860,6 +1015,20 @@ fn parse_route(text: &str) -> Option<BenchRoute> {
         "k-line-7" => Some(BenchRoute::KLine7),
         "k-line-8" => Some(BenchRoute::KLine8),
         _ => None,
+    }
+}
+
+/// A mandatory module behind a gateway answers on every scenario; an optional
+/// one answers, says nothing, or is not on the ring, by the scenario's draw.
+/// On the healthy vehicle every one answers.
+fn presence_behind_gateway(entry: &ModuleSurveyEntry, scenario: u32) -> BehindGateway {
+    if scenario == SCENARIO_HEALTHY || entry.fitment.as_deref() != Some("optional") {
+        return BehindGateway::Answers;
+    }
+    match scenario_seed(scenario, &entry.ecu_family) % 4 {
+        0 => BehindGateway::Missing,
+        1 => BehindGateway::Silent,
+        _ => BehindGateway::Answers,
     }
 }
 

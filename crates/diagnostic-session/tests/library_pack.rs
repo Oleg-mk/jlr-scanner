@@ -8,11 +8,13 @@
 //! Synthetic data only.
 
 use app_contracts::{LibraryIssueIntegrity, LibraryState, VehicleContextInput};
+use diagnostic_environment::DiagnosticEnvironmentResolution;
 use diagnostic_session::issue::{
     key_id, public_key_hex, sign, signing_key_from_hex, IssueFields, ISSUER_NAME,
 };
-use diagnostic_session::pack::{write_pack, PackFile, PieceKind, PACK_FILE_NAME};
+use diagnostic_session::pack::{write_pack, Overview, PackFile, PieceKind, PACK_FILE_NAME};
 use diagnostic_session::{vehicle_context, KnowledgeLibrary, ISSUE_STAMP_FILE};
+use flate2::{write::GzEncoder, Compression};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -223,6 +225,40 @@ fn a_library_file_is_read_by_the_car_and_answers_as_the_folder_does() {
     assert_eq!(from_file, from_folder);
 }
 
+/// A route once worked out is kept (2026-12-17), and what was loaded is part
+/// of the answer: asked for before the car's part of the file was read, it is
+/// worked out again after.
+#[test]
+fn a_kept_route_is_worked_out_again_when_more_of_the_library_is_read() {
+    let source = folder();
+    for tied_to_no_car in ["sdd_text.json", "vin_decode.json"] {
+        std::fs::remove_file(source.join(tied_to_no_car)).expect("the bundle was there");
+    }
+    let out = temp("route");
+    write_pack(&source, &out.join(PACK_FILE_NAME)).expect("packs");
+    let mut file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    let car = knowledge::VehicleContext {
+        model_year: Some(2012),
+        architecture_generation: Some("ARCH-A".into()),
+        variant: Some("VARIANT-A".into()),
+        diagnostic_implementation: Some("IMPL-A".into()),
+        ..context("PROGRAM-A")
+    };
+    let module_known = |library: &KnowledgeLibrary| match library
+        .route(&car, MODULE, "a.service")
+        .expect("a module and a service are a question")
+        .as_ref()
+    {
+        DiagnosticEnvironmentResolution::Indeterminate { partial, .. } => {
+            partial.ecu_family.is_some()
+        }
+        other => panic!("nothing names this service: {other:?}"),
+    };
+    assert!(!module_known(&file));
+    assert!(file.ensure_programme("PROGRAM-A"));
+    assert!(module_known(&file), "the answer of before was kept");
+}
+
 /// Two of SDD's files write one car's code in small letters; whatever reads
 /// them says of the car what the rest of its data says, and offers it once.
 #[test]
@@ -271,6 +307,83 @@ fn as_packed_before(file: &Path) {
     rewritten.extend(contents);
     rewritten.extend(&bytes[contents_end..]);
     std::fs::write(file, rewritten).expect("writes");
+}
+
+/// The same file with another overview, as a packer of another day wrote it.
+fn with_overview(file: &Path, change: impl FnOnce(&mut Overview)) {
+    let pack = PackFile::open(file).expect("opens");
+    let mut overview = pack.overview().expect("reads").expect("is there");
+    change(&mut overview);
+    let mut packed = GzEncoder::new(Vec::new(), Compression::default());
+    serde_json::to_writer(&mut packed, &overview).expect("writes");
+    let packed = packed.finish().expect("packs");
+
+    let bytes = std::fs::read(file).expect("reads");
+    let contents_end = 20 + u64::from_le_bytes(bytes[12..20].try_into().unwrap()) as usize;
+    let mut contents: Value = serde_json::from_slice(&bytes[20..contents_end]).expect("JSON");
+    let pieces = contents["pieces"].as_array_mut().expect("pieces");
+    assert_eq!(pieces[0]["name"], json!("overview"));
+    let length_before = pieces[0]["length"].as_u64().unwrap();
+    pieces[0]["length"] = json!(packed.len());
+    pieces[0]["sha256"] = json!(knowledge::sha256_bytes(&packed));
+    for piece in &mut pieces[1..] {
+        let offset = piece["offset"].as_u64().unwrap() - length_before + packed.len() as u64;
+        piece["offset"] = json!(offset);
+    }
+    let contents = contents.to_string().into_bytes();
+    let mut rewritten = bytes[..12].to_vec();
+    rewritten.extend((contents.len() as u64).to_le_bytes());
+    rewritten.extend(contents);
+    rewritten.extend(packed);
+    rewritten.extend(&bytes[contents_end + length_before as usize..]);
+    std::fs::write(file, rewritten).expect("writes");
+}
+
+/// The copies issued before 2026-12-17 hold names of texts among the codes'
+/// wordings (`names_a_text`); taken in, only the words are left.
+#[test]
+fn a_file_packed_with_names_for_wordings_gives_none_of_them() {
+    let (_, out) = packed();
+    with_overview(&out.join(PACK_FILE_NAME), |overview| {
+        let module = Some(MODULE.to_string());
+        overview.descriptions.insert(
+            format!("DTC-{CODE}"),
+            vec![(module.clone(), "SYNTH_14229_DTC_U0241".into())],
+        );
+        overview.descriptions.insert(
+            "DTC-U0100".into(),
+            vec![
+                (module.clone(), "SYNTH_14229_DTC_U0100".into()),
+                (None, "Synthetic generic wording".into()),
+            ],
+        );
+        overview.descriptions_in.insert(
+            "DTC-U0100".into(),
+            BTreeMap::from([(
+                "rus".to_string(),
+                vec![(None, "SYNTH_14229_DTC_U0100_RUS".to_string())],
+            )]),
+        );
+    });
+    let mut file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    assert_eq!(file.snapshot().state, LibraryState::Loaded);
+    let check = |file: &KnowledgeLibrary| {
+        let nameless = file.describe_dtc_with_help(CODE, 0, MODULE, &context("PROGRAM-A"));
+        assert_eq!(nameless.description, None);
+        assert!(!nameless.help.is_empty(), "the help is still offered");
+        let worded = file.describe_dtc("U0100", 0, MODULE);
+        assert_eq!(
+            worded.description.as_deref(),
+            Some("Synthetic generic wording")
+        );
+        assert_eq!(worded.description_scope.as_deref(), Some("generic"));
+        assert!(worded.description_data_texts.is_empty());
+        assert_eq!(file.dtc_codes_for(MODULE), ["U0100"]);
+    };
+    check(&file);
+    // The wording moves to the new indexes when a car's part is read in.
+    assert!(file.ensure_programme("PROGRAM-A"));
+    check(&file);
 }
 
 /// ADR-0048, amended 2026-12-16: a check says a code at once and leaves its

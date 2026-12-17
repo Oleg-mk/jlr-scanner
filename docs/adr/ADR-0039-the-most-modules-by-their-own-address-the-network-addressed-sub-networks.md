@@ -261,3 +261,11 @@ unreachable, because a synthetic record may not cite research evidence
 golden, and the route's is `TVMOD`. The owner's library is re-exported
 and re-issued so the L319, L320 and L322 of MY10 carry their MOST rows
 with identifiers. Nothing has met a car.
+
+## Amendment, 2026-12-17: the gateways opened by a routine
+
+The routine this ADR had no name for is found, and the modules behind the 28
+documents that write `ROUTINE_CONTROL` are read by an operation of the
+service mode: `ADR-0036`, amendment of 2026-12-17. The survey still lists
+them as not reachable by a check, and now says by which button they are read.
+Nothing changes for the network-addressed sub-networks above.

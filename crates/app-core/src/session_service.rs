@@ -8,11 +8,39 @@ use app_contracts::{
     VinDecodeSnapshot,
 };
 use diagnostic_session::KnowledgeLibrary;
+use std::ops::Deref;
 use std::path::Path;
+use std::sync::{Arc, OnceLock};
+
+/// A survey and, once the session's file has asked for it, its JSON: the file
+/// is written again and again while a check runs, and the survey in it, a
+/// third of it, stays what it was.
+pub struct KeptSurvey {
+    survey: VehicleSurveySnapshot,
+    json: OnceLock<Arc<str>>,
+}
+
+impl KeptSurvey {
+    pub fn json(&self) -> Result<Arc<str>, String> {
+        if let Some(json) = self.json.get() {
+            return Ok(Arc::clone(json));
+        }
+        let json = serde_json::to_string(&self.survey).map_err(|error| error.to_string())?;
+        Ok(Arc::clone(self.json.get_or_init(|| json.into())))
+    }
+}
+
+impl Deref for KeptSurvey {
+    type Target = VehicleSurveySnapshot;
+
+    fn deref(&self) -> &VehicleSurveySnapshot {
+        &self.survey
+    }
+}
 
 pub struct SessionService {
     library: KnowledgeLibrary,
-    last_survey: Option<VehicleSurveySnapshot>,
+    last_survey: Option<Arc<KeptSurvey>>,
     last_context: Option<VehicleContextInput>,
 }
 
@@ -92,7 +120,10 @@ impl SessionService {
 
     pub fn survey(&mut self, context: &VehicleContextInput) -> VehicleSurveySnapshot {
         let survey = self.library_for(context).survey(context);
-        self.last_survey = Some(survey.clone());
+        self.last_survey = Some(Arc::new(KeptSurvey {
+            survey: survey.clone(),
+            json: OnceLock::new(),
+        }));
         self.last_context = Some(context.clone());
         survey
     }
@@ -105,7 +136,7 @@ impl SessionService {
 
     /// The survey the session report bundles: the last one answered by the
     /// current library.
-    pub fn last_survey(&self) -> Option<VehicleSurveySnapshot> {
+    pub fn last_survey(&self) -> Option<Arc<KeptSurvey>> {
         self.last_survey.clone()
     }
 }

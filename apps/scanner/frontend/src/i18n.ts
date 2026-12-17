@@ -58,7 +58,8 @@ export function productLanguage(language: Language): "ukr" | "rus" | null {
 
 /**
  * A fault code's wording: ours for the interface language when we have it
- * (the standard's codes, ADR-0025); otherwise SDD's own description in the
+ * (the standard's codes, ADR-0025; in English only where the loaded data has
+ * no words for the code, or another's); otherwise SDD's own description in the
  * language chosen for SDD's text, when the library carries it (ADR-0034,
  * amended); otherwise the loaded data's English. The English is returned as
  * well whenever something else is shown, so the caller can put it beside —
@@ -71,8 +72,7 @@ export function codeText(
   sddTexts?: Record<string, string>,
   helpLanguage?: HelpLanguage,
 ): { shown: string | null; original: string | null } {
-  const code = productLanguage(language);
-  const ours = code !== null ? texts?.[code] : undefined;
+  const ours = texts?.[productLanguage(language) ?? "eng"];
   if (ours !== undefined) return { shown: ours, original: english };
   const theirs =
     helpLanguage !== undefined && helpLanguage !== "eng" ? sddTexts?.[helpLanguage] : undefined;
@@ -106,6 +106,52 @@ export function dataText(
 }
 
 const uk: Record<string, string> = {
+  // The modules behind a gateway (ADR-0036, amendment of 2026-12-17).
+  "{gateway} did not answer.": "{gateway} не відповів.",
+  "The link to the adapter was lost and the reading stopped": "Зв'язок з адаптером обірвався, читання зупинено",
+  "The gateway was still passing requests on and the reading stopped": "Шлюз досі передавав запити далі, читання зупинено",
+  "{gateway} is left alone for a moment…": "Коротка пауза для {gateway}…",
+  "The service mode is asked for first.": "Спершу буде запит на сервісний режим.",
+  "Behind {gateway}": "За {gateway}",
+  "behind {gateway}": "за {gateway}",
+  "through {gateway}, at {address}": "через {gateway}, адреса {address}",
+  "Read these modules ({count})": "Прочитати ці модулі ({count})",
+  "Reading {module} through {gateway}…": "Читання {module} через {gateway}…",
+  "{answered} of {asked} modules behind {gateway} answered.":
+    "Відповіли {answered} із {asked} модулів за {gateway}.",
+  "Read the modules behind {gateway}": "Прочитати модулі за {gateway}",
+  "Read {count} modules": "Прочитати модулів: {count}",
+  "Operation: read the modules behind a gateway · class SERVICE_ROUTINE":
+    "Операція: читання модулів за шлюзом · клас SERVICE_ROUTINE",
+  "{gateway} is told to pass the requests on to one module, the module's part number and fault codes are read, and {gateway} is told to stop. Then the next module.":
+    "{gateway} отримує команду передавати запити одному модулю, читаються номер деталі й коди несправностей цього модуля, і {gateway} отримує команду припинити. Далі наступний модуль.",
+  "Nothing is written to any module and no code is cleared.":
+    "У жоден модуль нічого не записується, жоден код не стирається.",
+  "The modules behind the gateway are not read": "Модулі за шлюзом не прочитано",
+  "The module behind the gateway was not read": "Модуль за шлюзом не прочитано",
+  "Behind the gateway {module}: it passes a request on only after a command. Read in the service mode, by the button of this lane.":
+    "За шлюзом {module}: він передає запит далі лише за командою. Читається в сервісному режимі, кнопкою цієї лінії.",
+  "Behind the gateway {module}: it passes a request on only after a command, and the loaded data gives this module no address there.":
+    "За шлюзом {module}: він передає запит далі лише за командою, а завантажені дані не дають адреси цього модуля.",
+  "Behind a gateway that the loaded library does not name; a library issued now names it.":
+    "За шлюзом, якого завантажена бібліотека не називає; нова бібліотека його називає.",
+  "These modules sit behind {module}, which passes a request on only after a command. They are read apart from the check, in the service mode.":
+    "Ці модулі стоять за {module}, який передає запит далі лише за командою. Їх читають окремо від перевірки, у сервісному режимі.",
+  "{gateway} did not pass the request on ({refusal}).":
+    "{gateway} не передав запит далі ({refusal}).",
+  "{gateway} did not pass the request on.": "{gateway} не передав запит далі.",
+  "{gateway} answered for itself, so nothing is known of this module.":
+    "{gateway} відповів за себе, тому про цей модуль нічого не відомо.",
+  "Neither part number tells this module from {gateway}, so these codes may be {gateway}'s.":
+    "За номерами деталей цей модуль не відрізнити від {gateway}, тому ці коди можуть належати {gateway}.",
+  "Part number {number}, read through {gateway}.":
+    "Номер деталі {number}, прочитано через {gateway}.",
+  "Modules read through a gateway": "Модулі, прочитані через шлюз",
+  "The gateway was told to pass the requests on to one module at a time, after one confirmation, and told to stop after each. Nothing was written to any module.":
+    "Шлюз отримував команду передавати запити по одному модулю, після одного підтвердження, і команду припинити після кожного. У жоден модуль нічого не записано.",
+  "Through": "Через",
+  "Part number": "Номер деталі",
+  "no fault codes": "кодів немає",
   // The line cut into the foot of the plate (2026-09-13)
   "© 2026 Oleg-mk · AGPL-3.0 · written with Claude (Anthropic)":
     "© 2026 Oleg-mk · AGPL-3.0 · написано з Claude (Anthropic)",
@@ -228,6 +274,8 @@ const uk: Record<string, string> = {
   // The one line under the map, and the list of what the check found (2026-09-18).
   "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {unreachable} not reachable.":
     "Відомо блоків: {known}. Через адаптер досяжні {reachable}, на неперевіреному маршруті {hypothesis}, недосяжні {unreachable}.",
+  "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {behind} behind a gateway, {unreachable} not reachable.":
+    "Відомо блоків: {known}. Через адаптер досяжні {reachable}, на неперевіреному маршруті {hypothesis}, за шлюзом {behind}, недосяжні {unreachable}.",
   "No modules are known for this vehicle in the loaded data. Check the programme name and the SDD breakpoint marker, and that a library is loaded.":
     "У завантажених даних для цього авто не відомо жодного блока. Перевірте назву програми, маркер SDD і те, чи завантажена бібліотека.",
   "What the car answered": "ЩО ВІДПОВІВ АВТОМОБІЛЬ",
@@ -493,10 +541,6 @@ const uk: Record<string, string> = {
     "Дані не збігаються зі штампом: видано для {name}, копія {code}. Бібліотеку не завантажено; попросіть нову копію.",
   "The stamp file is missing; the data carries copy {code}. The library was not loaded; ask for a new copy.":
     "Файла штампа немає; дані несуть копію {code}. Бібліотеку не завантажено; попросіть нову копію.",
-  "SDD reaches this sub-network through a gateway module with a routine command. This stage only reads and sends no commands, so these modules wait for stage 2; their addresses are known and nothing else is missing.":
-    "SDD дістає до цієї підмережі через модуль-шлюз командою запуску процедури. Цей етап лише читає і команд не надсилає, тому ці модулі чекають на другий етап; їхні адреси відомі, і більше нічого не бракує.",
-  "Behind the gateway {module}: SDD opens it with a routine command, which this read-only stage does not send. Planned for stage 2; the address is known.":
-    "За шлюзом {module}: SDD відкриває його командою запуску процедури, якої цей етап лише читання не надсилає. Заплановано на другий етап; адреса відома.",
   "Behind the gateway {module}: SDD addresses this sub-network with a 29-bit layout whose composition is not in the data. It waits for a capture or a document that names it.":
     "За шлюзом {module}: SDD адресує цю підмережу 29-бітною схемою, склад якої в даних не описано. Вона чекає на запис із шини або документ, що її назве.",
   "Behind the gateway {module}, by each module's own address; no adapter route is recorded for this car.":
@@ -507,14 +551,10 @@ const uk: Record<string, string> = {
     "За шлюзом {module} ({method}).",
   "SDD reaches this sub-network through {module} by each module's own address, with no command. That the gateway forwards a read unasked is this product's reading of the data, unverified until a module here answers.":
     "SDD дістає до цієї підмережі через {module} за власною адресою кожного модуля, без команди. Що шлюз пропускає читання без запиту — прочитання даних цим продуктом, неперевірене, доки якийсь модуль тут не відповість.",
-  "SDD reaches this sub-network through {module} with a routine command. This stage only reads and sends no commands, so these modules wait for stage 2; their addresses are known and nothing else is missing.":
-    "SDD дістає до цієї підмережі через {module} командою запуску процедури. Цей етап лише читає і команд не надсилає, тому ці модулі чекають на другий етап; їхні адреси відомі, і більше нічого не бракує.",
   "SDD reaches this sub-network through {module} by network address on a 29-bit layout whose composition is not in the data; these modules wait for a capture or a document that names it.":
     "SDD дістає до цієї підмережі через {module} за мережевою адресою у 29-бітній схемі, склад якої в даних не описано; ці модулі чекають на запис із шини або документ, що її назве.",
   "SDD reaches this sub-network through {module} on NGI, which this product has not read about yet; these modules wait.":
     "SDD дістає до цієї підмережі через {module} на NGI, про який цей продукт ще не читав; ці модулі чекають.",
-  "Behind a gateway: SDD opens it with a routine command, which this read-only stage does not send. Planned for stage 2; the address is known.":
-    "За шлюзом: SDD відкриває його командою запуску процедури, якої цей етап лише читання не надсилає. Заплановано на другий етап; адреса відома.",
   "Connection": "З'єднання",
   "Choose folder…": "Обрати папку…",
   "Reading the library…": "Читаю бібліотеку…",
@@ -1518,6 +1558,52 @@ const uk: Record<string, string> = {
 };
 
 const ru: Record<string, string> = {
+  // The modules behind a gateway (ADR-0036, amendment of 2026-12-17).
+  "{gateway} did not answer.": "{gateway} не ответил.",
+  "The link to the adapter was lost and the reading stopped": "Связь с адаптером оборвалась, чтение остановлено",
+  "The gateway was still passing requests on and the reading stopped": "Шлюз всё ещё передавал запросы дальше, чтение остановлено",
+  "{gateway} is left alone for a moment…": "Короткая пауза для {gateway}…",
+  "The service mode is asked for first.": "Сначала будет запрос на сервисный режим.",
+  "Behind {gateway}": "За {gateway}",
+  "behind {gateway}": "за {gateway}",
+  "through {gateway}, at {address}": "через {gateway}, адрес {address}",
+  "Read these modules ({count})": "Прочитать эти модули ({count})",
+  "Reading {module} through {gateway}…": "Чтение {module} через {gateway}…",
+  "{answered} of {asked} modules behind {gateway} answered.":
+    "Ответили {answered} из {asked} модулей за {gateway}.",
+  "Read the modules behind {gateway}": "Прочитать модули за {gateway}",
+  "Read {count} modules": "Прочитать модулей: {count}",
+  "Operation: read the modules behind a gateway · class SERVICE_ROUTINE":
+    "Операция: чтение модулей за шлюзом · класс SERVICE_ROUTINE",
+  "{gateway} is told to pass the requests on to one module, the module's part number and fault codes are read, and {gateway} is told to stop. Then the next module.":
+    "{gateway} получает команду передавать запросы одному модулю, читаются номер детали и коды неисправностей этого модуля, и {gateway} получает команду прекратить. Затем следующий модуль.",
+  "Nothing is written to any module and no code is cleared.":
+    "Ни в один модуль ничего не записывается, ни один код не стирается.",
+  "The modules behind the gateway are not read": "Модули за шлюзом не прочитаны",
+  "The module behind the gateway was not read": "Модуль за шлюзом не прочитан",
+  "Behind the gateway {module}: it passes a request on only after a command. Read in the service mode, by the button of this lane.":
+    "За шлюзом {module}: он передаёт запрос дальше только по команде. Читается в сервисном режиме, кнопкой этой линии.",
+  "Behind the gateway {module}: it passes a request on only after a command, and the loaded data gives this module no address there.":
+    "За шлюзом {module}: он передаёт запрос дальше только по команде, а загруженные данные не дают адреса этого модуля.",
+  "Behind a gateway that the loaded library does not name; a library issued now names it.":
+    "За шлюзом, который загруженная библиотека не называет; новая библиотека его называет.",
+  "These modules sit behind {module}, which passes a request on only after a command. They are read apart from the check, in the service mode.":
+    "Эти модули стоят за {module}, который передаёт запрос дальше только по команде. Их читают отдельно от проверки, в сервисном режиме.",
+  "{gateway} did not pass the request on ({refusal}).":
+    "{gateway} не передал запрос дальше ({refusal}).",
+  "{gateway} did not pass the request on.": "{gateway} не передал запрос дальше.",
+  "{gateway} answered for itself, so nothing is known of this module.":
+    "{gateway} ответил за себя, поэтому об этом модуле ничего не известно.",
+  "Neither part number tells this module from {gateway}, so these codes may be {gateway}'s.":
+    "По номерам деталей этот модуль не отличить от {gateway}, поэтому эти коды могут принадлежать {gateway}.",
+  "Part number {number}, read through {gateway}.":
+    "Номер детали {number}, прочитан через {gateway}.",
+  "Modules read through a gateway": "Модули, прочитанные через шлюз",
+  "The gateway was told to pass the requests on to one module at a time, after one confirmation, and told to stop after each. Nothing was written to any module.":
+    "Шлюз получал команду передавать запросы по одному модулю, после одного подтверждения, и команду прекратить после каждого. Ни в один модуль ничего не записано.",
+  "Through": "Через",
+  "Part number": "Номер детали",
+  "no fault codes": "кодов нет",
   // The line cut into the foot of the plate (2026-09-13)
   "© 2026 Oleg-mk · AGPL-3.0 · written with Claude (Anthropic)":
     "© 2026 Oleg-mk · AGPL-3.0 · написано с Claude (Anthropic)",
@@ -1640,6 +1726,8 @@ const ru: Record<string, string> = {
   // The one line under the map, and the list of what the check found (2026-09-18).
   "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {unreachable} not reachable.":
     "Известно блоков: {known}. Через адаптер достижимы {reachable}, на непроверенном маршруте {hypothesis}, недостижимы {unreachable}.",
+  "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {behind} behind a gateway, {unreachable} not reachable.":
+    "Известно блоков: {known}. Через адаптер достижимы {reachable}, на непроверенном маршруте {hypothesis}, за шлюзом {behind}, недостижимы {unreachable}.",
   "No modules are known for this vehicle in the loaded data. Check the programme name and the SDD breakpoint marker, and that a library is loaded.":
     "В загруженных данных для этого автомобиля не известно ни одного блока. Проверьте название программы, маркер SDD и то, загружена ли библиотека.",
   "What the car answered": "ЧТО ОТВЕТИЛ АВТОМОБИЛЬ",
@@ -1905,10 +1993,6 @@ const ru: Record<string, string> = {
     "Данные не совпадают со штампом: выдано для {name}, копия {code}. Библиотека не загружена; попросите новую копию.",
   "The stamp file is missing; the data carries copy {code}. The library was not loaded; ask for a new copy.":
     "Файла штампа нет; данные несут копию {code}. Библиотека не загружена; попросите новую копию.",
-  "SDD reaches this sub-network through a gateway module with a routine command. This stage only reads and sends no commands, so these modules wait for stage 2; their addresses are known and nothing else is missing.":
-    "SDD достигает этой подсети через модуль-шлюз командой запуска процедуры. Этот этап только читает и команд не посылает, поэтому эти модули ждут второго этапа; их адреса известны, и больше ничего не недостаёт.",
-  "Behind the gateway {module}: SDD opens it with a routine command, which this read-only stage does not send. Planned for stage 2; the address is known.":
-    "За шлюзом {module}: SDD открывает его командой запуска процедуры, которую этот этап только чтения не посылает. Запланировано на второй этап; адрес известен.",
   "Behind the gateway {module}: SDD addresses this sub-network with a 29-bit layout whose composition is not in the data. It waits for a capture or a document that names it.":
     "За шлюзом {module}: SDD адресует эту подсеть 29-битной схемой, состав которой в данных не описан. Она ждёт записи с шины или документа, который её назовёт.",
   "Behind the gateway {module}, by each module's own address; no adapter route is recorded for this car.":
@@ -1919,14 +2003,10 @@ const ru: Record<string, string> = {
     "За шлюзом {module} ({method}).",
   "SDD reaches this sub-network through {module} by each module's own address, with no command. That the gateway forwards a read unasked is this product's reading of the data, unverified until a module here answers.":
     "SDD достигает этой подсети через {module} по собственному адресу каждого модуля, без команды. Что шлюз пропускает чтение без запроса — прочтение данных этим продуктом, непроверенное, пока какой-нибудь модуль здесь не ответит.",
-  "SDD reaches this sub-network through {module} with a routine command. This stage only reads and sends no commands, so these modules wait for stage 2; their addresses are known and nothing else is missing.":
-    "SDD достигает этой подсети через {module} командой запуска процедуры. Этот этап только читает и команд не посылает, поэтому эти модули ждут второго этапа; их адреса известны, и больше ничего не недостаёт.",
   "SDD reaches this sub-network through {module} by network address on a 29-bit layout whose composition is not in the data; these modules wait for a capture or a document that names it.":
     "SDD достигает этой подсети через {module} по сетевому адресу в 29-битной схеме, состав которой в данных не описан; эти модули ждут записи с шины или документа, который её назовёт.",
   "SDD reaches this sub-network through {module} on NGI, which this product has not read about yet; these modules wait.":
     "SDD достигает этой подсети через {module} на NGI, о котором этот продукт ещё не читал; эти модули ждут.",
-  "Behind a gateway: SDD opens it with a routine command, which this read-only stage does not send. Planned for stage 2; the address is known.":
-    "За шлюзом: SDD открывает его командой запуска процедуры, которую этот этап только чтения не посылает. Запланировано на второй этап; адрес известен.",
   "Connection": "Подключение",
   "Choose folder…": "Выбрать папку…",
   "Reading the library…": "Читаю библиотеку…",
@@ -3117,7 +3197,15 @@ export function helpLines(
 
 export const LanguageContext = createContext<Language>("en");
 
-/** The current language, for components that must re-render when it changes. */
+/**
+ * What else the words on the screen turn on: the parameter names, which come
+ * after the language does, and the language chosen for SDD's own text. Any
+ * other value says that they are other words now.
+ */
+export const WordsContext = createContext("");
+
+/** The current language, for components that must re-render when it changes, or when the words do. */
 export function useLanguage(): Language {
+  useContext(WordsContext);
   return useContext(LanguageContext);
 }

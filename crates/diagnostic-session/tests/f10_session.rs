@@ -8,10 +8,11 @@ use app_contracts::{
     LibraryState, ModuleApplicability, ModuleReadState, PassportReading, RouteStatus,
     VehicleContextInput,
 };
+use diagnostic_environment::{DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver};
 use diagnostic_session::{
-    catalogue_comparisons, survey_vehicle, vehicle_context, KnowledgeLibrary, CATALOGUE_AGREES,
-    CATALOGUE_DIFFERS, CATALOGUE_NOT_NAMED, CATALOGUE_NO_ASSEMBLY, SDD_MODEL_YEAR_DIMENSION,
-    SDD_YEAR_BREAKPOINT_DIMENSION,
+    catalogue_comparisons, survey_vehicle, vehicle_context, KnowledgeLibrary, VehicleContext,
+    CATALOGUE_AGREES, CATALOGUE_DIFFERS, CATALOGUE_NOT_NAMED, CATALOGUE_NO_ASSEMBLY,
+    SDD_MODEL_YEAR_DIMENSION, SDD_YEAR_BREAKPOINT_DIMENSION,
 };
 use knowledge::{
     sha256_bytes, ContentFingerprint, IngestionAdapter, RedistributionStatus, SourceId,
@@ -22,6 +23,8 @@ use sdd_ingest::{
     ModelYearTimeline, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, VinDecodeAdapter,
 };
 use std::collections::BTreeMap;
+use std::sync::Arc;
+use uds_execution::READ_DTC_INFORMATION_CAPABILITY;
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
 const DIDS: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_did_formatting.xml");
@@ -424,6 +427,56 @@ fn vehicle_context_dimension_names_match_the_ingester() {
             .module_names(mnemonic)),
         library.survey(&vehicle())
     );
+}
+
+/// Every read of a check asked for the route of its module anew, and each
+/// time everything the library holds of the module was read through for it
+/// (2026-12-17). It is worked out once now: the same route as the resolver's
+/// own, and of no other car.
+#[test]
+fn a_route_is_worked_out_once_and_for_the_car_in_front_of_us() {
+    let library = library();
+    let car = vehicle_context(&vehicle());
+    library.survey(&vehicle());
+
+    let route = |library: &KnowledgeLibrary, car: &VehicleContext| {
+        library
+            .route(car, "SYNTHMOD", READ_DTC_INFORMATION_CAPABILITY)
+            .expect("a module and a service are a question")
+    };
+    let kept = route(&library, &car);
+    assert!(Arc::ptr_eq(&kept, &route(&library, &car)));
+
+    let fresh = DiagnosticEnvironmentResolver::resolve_ecu_family(
+        library.store(),
+        &car,
+        "SYNTHMOD",
+        READ_DTC_INFORMATION_CAPABILITY,
+    )
+    .unwrap();
+    let (
+        DiagnosticEnvironmentResolution::Resolved(kept_plan),
+        DiagnosticEnvironmentResolution::Resolved(mut fresh_plan),
+    ) = (kept.as_ref(), fresh)
+    else {
+        panic!("the synthetic module has a route");
+    };
+    // All of it but the two lists of every record that names the module.
+    assert!(fresh_plan.ecu_family.evidence.len() > 1);
+    fresh_plan.ecu_family.evidence.truncate(1);
+    fresh_plan.vehicle_applicability.evidence.truncate(1);
+    assert_eq!(kept_plan, &fresh_plan);
+
+    // A car whose model years nobody stated has no route to the module, and
+    // must not be given the one of the car before it; nor the other way round.
+    let mut undescribed = vehicle();
+    undescribed.year_breakpoint = None;
+    let undescribed = vehicle_context(&undescribed);
+    assert!(!matches!(
+        route(&library, &undescribed).as_ref(),
+        DiagnosticEnvironmentResolution::Resolved(_)
+    ));
+    assert_eq!(route(&library, &car), kept);
 }
 
 /// One row of a passport run, as the shell builds it.

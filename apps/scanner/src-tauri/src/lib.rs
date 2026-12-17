@@ -10,7 +10,8 @@ use app_contracts::{
     LiveReadSnapshot, MileageSurveyRequest, MileageSurveySnapshot, ModulePassportRequest,
     ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot, RoutineRunRequest,
     RoutineRunSnapshot, SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot,
-    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot, VehicleContextInput,
+    VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use app_core::AppCore;
 use std::collections::BTreeMap;
@@ -296,6 +297,28 @@ async fn finish_mileage_survey(
 }
 
 #[tauri::command]
+async fn get_sub_network_state(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<SubNetworkReadSnapshot, String> {
+    at_work(&core, move |core| core.get_sub_network_state()).await
+}
+
+#[tauri::command]
+async fn start_sub_network_read(
+    core: State<'_, Arc<AppCore>>,
+    request: SubNetworkReadRequest,
+) -> Result<SubNetworkReadSnapshot, String> {
+    at_work(&core, move |core| core.start_sub_network_read(request)).await
+}
+
+#[tauri::command]
+async fn finish_sub_network_read(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<SubNetworkReadSnapshot, String> {
+    at_work(&core, move |core| core.finish_sub_network_read()).await
+}
+
+#[tauri::command]
 async fn get_passport_state(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<ModulePassportSnapshot, String> {
@@ -566,6 +589,9 @@ pub fn run() {
             get_passport_state,
             start_module_passport,
             finish_module_passport,
+            get_sub_network_state,
+            start_sub_network_read,
+            finish_sub_network_read,
             read_adapter_voltage,
             get_battery_state,
             start_battery_read,

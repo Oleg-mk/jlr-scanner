@@ -16,6 +16,10 @@ use sdd_ingest::{
 use transport_api::{BenchBus, BenchRoute, CanFrame, CanId};
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
+/// A car whose multimedia ring is opened by a routine command (ADR-0036,
+/// amendment of 2026-12-17).
+const PLATFORM_ROUTINE_GATEWAY: &str =
+    include_str!("../../../fixtures/knowledge/synthetic/f9_platform_routine_gateway.xml");
 const DIDS: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_did_formatting.xml");
 const CONVERTER: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_converter.xml");
 const CONVERTER_KM: &str =
@@ -620,4 +624,71 @@ fn the_freeze_frame_answers_its_map_and_its_code_whether_or_not_a_code_froze_one
         other => panic!("{other:?}"),
     }
     assert_eq!(frame(&mut bench, 0x0C), Some(ParameterValue::Number(750.0)));
+}
+
+/// ADR-0036, amendment of 2026-12-17: a gateway passes requests on only in
+/// the extended session and only to a module that is on its ring, the answers
+/// come back with its own identifiers, and the way back ends it.
+#[test]
+fn a_gateway_passes_requests_on_only_while_it_is_told_to() {
+    let mut timeline = ModelYearTimeline::new();
+    timeline.observe("SYNTHG", "MY10").unwrap();
+    let batch = PlatformAdapter::new(synthetic_source("bench-ring", PLATFORM_ROUTINE_GATEWAY))
+        .unwrap()
+        .with_timeline(timeline)
+        .parse(PLATFORM_ROUTINE_GATEWAY)
+        .unwrap();
+    let library = KnowledgeLibrary::from_manifests([(
+        "ring.json",
+        serde_json::to_string(&batch).unwrap().as_str(),
+    )]);
+    let car = VehicleContextInput {
+        vehicle_program: "SYNTHG".into(),
+        powertrain: None,
+        ..vehicle()
+    };
+    let mut bench =
+        BenchVehicle::from_library(&library, &car, None, bench_vehicle::SCENARIO_HEALTHY);
+    let mut ask = |data: &[u8]| -> Option<Vec<u8>> {
+        let mut frames =
+            bench.on_frame(BenchRoute::HsCan, &request(BenchRoute::HsCan, 0x7A5, data));
+        frames.pop().map(|frame| {
+            assert_eq!(frame.id.value(), 0x7AD, "the gateway's own identifier");
+            frame.data
+        })
+    };
+    let enter: &[u8] = &[0x06, 0x31, 0x01, 0x03, 0x00, 0x00, 0x86];
+    let part_number: &[u8] = &[0x03, 0x22, 0xF1, 0x11];
+
+    let own = ask(part_number).unwrap();
+    // Not in the default session.
+    assert_eq!(ask(enter).unwrap()[..4], [0x03, 0x7F, 0x31, 0x7F]);
+    assert_eq!(ask(part_number).unwrap(), own);
+
+    assert_eq!(ask(&[0x02, 0x10, 0x03]).unwrap()[1..3], [0x50, 0x03]);
+    // No such module on the ring; and no start without an address.
+    assert_eq!(
+        ask(&[0x06, 0x31, 0x01, 0x03, 0x00, 0x00, 0x99]).unwrap()[..4],
+        [0x03, 0x7F, 0x31, 0x31]
+    );
+    assert_eq!(
+        ask(&[0x04, 0x31, 0x01, 0x03, 0x00]).unwrap()[..4],
+        [0x03, 0x7F, 0x31, 0x13]
+    );
+    assert_eq!(ask(part_number).unwrap(), own);
+
+    assert_eq!(ask(enter).unwrap()[..5], [0x04, 0x71, 0x01, 0x03, 0x00]);
+    let behind = ask(part_number).unwrap();
+    assert_ne!(behind, own, "another module's part number");
+    assert_eq!(
+        ask(&[0x04, 0x31, 0x02, 0x03, 0x00]).unwrap()[..5],
+        [0x04, 0x71, 0x02, 0x03, 0x00]
+    );
+    assert_eq!(ask(part_number).unwrap(), own);
+
+    // The default session ends it as the stop does.
+    ask(enter).unwrap();
+    assert_eq!(ask(part_number).unwrap(), behind);
+    assert_eq!(ask(&[0x02, 0x10, 0x01]).unwrap()[1..3], [0x50, 0x01]);
+    assert_eq!(ask(part_number).unwrap(), own);
 }

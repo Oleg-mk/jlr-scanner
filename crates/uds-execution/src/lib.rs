@@ -20,8 +20,8 @@ use std::fmt;
 use transport_api::{CanFrameSource, CanId, CanSourceError, CanSourceKind};
 use transport_replay::{FixtureClass, ReplaySource};
 use uds::{
-    DtcStatusReport, NegativeResponse, NegativeResponseCode, TypedDiagnosticResult, UdsError,
-    UdsRequest, UdsResponse, SUB_FUNCTION_REPORT_DTC_BY_STATUS_MASK,
+    NegativeResponse, TypedDiagnosticResult, UdsError, UdsRequest, UdsResponse,
+    SUB_FUNCTION_REPORT_DTC_BY_STATUS_MASK,
 };
 
 /// Capability identifiers the knowledge base records for ISO 14229 modules.
@@ -42,6 +42,19 @@ pub const ROUTINE_CONTROL_CAPABILITY: &str = "uds.service31.routine_control.serv
 pub const ROUTINE_RUN_OPERATION: &str = "ROUTINE_RUN";
 /// The on-demand self test: the first routine of stage 2's second step.
 pub const SELF_TEST_ROUTINE: u16 = 0x0202;
+/// The gateway mode (`ADR-0036`, amendment of 2026-12-17): the routine by
+/// which a gateway passes the requests that follow on to one module of the
+/// sub-network behind it, until it is stopped. The number, the start and the
+/// stop, and the address of two bytes are SDD's own, and one number serves
+/// every gateway its platform documents open with a routine command.
+pub const GATEWAY_MODE_ROUTINE: u16 = 0x0300;
+/// How a platform document writes that a gateway is opened this way.
+pub const GATEWAY_OPENED_BY_ROUTINE: &str = "ROUTINE_CONTROL";
+/// The capability a prepared reading behind a gateway carries: this
+/// product's own name, as the clear's is.
+pub const GATEWAY_MODE_CAPABILITY: &str = "uds.service31.gateway_mode.service_routine";
+/// The operation's name in the safety table and the report.
+pub const SUB_NETWORK_READ_OPERATION: &str = "SUB_NETWORK_READ";
 
 /// What a reviewed routine does, as its name says (`ADR-0036`, amendment
 /// of 2026-11-28): the confirmation's plain sentence is chosen by it.
@@ -241,7 +254,7 @@ fn fold_name(name: &str) -> String {
         .to_ascii_lowercase()
 }
 /// The group that means every code, re-exported so the shell needs no protocol crate.
-pub use uds::ALL_DTC_GROUPS;
+pub use uds::{DtcStatusReport, NegativeResponseCode, ALL_DTC_GROUPS};
 /// Diagnostic protocol name the SDD platform corpus declares for UDS buses.
 pub const UDS_PROTOCOL_FAMILY: &str = "ISO14229";
 /// ISO 15765-2 addressing modes this crate can frame: the request and response
@@ -704,8 +717,182 @@ impl PreparedUdsService {
     }
 }
 
+/// One module behind a gateway, as the loaded data declares it: built from
+/// the module's own records and from nothing else, so that neither the
+/// gateway nor the address is ever something the interface chose
+/// (`ADR-0036`, amendment of 2026-12-17).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SubNetworkNode {
+    ecu_family: String,
+    gateway_family: String,
+    address: u16,
+}
+
+impl SubNetworkNode {
+    /// The only way to build one: the module, the gateway in front of it, the
+    /// way through that gateway as the platform document writes it, and the
+    /// module's own address behind it. A gateway opened in any other way is
+    /// refused: this operation knows the one.
+    pub fn declared(
+        ecu_family: &str,
+        gateway_family: &str,
+        access_method: &str,
+        address: &str,
+    ) -> Result<Self, PreparationError> {
+        if ecu_family.trim().is_empty() || gateway_family.trim().is_empty() {
+            return Err(PreparationError::EmptyTargetIdentity);
+        }
+        if access_method != GATEWAY_OPENED_BY_ROUTINE {
+            return Err(PreparationError::GatewayNotOpenedByRoutine(
+                access_method.to_string(),
+            ));
+        }
+        let number = address
+            .trim()
+            .strip_prefix("0x")
+            .and_then(|digits| u16::from_str_radix(digits, 16).ok())
+            .filter(|number| *number != 0);
+        let Some(number) = number else {
+            return Err(PreparationError::InvalidNodeAddress(address.to_string()));
+        };
+        Ok(Self {
+            ecu_family: ecu_family.to_string(),
+            gateway_family: gateway_family.to_string(),
+            address: number,
+        })
+    }
+
+    pub fn ecu_family(&self) -> &str {
+        &self.ecu_family
+    }
+
+    pub fn gateway_family(&self) -> &str {
+        &self.gateway_family
+    }
+
+    pub fn address(&self) -> u16 {
+        self.address
+    }
+}
+
+/// The steps of one reading behind a gateway, in the order they are asked.
+/// The two sessions are the live path's own requests.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubNetworkStep {
+    /// The gateway's own part number, while it still answers for itself.
+    GatewayPartNumber,
+    /// The extended session on the gateway.
+    OpenSession,
+    /// The gateway mode started, with the module's address.
+    Enter,
+    /// The part number asked of the module behind the gateway.
+    PartNumber,
+    /// The fault codes asked of it.
+    FaultCodes,
+    /// The gateway mode stopped.
+    Leave,
+    /// The default session back.
+    CloseSession,
+}
+
+impl SubNetworkStep {
+    /// The step's name in the record of the session.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::GatewayPartNumber => "GATEWAY_PART_NUMBER",
+            Self::OpenSession => "OPEN_SESSION",
+            Self::Enter => "ENTER",
+            Self::PartNumber => "PART_NUMBER",
+            Self::FaultCodes => "FAULT_CODES",
+            Self::Leave => "LEAVE",
+            Self::CloseSession => "CLOSE_SESSION",
+        }
+    }
+}
+
+/// What a gateway answered for itself, beside the question it was asked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GatewaysWord {
+    pub question: Vec<u8>,
+    pub answer: Vec<u8>,
+}
+
+/// One reading of a module behind a gateway, compiled from the gateway's
+/// resolved plan (`ADR-0036`, amendment of 2026-12-17): the gateway's route,
+/// the mode started for one node and stopped, and the two reads asked in
+/// between - ordinary reads, answered by the node through the gateway's own
+/// identifiers. It carries a class that is not read-only, and the read path
+/// refuses it by that class: a read that would reach another module than the
+/// one its identifiers name is never handed out as a read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PreparedSubNetworkRead {
+    transaction: PreparedUdsTransaction,
+    node: SubNetworkNode,
+    leave: UdsRequest,
+    part_number: Option<UdsRequest>,
+    fault_codes: UdsRequest,
+    /// What the gateway answered for itself earlier in the same run.
+    gateway_said: Vec<GatewaysWord>,
+}
+
+impl PreparedSubNetworkRead {
+    /// The gateway's route, with the start of the mode as its request.
+    pub fn transaction(&self) -> &PreparedUdsTransaction {
+        &self.transaction
+    }
+
+    pub fn node(&self) -> &SubNetworkNode {
+        &self.node
+    }
+
+    pub fn operation(&self) -> &'static str {
+        SUB_NETWORK_READ_OPERATION
+    }
+
+    /// The same reading, told what the gateway calls itself.
+    pub fn knowing_the_gateway(mut self, said: &[GatewaysWord]) -> Self {
+        self.gateway_said = said.to_vec();
+        self
+    }
+
+    /// Whether an answer to the first question can be the gateway's own: it
+    /// gave the same one to the same question before. One that differs is
+    /// another module's, and the gateway is still passing requests on.
+    pub fn is_the_gateways_own(&self, answer: &[u8]) -> bool {
+        let asked = self.payload(SubNetworkStep::GatewayPartNumber);
+        !self
+            .gateway_said
+            .iter()
+            .any(|said| Some(said.question.as_slice()) == asked && said.answer != answer)
+    }
+
+    /// The request of a step, where this crate makes it: the part number is
+    /// asked only of a module the data lists one for, and the sessions are
+    /// not this crate's.
+    pub fn payload(&self, step: SubNetworkStep) -> Option<&[u8]> {
+        self.request(step).map(UdsRequest::as_bytes)
+    }
+
+    fn request(&self, step: SubNetworkStep) -> Option<&UdsRequest> {
+        match step {
+            SubNetworkStep::GatewayPartNumber | SubNetworkStep::PartNumber => {
+                self.part_number.as_ref()
+            }
+            SubNetworkStep::Enter => Some(&self.transaction.request),
+            SubNetworkStep::FaultCodes => Some(&self.fault_codes),
+            SubNetworkStep::Leave => Some(&self.leave),
+            SubNetworkStep::OpenSession | SubNetworkStep::CloseSession => None,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PreparationError {
+    /// The way through this gateway is not the routine (`ADR-0036`,
+    /// amendment of 2026-12-17).
+    GatewayNotOpenedByRoutine(String),
+    /// The data gives the module no address behind its gateway.
+    InvalidNodeAddress(String),
     EnvironmentIndeterminate(Vec<UnresolvedFact>),
     EnvironmentConflict(Vec<ResolutionConflict>),
     EmptyTargetIdentity,
@@ -737,6 +924,14 @@ pub enum PreparationError {
 impl fmt::Display for PreparationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::GatewayNotOpenedByRoutine(method) => write!(
+                formatter,
+                "the gateway in front of this module is not opened by a routine command: {method}"
+            ),
+            Self::InvalidNodeAddress(address) => write!(
+                formatter,
+                "the module has no usable address behind its gateway: {address:?}"
+            ),
             Self::EnvironmentIndeterminate(_) => {
                 formatter.write_str("diagnostic environment is INDETERMINATE")
             }
@@ -863,6 +1058,37 @@ pub fn prepare_service_transaction(
         transaction: route.into_transaction(intent.safety_class(), capability_id, request, None),
         operation: intent.operation(),
         session_use: intent.session_use(),
+    })
+}
+
+/// Compile the reading of one module behind a gateway (`ADR-0036`, amendment
+/// of 2026-12-17). `resolution` is the gateway's own plan - the same one its
+/// reads use - and `part_number` an identifier the data lists for the module
+/// behind it, asked of the gateway first and of the module after, so that an
+/// answer the gateway gave for itself is not taken for the module's.
+pub fn prepare_sub_network_read(
+    resolution: &DiagnosticEnvironmentResolution,
+    node: SubNetworkNode,
+    part_number: Option<&ReadableIdentifier>,
+) -> Result<PreparedSubNetworkRead, PreparationError> {
+    let gateway = DiagnosticTargetIdentity::family(node.gateway_family())?;
+    let route = compile_route(resolution, gateway, None)?;
+    let enter = UdsRequest::routine_start_for_node(GATEWAY_MODE_ROUTINE, node.address());
+    Ok(PreparedSubNetworkRead {
+        transaction: route.into_transaction(
+            TransactionSafetyClass::ServiceRoutine,
+            GATEWAY_MODE_CAPABILITY.to_string(),
+            enter,
+            None,
+        ),
+        node,
+        leave: UdsRequest::routine_control(uds::ROUTINE_CONTROL_STOP, GATEWAY_MODE_ROUTINE),
+        part_number: part_number.map(|entry| UdsRequest::read_data_by_identifier(entry.identifier)),
+        fault_codes: UdsRequest::read_dtc_information(
+            SUB_FUNCTION_REPORT_DTC_BY_STATUS_MASK,
+            &[DtcStatusMask::FailedOrStored.byte()],
+        ),
+        gateway_said: Vec::new(),
     })
 }
 
@@ -1299,6 +1525,51 @@ pub fn decode_service_response(
         _ => return Err(ExecutionError::Uds(UdsError::CorrelationMismatch)),
     };
     Ok(Some(outcome))
+}
+
+/// What one step of a reading behind a gateway answered.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SubNetworkAnswer {
+    /// The gateway did what it was told: it started or stopped passing
+    /// requests on, or took the session asked for.
+    Done,
+    /// The bytes of the part number, from the gateway or from the module.
+    PartNumber(Vec<u8>),
+    FaultCodes(DtcStatusReport),
+    Negative(NegativeResponse),
+}
+
+/// Decode one complete answer of a reading behind a gateway, by the step it
+/// answers. Of the sessions, whose requests are the live path's, it says
+/// whether they were taken.
+pub fn decode_sub_network_answer(
+    read: &PreparedSubNetworkRead,
+    step: SubNetworkStep,
+    payload: &[u8],
+) -> Result<SubNetworkAnswer, ExecutionError> {
+    let Some(request) = read.request(step) else {
+        return match step {
+            SubNetworkStep::OpenSession | SubNetworkStep::CloseSession => {
+                match uds::parse_message(payload)? {
+                    UdsResponse::Positive(_) => Ok(SubNetworkAnswer::Done),
+                    UdsResponse::Negative(negative) => Ok(SubNetworkAnswer::Negative(negative)),
+                }
+            }
+            _ => Err(ExecutionError::Uds(UdsError::CorrelationMismatch)),
+        };
+    };
+    let response = uds::parse_response(request, payload)?;
+    match uds::typed_result(request, response)? {
+        TypedDiagnosticResult::RoutineControl { .. } => Ok(SubNetworkAnswer::Done),
+        TypedDiagnosticResult::ReadDataByIdentifier { data, .. } => {
+            Ok(SubNetworkAnswer::PartNumber(data))
+        }
+        TypedDiagnosticResult::ReadDtcInformation { data, .. } => Ok(SubNetworkAnswer::FaultCodes(
+            uds::decode_dtc_by_status_mask(&data)?,
+        )),
+        TypedDiagnosticResult::Negative(negative) => Ok(SubNetworkAnswer::Negative(negative)),
+        _ => Err(ExecutionError::Uds(UdsError::CorrelationMismatch)),
+    }
 }
 
 fn execute_source(

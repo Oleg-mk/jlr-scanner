@@ -14,6 +14,8 @@ interface BatteryPanelProps {
   surveyed: boolean;
   /** On the bench (ADR-0020): every reading is synthetic. */
   bench?: boolean;
+  /** The time, by which the read is said to be so old. */
+  now?: number;
 }
 
 /** Our own short words for the groups; the rows keep SDD's own names. */
@@ -60,6 +62,7 @@ export function BatteryPanel({
   adapterReady,
   surveyed,
   bench = false,
+  now = Date.now(),
 }: BatteryPanelProps) {
   useLanguage();
   const [showSilent, setShowSilent] = useState(false);
@@ -69,7 +72,7 @@ export function BatteryPanel({
   const answered = snapshot.readings.filter((row) => row.value !== null);
   const shown = showSilent ? snapshot.readings : answered;
   const silent = snapshot.readings.length - answered.length;
-  const taken = freshness(snapshot.readUnixMs, Date.now());
+  const taken = freshness(snapshot.readUnixMs, now);
 
   return (
     <section className="battery-panel" aria-labelledby="battery-panel-title">

@@ -819,3 +819,88 @@ rule does not see the pair.
 
 **Validation: `FIXTURE_TESTED`** - by the list's tests, the run guard's and
 the panel's, and by the application core over the owner's library. No car.
+
+## Amendment, 2026-12-17: the modules behind a gateway are read
+
+Most cars SDD serves keep their multimedia modules on a ring behind one
+gateway - the touch screen, or the infotainment module before it - that
+passes a diagnostic request on only after a routine command. `ADR-0039` and
+the outline in decision 10 left them out because SDD's data names the
+mechanism and not the routine. The owner asked for them after the first
+tester's F-Type had answered with everything but its six multimedia modules
+(«можливо в 1.2.21 спробувати вже опитати мультимедійну шину?», then «Так,
+додаємо»).
+
+**The evidence** is SDD's own way to these modules. The gateway mode is
+routine `0x0300`, entered by the start and left by the stop, and the start
+carries the module's address in two bytes. SDD opens the extended session on
+the gateway first, sends the module's requests on the gateway's own channel
+while the mode is on, stops it, returns to the default session and leaves the
+gateway alone for two seconds; its network test does this for every module of
+such a sub-network on every car that has one. The modules' addresses are in
+the platform documents and have been in every issued library
+(`sdd_physical_address`). No capture from a car stands behind it yet.
+
+**The operation.** `SUB_NETWORK_READ`, class `SERVICE_ROUTINE`, in the
+service mode, after one confirmation that lists the modules. For each module,
+on one open route to its gateway:
+
+1. the part number asked of the gateway itself, `0x22`;
+2. `0x10 03`;
+3. `0x31 01 03 00` and the module's address;
+4. the same part number asked again, and `0x19 02 AF`: the ordinary reads,
+   answered by the module with the gateway's identifiers;
+5. `0x31 02 03 00`, `0x10 01`, and two seconds of rest.
+
+1. **The gateway is brought back.** The whole is one call under the adapter's
+   lock, and a stop of the run takes effect between two modules. The stop and
+   the default session follow every start, whatever was answered to it. The
+   gateway is told as left only by its own word to either of the two; without
+   it the run waits six seconds, in which its session ends by itself, and not
+   two.
+2. **Nothing is started over a gateway that is still passing on.** What it
+   calls itself is known from the first module of the run. Where another
+   number comes in its place, it is told to stop, the module is not asked,
+   and the run ends there.
+3. **What answered is told apart.** An answer from behind a gateway carries
+   the gateway's identifiers, so a gateway that answered for itself would
+   look like its module. Where the two part numbers are the same nothing is
+   told of the module. Where one of them is missing the codes are shown with
+   that said, on the map, in the list of codes and in the module's own card,
+   and a refusal is not told as the module's: a gateway may refuse for a
+   module that is not there.
+4. **An answer is its question's only when it repeats it.** The route stays
+   open over several questions and the ring is slow. A whole answer that came
+   too late is kept in the record as late; one that broke off is told as that
+   and not as silence.
+5. **The run ends with what it was begun for.** A link to the adapter lost on
+   the way ends it, and the cable is taken up again by itself (`ADR-0043`,
+   decision 17) only before its first module: by the second it may be in
+   another car, and this is a command and not a question. So do the service
+   mode switched off, another survey and a new session. While it runs no
+   clear and no routine starts, and it does not start beside a routine.
+6. **Nothing chosen on the screen.** The person chooses the sub-network of the
+   surveyed car. The routine is one constant; the gateway and the address
+   come from the loaded data through one closed type, and only where the data
+   writes `ROUTINE_CONTROL`. `uds` gains one constructor, a routine started
+   for one node; the guard names it, the constant, the stop, the type and its
+   one way to be built, and what the interface may say.
+7. **No evidence about addresses.** The record is a field of its own,
+   `sub_network_reads`, with every exchange. It does not join `module_reads`,
+   which the intake reads as a module answering at its own identifiers. That
+   a run was begun is on the record before anything is sent.
+8. **The gateway's own word on the ring.** Where the data lists them, the
+   identifiers in which a gateway names the modules behind it (`0x4108`,
+   `0x8334`) are read first, as ordinary reads. They are in the file and not
+   on the screen: no car has shown yet what they hold.
+
+**What it does not decide.** Clearing the codes of these modules, their live
+values, their passports. The sub-networks on NGI, and the 29-bit layout of
+the older L319, L320 and L322 (`ADR-0039`, decision 3).
+
+**Validation: `FIXTURE_TESTED`** - the requests, the sequence and its ways
+back by their tests, with answers that are late, broken off or missing, a
+gateway that does not let go and a cable that dies; the whole of it on the
+bench against a made-up car with a ring. Points 1, 2, 4 and 5 are as an
+independent reading of the first draft left them, the same day. No car. The
+first is asked of the first tester's F-Type.

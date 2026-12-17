@@ -22,7 +22,7 @@ use app_contracts::{
     ModuleReadReport, ModuleReadSnapshot, ModuleSurveyEntry, RoutineRunRequest, RoutineRunSnapshot,
     RoutineRunState,
 };
-use diagnostic_environment::{DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver};
+use diagnostic_environment::DiagnosticEnvironmentResolution;
 use diagnostic_session::{validation_label, vehicle_context, KnowledgeLibrary};
 use mongoose_jlr::{MongooseDiagnosticError, MongooseUdsServiceResult};
 use serde_json::{json, Value};
@@ -270,14 +270,14 @@ impl RoutineRunService {
         };
 
         let context = vehicle_context(&request.context);
-        let resolution = DiagnosticEnvironmentResolver::resolve_ecu_family(
-            library.store(),
-            &context,
-            &request.ecu_family,
-            READ_DTC_INFORMATION_CAPABILITY,
-        )
-        .map_err(|error| preparation_error(error.to_string()))?;
-        let route_validation = match &resolution {
+        let resolution = library
+            .route(
+                &context,
+                &request.ecu_family,
+                READ_DTC_INFORMATION_CAPABILITY,
+            )
+            .map_err(|error| preparation_error(error.to_string()))?;
+        let route_validation = match resolution.as_ref() {
             DiagnosticEnvironmentResolution::Resolved(plan) => {
                 validation_label(plan.validation_state).to_string()
             }

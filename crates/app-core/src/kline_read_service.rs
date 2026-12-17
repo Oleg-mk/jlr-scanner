@@ -22,7 +22,7 @@ use app_contracts::{
     DiagnosticExecutionStage, DtcSummary, ModuleReadKind, ModuleReadRequest, ModuleReadSnapshot,
     ModuleReadState,
 };
-use diagnostic_environment::{DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver};
+use diagnostic_environment::DiagnosticEnvironmentResolution;
 use diagnostic_session::{validation_label, vehicle_context, KnowledgeLibrary};
 use kline_execution::{
     decode_response, prepare_read_only_kline_read, KlineReadOutcome, KlineTarget,
@@ -103,15 +103,10 @@ impl KlineReadService {
         };
 
         for (capability, intent, operation_id, operation) in &candidates {
-            let Ok(resolution) = DiagnosticEnvironmentResolver::resolve_ecu_family(
-                library.store(),
-                &context,
-                &request.ecu_family,
-                capability,
-            ) else {
+            let Ok(resolution) = library.route(&context, &request.ecu_family, capability) else {
                 continue;
             };
-            let DiagnosticEnvironmentResolution::Resolved(plan) = &resolution else {
+            let DiagnosticEnvironmentResolution::Resolved(plan) = resolution.as_ref() else {
                 continue;
             };
             let route_validation = validation_label(plan.validation_state).to_string();
@@ -132,15 +127,18 @@ impl KlineReadService {
         // library yet, so the answer is that, not a default option sent to a
         // car (`ADR-0029`'s rule about guessing).
         if matches!(request.kind, ModuleReadKind::Identifier)
-            && DiagnosticEnvironmentResolver::resolve_ecu_family(
-                library.store(),
-                &context,
-                &request.ecu_family,
-                kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
-            )
-            .is_ok_and(|resolution| {
-                matches!(resolution, DiagnosticEnvironmentResolution::Resolved(_))
-            })
+            && library
+                .route(
+                    &context,
+                    &request.ecu_family,
+                    kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
+                )
+                .is_ok_and(|resolution| {
+                    matches!(
+                        resolution.as_ref(),
+                        DiagnosticEnvironmentResolution::Resolved(_)
+                    )
+                })
         {
             return Some(Err(preparation_error(
                 "a KWP2000 identification is read by a local identifier this module's data does \

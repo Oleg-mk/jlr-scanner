@@ -155,6 +155,7 @@ pub fn read_record(
         timeout_or_error_category: error.map(|value| value.category),
         error_message: error.map(app_contracts::DiagnosticError::words),
         adapter_trace: trace.map(adapter_trace),
+        timing: None,
         execution_stage: error
             .map(|value| value.stage)
             .unwrap_or(DiagnosticExecutionStage::Completed),
@@ -257,6 +258,7 @@ pub fn serial_read_record(
         timeout_or_error_category: error.map(|value| value.category),
         error_message: error.map(app_contracts::DiagnosticError::words),
         adapter_trace: trace.map(adapter_trace),
+        timing: None,
         execution_stage: error
             .map(|value| value.stage)
             .unwrap_or(DiagnosticExecutionStage::Completed),

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   LanguageContext,
+  WordsContext,
   languages,
   readStoredLanguage,
   setCurrentLanguage,
@@ -21,30 +22,33 @@ import {
 } from "./adapter";
 import type { CaptureClient } from "./capture";
 import { defaultCaptureClient } from "./capture";
-import { AdapterPanel } from "./components/AdapterPanel";
-import { CapturePanel } from "./components/CapturePanel";
-import { DiagnosticPanel } from "./components/DiagnosticPanel";
-import { LiveReadPanel } from "./components/LiveReadPanel";
-import { MileagePanel } from "./components/MileagePanel";
-import { PassportPanel } from "./components/PassportPanel";
-import { BatteryCard } from "./components/BatteryCard";
+import {
+  AdapterPanel,
+  BatteryCard,
+  BatteryPanel,
+  CapturePanel,
+  CcfPanel,
+  DiagnosticPanel,
+  FaultSummary,
+  LibraryPanel,
+  LiveReadPanel,
+  MileagePanel,
+  ModuleDetails,
+  NetworkMap,
+  PassportPanel,
+  ReportPanel,
+  SessionPanel,
+  StandardObdPanel,
+  VehicleCard,
+} from "./components/panels";
 import { BatteryPrecondition } from "./components/BatteryPrecondition";
 import { batteryPreconditionText } from "./batteryFormat";
 import { latestVoltage } from "./voltage";
 import { useConnectorVoltage } from "./useConnectorVoltage";
-import { BatteryPanel } from "./components/BatteryPanel";
-import { CcfPanel } from "./components/CcfPanel";
-import { StandardObdPanel } from "./components/StandardObdPanel";
-import { LibraryPanel } from "./components/LibraryPanel";
 import { hasTauriRuntime } from "./files";
-import { FaultSummary } from "./components/FaultSummary";
-import { ModuleDetails } from "./components/ModuleDetails";
-import { NetworkMap } from "./components/NetworkMap";
-import { ReportPanel } from "./components/ReportPanel";
-import { SessionPanel } from "./components/SessionPanel";
+import { useHelpLanguage } from "./helpLanguage";
 import type { RailVehicle } from "./components/SessionPanel";
 import { StatusBadge } from "./components/StatusBadge";
-import { VehicleCard } from "./components/VehicleCard";
 import type { DiagnosticClient } from "./diagnostic";
 import { defaultDiagnosticClient } from "./diagnostic";
 import type { LibraryClient, ModuleSurveyEntry } from "./library";
@@ -54,6 +58,7 @@ import { defaultModuleReadClient } from "./moduleRead";
 import { missingDetail } from "./missingDetail";
 import { checkableModules, configurationWord, lanes } from "./networkMap";
 import { startNewSession } from "./newSession";
+import { useSame } from "./steady";
 import type { SessionReportClient } from "./sessionReport";
 import type { SessionStep } from "./sessionReport";
 import { defaultSessionReportClient, sessionSteps } from "./sessionReport";
@@ -81,6 +86,8 @@ import { ConfirmDialog } from "./components/ConfirmDialog";
 import { defaultServiceClient, type DtcClearSnapshot, type ServiceClient } from "./serviceMode";
 import { defaultRoutineRunClient, type RoutineRunClient } from "./routineRun";
 import { useRoutineRunController } from "./useRoutineRunController";
+import { defaultSubNetworkClient, type SubNetworkClient } from "./subNetworkRead";
+import { useSubNetworkController } from "./useSubNetworkController";
 import { useServiceModeController } from "./useServiceModeController";
 import { usePinnedFrame } from "./usePinnedFrame";
 import "./styles.css";
@@ -103,6 +110,9 @@ interface AppProps {
   /** The self tests of stage 2, step 2 (ADR-0036), stepped by the interface. */
   routineRunClient?: RoutineRunClient;
   routineStepMs?: number;
+  /** The modules behind a gateway (ADR-0036, amendment of 2026-12-17). */
+  subNetworkClient?: SubNetworkClient;
+  subNetworkLookMs?: number;
   parameterNameClient?: ParameterNameClient;
   pollIntervalMs?: number;
   /** What restarts the interface once the shell has dropped the session; reloads the page by default. */
@@ -142,6 +152,22 @@ function stepNumbers(steps: SessionStep[], ids: SessionStep["id"][]) {
   return numbers.join(", ");
 }
 
+/** No survey yet: the same nothing at every drawing. */
+const NO_MODULES: ModuleSurveyEntry[] = [];
+
+/** How often the age of a reading, which is said in minutes, is looked at again. */
+const AGE_INTERVAL_MS = 15_000;
+
+/** The time, for what is said of a reading's age while nothing else changes. */
+function useNow(): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), AGE_INTERVAL_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  return now;
+}
+
 function jumpTo(sectionId: string) {
   const element = document.getElementById(`section-${sectionId}`);
   if (element && typeof element.scrollIntoView === "function") {
@@ -165,6 +191,8 @@ export function App({
   serviceClient = defaultServiceClient,
   routineRunClient = defaultRoutineRunClient,
   routineStepMs = 1000,
+  subNetworkClient = defaultSubNetworkClient,
+  subNetworkLookMs,
   parameterNameClient = defaultParameterNameClient,
   pollIntervalMs,
   onNewSession,
@@ -181,7 +209,7 @@ export function App({
   // The parameter names (ADR-0025) are compiled into the application, not
   // carried by the loaded library. Fetch them once per language; until they
   // arrive, and for English, every name stays as SDD wrote it.
-  const [, setNamesLoaded] = useState(0);
+  const [namesLoaded, setNamesLoaded] = useState(0);
   useEffect(() => {
     let live = true;
     void loadParameterNames(language, parameterNameClient).then((changed) => {
@@ -191,9 +219,11 @@ export function App({
       live = false;
     };
   }, [language, parameterNameClient]);
+  const [helpLanguage] = useHelpLanguage(language);
+  const now = useNow();
   const library = useLibraryController(libraryClient);
   const capture = useCaptureController(captureClient, library.vehicle);
-  const surveyModules = library.survey?.modules ?? [];
+  const surveyModules = library.survey?.modules ?? NO_MODULES;
   const moduleRead = useModuleReadController(moduleReadClient, surveyModules, library.vehicle);
   const controller = useAdapterController(client, pollIntervalMs);
   const adapterReady =
@@ -332,6 +362,15 @@ export function App({
       return { ...previous, [family]: { ...known, dtcs: after } };
     });
   }, [routine.snapshot]);
+  // The modules behind a gateway (ADR-0036, amendment of 2026-12-17): what
+  // they answer joins the car's other answers, on the map and in the list.
+  const behindGateway = useSubNetworkController(
+    subNetworkClient,
+    library.vehicle,
+    recordResult,
+    session.refresh,
+    subNetworkLookMs,
+  );
   // The network check reads the car's configuration first when this session
   // has none, so every optional module's silence is read against it
   // (ADR-0046): the owner's order - the car's blocks, then which of them its
@@ -357,12 +396,13 @@ export function App({
   const connectorVoltage = useConnectorVoltage(
     client,
     adapterReady,
-    liveRead.running || capture.busy || check.progress !== null,
+    liveRead.running || capture.busy || check.progress !== null || behindGateway.inUse,
     session.snapshot,
   );
   const [selectedModule, setSelectedModule] = useState<string | null>(null);
   const setModuleReadTarget = moduleRead.setEcuFamily;
   const forgetSilentBuses = check.forget;
+  const forgetBehindGateway = behindGateway.forget;
   const selectModule = useCallback((ecuFamily: string) => {
     setSelectedModule(ecuFamily);
   }, []);
@@ -381,8 +421,9 @@ export function App({
     const families = new Set((library.survey?.modules ?? []).map((module) => module.ecuFamily));
     setResults({});
     forgetSilentBuses();
+    forgetBehindGateway();
     setSelectedModule((current) => (current !== null && families.has(current) ? current : null));
-  }, [forgetSilentBuses, library.survey]);
+  }, [forgetBehindGateway, forgetSilentBuses, library.survey]);
 
   const refreshSession = session.refresh;
   useEffect(() => {
@@ -390,7 +431,7 @@ export function App({
     void refreshSession();
   }, [refreshSession, capture.snapshot, results, diagnostic.snapshot]);
 
-  const steps = sessionSteps({
+  const steps = useSame(sessionSteps({
     adapterReady,
     libraryLoaded: library.library.state === "LOADED",
     vehicleDescribed:
@@ -402,9 +443,10 @@ export function App({
     reportAvailable: session.snapshot.reportAvailable,
     bench,
     serviceMode: service.on,
-    serviceOperations: session.snapshot.dtcClears + session.snapshot.routineRuns,
+    serviceOperations:
+      session.snapshot.dtcClears + session.snapshot.routineRuns + session.snapshot.subNetworkReads,
     autosavedPath: session.autosavedPath,
-  });
+  }));
   const demoPreview = browserDemoEnabled();
   // The name in the corner is the instrument's own lamp (2026-09-13). Before
   // there is a car on the other end of the lead it beats — Jaguar's own
@@ -416,7 +458,7 @@ export function App({
   // The rail's voltage, from whichever read last brought one (ADR-0030,
   // 2026-09-19): the key on the plate shows it, and the precondition line
   // stands on it.
-  const voltage = latestVoltage({
+  const voltage = useSame(latestVoltage({
     battery: battery.snapshot,
     obdValues: standardObd.values,
     obdAtMs: standardObd.valuesAtMs,
@@ -424,7 +466,7 @@ export function App({
     live: liveRead.snapshot,
     liveStartedAtMs: liveRead.startedAtMs,
     adapter: connectorVoltage.reading,
-  });
+  }));
   const batteryNotice = batteryPreconditionText(
     voltage,
     battery.snapshot.sddLowVoltageMaxMv,
@@ -442,7 +484,7 @@ export function App({
     : library.vehicle.vehicleProgram.trim() === ""
       ? t("Choose the vehicle first.")
       : null;
-  const railVehicle: RailVehicle | null = (() => {
+  const railVehicle = useSame<RailVehicle | null>((() => {
     const programme = library.vehicle.vehicleProgram.trim();
     if (programme === "") return null;
     const entry = library.catalogue.programmes.find((candidate) => candidate.program === programme);
@@ -457,13 +499,34 @@ export function App({
     const body = bodyFor(programme, library.vinDecode?.valid ? library.vinDecode.attributes : []);
     const image = vehicleImageUrl(programme, library.vehicle.modelYear, body);
     return { title: model ? `${model} · ${programme}` : programme, details, body, image };
-  })();
+  })());
   const selected = surveyModules.find((module) => module.ecuFamily === selectedModule) ?? null;
-  const checkable = checkableModules(
-    lanes(surveyModules).flatMap((lane) => lane.modules),
-    check.includeHypothesis,
+  const checkable = useMemo(
+    () =>
+      checkableModules(
+        lanes(surveyModules).flatMap((lane) => lane.modules),
+        check.includeHypothesis,
+      ),
+    [check.includeHypothesis, surveyModules],
   );
-  const readingModule = check.current ?? (moduleRead.busy ? selectedModule : null);
+  // Its options are said in words, so it belongs to the language as well.
+  const { missing } = useMemo(
+    () => ({ language, missing: missingDetail(library.survey, library.catalogue) }),
+    [language, library.catalogue, library.survey],
+  );
+  const configuration = useSame(
+    selected !== null
+      ? configurationWord(selected.ecuFamily, ccf.snapshot.presence, ccf.snapshot.readings)
+      : undefined,
+  );
+  const odometer = useSame(
+    mileage.snapshot.highest === null
+      ? null
+      : { value: mileage.snapshot.highest, unit: mileage.snapshot.unit },
+  );
+  const readingModule =
+    check.current ?? behindGateway.snapshot.current ?? (moduleRead.busy ? selectedModule : null);
+  const readThrough = selectedModule !== null ? behindGateway.rows[selectedModule] : undefined;
 
   // The bench says itself on this badge - its own colour, the scenario in a
   // circle - since the owner withdrew the bands (2026-09-18).
@@ -513,6 +576,7 @@ export function App({
 
   return (
     <LanguageContext.Provider value={language}>
+    <WordsContext.Provider value={`${namesLoaded} ${helpLanguage}`}>
     <div ref={shellRef} className={bench ? "app-shell app-shell--bench" : "app-shell"} lang={language}>
       <header className="app-header">
         <div className="brand">
@@ -723,7 +787,7 @@ export function App({
                   <div className="cockpit" aria-label="Vehicle cockpit">
                     <NetworkMap
                       survey={library.survey}
-                      missing={missingDetail(library.survey, library.catalogue)}
+                      missing={missing}
                       onDescribe={library.describe}
                       results={results}
                       readingModule={readingModule}
@@ -752,6 +816,26 @@ export function App({
                       onStopCcf={() => void ccf.stop()}
                       presence={ccf.snapshot.presence}
                       ccfReadings={ccf.snapshot.readings}
+                      behindGateway={behindGateway.snapshot}
+                      throughGateway={behindGateway.rows}
+                      gatewayInUse={behindGateway.inUse}
+                      adapterBusy={
+                        mileage.running ||
+                        passport.running ||
+                        ccf.running ||
+                        battery.running ||
+                        capture.busy ||
+                        moduleRead.busy ||
+                        standardObd.busy ||
+                        service.clearing ||
+                        routine.busy ||
+                        routine.running
+                      }
+                      serviceMode={service.on}
+                      serviceConsentOpen={service.consentOpen}
+                      onAskServiceMode={service.askToTurnOn}
+                      onReadBehindGateway={(subNetwork) => void behindGateway.start(subNetwork)}
+                      onStopBehindGateway={() => void behindGateway.stop()}
                     />
                     {/* What the check found, in one place: the codes used to
                         live only inside whichever module was clicked, so a
@@ -760,10 +844,11 @@ export function App({
                     <FaultSummary
                       results={results}
                       modules={surveyModules}
+                      throughGateway={behindGateway.rows}
                       onSelect={selectModule}
                       serviceMode={service.on}
                       adapterReady={adapterReady}
-                      clearing={service.clearing}
+                      clearing={service.clearing || behindGateway.inUse}
                       sequence={service.sequence}
                       batteryNotice={batteryNotice}
                       onClearAll={(families) => void service.clearMany(families)}
@@ -772,11 +857,9 @@ export function App({
                       module={selected}
                       vehicle={library.vehicle}
                       outcome={selected !== null ? results[selected.ecuFamily] : undefined}
-                      configuration={
-                        selected !== null
-                          ? configurationWord(selected.ecuFamily, ccf.snapshot.presence, ccf.snapshot.readings)
-                          : undefined
-                      }
+                      configuration={configuration}
+                      throughGateway={readThrough}
+                      gatewayInUse={behindGateway.inUse}
                       kind={moduleRead.kind}
                       identifier={moduleRead.identifier}
                       adapterReady={adapterReady}
@@ -802,6 +885,7 @@ export function App({
                 ) : null}
                 {section.id === "network" ? (
                   <BatteryPanel
+                    now={now}
                     snapshot={battery.snapshot}
                     running={battery.running}
                     adapterReady={adapterReady}
@@ -853,11 +937,7 @@ export function App({
                     onStop={() => void liveRead.stop()}
                     onSaveCsv={() => void liveRead.saveCsv()}
                     saved={liveRead.saved}
-                    odometer={
-                      mileage.snapshot.highest === null
-                        ? null
-                        : { value: mileage.snapshot.highest, unit: mileage.snapshot.unit }
-                    }
+                    odometer={odometer}
                   />
                 ) : null}
                 {section.id === "listen" ? (
@@ -966,6 +1046,7 @@ export function App({
         </div>
       </footer>
     </div>
+    </WordsContext.Provider>
     </LanguageContext.Provider>
   );
 }

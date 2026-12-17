@@ -313,7 +313,17 @@ accessMethod: string,
  * one — `prefix=0x6F;main_net_mask=3;…` — and nothing where it does
  * not. Recorded, not composed.
  */
-layout: string | null, };
+layout: string | null, 
+/**
+ * The same gateway as the survey lists it: `FCDIM`. Absent where the
+ * data names no such module on this car.
+ */
+gatewayFamily?: string | null, 
+/**
+ * The module's own address behind its gateway, as the data writes it:
+ * `0x86`. Such a module has no identifiers on a bus the adapter reaches.
+ */
+nodeAddress?: string | null, };
 
 /**
  * One operation a module declares it will accept (`ADR-0035`). It is
@@ -725,6 +735,11 @@ dtcClears: number,
  */
 routineRuns: number, 
 /**
+ * Readings of the modules behind a gateway recorded in this session
+ * (`ADR-0036`, amendment of 2026-12-17).
+ */
+subNetworkReads: number, 
+/**
  * Whether the service mode is on for this session (`ADR-0036`): the
  * operations of stage 2 exist in the interface only while it is.
  */
@@ -734,6 +749,64 @@ serviceMode: boolean, reportAvailable: boolean,
  * is one or the other, never both (ADR-0020).
  */
 mode: string | null, };
+
+/**
+ * One module behind a gateway, as its reading left it.
+ */
+export type SubNetworkModuleRead = { ecuFamily: string, 
+/**
+ * The gateway it was read through, as the survey lists it: `FCDIM`.
+ */
+gateway: string, 
+/**
+ * The module's own address behind it: `0x86`.
+ */
+nodeAddress: string, outcome: SubNetworkOutcome, 
+/**
+ * Why the gateway did not pass the requests on, by the standard's name.
+ */
+refusal: string | null, partNumber: string | null, gatewayPartNumber: string | null, 
+/**
+ * Whether the part number tells this module from its gateway. Where one
+ * of the two is not known the fault codes may be the gateway's own.
+ */
+toldApart: boolean, 
+/**
+ * The fault codes, as every other module's are told.
+ */
+read: ModuleReadSnapshot, };
+
+/**
+ * How far the reading of one module behind a gateway got.
+ */
+export type SubNetworkOutcome = "ANSWERED" | "SILENT" | "NOT_PASSED_ON" | "GATEWAY_SILENT" | "GATEWAY_ANSWERED" | "FAILED";
+
+export type SubNetworkReadRequest = { 
+/**
+ * The sub-network to read, as the data names it: `SUB_MOST`. What sits
+ * on it, behind which gateway and at which address is the data's word.
+ */
+subNetwork: string, context: VehicleContextInput, };
+
+export type SubNetworkReadSnapshot = { state: SubNetworkReadState, 
+/**
+ * The sub-network read, as the data names it.
+ */
+subNetwork: string, operation: string, safetyClass: string, routeValidation: string, 
+/**
+ * Modules planned, asked so far, and answered.
+ */
+planned: number, asked: number, answered: number, 
+/**
+ * The module being asked now.
+ */
+current: string | null, modules: Array<SubNetworkModuleRead>, 
+/**
+ * Why nothing was started, or why the run ended before its time.
+ */
+error: DiagnosticError | null, reportAvailable: boolean, };
+
+export type SubNetworkReadState = "IDLE" | "RUNNING" | "FINISHED";
 
 /**
  * One attribute SDD's VIN tables read off a VIN, by the table's own name.
@@ -792,6 +865,17 @@ negativeResponse: string | null, pendingResponses: number,
  */
 requestReachedBus?: boolean | null, error: DiagnosticError | null, reportAvailable: boolean, };
 
+/**
+ * Three moments of one module read, by the computer's own clock: when the
+ * command reached the application, when the request was ready to be sent,
+ * when the answer was on the session's record. From one read's `recorded` to
+ * the next one's `asked` is the window's time; to `ready`, the library's;
+ * from there the cable's, whose stages are in the trace. The first tester's
+ * files could not say which of the three a slow check was waiting for
+ * (2026-12-17).
+ */
+export type ReadTiming = { askedUnixMs: number, readyUnixMs: number, recordedUnixMs: number, };
+
 export type ModuleReadReport = { schemaVersion: number, applicationVersion: string, timestampUnixMs: number, sessionId: string, executionSource: string, adapterModel: string, usbVid: string, usbPid: string, adapterBoardInfoResult: string, vehicle: VehicleContextInput, ecuFamily: string, operation: string, logicalBus: string, backendRoute: string, physicalRoute: string, bitrateBps: number | null, routeValidation: string, protocol: string, requestId: string, expectedResponseId: string, capability: string, requestPayload: string, actualResponder: string | null, rawDiagnosticResponse: string | null, decodedResult: string | null, pendingResponses: number, timeoutOrErrorCategory: DiagnosticErrorCategory | null, 
 /**
  * The error in words — the adapter's own status among them — where the
@@ -802,7 +886,12 @@ errorMessage: string | null,
 /**
  * What the adapter did around the read (`ADR-0042`), answered or not.
  */
-adapterTrace: AdapterTrace | null, executionStage: DiagnosticExecutionStage, };
+adapterTrace: AdapterTrace | null, 
+/**
+ * Where the time around the read went. Absent in a read that is part of
+ * a run, and in files from before 1.2.21.
+ */
+timing: ReadTiming | null, executionStage: DiagnosticExecutionStage, };
 
 /**
  * Which legislated service to ask for. Two of the standard's services are

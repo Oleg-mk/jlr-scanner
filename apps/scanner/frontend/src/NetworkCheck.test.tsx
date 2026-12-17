@@ -582,7 +582,7 @@ describe("network check", () => {
     expect(grouped[2].route).toBe("not bound: behind a gateway; no route");
     // The lane names the gateway and the way through it from the data (ADR-0039).
     expect(grouped[2].note).toBe(
-      "SDD reaches this sub-network through ICM_SYSTEM_A with a routine command. This stage only reads and sends no commands, so these modules wait for stage 2; their addresses are known and nothing else is missing.",
+      "These modules sit behind ICM_SYSTEM_A, which passes a request on only after a command. They are read apart from the check, in the service mode.",
     );
     expect(checkableModules(surveyed, false).map((module) => module.ecuFamily)).toEqual([
       "PCM",

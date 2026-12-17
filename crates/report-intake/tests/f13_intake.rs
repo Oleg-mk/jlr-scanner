@@ -8,7 +8,7 @@
 //! recorded as ADR-0016 says, and nothing else.
 
 use app_contracts::{
-    DiagnosticErrorCategory, DiagnosticExecutionStage, ModuleReadReport, RouteStatus,
+    DiagnosticErrorCategory, DiagnosticExecutionStage, ModuleReadReport, ReadTiming, RouteStatus,
     VehicleContextInput,
 };
 use diagnostic_session::KnowledgeLibrary;
@@ -219,6 +219,12 @@ fn read_report(responder: Option<&str>, response: Option<&str>) -> ModuleReadRep
             .is_none()
             .then(|| "no response from ECU before timeout".to_string()),
         adapter_trace: None,
+        // Files since 1.2.21 say it; the captured session says nothing of it.
+        timing: Some(ReadTiming {
+            asked_unix_ms: 1_757_000_000_000,
+            ready_unix_ms: 1_757_000_000_004,
+            recorded_unix_ms: 1_757_000_000_190,
+        }),
         execution_stage: if responder.is_none() {
             DiagnosticExecutionStage::ResponseReception
         } else {

@@ -14,7 +14,9 @@
 //!
 //! The English wording still comes from the loaded library, and the report
 //! keeps it whatever the interface language is: a report is evidence, and
-//! evidence does not change language.
+//! evidence does not change language. SDD names a text for many of the
+//! standard's codes and carries none (2026-12-17); those rows have an English
+//! of our own as well, and so have two whose text in SDD is another code's.
 
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
@@ -23,11 +25,15 @@ use std::sync::OnceLock;
 /// interface can pick a description the same way it picks a module name.
 pub const UKRAINIAN: &str = "ukr";
 pub const RUSSIAN: &str = "rus";
+pub const ENGLISH: &str = "eng";
 
 const TABLE: &str = include_str!("../data/dtc_standard_text.tsv");
 
-fn table() -> &'static BTreeMap<&'static str, (&'static str, &'static str)> {
-    static PARSED: OnceLock<BTreeMap<&'static str, (&'static str, &'static str)>> = OnceLock::new();
+/// One code's words: Ukrainian, Russian, and English where the table has it.
+type Words = (&'static str, &'static str, Option<&'static str>);
+
+fn table() -> &'static BTreeMap<&'static str, Words> {
+    static PARSED: OnceLock<BTreeMap<&'static str, Words>> = OnceLock::new();
     PARSED.get_or_init(|| {
         let mut map = BTreeMap::new();
         for line in TABLE.lines() {
@@ -44,7 +50,8 @@ fn table() -> &'static BTreeMap<&'static str, (&'static str, &'static str)> {
             if code.is_empty() || ukrainian.is_empty() || russian.is_empty() {
                 continue;
             }
-            map.insert(code, (ukrainian, russian));
+            let english = columns.next().filter(|words| !words.is_empty());
+            map.insert(code, (ukrainian, russian, english));
         }
         map
     })
@@ -55,9 +62,12 @@ fn table() -> &'static BTreeMap<&'static str, (&'static str, &'static str)> {
 /// falls back to the library's English.
 pub fn standard_texts(code: &str) -> BTreeMap<String, String> {
     let mut texts = BTreeMap::new();
-    if let Some((ukrainian, russian)) = table().get(code) {
+    if let Some((ukrainian, russian, english)) = table().get(code) {
         texts.insert(UKRAINIAN.to_string(), (*ukrainian).to_string());
         texts.insert(RUSSIAN.to_string(), (*russian).to_string());
+        if let Some(english) = english {
+            texts.insert(ENGLISH.to_string(), (*english).to_string());
+        }
     }
     texts
 }
@@ -87,6 +97,8 @@ mod tests {
             // P2 is generic throughout; P3 is generic from P34 up.
             (b'P', b'2') => true,
             (b'P', b'3') => matches!(bytes[2], b'4'..=b'9'),
+            // U3 is the standard's too: the control module's own states.
+            (b'U', b'3') => true,
             _ => false,
         }
     }
@@ -101,7 +113,7 @@ mod tests {
     }
 
     #[test]
-    fn every_row_carries_both_languages_and_no_duplicates() {
+    fn every_row_carries_its_languages_and_no_duplicates() {
         let mut seen = Vec::new();
         for line in TABLE.lines() {
             let line = line.trim_end_matches('\r');
@@ -109,7 +121,10 @@ mod tests {
                 continue;
             }
             let columns: Vec<&str> = line.split('\t').collect();
-            assert_eq!(columns.len(), 3, "three columns expected in: {line}");
+            assert!(
+                matches!(columns.len(), 3 | 4),
+                "three or four columns expected in: {line}"
+            );
             assert!(
                 columns.iter().all(|column| !column.trim().is_empty()),
                 "empty column in: {line}"
@@ -127,7 +142,20 @@ mod tests {
         let misfire = standard_texts("P0300");
         assert!(misfire[UKRAINIAN].contains("пропуски"));
         assert!(misfire[RUSSIAN].contains("пропуски"));
+        assert!(!misfire.contains_key(ENGLISH), "the library words it");
         assert!(standard_texts("P1234").is_empty(), "not a standard code");
         assert!(standard_texts("").is_empty());
+    }
+
+    /// Codes SDD names a text for and carries none (2026-12-17) have an
+    /// English of our own; so has a code whose text in SDD is another's.
+    #[test]
+    fn a_code_the_library_has_no_words_for_is_worded_in_english_too() {
+        assert_eq!(
+            standard_texts("U3001")[ENGLISH],
+            "Control module shut down improperly"
+        );
+        assert!(standard_texts("U0011")[ENGLISH].starts_with("Medium speed CAN"));
+        assert!(standard_texts("U0011")[UKRAINIAN].starts_with("Середньошвидкісна"));
     }
 }

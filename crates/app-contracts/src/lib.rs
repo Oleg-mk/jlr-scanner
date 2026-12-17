@@ -633,6 +633,16 @@ pub struct GatewaySummary {
     /// one — `prefix=0x6F;main_net_mask=3;…` — and nothing where it does
     /// not. Recorded, not composed.
     pub layout: Option<String>,
+    /// The same gateway as the survey lists it: `FCDIM`. Absent where the
+    /// data names no such module on this car.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub gateway_family: Option<String>,
+    /// The module's own address behind its gateway, as the data writes it:
+    /// `0x86`. Such a module has no identifiers on a bus the adapter reaches.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub node_address: Option<String>,
 }
 
 /// One operation a module declares it will accept (`ADR-0035`). It is
@@ -1134,6 +1144,10 @@ pub struct SessionReportSnapshot {
     /// Routine runs recorded in this session (`ADR-0036`, step 2).
     #[serde(default)]
     pub routine_runs: u32,
+    /// Readings of the modules behind a gateway recorded in this session
+    /// (`ADR-0036`, amendment of 2026-12-17).
+    #[serde(default)]
+    pub sub_network_reads: u32,
     /// Whether the service mode is on for this session (`ADR-0036`): the
     /// operations of stage 2 exist in the interface only while it is.
     #[serde(default)]
@@ -1224,6 +1238,96 @@ pub struct ModuleReadSnapshot {
     pub report_available: bool,
 }
 
+// ---------------------------------------------------------------------------
+// The modules behind a gateway (ADR-0036, amendment of 2026-12-17): read one
+// at a time through the gateway the data names, in the service mode, after
+// one confirmation.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SubNetworkReadState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// How far the reading of one module behind a gateway got.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SubNetworkOutcome {
+    /// The module answered.
+    Answered,
+    /// The gateway passed the requests on and nobody answered them.
+    Silent,
+    /// The gateway did not pass them on, or nobody but the gateway is known
+    /// to have refused them.
+    NotPassedOn,
+    /// The gateway itself did not answer, and was not commanded.
+    GatewaySilent,
+    /// The gateway's own part number came back: it answered for itself, and
+    /// nothing is told of the module.
+    GatewayAnswered,
+    /// The reading did not get that far.
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SubNetworkReadRequest {
+    /// The sub-network to read, as the data names it: `SUB_MOST`. What sits
+    /// on it, behind which gateway and at which address is the data's word.
+    pub sub_network: String,
+    pub context: VehicleContextInput,
+}
+
+/// One module behind a gateway, as its reading left it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SubNetworkModuleRead {
+    pub ecu_family: String,
+    /// The gateway it was read through, as the survey lists it: `FCDIM`.
+    pub gateway: String,
+    /// The module's own address behind it: `0x86`.
+    pub node_address: String,
+    pub outcome: SubNetworkOutcome,
+    /// Why the gateway did not pass the requests on, by the standard's name.
+    pub refusal: Option<String>,
+    pub part_number: Option<String>,
+    pub gateway_part_number: Option<String>,
+    /// Whether the part number tells this module from its gateway. Where one
+    /// of the two is not known the fault codes may be the gateway's own.
+    pub told_apart: bool,
+    /// The fault codes, as every other module's are told.
+    pub read: ModuleReadSnapshot,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SubNetworkReadSnapshot {
+    pub state: SubNetworkReadState,
+    /// The sub-network read, as the data names it.
+    pub sub_network: String,
+    pub operation: String,
+    pub safety_class: String,
+    pub route_validation: String,
+    /// Modules planned, asked so far, and answered.
+    pub planned: u32,
+    pub asked: u32,
+    pub answered: u32,
+    /// The module being asked now.
+    pub current: Option<String>,
+    pub modules: Vec<SubNetworkModuleRead>,
+    /// Why nothing was started, or why the run ended before its time.
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -1264,7 +1368,30 @@ pub struct ModuleReadReport {
     /// What the adapter did around the read (`ADR-0042`), answered or not.
     #[serde(default)]
     pub adapter_trace: Option<AdapterTrace>,
+    /// Where the time around the read went. Absent in a read that is part of
+    /// a run, and in files from before 1.2.21.
+    #[serde(default)]
+    pub timing: Option<ReadTiming>,
     pub execution_stage: DiagnosticExecutionStage,
+}
+
+/// Three moments of one module read, by the computer's own clock: when the
+/// command reached the application, when the request was ready to be sent,
+/// when the answer was on the session's record. From one read's `recorded` to
+/// the next one's `asked` is the window's time; to `ready`, the library's;
+/// from there the cable's, whose stages are in the trace. The first tester's
+/// files could not say which of the three a slow check was waiting for
+/// (2026-12-17).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ReadTiming {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub asked_unix_ms: u64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub ready_unix_ms: u64,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub recorded_unix_ms: u64,
 }
 
 #[cfg(test)]

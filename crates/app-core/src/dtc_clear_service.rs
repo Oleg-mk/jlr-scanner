@@ -15,7 +15,7 @@ use app_contracts::{
     AdapterInfo, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage,
     DtcClearRequest, DtcClearSnapshot, DtcClearState, ModuleReadReport, ModuleReadSnapshot,
 };
-use diagnostic_environment::{DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver};
+use diagnostic_environment::DiagnosticEnvironmentResolution;
 use diagnostic_session::{validation_label, vehicle_context, KnowledgeLibrary};
 use kline_execution::{
     decode_service_response as decode_kline_service, prepare_kline_service, KlineServiceOutcome,
@@ -137,15 +137,11 @@ impl DtcClearService {
                 ),
             ];
             for (capability, intent) in candidates {
-                let Ok(resolution) = DiagnosticEnvironmentResolver::resolve_ecu_family(
-                    library.store(),
-                    &context,
-                    &request.ecu_family,
-                    capability,
-                ) else {
+                let Ok(resolution) = library.route(&context, &request.ecu_family, capability)
+                else {
                     continue;
                 };
-                let DiagnosticEnvironmentResolution::Resolved(plan) = &resolution else {
+                let DiagnosticEnvironmentResolution::Resolved(plan) = resolution.as_ref() else {
                     continue;
                 };
                 let route_validation = validation_label(plan.validation_state).to_string();
@@ -158,14 +154,14 @@ impl DtcClearService {
             }
         }
 
-        let resolution = DiagnosticEnvironmentResolver::resolve_ecu_family(
-            library.store(),
-            &context,
-            &request.ecu_family,
-            READ_DTC_INFORMATION_CAPABILITY,
-        )
-        .map_err(|error| preparation_error(error.to_string()))?;
-        let route_validation = match &resolution {
+        let resolution = library
+            .route(
+                &context,
+                &request.ecu_family,
+                READ_DTC_INFORMATION_CAPABILITY,
+            )
+            .map_err(|error| preparation_error(error.to_string()))?;
+        let route_validation = match resolution.as_ref() {
             DiagnosticEnvironmentResolution::Resolved(plan) => {
                 validation_label(plan.validation_state).to_string()
             }

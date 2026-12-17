@@ -3,9 +3,10 @@ use crate::{
     require_attribute, slugify, validation_state_for, ModelYearTimeline,
 };
 use knowledge::{
-    Applicability, ClaimKey, DimensionConstraint, EntityKind, EvidenceId, EvidenceRecord,
-    IngestionAdapter, IngestionBatch, KnowledgeEntity, KnowledgeError, KnowledgeRecord,
-    KnowledgeValue, SourceLocator, SourceRecord, ValidationState, KNOWLEDGE_SCHEMA_VERSION,
+    names_a_text, Applicability, ClaimKey, DimensionConstraint, EntityKind, EvidenceId,
+    EvidenceRecord, IngestionAdapter, IngestionBatch, KnowledgeEntity, KnowledgeError,
+    KnowledgeRecord, KnowledgeValue, SourceLocator, SourceRecord, ValidationState,
+    KNOWLEDGE_SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
 
@@ -172,6 +173,7 @@ impl IngestionAdapter for DtcHelpAdapter {
 
         // Description texts are keyed by id and referenced by the qualifiers.
         let mut descriptions = BTreeMap::new();
+        let mut only_named = false;
         if let Some(list) = child_element(root, "dtcDescriptionList") {
             for entry in list
                 .children()
@@ -180,6 +182,11 @@ impl IngestionAdapter for DtcHelpAdapter {
                 let id = require_attribute(entry, "id")?;
                 let text = entry.text().map(str::trim).unwrap_or_default();
                 if text.is_empty() {
+                    continue;
+                }
+                // The name of a sentence this data does not have: no wording.
+                if names_a_text(text) {
+                    only_named = true;
                     continue;
                 }
                 descriptions.insert(id.to_string(), text.to_string());
@@ -501,8 +508,9 @@ impl IngestionAdapter for DtcHelpAdapter {
         // A document with no selected screen is a third of the corpus: in
         // English it still carries its descriptions, in another language it
         // carries nothing this adapter writes, and that is not a fault of the
-        // document — the batch is simply empty.
-        if records.is_empty() && self.language.is_none() {
+        // document — the batch is simply empty. So it is of an English one
+        // whose descriptions are only names.
+        if records.is_empty() && self.language.is_none() && !only_named {
             return Err(KnowledgeError::Parse(format!(
                 "no qualified descriptions were found for {code}"
             )));

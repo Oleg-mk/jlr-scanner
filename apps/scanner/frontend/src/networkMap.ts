@@ -2,6 +2,7 @@ import { currentLanguage, t } from "./i18n";
 import type { CcfReading, ConfigurationPresence } from "./contracts.generated";
 import type { GatewaySummary, ModuleSurveyEntry } from "./library";
 import type { ModuleReadSnapshot } from "./moduleRead";
+import { mayBeTheGateways, readThroughGateway, type SubNetworkModuleRead } from "./subNetworkRead";
 
 /**
  * The vehicle network as SDD draws it — buses as lanes, modules as nodes —
@@ -107,10 +108,19 @@ export interface NodeStatus {
 export function moduleReasons(module: ModuleSurveyEntry): string[] {
   const reasons = Array.from(new Set([...module.identifierRead.reasons, ...module.dtcRead.reasons]));
   if (moduleRoute(module) === "none") {
-    const note = gatewayNote(module.gateway ?? null, module.logicalNetwork);
+    const through = readThroughGateway(module);
+    const note = gatewayNote(module.gateway ?? null, module.logicalNetwork, through);
+    // What a route of its own would need is no news of a module that is read
+    // through its gateway.
+    if (through && note !== null) return [note];
     if (note !== null) reasons.push(note);
   }
   return reasons;
+}
+
+/** The gateway a module is read through, as the survey lists it. */
+function gatewayOf(module: ModuleSurveyEntry): string {
+  return module.gateway?.gatewayFamily ?? "";
 }
 
 export function nodeStatus(
@@ -118,6 +128,7 @@ export function nodeStatus(
   outcome: ModuleReadSnapshot | undefined,
   reading: boolean,
   configuration?: ConfigurationWord,
+  throughGateway?: SubNetworkModuleRead,
 ): NodeStatus {
   const verdict = configuration?.presence.verdict;
   if (reading) {
@@ -139,19 +150,22 @@ export function nodeStatus(
       faults > 0
         ? t("Answered from {who} with {count} fault code(s).", { who, count: faults })
         : t("Answered from {who}; no fault codes.", { who });
+    let detail = answered;
+    if (throughGateway !== undefined && !throughGateway.toldApart) {
+      detail = `${answered} ${mayBeTheGateways(throughGateway)}`;
+    } else if (verdict === "NOT_FITTED" && configuration !== undefined) {
+      // A module that answers where the configuration says it is not fitted
+      // is a finding: the configuration was not updated after a retrofit.
+      detail = `${answered} ${t(
+        "The car's configuration says it is not fitted ({because}): the configuration may not match the car.",
+        { because: configuration.because },
+      )}`;
+    }
     return {
       state: "answered",
       label:
         faults === 0 ? t("Answered") : faults === 1 ? t("1 fault code") : t("{count} fault codes", { count: faults }),
-      // A module that answers where the configuration says it is not fitted
-      // is a finding: the configuration was not updated after a retrofit.
-      detail:
-        verdict === "NOT_FITTED" && configuration !== undefined
-          ? `${answered} ${t(
-              "The car's configuration says it is not fitted ({because}): the configuration may not match the car.",
-              { because: configuration.because },
-            )}`
-          : answered,
+      detail,
     };
   }
   if (outcome !== undefined && outcome.state === "FAILED") {
@@ -236,7 +250,9 @@ export function nodeStatus(
           }
         : {
             state: "unreachable",
-            label: t("Not reachable"),
+            label: readThroughGateway(module)
+              ? t("Behind {gateway}", { gateway: gatewayOf(module) })
+              : t("Not reachable"),
             detail: reasons[0] ?? t("The data does not place this module on an adapter route."),
           };
     }
@@ -244,6 +260,12 @@ export function nodeStatus(
 }
 
 export function routeText(module: ModuleSurveyEntry): string {
+  if (readThroughGateway(module)) {
+    return t("through {gateway}, at {address}", {
+      gateway: gatewayOf(module),
+      address: module.gateway?.nodeAddress ?? "",
+    });
+  }
   if (module.backendRoute === null) return t("no adapter route");
   const parts = [module.backendRoute];
   if (module.pins !== null) parts.push(t("pins {pins}", { pins: module.pins }));
@@ -266,34 +288,45 @@ export interface Lane {
 
 /**
  * SDD's sub-networks — the MOST ring, a second CAN, the newer NGI — sit
- * behind a gateway module that SDD opens with a routine command. A
- * read-only stage sends no commands, so they wait for stage 2.
+ * behind a gateway module. Most pass a request on only after a routine
+ * command, and those are read by an operation of the service mode (ADR-0036,
+ * amendment of 2026-12-17).
  */
 export function isGatewayedSubNetwork(bus: string | null) {
   return bus !== null && (/^SUB_/.test(bus) || bus === "NGI");
 }
 
 /**
- * Why a module behind a gateway waits, from what the data says about the
- * gateway (ADR-0039): the routine SDD would send and this stage does not,
- * a 29-bit layout the data does not compose, NGI not read yet. A library
- * issued before the gateway was recorded falls back to the bus's name.
+ * Why no check reaches a module behind a gateway, from what the data says
+ * about the gateway (ADR-0039): it is opened by a routine command, and so by
+ * a button of its own; a 29-bit layout the data does not compose; NGI not
+ * read yet. A library issued before the gateway was recorded falls back to
+ * the bus's name.
+ *
+ * @param addressed Whether the data gives the module an address behind it.
  */
-export function gatewayNote(gateway: GatewaySummary | null, bus: string | null): string | null {
+export function gatewayNote(
+  gateway: GatewaySummary | null,
+  bus: string | null,
+  addressed: boolean,
+): string | null {
   if (gateway === null) {
     return isGatewayedSubNetwork(bus)
-      ? t(
-          "Behind a gateway: SDD opens it with a routine command, which this read-only stage does not send. Planned for stage 2; the address is known.",
-        )
+      ? t("Behind a gateway that the loaded library does not name; a library issued now names it.")
       : null;
   }
   const module = gateway.module;
   switch (gateway.accessMethod) {
     case "ROUTINE_CONTROL":
-      return t(
-        "Behind the gateway {module}: SDD opens it with a routine command, which this read-only stage does not send. Planned for stage 2; the address is known.",
-        { module },
-      );
+      return addressed
+        ? t(
+            "Behind the gateway {module}: it passes a request on only after a command. Read in the service mode, by the button of this lane.",
+            { module },
+          )
+        : t(
+            "Behind the gateway {module}: it passes a request on only after a command, and the loaded data gives this module no address there.",
+            { module },
+          );
     case "NETWORK_ADDRESSED":
       return gateway.layout !== null
         ? t(
@@ -327,18 +360,12 @@ function laneNote(kind: LaneKind, bus: string, modules: ModuleSurveyEntry[]): st
       : null;
   }
   if (kind !== "unbound") return null;
-  if (gateway === null) {
-    return isGatewayedSubNetwork(bus)
-      ? t(
-          "SDD reaches this sub-network through a gateway module with a routine command. This stage only reads and sends no commands, so these modules wait for stage 2; their addresses are known and nothing else is missing.",
-        )
-      : null;
-  }
+  if (gateway === null) return gatewayNote(gateway, bus, false);
   const module = gateway.module;
   switch (gateway.accessMethod) {
     case "ROUTINE_CONTROL":
       return t(
-        "SDD reaches this sub-network through {module} with a routine command. This stage only reads and sends no commands, so these modules wait for stage 2; their addresses are known and nothing else is missing.",
+        "These modules sit behind {module}, which passes a request on only after a command. They are read apart from the check, in the service mode.",
         { module },
       );
     case "NETWORK_ADDRESSED":
@@ -347,14 +374,14 @@ function laneNote(kind: LaneKind, bus: string, modules: ModuleSurveyEntry[]): st
             "SDD reaches this sub-network through {module} by network address on a 29-bit layout whose composition is not in the data; these modules wait for a capture or a document that names it.",
             { module },
           )
-        : gatewayNote(gateway, bus);
+        : gatewayNote(gateway, bus, false);
     case "NGI_NETWORK_ADDRESSED":
       return t(
         "SDD reaches this sub-network through {module} on NGI, which this product has not read about yet; these modules wait.",
         { module },
       );
     default:
-      return gatewayNote(gateway, bus);
+      return gatewayNote(gateway, bus, false);
   }
 }
 
@@ -390,8 +417,14 @@ export function lanes(modules: ModuleSurveyEntry[]): Lane[] {
       route = t("unverified: {route}", { route: routeText(hypothesis) });
     } else {
       kind = "unbound";
+      const through = sorted.find(readThroughGateway);
       const reason = sorted.map(moduleReasons).find((reasons) => reasons.length > 0)?.[0];
-      route = reason !== undefined ? t("not bound: {reason}", { reason }) : t("not bound to the adapter");
+      route =
+        through !== undefined
+          ? t("behind {gateway}", { gateway: gatewayOf(through) })
+          : reason !== undefined
+            ? t("not bound: {reason}", { reason })
+            : t("not bound to the adapter");
     }
     result.push({
       id: bus === "" ? "unplaced" : bus,

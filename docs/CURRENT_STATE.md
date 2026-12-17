@@ -1,6 +1,6 @@
 # Current State
 
-**As of 2026-12-16.** Where the product is, in one table. What happened and
+**As of 2026-12-17.** Where the product is, in one table. What happened and
 why, day by day, is in `docs/journal/`. What is ahead — the queue of work
 in the owner's order, and his standing decisions — is in `ROADMAP.md`. None
 may live only in a chat session.
@@ -30,11 +30,14 @@ may live only in a chat session.
   for: the cable taken up again by itself, the check that waits for no help
   of a fault code, the missing engine said before the check among them; and
   the battery's values by JLR's own description (`ADR-0030`).
+- **Built for 1.2.21 and not released:** the check's own time, the words of
+  the codes that had none, the modules behind a gateway (2026-12-17).
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
-- **Cars so far: one.** The first tester's Discovery 4 — L319, MY10, V8NA —
-  in sessions since 2026-11-14, through a MongoosePro JLR on his SDD laptop.
+- **Cars so far: two,** both the first tester's, through a MongoosePro JLR on
+  his SDD laptop: a Discovery 4 — L319, MY10, V8NA — in sessions since
+  2026-11-14, and an F-Type — X152, MY14, V8SC — since 2026-12-16.
   The second tester has an L322 of 2012 and an Apple-silicon Mac; by his
   words (2026-12-11) the car was read on 1.2.18 with its medium-speed bus
   silent. His file is not in yet.
@@ -49,7 +52,7 @@ may live only in a chat session.
 | Discovery, connect, board identity — Windows' own serial driver | `HARDWARE_CONFIRMED` | The owner's adapter, Windows 11 (F3). |
 | The same on the MongoosePro package's own driver (`ADR-0041`) | `HARDWARE_CONFIRMED` | The first tester's SDD laptop, 2026-11-12; every car session since has run on it. |
 | The cable on macOS | `HARDWARE_CONFIRMED` on Apple silicon | A tester's clone cable on macOS 27, found, connected, board-info answered (2026-11-28, by his words). On the owner's Intel Mac the build found the adapter (2026-10-01). No car on a Mac yet. |
-| CAN channels on both pairs: open, pins, receive entries, transmit, close (`ADR-0042`, `ADR-0043`) | `VEHICLE_CONFIRMED` | L319 MY10, HS-CAN and MS-CAN, 11-bit identifiers. Of the amendment of 2026-11-30: decisions 10, 11, 13, 14 confirmed on the car (2026-12-01); decision 12, the recovery, `FIXTURE_TESTED`; decision 15 `FIXTURE_TESTED` — its line is in the silent modules' records of the session of 2026-12-03, and no entry has promoted it; decision 16 (2026-12-15), a read asked once more after its answer broke off, and decision 17 (1.2.20), a cable moved or pulled out taken up again by itself, `FIXTURE_TESTED`. 29-bit identifiers not exercised. |
+| CAN channels on both pairs: open, pins, receive entries, transmit, close (`ADR-0042`, `ADR-0043`) | `VEHICLE_CONFIRMED` | L319 MY10 and X152 MY14 (2026-12-16), HS-CAN and MS-CAN, 11-bit identifiers. Of the amendment of 2026-11-30: decisions 10, 11, 13, 14 confirmed on the car (2026-12-01); decision 12, the recovery, `FIXTURE_TESTED`; decision 15 `FIXTURE_TESTED` — its line is in the silent modules' records of the session of 2026-12-03, and no entry has promoted it; decision 16 (2026-12-15), a read asked once more after its answer broke off, and decision 17 (1.2.20), a cable moved or pulled out taken up again by itself, `FIXTURE_TESTED`. 29-bit identifiers not exercised. |
 | MOST modules by their own address (`ADR-0039`) | `VEHICLE_CONFIRMED` for four modules | The four MOST modules of the L319 MY10 that answered; a hypothesis for the five that did not, and for the L320 and L322. |
 | Voltage at the connector, read from the adapter (`ADR-0030`) | `VEHICLE_CONFIRMED` | 11.7 V against 11.8 V on the tester's meter, 14.78 V with the engine running (2026-11-30). |
 | Listen-only capture of a bus | captured on a car | Both pairs of the L319 MY10, 2026-11-14: evidence of bus activity, no identifier attributed to a module. |
@@ -59,12 +62,12 @@ may live only in a chat session.
 
 | Function | State | Where it was earned, and what was not |
 | --- | --- | --- |
-| Fault codes of one module (UDS `19 02`, mask `0xAF`) and "Check all modules" | `VEHICLE_CONFIRMED` | 28 of 39 modules of the L319 MY10 on both buses; the codes agree with the tester's Autel code for code (2026-12-01, 2026-12-03). The eleven silent modules are the same in every session and all `optional` on SDD's fitment map. A whole bus without an answer is said once and listened to (2026-12-15, `FIXTURE_TESTED`). Since 1.2.20 the detail of the car whose want leaves modules out is asked for above the check, and a check whose cable is gone stops (`FIXTURE_TESTED`). |
-| Fault-code wording and help (the library's text) | `FIXTURE_TESTED` | Shown for the codes the car reported; the text is the library's, not the car's. Since 1.2.20 the help is read when a person opens the code (`ADR-0048`, amended): the first tester's check had stood still over it. |
+| Fault codes of one module (UDS `19 02`, mask `0xAF`) and "Check all modules" | `VEHICLE_CONFIRMED` | 28 of 39 modules of the L319 MY10 on both buses; the codes agree with the tester's Autel code for code (2026-12-01, 2026-12-03). The eleven silent modules are the same in every session and all `optional` on SDD's fitment map. An X152 of MY14: 28 of the 32 asked answered, thirteen codes, no other tool beside them yet (2026-12-16). A whole bus without an answer is said once and listened to (2026-12-15, `FIXTURE_TESTED`). Since 1.2.20 the detail of the car whose want leaves modules out is asked for above the check, and a check whose cable is gone stops (`FIXTURE_TESTED`). For 1.2.21 the window and the core take a fifth of the time they took of it, and every read says where its time went (2026-12-17, on the bench). |
+| Fault-code wording and help (the library's text) | `FIXTURE_TESTED` | Shown for the codes the car reported; the text is the library's, not the car's. Since 1.2.20 the help is read when a person opens the code (`ADR-0048`, amended): the first tester's check had stood still over it. For 1.2.21 the name of a text is not shown as a description, and 381 of the standard's codes have words of our own (`ADR-0034`, amended). |
 | Survey, network map, fitment, vehicle picker, VIN decoding | `FIXTURE_TESTED` | The map drew the tester's car as his SDD draws it (2026-11-30); the open last breakpoint worked in the second tester's hands (2026-11-28). |
 | Live reading of identifiers (`ADR-0022`, `ADR-0044`) | `FIXTURE_TESTED` | On the car the PCM answered and declined the two identifiers the dials had chosen (2026-11-14); the choice was corrected (2026-11-15). No value has been read from a car in a recorded session. |
-| Car configuration file (`ADR-0028`) | `FIXTURE_TESTED` | One read from the tester's car (2026-11-15) was replayed to correct the decoder (2026-11-23); no state was recorded for the read itself. Gateway cars of 2014 and later are not read. |
-| Which optional module the car carries, from its configuration (`ADR-0046`) | `FIXTURE_TESTED` | Built 2026-12-06: the configuration read says of every optional module not fitted, fitted or undetermined, in SDD's qualifiers; the check reads the configuration first. Replayed offline on the first tester's L319 MY10 configuration of 2026-11-15: the nine it rules out are nine of his silent modules, the seven it selects answered; the session of 2026-12-10 on the same car said the same. Whether the nine are truly absent is the tester's to say; gateway cars of 2014 and later get no verdict. |
+| Car configuration file (`ADR-0028`) | `FIXTURE_TESTED` | One read from the tester's car (2026-11-15) was replayed to correct the decoder (2026-11-23); no state was recorded for the read itself. Read from an X152 of MY14 too, the BCM's copy and the gateway's alike (2026-12-16). Gateway cars of 2014 and later are not read. |
+| Which optional module the car carries, from its configuration (`ADR-0046`) | `FIXTURE_TESTED` | Built 2026-12-06: the configuration read says of every optional module not fitted, fitted or undetermined, in SDD's qualifiers; the check reads the configuration first. Replayed offline on the first tester's L319 MY10 configuration of 2026-11-15: the nine it rules out are nine of his silent modules, the seven it selects answered; the session of 2026-12-10 on the same car said the same. On an X152 of MY14 three of the four silent modules are ruled out and none that answered is (2026-12-16). Whether the nine are truly absent is the tester's to say; gateway cars of 2014 and later get no verdict. |
 | Mileage from every module (`ADR-0024`) | `FIXTURE_TESTED` | Read from the tester's car once (2026-11-15): 20 running totals, eighteen modules on the same count. Not promoted — his own odometer was not recorded beside it. Since 2026-12-05 the survey sets its readings against the car's own counts (decision 10), tested on that survey's numbers; no session has run it. |
 | Module passport (`ADR-0027`, `ADR-0033`) | `FIXTURE_TESTED` | Bench only. |
 | Battery read (`ADR-0030`) | `FIXTURE_TESTED` | Bench only; the connector voltage above is a separate source. Since 2026-12-15 400 more values have their bytes described, from the modules' own indexes (in the libraries issued that day). |
@@ -80,6 +83,7 @@ may live only in a chat session.
 | Clear of a module's fault codes — UDS `0x14` | `VEHICLE_CONFIRMED` | The IPC of the L319 MY10 on `hs-can`, default session, the Autel as witness before and after (2026-12-03). Not another module, bus or car. The extended-session retry: `FIXTURE_TESTED`. |
 | The same over DS2 and KWP2000; the collective clear | `IMPLEMENTED` / `FIXTURE_TESTED` | Untried on a car. |
 | Routine run: the on-demand self test `0x0202`, and the 24 resets of the reviewed table | `FIXTURE_TESTED` | No routine has run on a car in a recorded session. Since 2026-12-09 (`ADR-0035` amended) a reset is offered under the module whose document it is, and one of the engine controller's diesel or petrol documents only where the engine is stated and is one the document serves; documents of one fuel are not told apart. Since 2026-12-15 (`ADR-0036` amended) a reset whose number SDD's documents also give another name is listed and not run. |
+| The modules behind a gateway the data opens with a routine (`0x0300`): part number and fault codes, one module at a time | `FIXTURE_TESTED` | Built for 1.2.21 (2026-12-17, `ADR-0036` amended). The routine and its order are SDD's own; no capture from a car stands behind them. The first is asked of the F-Type, whose six multimedia modules sit behind the FCDIM. NGI and the 29-bit layout of the older L319, L320 and L322 are not reached by it. |
 | The application steps every run by itself (`run_driver`) | `FIXTURE_TESTED` | Each of the six runs on the bench in the built application, the live read and two self tests with the window minimised (2026-12-05). Not started from the screen's own buttons, no adapter, no car. Since 2026-12-09 the core drives the runs, not the shell (`ADR-0047`); the built application ran a self test to its result on the bench since (2026-12-15). |
 | Step 3, actuators (`0x2F`); step 4, adaptations | not built | Each needs its amendment to `ADR-0036` before its code. |
 | Waking a module through another (`VIM_CONNECT_01`) | on hold | What the method sends is `UNKNOWN`: SDD's data holds its name only. The VIM is the immobilizer's module; nothing is guessed. |
@@ -98,9 +102,9 @@ may live only in a chat session.
 
 ## Open, and waited for
 
-1. **The first tester's next files:** his F-Type (X152, MY14), the
-   first car that is not an L319, which the session of 2026-12-15 did not
-   reach; and step 2 of `ADR-0036` on a car — one on-demand self test on a
+1. **The first tester's next files:** what SDD or his Autel says of the
+   F-Type's codes; its multimedia modules behind the FCDIM, the first car for
+   that reading; and step 2 of `ADR-0036` on a car — one on-demand self test on a
    module that declares it, his Autel as witness (the plan of 2026-12-03).
 2. **The second tester's file** (L322, 2012, on a Mac): the second car, the
    first car behind a Mac, and why its medium-speed bus was silent - the
@@ -108,17 +112,16 @@ may live only in a chat session.
    values` is among the reviewed resets.
 3. **Step 3 of stage 2**, the actuators: not started; its amendment first.
 4. **Not known, and not guessed:** why the pass of 2026-12-03 took 115 s
-   against 82 s on 2026-12-01, and how long one takes on the tester's laptop
-   since 2026-12-16 (310 s the day before, 81 of them over the help of one
-   fault code); why the adapter answered late while the engine ran on
-   2026-11-15; what `VIM_CONNECT_01` sends; the map-converter scale of 404
+   against 82 s on 2026-12-01, and some 90 s of the 207 the same car took on
+   2026-12-16, which neither the window nor the car accounts for; why the
+   adapter answered late while the engine ran on 2026-11-15; what `VIM_CONNECT_01` sends; the map-converter scale of 404
    parameters; whether SDD's tenth on the ABS's odometer is
    wrong on cars other than the L319 of MY10; whether the battery's four
    charge counters are in 90 A·h, as JLR describes them, or in per cent of
    it, as 34 documents write (`ADR-0030`): one car's battery read decides.
 5. **Never met a car in a recorded result:** live values, the passport,
    the battery read, legislated OBD, K-line, 29-bit identifiers, any
-   routine, any car other than an L319 of MY10.
+   routine, any car other than an L319 of MY10 and an X152 of MY14.
 
 ## Where to read more
 

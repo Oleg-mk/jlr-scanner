@@ -503,6 +503,12 @@ parameters, so the ring is bound to `ms-can` as a hypothesis for exactly
 those programme-years; the older documents' 29-bit `enhanced` layout is
 recorded and not composed. The paragraph above stays true for the X250.
 
+*Answered on 2026-12-17 (`ADR-0036`, amendment of that day).* SDD's routine is
+`0x0300`, started with the module's address and stopped, in the extended
+session of the gateway. The modules
+behind such a gateway are read by an operation of the service mode, on the
+bench so far and on no car.
+
 ### What is known, and what is actually open
 
 *Reworded 2026-09-09 at the owner's insistence, and he was right: the

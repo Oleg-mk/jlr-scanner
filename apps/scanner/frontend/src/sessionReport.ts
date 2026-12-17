@@ -30,6 +30,7 @@ export const createSessionReportSnapshot = (): SessionReportSnapshot => ({
   batteryReads: 0,
   dtcClears: 0,
   routineRuns: 0,
+  subNetworkReads: 0,
   serviceMode: false,
   reportAvailable: false,
   mode: null,
