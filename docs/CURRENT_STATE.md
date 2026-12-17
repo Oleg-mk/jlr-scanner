@@ -22,16 +22,13 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 1.2.20 (2026-12-16), a pre-release on the Releases page —
+- **Released:** 1.2.21 (2026-12-17), a pre-release on the Releases page —
   unsigned installers for Windows x64, Windows x86 and macOS (universal).
   The data library is never with it; it is issued to each tester by name,
   since 1.2.19 as one file read by the car (`ADR-0048`), to four testers on
-  2026-12-15. It carries the five changes the first tester's two cars asked
-  for: the cable taken up again by itself, the check that waits for no help
-  of a fault code, the missing engine said before the check among them; and
-  the battery's values by JLR's own description (`ADR-0030`).
-- **Built for 1.2.21 and not released:** the check's own time, the words of
-  the codes that had none, the modules behind a gateway (2026-12-17).
+  2026-12-15. It carries what the F-Type's first session asked for: a faster
+  check whose file says where its time went, words for the codes that had
+  none, and the modules behind a gateway (2026-12-17).
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
@@ -62,8 +59,8 @@ may live only in a chat session.
 
 | Function | State | Where it was earned, and what was not |
 | --- | --- | --- |
-| Fault codes of one module (UDS `19 02`, mask `0xAF`) and "Check all modules" | `VEHICLE_CONFIRMED` | 28 of 39 modules of the L319 MY10 on both buses; the codes agree with the tester's Autel code for code (2026-12-01, 2026-12-03). The eleven silent modules are the same in every session and all `optional` on SDD's fitment map. An X152 of MY14: 28 of the 32 asked answered, thirteen codes, no other tool beside them yet (2026-12-16). A whole bus without an answer is said once and listened to (2026-12-15, `FIXTURE_TESTED`). Since 1.2.20 the detail of the car whose want leaves modules out is asked for above the check, and a check whose cable is gone stops (`FIXTURE_TESTED`). For 1.2.21 the window and the core take a fifth of the time they took of it, and every read says where its time went (2026-12-17, on the bench). |
-| Fault-code wording and help (the library's text) | `FIXTURE_TESTED` | Shown for the codes the car reported; the text is the library's, not the car's. Since 1.2.20 the help is read when a person opens the code (`ADR-0048`, amended): the first tester's check had stood still over it. For 1.2.21 the name of a text is not shown as a description, and 381 of the standard's codes have words of our own (`ADR-0034`, amended). |
+| Fault codes of one module (UDS `19 02`, mask `0xAF`) and "Check all modules" | `VEHICLE_CONFIRMED` | 28 of 39 modules of the L319 MY10 on both buses; the codes agree with the tester's Autel code for code (2026-12-01, 2026-12-03). The eleven silent modules are the same in every session and all `optional` on SDD's fitment map. An X152 of MY14: 28 of the 32 asked answered, thirteen codes, no other tool beside them yet (2026-12-16). A whole bus without an answer is said once and listened to (2026-12-15, `FIXTURE_TESTED`). Since 1.2.20 the detail of the car whose want leaves modules out is asked for above the check, and a check whose cable is gone stops (`FIXTURE_TESTED`). Since 1.2.21 the window and the core take a fifth of the time they took of it, and every read says where its time went (2026-12-17, on the bench). |
+| Fault-code wording and help (the library's text) | `FIXTURE_TESTED` | Shown for the codes the car reported; the text is the library's, not the car's. Since 1.2.20 the help is read when a person opens the code (`ADR-0048`, amended): the first tester's check had stood still over it. Since 1.2.21 the name of a text is not shown as a description, and 381 of the standard's codes have words of our own (`ADR-0034`, amended). |
 | Survey, network map, fitment, vehicle picker, VIN decoding | `FIXTURE_TESTED` | The map drew the tester's car as his SDD draws it (2026-11-30); the open last breakpoint worked in the second tester's hands (2026-11-28). |
 | Live reading of identifiers (`ADR-0022`, `ADR-0044`) | `FIXTURE_TESTED` | On the car the PCM answered and declined the two identifiers the dials had chosen (2026-11-14); the choice was corrected (2026-11-15). No value has been read from a car in a recorded session. |
 | Car configuration file (`ADR-0028`) | `FIXTURE_TESTED` | One read from the tester's car (2026-11-15) was replayed to correct the decoder (2026-11-23); no state was recorded for the read itself. Read from an X152 of MY14 too, the BCM's copy and the gateway's alike (2026-12-16). Gateway cars of 2014 and later are not read. |
@@ -83,7 +80,7 @@ may live only in a chat session.
 | Clear of a module's fault codes — UDS `0x14` | `VEHICLE_CONFIRMED` | The IPC of the L319 MY10 on `hs-can`, default session, the Autel as witness before and after (2026-12-03). Not another module, bus or car. The extended-session retry: `FIXTURE_TESTED`. |
 | The same over DS2 and KWP2000; the collective clear | `IMPLEMENTED` / `FIXTURE_TESTED` | Untried on a car. |
 | Routine run: the on-demand self test `0x0202`, and the 24 resets of the reviewed table | `FIXTURE_TESTED` | No routine has run on a car in a recorded session. Since 2026-12-09 (`ADR-0035` amended) a reset is offered under the module whose document it is, and one of the engine controller's diesel or petrol documents only where the engine is stated and is one the document serves; documents of one fuel are not told apart. Since 2026-12-15 (`ADR-0036` amended) a reset whose number SDD's documents also give another name is listed and not run. |
-| The modules behind a gateway the data opens with a routine (`0x0300`): part number and fault codes, one module at a time | `FIXTURE_TESTED` | Built for 1.2.21 (2026-12-17, `ADR-0036` amended). The routine and its order are SDD's own; no capture from a car stands behind them. The first is asked of the F-Type, whose six multimedia modules sit behind the FCDIM. NGI and the 29-bit layout of the older L319, L320 and L322 are not reached by it. |
+| The modules behind a gateway the data opens with a routine (`0x0300`): part number and fault codes, one module at a time | `FIXTURE_TESTED` | In 1.2.21 (2026-12-17, `ADR-0036` amended). The routine and its order are SDD's own; no capture from a car stands behind them. The first is asked of the F-Type, whose six multimedia modules sit behind the FCDIM. NGI and the 29-bit layout of the older L319, L320 and L322 are not reached by it. |
 | The application steps every run by itself (`run_driver`) | `FIXTURE_TESTED` | Each of the six runs on the bench in the built application, the live read and two self tests with the window minimised (2026-12-05). Not started from the screen's own buttons, no adapter, no car. Since 2026-12-09 the core drives the runs, not the shell (`ADR-0047`); the built application ran a self test to its result on the bench since (2026-12-15). |
 | Step 3, actuators (`0x2F`); step 4, adaptations | not built | Each needs its amendment to `ADR-0036` before its code. |
 | Waking a module through another (`VIM_CONNECT_01`) | on hold | What the method sends is `UNKNOWN`: SDD's data holds its name only. The VIM is the immobilizer's module; nothing is guessed. |
