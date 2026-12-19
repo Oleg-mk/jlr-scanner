@@ -33,7 +33,6 @@ export function CapabilityList({
         {capabilities.map((capability) => {
           const unsupported =
             capability.implementation === "UNSUPPORTED_BY_ADAPTER";
-          const hypothesis = capability.implementation === "HYPOTHESIS";
           return (
             <div className="capability-row" role="row" key={capability.id}>
               <strong role="cell">{capability.name}</strong>
@@ -43,20 +42,11 @@ export function CapabilityList({
               </span>
               <div role="cell" data-label="Implementation" className="capability-status">
                 <StatusBadge
-                  tone={unsupported ? "negative" : hypothesis ? "pending" : "positive"}
+                  tone={unsupported ? "negative" : "positive"}
                 >
-                  {unsupported
-                    ? "Unsupported by adapter"
-                    : hypothesis
-                      ? "Route hypothesis"
-                      : "Implemented"}
+                  {unsupported ? "Unsupported by adapter" : "Implemented"}
                 </StatusBadge>
-                {hypothesis ? (
-                  <span className="capability-evidence">
-                    Not opened by this build; the pin is the documents&apos;, the
-                    route unverified
-                  </span>
-                ) : !unsupported ? (
+                {!unsupported ? (
                   <span className="capability-evidence">
                     {capability.hardwareConfirmed ? "Hardware confirmed" : null}
                     {capability.hardwareConfirmed && capability.fixtureTested ? ", " : null}

@@ -3,7 +3,7 @@ import type { CcfReading, ConfigurationPresence } from "../contracts.generated";
 import type { ModuleSurveyEntry, VehicleDescription, VehicleSurveySnapshot } from "../library";
 import type { MissingDetail } from "../missingDetail";
 import type { ModuleReadSnapshot } from "../moduleRead";
-import { configurationWord, lanes, nodeStatus, type NodeState } from "../networkMap";
+import { configurationWord, countBehindGateway, lanes, nodeStatus, type NodeState } from "../networkMap";
 import { silentBusText, type SilentBusNotice } from "../silentBus";
 import {
   readThroughGateway,
@@ -29,28 +29,33 @@ function surveyCount(survey: VehicleSurveySnapshot): string {
   }
   // Those read from their own lane, through a gateway, are told apart from
   // those nothing reaches.
-  const behind = survey.modules.filter(readThroughGateway).length;
-  if (behind > 0) {
-    return t(
-      "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {behind} behind a gateway, {unreachable} not reachable.",
-      {
-        known: survey.modules.length,
-        reachable: survey.reachable,
-        hypothesis: survey.hypothesis,
-        behind,
-        unreachable: survey.unreachable - behind,
-      },
-    );
+  const behind = countBehindGateway(survey.modules);
+  const counted = {
+    known: survey.modules.length,
+    reachable: survey.reachable,
+    hypothesis: survey.hypothesis,
+    behind,
+    unreachable: survey.unreachable - behind,
+  };
+  // A route nobody has settled is counted only where there is one: since
+  // SDD's own way settled them (2026-12-19) a library has none of itself.
+  if (survey.hypothesis === 0) {
+    return behind > 0
+      ? t(
+          "{known} modules known: {reachable} reachable over the adapter, {behind} behind a gateway, {unreachable} not reachable.",
+          counted,
+        )
+      : t("{known} modules known: {reachable} reachable over the adapter, {unreachable} not reachable.", counted);
   }
-  return t(
-    "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {unreachable} not reachable.",
-    {
-      known: survey.modules.length,
-      reachable: survey.reachable,
-      hypothesis: survey.hypothesis,
-      unreachable: survey.unreachable,
-    },
-  );
+  return behind > 0
+    ? t(
+        "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {behind} behind a gateway, {unreachable} not reachable.",
+        counted,
+      )
+    : t(
+        "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {unreachable} not reachable.",
+        counted,
+      );
 }
 
 /**
@@ -247,7 +252,7 @@ const legend: Array<{ state: NodeState; text: string }> = [
   { state: "optional_silent", text: "optional on this car and silent: likely not fitted" },
   { state: "not_fitted", text: "silent, and the car's configuration says it is not fitted" },
   { state: "fitted_silent", text: "silent, though the car's configuration says it is fitted" },
-  { state: "needs_wakeup", text: "silent until another module connects it, which this stage does not do" },
+  { state: "needs_wakeup", text: "silent until it is woken through another module's security, which ProwlOne does not open" },
   { state: "declined", text: "negative response or failed read" },
 ];
 
@@ -388,15 +393,17 @@ export function NetworkMap({
       {missing !== null && onDescribe !== undefined ? (
         <DetailNotice missing={missing} disabled={busy} onDescribe={onDescribe} />
       ) : null}
-      <label className="check-option network-option">
-        <input
-          type="checkbox"
-          checked={includeHypothesis}
-          disabled={busy}
-          onChange={(event) => onIncludeHypothesisChange(event.target.checked)}
-        />
-        <span>{t("Also try unverified routes")}</span>
-      </label>
+      {(survey?.hypothesis ?? 0) > 0 ? (
+        <label className="check-option network-option">
+          <input
+            type="checkbox"
+            checked={includeHypothesis}
+            disabled={busy}
+            onChange={(event) => onIncludeHypothesisChange(event.target.checked)}
+          />
+          <span>{t("Also try unverified routes")}</span>
+        </label>
+      ) : null}
 
       {survey === null ? (
         <p className="operation-copy">
@@ -490,7 +497,9 @@ export function NetworkMap({
             })}
           </div>
           <ul className="map-legend" aria-label={t("Legend")}>
-            {legend.map((entry) => (
+            {legend
+              .filter((entry) => entry.state !== "hypothesis" || (survey?.hypothesis ?? 0) > 0)
+              .map((entry) => (
               <li key={entry.state} className={`legend-item node--${entry.state}`}>
                 <span className="node-icon">
                   <NodeIcon state={entry.state} />

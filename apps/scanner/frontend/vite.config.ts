@@ -27,6 +27,9 @@ export default defineConfig({
     // run beside the app, Docker and a build froze the machine (2026-11-27).
     // The cap lives here so that it does not depend on who types the command.
     maxWorkers: 2,
+    // Longer than a test waits for one thing to appear (src/test/setup.ts),
+    // so that a missing thing is named and not only called a timeout.
+    testTimeout: 20_000,
     // Tests skip stylesheets, and hand back an empty text for one read as
     // text. The readable report's styles are read as text for the saved
     // page (ADR-0031), so that one file is let through.

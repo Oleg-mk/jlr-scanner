@@ -496,6 +496,16 @@ describe("network check", () => {
         { programmes: [programme] },
       );
 
+    // On the map such a module is not another car's: the car is not yet
+    // fully described (2026-12-19).
+    const unresolved = { status: "NOT_APPLICABLE" as const, reasons: ["the vehicle description lacks a detail"] };
+    expect(
+      nodeStatus({ ...left, backendRoute: null, identifierRead: unresolved, dtcRead: unresolved }, undefined, false),
+    ).toMatchObject({
+      state: "not_applicable",
+      label: "Car not fully described",
+    });
+
     const years = asked({});
     expect(years?.detail).toBe("years");
     expect(years?.choose("MY10")).toMatchObject({ yearBreakpoint: "MY10", modelYear: 2010 });
@@ -535,23 +545,20 @@ describe("network check", () => {
   });
 
   it("names the gateway and the way through it from the data (ADR-0039)", () => {
-    // A MOST module of an L319 of MY10: reached on CAN_MS through the ACM by
-    // its own address, a hypothesis until it answers.
+    // A MOST module of an L319 of MY10: read on CAN_MS through the ACM by its
+    // own address, with no command - a lane like any other.
     const byAddress: ModuleSurveyEntry = {
       ...documented("AAM", "SUB_MOST"),
       backendRoute: "ms-can",
       pins: "3/11",
       bitrateBps: 125_000,
-      routeValidation: "UNVERIFIED",
-      identifierRead: { status: "HYPOTHESIS", reasons: ["reached on CAN_MS through the gateway ACM_SYSTEM_A (ADR-0039)"] },
-      dtcRead: { status: "HYPOTHESIS", reasons: ["reached on CAN_MS through the gateway ACM_SYSTEM_A (ADR-0039)"] },
       gateway: { mainNet: "CAN_MS", subNet: "SUB_MOST", module: "ACM_SYSTEM_A", accessMethod: "NETWORK_ADDRESSED", layout: null },
     };
     const [lane] = lanes([byAddress]);
-    expect(lane.kind).toBe("hypothesis");
-    expect(lane.route).toBe("unverified: ms-can · pins 3/11 · 125 kbit/s");
-    expect(lane.note).toContain("through ACM_SYSTEM_A by each module's own address");
-    expect(checkableModules([byAddress], true).map((module) => module.ecuFamily)).toEqual(["AAM"]);
+    expect(lane.kind).toBe("documented");
+    expect(lane.route).toBe("ms-can · pins 3/11 · 125 kbit/s");
+    expect(lane.note).toBeNull();
+    expect(checkableModules([byAddress], false).map((module) => module.ecuFamily)).toEqual(["AAM"]);
 
     // The same module on an L319 of MY05, whose data addresses the ring with
     // a 29-bit layout the data does not compose: not reached, and it says why.
@@ -561,13 +568,17 @@ describe("network check", () => {
     };
     expect(moduleReasons(enhanced).at(-1)).toContain("29-bit layout whose composition is not in the data");
     expect(lanes([enhanced])[0].note).toContain("by network address on a 29-bit layout");
-    // And the 2016-and-later NGI, not read yet.
+    // NGI of 2016 and later: read by the module's own address as well.
     const ngi: ModuleSurveyEntry = {
-      ...surveyed[3],
-      logicalNetwork: "NGI",
+      ...documented("AAM", "NGI"),
       gateway: { mainNet: "CO_HSCAN", subNet: "NGI", module: "IMC_SYSTEM_A", accessMethod: "NGI_NETWORK_ADDRESSED", layout: null },
     };
-    expect(lanes([ngi])[0].note).toContain("IMC_SYSTEM_A on NGI");
+    expect(lanes([ngi])[0].kind).toBe("documented");
+    expect(lanes([ngi])[0].note).toBeNull();
+    expect(checkableModules([ngi], false).map((module) => module.ecuFamily)).toEqual(["AAM"]);
+    // Where no route is recorded for it, that is what is said.
+    const unrouted: ModuleSurveyEntry = { ...surveyed[3], logicalNetwork: "NGI", gateway: ngi.gateway };
+    expect(lanes([unrouted])[0].note).toContain("no adapter route is recorded for this car");
   });
 
   it("groups modules into lanes by bus, most useful first, and states each node", () => {
@@ -634,9 +645,9 @@ describe("network check", () => {
     expect(nodeStatus(documented("RBM", "CAN_HS"), silent("RBM"), false).state).toBe("silent");
     const dealer: ModuleSurveyEntry = { ...documented("RBM", "CAN_HS"), fitment: "dealer" };
     expect(nodeStatus(dealer, silent("RBM"), false).state).toBe("silent");
-    // The VIM of the same car: optional too, but SDD connects it through
-    // the BCM before reading it, and this stage does not - so its silence
-    // is expected, not "not fitted" and not a fault.
+    // The VIM of the same car: optional too, but SDD wakes it through the
+    // BCM, whose security it opens first, and this product opens none - so
+    // its silence is expected, not "not fitted" and not a fault.
     const vim: ModuleSurveyEntry = {
       ...documented("VIM", "CAN_HS"),
       fitment: "optional",
@@ -645,7 +656,7 @@ describe("network check", () => {
     const status = nodeStatus(vim, silent("VIM"), false);
     expect(status.state).toBe("needs_wakeup");
     expect(status.detail).toContain("BCM_SYSTEM_A");
-    expect(status.detail).toContain("VIM_CONNECT_01");
+    expect(status.detail).toContain("opens no module's security");
   });
 
   it("reads an optional module's silence against the car's configuration (ADR-0046)", () => {

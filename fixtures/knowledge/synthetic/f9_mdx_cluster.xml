@@ -1,0 +1,48 @@
+<?xml version="1.0"?>
+<!-- Synthetic fixture reproducing the SDD element shape only: the index of an
+     instrument cluster with the odometer it keeps and one other readable
+     identifier. The odometer's number is the corpus's, as the adapter looks
+     for that one; the rest is invented. -->
+<MDX xmlns:xlink="http://www.w3.org/1999/xlink">
+	<ADMINISTRATION>
+		<ECU_NAME>Synthetic Instrument Cluster</ECU_NAME>
+		<SHORTNAME>IPC</SHORTNAME>
+	</ADMINISTRATION>
+	<PROTOCOL/>
+	<ECU_DATA>
+		<DATA_IDENTIFIERS>
+			<DID ID="did_61BB">
+				<NAME>Odometer store</NAME>
+				<NUMBER>0x61BB</NUMBER>
+				<BYTE_SIZE>3</BYTE_SIZE>
+				<DID_TYPE>single_value</DID_TYPE>
+				<ACCESS_PARAMETERS>
+					<READABLE SERVICE_REFS="service_22" SESSION_REFS="session_01 session_03"/>
+				</ACCESS_PARAMETERS>
+				<SUB_FIELD ID="did_61BB_subfield_1">
+					<LEAST_SIG_BIT>0</LEAST_SIG_BIT>
+					<MOST_SIG_BIT>23</MOST_SIG_BIT>
+					<DATA_DEFINITION ID="did_61BB_subfield_1_data_def_1">
+						<DATA_TYPE>unsigned</DATA_TYPE>
+						<NUMERIC_PARAMETERS>
+							<RESOLUTION>1</RESOLUTION>
+							<OFFSET>0</OFFSET>
+							<UNITS>KM</UNITS>
+							<RANGE_LOW>0</RANGE_LOW>
+							<RANGE_HIGH>16777215</RANGE_HIGH>
+						</NUMERIC_PARAMETERS>
+					</DATA_DEFINITION>
+				</SUB_FIELD>
+			</DID>
+			<DID ID="did_0100">
+				<NAME>Synthetic reading only</NAME>
+				<NUMBER>0x0100</NUMBER>
+				<BYTE_SIZE>1</BYTE_SIZE>
+				<DID_TYPE>single_value</DID_TYPE>
+				<ACCESS_PARAMETERS>
+					<READABLE SERVICE_REFS="service_22" SESSION_REFS="session_01 session_03"/>
+				</ACCESS_PARAMETERS>
+			</DID>
+		</DATA_IDENTIFIERS>
+	</ECU_DATA>
+</MDX>

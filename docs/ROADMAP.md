@@ -104,7 +104,7 @@ a tester's file, the owner's word — is waited for, not worked around.
 | 2 | Step 2 of stage 2 on a car: one on-demand self test on a module that declares it, the tester's own scan tool as witness. | His file. | No routine has run on a car in a recorded session. |
 | 3 | The second car: an L322 of 2012 behind an Apple-silicon Mac. | The tester's first session, expected in mid-December. | The second car, the first behind a Mac, and a reset the tester asked for. |
 | 4 | Step 3 of stage 2: the actuators (`0x2F`, `VOLATILE_CONTROL`). | A self test has run on a car once; the amendment to `ADR-0036` is written before the code. | One operation class at a time: not a third class of write before the second has met a car. |
-| 5 | A tester with a car of 2014 or later — L405 from MY14, L494, L538 from MY14, X760. | Such a person is found; this is not code. | The gateway-relay routes are a hypothesis no car has answered: the second half of the earlier roadmap's milestone M6. |
+| 5 | A tester with a car of 2014 or later — L405 from MY14, L494, L538 from MY14, X760. | Such a person is found; this is not code. | The buses of those cars are driven as SDD drives them (2026-12-19), and no such car has been read: the second half of the earlier roadmap's milestone M6. |
 | 6 | The library as one indexed file instead of a folder read whole into memory. | Started 2026-12-09 on the owner's word, the design agreed (`ADR-0048`): the file, the faster load and the reading by the car are built, and the built application runs on a file (2026-12-15); every tester's copy was re-issued as one with 1.2.19; left is a tester's word that it runs on a small machine. | About 4 GB while loading, a separate 32-bit build and hand-cut copies all come from reading everything; it is also what loading one model by its VIN needs. Every tester's copy is re-issued. |
 
 Item 6 came out of the review of 2026-12-05 and entered the queue on the
@@ -121,7 +121,7 @@ generated from the core's contracts, was done the same day (`ADR-0045`).
 | The configuration of the gateway cars of 2014 and later | Not read; the reason is shown. | The car of item 5. |
 | The buses of the older Jaguars, SCP and NVJCOM | Not in the plan; the protocols are not written. | An owner's decision. |
 | Step 4 of stage 2, the adaptations | Not started: the named procedures are knowledge the library does not hold. | That knowledge, then its amendment to `ADR-0036`. |
-| Waking a module through another (`VIM_CONNECT_01`) | On hold; what the method sends is `UNKNOWN`. | Evidence of what it sends, and the owner's word. |
+| Waking a module through another (`VIM_CONNECT_01`) | Not built: SDD opens another module's security for it (2026-12-19), and this product opens none. | An owner's decision on security access, with an ADR of its own. |
 | Correcting SDD's data where a car has shown it wrong | Not decided; the mileage survey works around one case (`ADR-0024`, decision 10). | An ADR for the knowledge base. |
 | Stage 3: configuration | Declared direction only. | Its own ADR; for firmware, one that supersedes `ADR-0005`. |
 

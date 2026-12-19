@@ -6,7 +6,7 @@
 //! Fixtures are synthetic and prove behaviour only.
 
 use diagnostic_environment::{
-    DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver, EnvironmentField,
+    DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver, EnvironmentField, PlanField,
 };
 use diagnostic_simulator::{PayloadSimulatorBehavior, PayloadSimulatorScenario, SimulatorSource};
 use knowledge::{
@@ -24,12 +24,13 @@ use uds::NegativeResponseCode;
 use uds_execution::{
     decode_service_response, decode_sub_network_answer, execute_replay, execute_simulator,
     prepare_read_only_transaction, prepare_service_transaction, prepare_sub_network_read,
-    DiagnosticTargetIdentity, DtcStatusMask, OfflineExecutionSource, PreparationError,
-    ProvenanceField, ReadOnlyUdsIntent, ServiceUdsIntent, SessionUse, SubNetworkAnswer,
-    SubNetworkNode, SubNetworkStep, TransactionSafetyClass, UdsReadOutcome, UdsServiceOutcome,
-    ALL_DTC_GROUPS, CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY, DTC_CLEAR_OPERATION,
-    GATEWAY_MODE_CAPABILITY, GATEWAY_OPENED_BY_ROUTINE, READ_DATA_BY_IDENTIFIER_CAPABILITY,
-    READ_DTC_INFORMATION_CAPABILITY, SUB_NETWORK_READ_OPERATION,
+    reviewed_routine, DiagnosticTargetIdentity, DtcStatusMask, OfflineExecutionSource,
+    PreparationError, ProvenanceField, ReadOnlyUdsIntent, RoutineKind, RoutineRun, RoutineSession,
+    RoutineStep, ServiceUdsIntent, SessionUse, StageTwoRoutine, SubNetworkAnswer, SubNetworkNode,
+    SubNetworkStep, TransactionSafetyClass, UdsReadOutcome, UdsServiceOutcome, ALL_DTC_GROUPS,
+    CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY, DTC_CLEAR_OPERATION, GATEWAY_MODE_CAPABILITY,
+    GATEWAY_OPENED_BY_ROUTINE, READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY,
+    STAGE_2_ROUTINES, SUB_NETWORK_READ_OPERATION,
 };
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
@@ -146,6 +147,56 @@ fn prepared_did_read(identifier: u16) -> uds_execution::PreparedUdsTransaction {
         &readable,
     )
     .unwrap()
+}
+
+/// The same read on a bus that wants a word before the first request, with
+/// the record of it as `text`.
+fn prepared_behind_an_opening(
+    text: &str,
+) -> Result<uds_execution::PreparedUdsTransaction, PreparationError> {
+    let DiagnosticEnvironmentResolution::Resolved(mut plan) =
+        resolved(READ_DATA_BY_IDENTIFIER_CAPABILITY)
+    else {
+        panic!("the plan is RESOLVED");
+    };
+    plan.network_opening = Some(PlanField {
+        value: text.to_string(),
+        evidence: plan.logical_network.evidence.clone(),
+        validation_state: ValidationState::SourceBacked,
+    });
+    let readable =
+        DiagnosticEnvironmentResolver::readable_identifiers(&store(true), &context(), "SYNTHMOD");
+    prepare_read_only_transaction(
+        &DiagnosticEnvironmentResolution::Resolved(plan),
+        ReadOnlyUdsIntent::read_data_by_identifier(family(), 0x1945),
+        &readable,
+    )
+}
+
+/// ADR-0039, amendment of 2026-12-19: what a bus wants before the first
+/// request travels with the request, as an ordinary read and a pause, with
+/// the record it came from. A bus without one has none, and a record that
+/// does not say both is refused, not completed by a guess.
+#[test]
+fn what_a_bus_wants_before_the_first_request_travels_with_the_request() {
+    assert!(prepared_did_read(0x1945).opening().is_none());
+
+    let transaction = prepared_behind_an_opening("read=0xD100;wait_ms=1000").unwrap();
+    let opening = transaction.opening().expect("the bus wants one");
+    assert_eq!(opening.request().as_bytes(), [0x22, 0xD1, 0x00]);
+    assert_eq!(opening.wait(), std::time::Duration::from_millis(1000));
+    assert!(!transaction
+        .provenance()
+        .traces_for(ProvenanceField::NetworkOpening)
+        .is_empty());
+
+    for unreadable in ["", "read=0xD100", "wait_ms=1000", "read=D1XX;wait_ms=1000"] {
+        assert_eq!(
+            prepared_behind_an_opening(unreadable),
+            Err(PreparationError::UnreadableOpening(unreadable.to_string())),
+            "{unreadable:?}"
+        );
+    }
 }
 
 fn simulate(
@@ -573,6 +624,88 @@ fn a_clear_prepares_as_a_service_on_the_reads_route_with_its_own_class() {
     }
     // A read's answer is not the clear's.
     assert!(decode_service_response(&service, &[0x59, 0x02, 0xFF]).is_err());
+}
+
+/// ADR-0036, amendment of 2026-12-19: a routine is built from a line of the
+/// reviewed table, the module's own name for it and the way SDD runs it, and
+/// a byte the line does not cover builds nothing.
+#[test]
+fn a_routine_takes_only_the_byte_its_reviewed_line_covers() {
+    let run = |option| RoutineRun {
+        session: RoutineSession::Extended,
+        option,
+    };
+    let name = "Reset DPF pressure sensor adaptation value";
+    let reset =
+        StageTwoRoutine::reviewed(0x4026, name, run(Some(0x0B))).expect("the sensor's byte");
+    assert_eq!(reset.name(), name);
+    assert_eq!(reset.kind(), RoutineKind::LearnedValues);
+    for other in [None, Some(0x2C)] {
+        assert_eq!(
+            StageTwoRoutine::reviewed(0x4026, name, run(other)),
+            None,
+            "{other:?}"
+        );
+    }
+    assert_eq!(
+        StageTwoRoutine::reviewed(0x4026, "Component Replacement", run(Some(0x0B))),
+        None,
+        "another name of the number"
+    );
+    // The market the oil service is counted for is a choice, not a reset.
+    assert!(reviewed_routine(0x4063, "Reset Oil Market Counter").is_none());
+    // Every line covers something, and no line covers the same byte twice.
+    for line in STAGE_2_ROUTINES {
+        assert!(!line.options.is_empty(), "0x{:04X}", line.identifier);
+        let mut options = line.options.to_vec();
+        options.dedup();
+        assert_eq!(options.len(), line.options.len());
+    }
+}
+
+/// The steps of one run compile to the session SDD runs it in: opened and
+/// held, or the default one asked for and nothing held.
+#[test]
+fn a_routines_steps_keep_to_the_session_it_is_run_in() {
+    let step = |session, option, step| {
+        let routine = StageTwoRoutine::reviewed(
+            0x0406,
+            "Reset All Adaptions",
+            RoutineRun { session, option },
+        )
+        .expect("a line of the table");
+        prepare_service_transaction(
+            &resolved(READ_DTC_INFORMATION_CAPABILITY),
+            ServiceUdsIntent::routine_control(family(), routine, step),
+        )
+        .expect("prepared from the read's plan")
+    };
+    let start = step(RoutineSession::Extended, Some(0x00), RoutineStep::Start);
+    assert_eq!(
+        start.transaction().encoded_payload(),
+        [0x31, 0x01, 0x04, 0x06, 0x00]
+    );
+    assert_eq!(start.session_use(), SessionUse::OpenAndHold);
+    assert_eq!(
+        step(RoutineSession::Default, None, RoutineStep::Start).session_use(),
+        SessionUse::DefaultFirst
+    );
+    // The byte is the start's alone: the routine is stopped and asked by its
+    // number.
+    for (asked, sub_function) in [
+        (RoutineStep::Stop, 0x02),
+        (RoutineStep::RequestResults, 0x03),
+    ] {
+        let service = step(RoutineSession::Extended, Some(0x00), asked);
+        assert_eq!(
+            service.transaction().encoded_payload(),
+            [0x31, sub_function, 0x04, 0x06]
+        );
+        assert_eq!(
+            service.session_use(),
+            SessionUse::AsItStands(RoutineSession::Extended)
+        );
+    }
 }
 
 /// ADR-0036, amendment of 2026-12-17: the reading of a module behind a

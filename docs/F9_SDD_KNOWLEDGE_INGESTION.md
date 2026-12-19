@@ -1022,8 +1022,8 @@ module already had; and read-only capabilities by protocol — `DS2`:
 none, so the survey says the protocol is named and not spoken rather than
 trying the wrong one. Nothing about a bus is assumed: a bus that states no
 pin gets no pin and no connector, and the adapter route is not the
-document's to state — it is the hypothesis manifest's
-(`mongoose_jlr_kline_route_hypotheses.json`, `unverified_research`).
+document's to state — it is the adapter's own manifest's (a hypothesis until
+2026-12-19, since then `mongoose_jlr_kline_routes.json`, documented).
 
 ### Real-source run
 

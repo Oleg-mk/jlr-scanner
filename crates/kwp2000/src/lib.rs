@@ -10,17 +10,22 @@
 //! Four requests exist here: `StartCommunication 0x81`, the link handshake
 //! ISO 14230-2 requires after the fast initialisation and before anything
 //! else — a handshake, not a diagnostic session; `ReadEcuIdentification
-//! 0x1A`; `ReadDiagnosticTroubleCodesByStatus 0x18`; and - since ADR-0036 -
-//! `ClearDiagnosticInformation 0x14`, the one service operation of stage 2's
-//! first step, sent only as a prepared service after the person's
+//! 0x1A`; `ReadDataByLocalIdentifier 0x21`, for the two blocks the module
+//! keeps its faults in and for nothing else ([`FaultBlock`]); and - since
+//! ADR-0036 - `ClearDiagnosticInformation 0x14`, the one service operation of
+//! stage 2's first step, sent only as a prepared service after the person's
 //! confirmation. No session control, no tester-present, no security access,
 //! no routine, no write of any kind: the encoder is private so that no
 //! caller can frame a service this crate does not name, and the
 //! architecture check lists the forbidden constructors. Nothing here
 //! interprets what a module says
 //! beyond the message: an identification is the record's bytes and their
-//! printable text; a fault list is code and status byte, joined to SDD's
-//! index where the index is.
+//! printable text; a fault is one bit of a block, under the number SDD's
+//! index files it by, joined to the index where the index is.
+
+mod fault_blocks;
+
+pub use fault_blocks::{BlockFault, FaultBlock, FaultBlocksReading, FAULT_BLOCK_BYTES};
 
 use std::fmt;
 
@@ -30,8 +35,8 @@ pub const PROTOCOL_FAMILY: &str = "KW2000";
 /// answers `ReadEcuIdentification`.
 pub const READ_ECU_IDENTIFICATION_CAPABILITY: &str =
     "kwp2000.service1a.read_ecu_identification.read_only";
-/// The read-only capability for `ReadDiagnosticTroubleCodesByStatus`.
-pub const READ_DTC_BY_STATUS_CAPABILITY: &str = "kwp2000.service18.read_dtc_by_status.read_only";
+/// The read-only capability for the two blocks of faults.
+pub const READ_FAULT_BLOCKS_CAPABILITY: &str = "kwp2000.service21.read_fault_blocks.read_only";
 
 /// The tester's own address on the link, as ISO 14230 gives it.
 pub const TESTER_ADDRESS: u8 = 0xF1;
@@ -39,8 +44,8 @@ pub const TESTER_ADDRESS: u8 = 0xF1;
 pub const SID_START_COMMUNICATION: u8 = 0x81;
 /// `ReadEcuIdentification`, by identification option.
 pub const SID_READ_ECU_IDENTIFICATION: u8 = 0x1A;
-/// `ReadDiagnosticTroubleCodesByStatus`, by status mask and group.
-pub const SID_READ_DTC_BY_STATUS: u8 = 0x18;
+/// `ReadDataByLocalIdentifier`, by the identifier of a block of data.
+pub const SID_READ_DATA_BY_LOCAL_IDENTIFIER: u8 = 0x21;
 /// ClearDiagnosticInformation (ADR-0036): a service operation, never a read.
 pub const SID_CLEAR_DIAGNOSTIC_INFORMATION: u8 = 0x14;
 /// The first byte of a negative response.
@@ -49,8 +54,8 @@ pub const NEGATIVE_RESPONSE_SID: u8 = 0x7F;
 pub const POSITIVE_RESPONSE_OFFSET: u8 = 0x40;
 /// The response code that says the module has the request and answers later.
 pub const RESPONSE_PENDING: u8 = 0x78;
-/// The group of fault codes that means every group.
-pub const ALL_DTC_GROUPS: u16 = 0xFF00;
+/// The group SDD names when it clears every code of a module.
+pub const CLEAR_EVERY_GROUP: u16 = 0xFFFF;
 /// Fast initialisation (ISO 14230-2): the line held low, then high, each
 /// for 25 ms, and then `StartCommunication`.
 pub const FAST_INIT_LOW_MS: u32 = 25;
@@ -92,19 +97,18 @@ impl KwpRequest {
         }
     }
 
-    /// The fault codes matching a status mask in a group of codes;
-    /// [`ALL_DTC_GROUPS`] asks for every group.
-    pub fn read_dtc_by_status(target: u8, status_mask: u8, group: u16) -> Self {
-        let [group_high, group_low] = group.to_be_bytes();
+    /// One of the two blocks the module keeps its faults in. No other block
+    /// of data can be asked for: the identifier is the block's own.
+    pub fn read_fault_block(target: u8, block: FaultBlock) -> Self {
         Self {
             bytes: encode_physical(
                 target,
-                &[SID_READ_DTC_BY_STATUS, status_mask, group_high, group_low],
+                &[SID_READ_DATA_BY_LOCAL_IDENTIFIER, block.local_identifier()],
             ),
         }
     }
 
-    /// Clear the codes of a group - [`ALL_DTC_GROUPS`] for every group
+    /// Clear the codes of a group - [`CLEAR_EVERY_GROUP`] for every group
     /// (ADR-0036). The module answers with the service echoed and the group.
     pub fn clear_diagnostic_information(target: u8, group: u16) -> Self {
         let [group_high, group_low] = group.to_be_bytes();
@@ -328,37 +332,6 @@ pub fn ecu_identification(reply: &KwpReply) -> Result<EcuIdentification, KwpErro
     })
 }
 
-/// One fault code with the status byte the module gives beside it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DtcByStatus {
-    pub code: u16,
-    pub status: u8,
-}
-
-/// The fault list: the module's count, then code high, code low and status
-/// for each. A list whose count does not match its bytes is malformed and
-/// is not guessed at.
-pub fn dtc_by_status(reply: &KwpReply) -> Result<Vec<DtcByStatus>, KwpError> {
-    let data = positive_data(reply)?;
-    let Some((count, records)) = data.split_first() else {
-        return Err(KwpError::Malformed(
-            "ReadDiagnosticTroubleCodesByStatus answers with a count",
-        ));
-    };
-    if records.len() != *count as usize * 3 {
-        return Err(KwpError::Malformed(
-            "the fault list does not hold three bytes per counted code",
-        ));
-    }
-    Ok(records
-        .chunks_exact(3)
-        .map(|record| DtcByStatus {
-            code: u16::from_be_bytes([record[0], record[1]]),
-            status: record[2],
-        })
-        .collect())
-}
-
 /// The printable text of a record: ASCII `0x20..=0x7E` as it is, every
 /// other byte as `.`. Nothing is parsed out of it.
 pub fn printable_text(bytes: &[u8]) -> String {
@@ -426,6 +399,8 @@ pub enum KwpError {
         code: u8,
     },
     Malformed(&'static str),
+    /// Nothing came back on the line for a request.
+    NoAnswer,
 }
 
 impl fmt::Display for KwpError {
@@ -459,6 +434,7 @@ impl fmt::Display for KwpError {
                 response_code_text(*code)
             ),
             Self::Malformed(what) => write!(f, "malformed KWP response: {what}"),
+            Self::NoAnswer => write!(f, "the module did not answer"),
         }
     }
 }
@@ -472,11 +448,11 @@ mod service_tests {
     /// ADR-0036: the clear is a physically addressed message like the reads.
     #[test]
     fn the_clear_is_framed_like_every_request() {
-        let request = KwpRequest::clear_diagnostic_information(0x28, ALL_DTC_GROUPS);
+        let request = KwpRequest::clear_diagnostic_information(0x28, CLEAR_EVERY_GROUP);
         assert_eq!(request.target(), 0x28);
         assert_eq!(request.source(), TESTER_ADDRESS);
         assert_eq!(request.service_id(), SID_CLEAR_DIAGNOSTIC_INFORMATION);
-        assert_eq!(&request.as_bytes()[3..6], &[0x14, 0xff, 0x00]);
+        assert_eq!(&request.as_bytes()[3..6], &[0x14, 0xff, 0xff]);
         let bytes = request.as_bytes();
         assert_eq!(
             bytes.last().copied(),

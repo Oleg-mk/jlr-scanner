@@ -165,7 +165,7 @@ fn built_in_library_holds_the_documented_and_research_manifests() {
     let snapshot = library.snapshot();
     assert_eq!(snapshot.state, LibraryState::NotLoaded);
     assert_eq!(snapshot.directory, None);
-    assert_eq!(snapshot.sources, 7);
+    assert_eq!(snapshot.sources, 9);
     assert_eq!(snapshot.manifests_failed, 0);
     assert!(snapshot.message.contains("Built-in data only"));
 
@@ -180,11 +180,11 @@ fn exported_manifests_and_bundles_load_and_are_counted_honestly() {
     let library = library();
     let snapshot = library.snapshot();
     assert_eq!(snapshot.state, LibraryState::Loaded);
-    // Seven built-in plus one manifest, one bundle of six and the test-side
+    // Nine built-in plus one manifest, one bundle of six and the test-side
     // binding of the synthetic sub-network.
-    assert_eq!(snapshot.manifests_loaded, 15);
+    assert_eq!(snapshot.manifests_loaded, 17);
     assert_eq!(snapshot.manifests_failed, 0);
-    assert_eq!(snapshot.sources, 15);
+    assert_eq!(snapshot.sources, 17);
     assert!(snapshot.records > 20);
     assert!(snapshot.message.starts_with("Loaded 8 manifests"));
 }
@@ -212,9 +212,9 @@ fn a_broken_manifest_is_reported_and_the_rest_still_load() {
         .collect();
     assert_eq!(files, vec!["broken.json", "wrong-shape.json"]);
     assert!(snapshot.failures[0].message.contains("not valid JSON"));
-    // The good data is still there: seven built-in, one manifest, one bundle
+    // The good data is still there: nine built-in, one manifest, one bundle
     // of six, and this test loads no test-side binding.
-    assert_eq!(snapshot.sources, 14);
+    assert_eq!(snapshot.sources, 16);
 }
 
 #[test]
@@ -222,15 +222,15 @@ fn the_survey_shows_reachable_and_unreachable_modules_with_reasons() {
     let survey = library().survey(&vehicle());
     // SYNTHMOD, OTHERMOD, LEGACYMOD, FIXEDMOD, the two K-line modules DS2MOD
     // and STARMOD (ADR-0029), and TVMOD and TVPHYS behind a gateway
-    // (ADR-0039); only SYNTHMOD has a confirmed route, DS2MOD and TVMOD sit
-    // on hypothesised ones, and TVPHYS has a physical address this library
-    // did not ask to derive.
+    // (ADR-0039); SYNTHMOD and DS2MOD are on routes the data knows, TVMOD
+    // sits on a hypothesised one, and TVPHYS has a physical address this
+    // library did not ask to derive.
     assert_eq!(survey.modules.len(), 8);
-    assert_eq!(survey.reachable, 1);
-    assert_eq!(survey.hypothesis, 2);
+    assert_eq!(survey.reachable, 2);
+    assert_eq!(survey.hypothesis, 1);
     assert_eq!(survey.unreachable, 5);
     assert!(survey.message.starts_with(
-        "8 modules known: 1 reachable over the adapter, 2 on a hypothesised route, 5 not"
+        "8 modules known: 2 reachable over the adapter, 1 on a hypothesised route, 5 not"
     ));
 
     // Sorted by mnemonic: DS2MOD, FIXEDMOD, LEGACYMOD, OTHERMOD, STARMOD, SYNTHMOD,
@@ -269,15 +269,17 @@ fn the_survey_shows_reachable_and_unreachable_modules_with_reasons() {
     );
 
     // DS2MOD speaks DS2 on the K-line bus the document pins to 7; the
-    // document's pin and baud reach the plan, the adapter route is the
-    // hypothesis, and the read-only capabilities are DS2's own.
+    // document's pin and baud reach the plan, the adapter's line is the one
+    // on that pin (ADR-0029, 2026-12-19), and the read-only capabilities are
+    // DS2's own.
     let ds2 = &survey.modules[0];
     assert_eq!(ds2.ecu_family, "DS2MOD");
     assert_eq!(
         ds2.identifier_read.status,
-        RouteStatus::Hypothesis,
+        RouteStatus::Reachable,
         "{ds2:?}"
     );
+    assert!(ds2.identifier_read.reasons.is_empty(), "{ds2:?}");
     assert_eq!(ds2.logical_network.as_deref(), Some("DS2_PIN7"));
     assert_eq!(ds2.backend_route.as_deref(), Some("k-line-7"));
     assert_eq!(ds2.pins.as_deref(), Some("7"));
@@ -336,8 +338,8 @@ fn the_survey_shows_reachable_and_unreachable_modules_with_reasons() {
         sdd_ingest::KWP2000_READ_ECU_IDENTIFICATION_CAPABILITY
     );
     assert_eq!(
-        kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
-        sdd_ingest::KWP2000_READ_DTC_BY_STATUS_CAPABILITY
+        kwp2000::READ_FAULT_BLOCKS_CAPABILITY,
+        sdd_ingest::KWP2000_READ_FAULT_BLOCKS_CAPABILITY
     );
 
     // OTHERMOD sits on a bound bus that declares no diagnostic protocol, so
@@ -657,22 +659,34 @@ fn the_self_tests_a_module_declares_are_listed_with_sdds_own_words_and_never_off
     );
 
     let library = library();
-    let context = vehicle_context(&vehicle());
-    let tests = library.self_tests(&context, "SYNTHMOD");
-    assert_eq!(
+    let listed = |marker: Option<&str>| {
+        let context = vehicle_context(&VehicleContextInput {
+            year_breakpoint: marker.map(str::to_string),
+            ..vehicle()
+        });
+        library.self_tests(&context, "SYNTHMOD")
+    };
+    let numbers = |tests: &[app_contracts::SelfTestSummary]| {
         tests
             .iter()
-            .map(|test| test.test_id.as_str())
-            .collect::<Vec<_>>(),
-        ["14", "99", "202"],
-        "the three tests the data does not rule out for this car, in SDD's order"
-    );
+            .map(|test| test.test_id.clone())
+            .collect::<Vec<_>>()
+    };
+    let context = vehicle_context(&vehicle());
+    let tests = library.self_tests(&context, "SYNTHMOD");
+    // ADR-0032, amended 2026-12-19: test 14 is SDD's for a car of MY03, and
+    // this one is of MY10. The other two name no year.
+    assert_eq!(numbers(&tests), ["99", "202"]);
+    // A car of that year has all three, in SDD's order, and so has one
+    // described without its year: nothing rules a test out there.
+    let of_its_year = listed(Some("MY03"));
+    assert_eq!(numbers(&of_its_year), ["14", "99", "202"]);
+    assert_eq!(numbers(&listed(None)), ["14", "99", "202"]);
 
-    let named = &tests[0];
+    let named = &of_its_year[0];
     assert_eq!(named.name, "DR_ODST_14_SYNTHMOD");
     assert_eq!(named.time_ms, Some(40_000));
     assert_eq!(named.timeout_ms, Some(40_000));
-    // SDD's own marker, shown rather than matched.
     assert_eq!(named.model_years, ["MY03"]);
     // What SDD tells whoever runs it, its blank line and its line with no
     // text left out by the ingest.
@@ -707,11 +721,89 @@ fn the_self_tests_a_module_declares_are_listed_with_sdds_own_words_and_never_off
     assert_eq!(entry.self_tests, tests);
 }
 
+/// SDD names a module twice and keeps its tests, values and part numbers
+/// under the second name (ADR-0037, amended 2026-12-19): the keyless vehicle
+/// module is KVM on the car and RFA in everything else SDD says of it.
 #[test]
-fn a_module_on_a_hypothesised_bus_is_shown_as_a_hypothesis_not_as_reachable() {
-    // The fixture's SYNTHMOD sits on CAN_HS, which the documented binding
-    // covers. Re-label its bus as PT_HSCAN, which only the research manifest
-    // binds, and the survey must say "hypothesis" and carry UNVERIFIED.
+fn what_sdd_says_of_a_module_under_its_second_name_is_the_modules() {
+    let manifests: Vec<(String, String)> = exported_manifests()
+        .into_iter()
+        .map(|(name, text)| {
+            let second = if name == "platform.json" {
+                "KVM"
+            } else {
+                "RFA"
+            };
+            let text = text.replace("SYNTHMOD", second);
+            (name, text)
+        })
+        .collect();
+    let library = KnowledgeLibrary::from_manifests(
+        manifests
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str())),
+    );
+    let survey = library.survey(&vehicle());
+    let module = |family: &str| {
+        survey
+            .modules
+            .iter()
+            .find(|entry| entry.ecu_family == family)
+    };
+    assert!(module("RFA").is_none(), "the car has one such module");
+    let kvm = module("KVM").expect("the keyless vehicle module");
+    assert!(kvm
+        .readable_identifiers
+        .iter()
+        .any(|identifier| identifier.identifier == "0x1945"));
+    assert_eq!(
+        kvm.self_tests
+            .iter()
+            .map(|test| test.test_id.as_str())
+            .collect::<Vec<_>>(),
+        ["99", "202"]
+    );
+    let context = vehicle_context(&vehicle());
+    assert!(!library.catalogue_assemblies(&context, "KVM").is_empty());
+    assert!(!library.mileage_identifiers(&context, "KVM").is_empty());
+}
+
+/// A module on a serial line shares the second name's words and the way its
+/// fault memory is read, and nothing a CAN module of that name is asked.
+#[test]
+fn a_serial_module_takes_the_words_and_the_method_of_its_second_name_alone() {
+    let library = KnowledgeLibrary::built_in();
+    let of_2006 = VehicleContext {
+        vehicle_program: Some("L322".into()),
+        model_year: Some(2006),
+        ..VehicleContext::default()
+    };
+    for (module, method) in [
+        ("LR_BPM_L322", Some(ds2::FaultMemoryMethod::Bpm)),
+        ("LR_LCM_L322", Some(ds2::FaultMemoryMethod::Flm)),
+        ("LR_FBH_L322", Some(ds2::FaultMemoryMethod::Fbh)),
+        // The same modules of 2007, which SDD lists by their short names.
+        ("BPM", Some(ds2::FaultMemoryMethod::Bpm)),
+        ("FBH", Some(ds2::FaultMemoryMethod::Fbh)),
+        // SDD reads no fault memory of the steering wheel's module.
+        ("LR_MFSW_L322", None),
+    ] {
+        assert_eq!(
+            library.ds2_fault_memory_method(&of_2006, module),
+            method,
+            "{module}"
+        );
+    }
+    let store = library.store();
+    assert_eq!(store.names_of_module("LR_VDM_L322"), ["LR_VDM_L322"]);
+    assert_eq!(store.names_in_words("LR_VDM_L322"), ["LR_VDM_L322", "VDM"]);
+}
+
+#[test]
+fn a_bus_of_2014_and_later_is_reachable_the_way_sdd_opens_it() {
+    // The module's own bus is CAN_HS in the fixture. Re-label it as PT_HSCAN,
+    // which only the built-in routes of ADR-0015 bind: until 2026-12-19 they
+    // were an assumption, and the survey said so.
     let manifests: Vec<(String, String)> = exported_manifests()
         .into_iter()
         .map(|(name, text)| (name, text.replace("CAN_HS", "PT_HSCAN")))
@@ -722,21 +814,32 @@ fn a_module_on_a_hypothesised_bus_is_shown_as_a_hypothesis_not_as_reachable() {
             .map(|(name, text)| (name.as_str(), text.as_str())),
     );
     let survey = library.survey(&vehicle());
-    let module = survey
-        .modules
-        .iter()
-        .find(|module| module.ecu_family == "SYNTHMOD")
-        .unwrap();
-    assert_eq!(module.identifier_read.status, RouteStatus::Hypothesis);
-    assert_eq!(module.logical_network.as_deref(), Some("PT_HSCAN"));
-    assert_eq!(module.backend_route.as_deref(), Some("hs-can"));
-    assert_eq!(module.route_validation, "UNVERIFIED");
-    assert!(module.identifier_read.reasons[0].contains("unverified hypothesis"));
-    // SYNTHMOD on its relayed bus, and DS2MOD on its K-line (ADR-0029): the
-    // two hypotheses of this library, and nothing reachable.
-    assert_eq!(survey.hypothesis, 2);
-    assert_eq!(survey.reachable, 0);
-    assert!(survey.message.contains("2 on a hypothesised route"));
+    let module = |family: &str| {
+        survey
+            .modules
+            .iter()
+            .find(|module| module.ecu_family == family)
+            .unwrap()
+    };
+    let relayed = module("SYNTHMOD");
+    assert_eq!(relayed.identifier_read.status, RouteStatus::Reachable);
+    assert_eq!(relayed.logical_network.as_deref(), Some("PT_HSCAN"));
+    assert_eq!(relayed.backend_route.as_deref(), Some("hs-can"));
+    assert_eq!(relayed.pins.as_deref(), Some("6/14"));
+    assert!(relayed.identifier_read.reasons.is_empty(), "{relayed:?}");
+    assert_eq!(survey.hypothesis, 0);
+    assert_eq!(survey.reachable, 2);
+
+    // DS2MOD's K-line is the one SDD opens (ADR-0029, 2026-12-19). The
+    // library names no method for its fault memory, so that is not asked
+    // for, and the module can still be asked what it is.
+    let serial = module("DS2MOD");
+    assert_eq!(serial.identifier_read.status, RouteStatus::Reachable);
+    assert_eq!(serial.dtc_read.status, RouteStatus::NotApplicable);
+    assert_eq!(
+        serial.dtc_read.reasons,
+        vec![diagnostic_session::NO_DS2_FAULT_MEMORY_REASON.to_string()]
+    );
 }
 
 #[test]
@@ -967,10 +1070,6 @@ fn a_module_behind_a_network_addressed_gateway_is_a_hypothesis_on_its_main_bus()
     let synthmod = &survey.modules[5];
     assert_eq!(synthmod.ecu_family, "SYNTHMOD");
     assert_eq!(synthmod.gateway, None);
-    // And nothing else changed for the K-line hypothesis (ADR-0015 wording).
-    let ds2 = &survey.modules[0];
-    assert!(ds2.identifier_read.reasons[0].contains("ADR-0015"));
-
     // The physically addressed module of the same sub-network (decision 6):
     // this library did not ask for derived identifiers, so it stays
     // unreachable, its gateway named and the route known.

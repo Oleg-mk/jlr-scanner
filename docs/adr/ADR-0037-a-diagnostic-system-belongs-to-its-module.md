@@ -140,3 +140,39 @@ Built the hour it was accepted; nothing has met a car.
   (three offsets) and `0xF106`; layout 629 parameters; scheme `did`. Before
   the rule the blocks under `RSJB`, `FSJB` and `PCM` were none. The read
   plans; whether the car answers is `VEHICLE_CONFIRMED` and unearned.
+
+## Amendment, 2026-12-19: a module has two names
+
+SDD's module lists name every module of a car twice, by an acronym and by an
+ISO name. On 1,795 of their 1,897 entries the two are one word. On the other
+102 they differ, and the rest of SDD speaks of the module by the second: the
+keyless vehicle module is `KVM` in the list of the car and `RFA` in the words
+of its fault codes, in its self tests and in the list of its part numbers. This
+product looked under the first name alone and found nothing there, and said so
+as if SDD had nothing to say.
+
+Twenty-three first names have a second one, each always the same:
+
+| on a CAN bus | on a serial line |
+| --- | --- |
+| `ADCM` = `SUMB`, `DCSM` = `SCME`, `FSJB` = `BCM`, `ICP` = `FACP`, `KVM` = `RFA`, `RDCSM` = `SCMF`, `RSJB` = `BCMB` | `FBH` = `AHCM`; `LR_ABS_L316` = `ABS`, `LR_VIM_L316` = `VIM`; `LR_`*x*`_L322` = *x* for the `BPM`, `DSM`, `FBH`, `HVAC`, `LCM`, `MFSW`, `PAM`, `RAIN`, `RCM`, `SASM`, `SCLM`, `TCCM` and `VDM` of 2006 |
+
+The `PCM`, which the XJ of 2010 also calls `Z-EMS`, is left out: its own name
+holds everything. Counted on the library of this day, for the same cars: under
+the second names stand 1,438 records of the words of the `KVM`'s codes - their
+descriptions, their names and their help together -, 939 of the `ADCM`'s, 809 of
+the `FSJB`'s, 755 of the `RSJB`'s, and some 200 self tests.
+
+**Decision.** The pairs are a built-in record of their own
+(`module_second_names.json`), so a copy of the library issued before this day
+gains by them too. A module on a CAN bus is looked for under both names
+wherever a record names a module: the words and the help of its codes, its
+self tests, the identifiers it can be asked, its part numbers; what stands
+under its own name comes first. What it accepts and how its routines run stand
+under its own name already. A module on a serial line takes its second name for
+the words of its codes, and for the way its fault memory is read (`ADR-0029`),
+and for nothing else: the 2006 Range Rover carries a `VDM` on CAN beside the
+`LR_VDM_L322`, and the tests of the one are not the other's. The names go one
+way: what is asked of another car's `BCM` is not the `FSJB`'s.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`.

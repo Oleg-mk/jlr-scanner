@@ -6,13 +6,13 @@ import { DtcHelp } from "./DtcHelp";
 import { HelpLanguageSwitch } from "./HelpLanguageSwitch";
 import type { ModuleSurveyEntry, VehicleDescription } from "../library";
 import {
-  dtcStatusWords,
+  dtcStateWords,
   isFaultCodesRead,
   type ModuleReadKind,
   type ModuleReadSnapshot,
 } from "../moduleRead";
 import type { DtcClearSnapshot } from "../serviceMode";
-import { SELF_TEST_IDS, SELF_TEST_ROUTINE, type RoutineRunSnapshot } from "../routineRun";
+import type { RoutineRunSnapshot, RoutineWithheld } from "../routineRun";
 import { RoutineOutcome } from "./RoutineOutcome";
 import { moduleReasons, moduleRoute, nodeStatus, routeText, type ConfigurationWord } from "../networkMap";
 import { parameterName, parameterTexts, stateName } from "../parameterNames";
@@ -68,7 +68,6 @@ interface ModuleDetailsProps {
   onStopTest?: () => void;
 }
 
-/** Whether the module's index declares the self test's routine, with no security level. */
 /**
  * What a reset does, in one plain sentence by the kind the reviewed table
  * gives it (ADR-0036, 2026-11-28, decision 4): the person is an ordinary
@@ -89,13 +88,21 @@ function resetSentence(kind: string): string {
   }
 }
 
-function declaresSelfTest(module: ModuleSurveyEntry): boolean {
-  return (module.acceptedOperations ?? []).some(
-    (operation) =>
-      operation.kind === "ROUTINE" &&
-      Number.parseInt(operation.identifier, 16) === SELF_TEST_ROUTINE &&
-      operation.security === null,
-  );
+/**
+ * Why a test or a reset this application knows is not run on this module,
+ * in SDD's own terms (ADR-0036, 2026-12-19).
+ */
+function withheldSentence(reason: RoutineWithheld): string {
+  switch (reason) {
+    case "PROTECTED_ACCESS":
+      return t("SDD opens the module's security before it runs this. ProwlOne opens no module's security, so it is not run from here.");
+    case "NO_PROCEDURE":
+      return t("SDD names this and does not say how to run it, so it is not run from here.");
+    case "SEVERAL_WAYS":
+      return t("SDD runs this in more than one way, and the loaded data does not say which one applies.");
+    case "ENGINE_NOT_STATED":
+      return t("How SDD runs this depends on the engine. Choose the engine in the vehicle description.");
+  }
 }
 
 /**
@@ -382,8 +389,8 @@ export function ModuleDetails({
           {module.wake !== undefined && module.wake !== null ? (
             <p className="button-hint" role="note">
               {t(
-                "SDD connects this module through {module} first ({method}); this read-only stage does not, so expect no answer until a later stage sends that command.",
-                { module: module.wake.module, method: module.wake.method },
+                "SDD wakes this module through {module}, whose security it opens first. ProwlOne opens no module's security, so expect no answer.",
+                { module: module.wake.module },
               )}
             </p>
           ) : null}
@@ -498,11 +505,13 @@ export function ModuleDetails({
                       ) : null}
                     </td>
                     <td>
-                      {t(dtcStatusWords(dtc.status).word)}
-                      {dtcStatusWords(dtc.status).lamp ? ` · ${t("warning lamp on")}` : ""}
-                      <div className="module-validation">
-                        <code>{dtc.status}</code>
-                      </div>
+                      {t(dtcStateWords(dtc).word)}
+                      {dtcStateWords(dtc).lamp ? ` · ${t("warning lamp on")}` : ""}
+                      {dtc.status !== "" ? (
+                        <div className="module-validation">
+                          <code>{dtc.status}</code>
+                        </div>
+                      ) : null}
                     </td>
                   </tr>
                   );
@@ -611,12 +620,7 @@ export function ModuleDetails({
               <summary>{t("Self tests this module declares")}</summary>
               <p className="module-validation">
                 {t(
-                  "SDD can command these; this application does not. A self test is a routine, not a read, and routines belong to a later stage with their own safety rules. The list is here because knowing what a module can be asked to do is worth having.",
-                )}
-              </p>
-              <p className="module-validation">
-                {t(
-                  "The year markers are SDD's own and this session does not check them, so a test listed here can belong to another year of the same programme.",
+                  "A module can test itself: it checks its own circuits and writes what it finds into its fault codes. The service mode starts the test; this list says which tests SDD has for the module.",
                 )}
               </p>
               <HelpLanguageSwitch />
@@ -643,13 +647,10 @@ export function ModuleDetails({
                         </p>
                       ),
                     )}
-                    {serviceMode &&
-                    readable &&
-                    onRunTest !== undefined &&
-                    declaresSelfTest(module) &&
-                    SELF_TEST_IDS.includes(test.testId) &&
-                    test.timeMs !== null &&
-                    test.timeoutMs !== null ? (
+                    {(test.withheld ?? null) !== null ? (
+                      <p className="module-validation">{withheldSentence(test.withheld as RoutineWithheld)}</p>
+                    ) : null}
+                    {serviceMode && readable && onRunTest !== undefined && (test.run ?? null) !== null ? (
                       <div className="mode-operation">
                         <button
                           className="button button--service"
@@ -666,8 +667,8 @@ export function ModuleDetails({
                           {t("Run the test")}
                         </button>
                         <span className="button-hint">
-                          {t("SERVICE_ROUTINE · runs {seconds} s; the result is shown as the module answers it.", {
-                            seconds: Math.round(test.timeMs / 1000),
+                          {t("SERVICE_ROUTINE · takes {seconds} s", {
+                            seconds: Math.max(1, Math.round((test.run?.timeMs ?? 0) / 1000)),
                           })}
                         </span>
                       </div>
@@ -706,15 +707,13 @@ export function ModuleDetails({
                           ),
                         )}
                         <p>
-                          {t("It runs {time} s; the tool waits {timeout} s at most.", {
-                            time: Math.round((test.timeMs ?? 0) / 1000),
-                            timeout: Math.round((test.timeoutMs ?? 0) / 1000),
+                          {t("It takes {time} s. Once it is over the codes are read again: what is new there is what the test found.", {
+                            time: Math.max(1, Math.round((test.run?.timeMs ?? 0) / 1000)),
                           })}
                         </p>
                         {batteryNotice !== null ? (
                           <p className="battery-precondition">{batteryNotice}</p>
                         ) : null}
-                        <p>{t("The result is shown as the module answers it; this library does not describe it.")}</p>
                       </ConfirmDialog>
                     ) : null}
                   </li>
@@ -727,7 +726,7 @@ export function ModuleDetails({
               <summary>{t("What this module will accept")}</summary>
               <p className="module-validation">
                 {t(
-                  "SDD declares these; this application sends none of them. A value written into a module, an output driven by hand and a routine the module runs are three different kinds of change, and each belongs to a later stage with its own safety rules. The list is here because the cost of an operation is worth knowing long before anyone decides whether to allow it.",
+                  "What SDD lists for this module: values it takes, outputs it can be told to drive, routines it runs itself. From here the service mode runs the resets that carry a key, as SDD runs them, and nothing else in the list.",
                 )}
               </p>
               {/*
@@ -779,6 +778,12 @@ export function ModuleDetails({
                         })}
                       </p>
                     ) : null}
+                    {/* A reset this application knows and does not run on this
+                        module: the reason, from SDD's own data (ADR-0036,
+                        2026-12-19). */}
+                    {(operation.withheld ?? null) !== null ? (
+                      <p className="module-validation">{withheldSentence(operation.withheld as RoutineWithheld)}</p>
+                    ) : null}
                     {/* A reset the reviewed table covers (ADR-0036, 2026-11-28):
                         one key inside the service mode, one plain question,
                         the answer as the module gave it. */}
@@ -803,7 +808,9 @@ export function ModuleDetails({
                           {t("Run the routine")}
                         </button>
                         <span className="button-hint">
-                          {t("SERVICE_ROUTINE · the module answers at once; the answer is shown as it is.")}
+                          {t("SERVICE_ROUTINE · takes {seconds} s", {
+                            seconds: Math.max(1, Math.round((operation.run?.timeMs ?? 0) / 1000)),
+                          })}
                         </span>
                       </div>
                     ) : null}
@@ -847,7 +854,6 @@ export function ModuleDetails({
                         {batteryNotice !== null ? (
                           <p className="battery-precondition">{batteryNotice}</p>
                         ) : null}
-                        <p>{t("The result is shown as the module answers it; this library does not describe it.")}</p>
                       </ConfirmDialog>
                     ) : null}
                   </li>

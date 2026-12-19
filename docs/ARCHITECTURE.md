@@ -57,14 +57,14 @@ This must never become `knowledge -> protocol hacks`.
 - isotp: vehicle-independent ISO 15765-2 framing, segmentation, flow control, timing, and reassembly.
 - uds: vehicle-independent request/response correlation and the F4 safe typed service subset.
 - ds2: BMW DS2 over K-line (ADR-0029) — the frame (node address, length,
-  data, XOR) and the two read-only requests, identification and fault
-  memory; the encoder is private, the clear-fault command absent; no
-  dependency at all.
+  data, XOR), the requests of identification and fault memory, the twelve ways
+  SDD reads a fault memory by (as a conversation, with no line in it), and the
+  clear of ADR-0036; the encoder is private; no car and no dependency at all.
 - kwp2000: ISO 14230 over K-line (ADR-0029) — the data link with both length
-  forms and the three requests, `StartCommunication` as the link handshake,
-  `ReadEcuIdentification`, `ReadDiagnosticTroubleCodesByStatus`; no session
-  control, tester-present, clear, security, routine or write; no dependency
-  at all.
+  forms and four requests: `StartCommunication` as the link handshake,
+  `ReadEcuIdentification`, `ReadDataByLocalIdentifier` for the two blocks of
+  faults and no other, and the clear of ADR-0036; no session control,
+  tester-present, security, routine or write; no dependency at all.
 - knowledge: source registry, ingestion, JLR semantics, applicability,
   evidence, validation, conflict reporting, and query; no protocol, transport,
   OS, database, or UI access.

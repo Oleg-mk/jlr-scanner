@@ -198,6 +198,15 @@ impl Link {
         on_link!(self, device => device.execute_prepared_uds_keep_alive(service, timeout))
     }
 
+    /// The way back on a routine's route (`ADR-0036`, decision 4), on any link.
+    fn execute_prepared_uds_leave(
+        &mut self,
+        service: &PreparedUdsService,
+        timeout: Duration,
+    ) -> Result<MongooseUdsServiceResult, MongooseDiagnosticError> {
+        on_link!(self, device => device.execute_prepared_uds_leave(service, timeout))
+    }
+
     /// One module behind a gateway (`ADR-0036`, amendment of 2026-12-17), on
     /// any link.
     fn execute_prepared_sub_network_read(
@@ -1013,6 +1022,20 @@ impl AdapterService<SystemAdapterBackend> {
         })
     }
 
+    /// The way back to the default session once a routine's run has ended
+    /// (`ADR-0036`, decision 4), live.
+    pub fn execute_uds_leave(
+        &mut self,
+        service: &PreparedUdsService,
+        timeout: Duration,
+    ) -> Option<Result<MongooseUdsServiceResult, MongooseDiagnosticError>> {
+        self.with_reconnect(|connection| {
+            connection
+                .device
+                .execute_prepared_uds_leave(service, timeout)
+        })
+    }
+
     /// One module behind a gateway, live (`ADR-0036`, amendment of
     /// 2026-12-17): the gateway told to pass requests on, the module's two
     /// reads, the gateway told to stop - one call, and the gateway is left
@@ -1184,9 +1207,8 @@ fn interface_capabilities() -> Vec<VehicleInterfaceCapability> {
     let mut capabilities = list_vehicle_routes()
         .iter()
         .map(|route| {
-            // ADR-0029: the K-line routes exist by pin and by name; the
-            // adapter has never opened one, so they are a hypothesis, not an
-            // implemented interface, and nothing about them is confirmed.
+            // ADR-0029: the K-line is read and tested on fixtures; the
+            // adapter has opened it on the bench and no module has answered.
             let k_line = matches!(route.id, VehicleRouteId::KLine7 | VehicleRouteId::KLine8);
             VehicleInterfaceCapability {
                 id: route.id.as_str().to_owned(),
@@ -1205,12 +1227,8 @@ fn interface_capabilities() -> Vec<VehicleInterfaceCapability> {
                     .join("/"),
                 nominal_bitrate: route.bitrate,
                 hardware_confirmed: !k_line,
-                fixture_tested: !k_line,
-                implementation: if k_line {
-                    InterfaceImplementationState::Hypothesis
-                } else {
-                    InterfaceImplementationState::Available
-                },
+                fixture_tested: true,
+                implementation: InterfaceImplementationState::Available,
                 vehicle_validation: VehicleValidationState::NotYetValidated,
             }
         })
@@ -1690,8 +1708,8 @@ mod tests {
                 && capability.fixture_tested
                 && capability.vehicle_validation == VehicleValidationState::NotYetValidated
         }));
-        // A K-line route is a hypothesis with nothing confirmed and no bit
-        // rate of its own; the bus states the rate.
+        // A K-line route is built and tested, with no module's answer behind
+        // it and no bit rate of its own; the bus states the rate.
         for (capability, name, pins) in [
             (&capabilities[2], "K-line (pin 7)", "7"),
             (&capabilities[3], "K-line (pin 8)", "8"),
@@ -1701,10 +1719,10 @@ mod tests {
             assert_eq!(capability.nominal_bitrate, None);
             assert_eq!(
                 capability.implementation,
-                InterfaceImplementationState::Hypothesis
+                InterfaceImplementationState::Available
             );
             assert!(!capability.hardware_confirmed);
-            assert!(!capability.fixture_tested);
+            assert!(capability.fixture_tested);
             assert_eq!(
                 capability.vehicle_validation,
                 VehicleValidationState::NotYetValidated

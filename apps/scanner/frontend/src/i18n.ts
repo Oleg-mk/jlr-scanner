@@ -106,6 +106,23 @@ export function dataText(
 }
 
 const uk: Record<string, string> = {
+  // A whole-car read that has ended (2026-12-17).
+  "The cable was disconnected. {done} of {total} modules were asked.": "Кабель від'єднано. Опитано {done} із {total} модулів.",
+  "The check is complete": "Перевірку завершено",
+  "The check stopped": "Перевірку зупинено",
+  "{answered} of {asked} modules answered.": "Відповіли {answered} із {asked} модулів.",
+  "Fault codes: {codes}, modules with codes: {modules}.": "Кодів несправностей: {codes}, у модулях: {modules}.",
+  "No fault codes were found.": "Кодів несправностей не знайдено.",
+  "The mileage is read": "Пробіг прочитано",
+  "The mileage was not read": "Пробіг не прочитано",
+  "Show the mileage": "Показати пробіг",
+  "The module passports are read": "Паспорти модулів прочитано",
+  "The module passports were not read": "Паспорти модулів не прочитано",
+  "Show the passports": "Показати паспорти",
+  "The configuration is read": "Конфігурацію прочитано",
+  "The configuration was not read": "Конфігурацію не прочитано",
+  "Close": "Закрити",
+  "behind a gateway": "за шлюзом",
   // The modules behind a gateway (ADR-0036, amendment of 2026-12-17).
   "{gateway} did not answer.": "{gateway} не відповів.",
   "The link to the adapter was lost and the reading stopped": "Зв'язок з адаптером обірвався, читання зупинено",
@@ -272,6 +289,10 @@ const uk: Record<string, string> = {
   "Survey summary": "Підсумок огляду",
   "modules known": "модулів відомо",
   // The one line under the map, and the list of what the check found (2026-09-18).
+  "{known} modules known: {reachable} reachable over the adapter, {behind} behind a gateway, {unreachable} not reachable.":
+    "Відомо блоків: {known}. Через адаптер досяжні {reachable}, за шлюзом {behind}, недосяжні {unreachable}.",
+  "{known} modules known: {reachable} reachable over the adapter, {unreachable} not reachable.":
+    "Відомо блоків: {known}. Через адаптер досяжні {reachable}, недосяжні {unreachable}.",
   "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {unreachable} not reachable.":
     "Відомо блоків: {known}. Через адаптер досяжні {reachable}, на неперевіреному маршруті {hypothesis}, недосяжні {unreachable}.",
   "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {behind} behind a gateway, {unreachable} not reachable.":
@@ -380,6 +401,9 @@ const uk: Record<string, string> = {
   "Route is a hypothesis: {route}. A read-only answer confirms it; silence refutes it.":
     "Маршрут — гіпотеза: {route}. Відповідь на запит читання підтверджує його; мовчання спростовує.",
   "Not on this vehicle": "Не на цьому авто",
+  "Car not fully described": "Авто описано не повністю",
+  "This module's data depends on something not yet chosen in the car's description: the model years, the engine or its variant.":
+    "Дані про цей модуль залежать від того, чого в описі авто ще не вибрано: модельних років, двигуна або його варіанта.",
   "The data does not associate this module with the described vehicle.":
     "Дані не повʼязують цей модуль з описаним автомобілем.",
   "Not reachable": "Недосяжний",
@@ -545,16 +569,10 @@ const uk: Record<string, string> = {
     "За шлюзом {module}: SDD адресує цю підмережу 29-бітною схемою, склад якої в даних не описано. Вона чекає на запис із шини або документ, що її назве.",
   "Behind the gateway {module}, by each module's own address; no adapter route is recorded for this car.":
     "За шлюзом {module}, за власною адресою кожного модуля; для цього авто маршрут адаптера не записано.",
-  "Behind the gateway {module} on NGI, which this product has not read about yet.":
-    "За шлюзом {module} на NGI, про який цей продукт ще не читав.",
   "Behind the gateway {module} ({method}).":
     "За шлюзом {module} ({method}).",
-  "SDD reaches this sub-network through {module} by each module's own address, with no command. That the gateway forwards a read unasked is this product's reading of the data, unverified until a module here answers.":
-    "SDD дістає до цієї підмережі через {module} за власною адресою кожного модуля, без команди. Що шлюз пропускає читання без запиту — прочитання даних цим продуктом, неперевірене, доки якийсь модуль тут не відповість.",
   "SDD reaches this sub-network through {module} by network address on a 29-bit layout whose composition is not in the data; these modules wait for a capture or a document that names it.":
     "SDD дістає до цієї підмережі через {module} за мережевою адресою у 29-бітній схемі, склад якої в даних не описано; ці модулі чекають на запис із шини або документ, що її назве.",
-  "SDD reaches this sub-network through {module} on NGI, which this product has not read about yet; these modules wait.":
-    "SDD дістає до цієї підмережі через {module} на NGI, про який цей продукт ще не читав; ці модулі чекають.",
   "Connection": "З'єднання",
   "Choose folder…": "Обрати папку…",
   "Reading the library…": "Читаю бібліотеку…",
@@ -589,15 +607,35 @@ const uk: Record<string, string> = {
   "Clear the fault codes of {module}": "Стерти коди несправностей {module}",
   "Clear the codes of {module}": "Стерти коди {module}",
   "Run the test": "Запустити тест",
+  "SERVICE_ROUTINE · takes {seconds} s": "SERVICE_ROUTINE · триває {seconds} с",
+  "It takes {time} s. Once it is over the codes are read again: what is new there is what the test found.": "Триває {time} с. Після нього коди читаються ще раз: нове серед них і є тим, що знайшов тест.",
+  "A module can test itself: it checks its own circuits and writes what it finds into its fault codes. The service mode starts the test; this list says which tests SDD has for the module.": "Модуль уміє перевірити себе сам: він обходить свої кола й записує знайдене у свої коди несправностей. Тест запускається в сервісному режимі; тут перелічено тести, які SDD має для цього модуля.",
+  "What SDD lists for this module: values it takes, outputs it can be told to drive, routines it runs itself. From here the service mode runs the resets that carry a key, as SDD runs them, and nothing else in the list.": "Що SDD перелічує для цього модуля: значення, які він приймає, виходи, якими можна керувати, процедури, які він виконує сам. Звідси сервісний режим запускає лише скидання, біля яких є клавіша, і так само, як SDD; решту списку не чіпає.",
+  "SDD opens the module's security before it runs this. ProwlOne opens no module's security, so it is not run from here.": "Перед цим SDD відкриває захист модуля. ProwlOne захисту не відкриває, тому звідси це не запускається.",
+  "SDD names this and does not say how to run it, so it is not run from here.": "SDD це називає, але не каже, як запускати, тому звідси це не запускається.",
+  "SDD runs this in more than one way, and the loaded data does not say which one applies.": "SDD запускає це кількома способами, і завантажені дані не кажуть, який саме тут потрібен.",
+  "How SDD runs this depends on the engine. Choose the engine in the vehicle description.": "Спосіб запуску залежить від двигуна. Виберіть двигун в описі авто.",
+  "The test passed.": "Тест пройдено.",
+  "The module says the test failed.": "Модуль каже, що тест не пройдено.",
+  "The module broke the test off.": "Модуль перервав тест.",
+  "The test has run.": "Тест виконано.",
+  "The module confirms it: done.": "Модуль підтвердив: виконано.",
+  "The module says it did not work.": "Модуль каже, що не вдалося.",
+  "The module broke it off.": "Модуль перервав процедуру.",
+  "Done: the module accepted it.": "Виконано: модуль прийняв команду.",
+  "Asked for its result, the module gave none: {refusal}": "На запит результату модуль його не дав: {refusal}",
+  "The module was silent while it ran: {count} time(s).": "Поки тривало, модуль мовчав: разів {count}.",
+  "test passed": "тест пройдено",
+  "test failed": "тест не пройдено",
+  "broken off by the module": "перервано модулем",
+  "Each run was confirmed by the person and is a service routine, run as SDD runs it; the bytes are the module's own answer. Found: the codes the module held once the run had ended and not before it.": "Кожен запуск підтвердила людина; це сервісна процедура, виконана так, як її виконує SDD; байти — власна відповідь модуля. Знайдено: коди, які модуль мав після завершення й не мав до нього.",
   "Run the routine": "Запустити процедуру",
-  "SERVICE_ROUTINE · the module answers at once; the answer is shown as it is.": "SERVICE_ROUTINE · модуль відповідає одразу; відповідь показано як є.",
   "SDD also calls this number “{names}”, so it cannot be run.": "SDD називає цей номер ще й «{names}», тому запустити його не можна.",
   "Run {name} on {module}": "Запустити {name} на {module}",
   "The module forgets what it has learned and learns it again as the car is driven; until then it may behave differently.": "Модуль забуде вивчене і вивчить знову під час їзди; до того він може поводитись інакше.",
   "The counter starts again, as after the service it counts.": "Лічильник почне спочатку, як після обслуговування, яке він рахує.",
   "The record is erased and cannot be read back.": "Запис буде стерто, прочитати його знову не вдасться.",
   "Waiting for the module's answer…": "Чекаю на відповідь модуля…",
-  "the module keeps no result to ask for: {refusal}": "модуль не зберігає результату для запиту: {refusal}",
   "The module refused the routine: {refusal}": "Модуль відмовив у процедурі: {refusal}",
   "The routine was not run.": "Процедуру не виконано.",
   "Codes after the routine that were not there before: {count}": "Кодів після процедури, яких не було раніше: {count}",
@@ -605,12 +643,9 @@ const uk: Record<string, string> = {
   "Found": "Знайдено",
   "What the test found: {count} code(s)": "Що знайшов тест: кодів {count}",
   "The test logged no new code; the module holds {count} code(s).": "Тест не записав нових кодів; модуль тримає кодів: {count}.",
-  "SERVICE_ROUTINE · runs {seconds} s; the result is shown as the module answers it.": "SERVICE_ROUTINE · триває {seconds} с; результат показано так, як відповів модуль.",
   "Run the self test on {module}": "Запустити самотест на {module}",
   "Run the test {name} on {module}": "Запустити тест {name} на {module}",
   "Operation: run the routine {routine} · class SERVICE_ROUTINE": "Операція: запуск рутини {routine} · клас SERVICE_ROUTINE",
-  "It runs {time} s; the tool waits {timeout} s at most.": "Триває {time} с; інструмент чекає щонайбільше {timeout} с.",
-  "The result is shown as the module answers it; this library does not describe it.": "Результат показано так, як відповів модуль; ця бібліотека його не описує.",
   "Running: {elapsed} s of {time} s": "Виконується: {elapsed} с із {time} с",
   "Stop the test": "Зупинити тест",
   "The module answered: {result}": "Модуль відповів: {result}",
@@ -624,8 +659,6 @@ const uk: Record<string, string> = {
   completed: "виконано",
   stopped: "зупинено",
   "timed out": "час вийшов",
-  "Each run was confirmed by the person and is a service routine; the result is the bytes the module answered with, and this library does not describe them. Found: the codes the module held once the run had ended and not before it.":
-    "Кожен запуск підтверджено людиною, і це сервісна рутина; результат — байти, якими відповів модуль, і ця бібліотека їх не описує. Знайдено: коди, які модуль тримав після закінчення тесту і не тримав до нього.",
   "Clear the codes of all {count} modules": "Стерти коди всіх модулів ({count})",
   "Clear the fault codes of {count} modules": "Стерти коди несправностей {count} модулів",
   "Clear the codes of {count} modules": "Стерти коди {count} модулів",
@@ -701,13 +734,14 @@ const uk: Record<string, string> = {
     "SDD не прив'язує ці значення до модуля й пропонує їх так само, як тут; модуль відмовляє в тому, чого не має, під час читання. Позначайте їх так само, як власні значення модуля.",
   "Filter by name or address": "Фільтр за назвою або адресою",
   "Not woken": "Не розбуджений",
-  "No answer. SDD connects this module through {module} ({method}) before reading it; this read-only stage sends no such command, so its silence is expected.":
-    "Немає відповіді. SDD під'єднує цей модуль через {module} ({method}), перш ніж читати його; ця стадія лише читає й такої команди не надсилає, тому мовчання очікуване.",
-  "silent until another module connects it, which this stage does not do": "мовчить, доки інший модуль його не під'єднає, чого ця стадія не робить",
-  "SDD connects this module through {module} first ({method}); this read-only stage does not, so expect no answer until a later stage sends that command.":
-    "SDD спершу під'єднує цей модуль через {module} ({method}); ця стадія лише читає й цього не робить, тому відповіді не буде, доки пізніша стадія не надішле ту команду.",
-  "{count} of the silent SDD would first connect through another module; this stage does not.":
-    "{count} з тих, що мовчать, SDD спершу під'єднав би через інший модуль; ця стадія цього не робить.",
+  "No answer, as expected: SDD wakes this module through {module}, whose security it opens first. ProwlOne opens no module's security.":
+    "Відповіді немає, і це очікувано: SDD будить цей модуль через {module}, спершу відкривши захист того модуля. ProwlOne захисту не відкриває.",
+  "silent until it is woken through another module's security, which ProwlOne does not open":
+    "мовчить, доки його не розбудять через захист іншого модуля, якого ProwlOne не відкриває",
+  "SDD wakes this module through {module}, whose security it opens first. ProwlOne opens no module's security, so expect no answer.":
+    "SDD будить цей модуль через {module}, спершу відкривши захист того модуля. ProwlOne захисту не відкриває, тому відповіді не буде.",
+  "{count} of the silent SDD wakes through another module's security, which ProwlOne does not open.":
+    "{count} з тих, що мовчать, SDD будить через захист іншого модуля, якого ProwlOne не відкриває.",
   "No value matches.": "Збігів немає.",
   "{own} SDD qualifies to this car, {wide} to every {module}.":
     "{own} SDD відносить саме до цього авто, {wide} — до будь-якого {module}.",
@@ -753,6 +787,7 @@ const uk: Record<string, string> = {
   "the response holds {held} byte(s); the catalogue places this parameter at bytes {from}..{to}": "відповідь містить {held} байт(ів); каталог розміщує цей параметр у байтах {from}..{to}",
   // What the mileage survey says of a reading it set against the car's own counts (ADR-0024, amended 2026-12-05)
   "the same count as {modules} other module(s); SDD's data scales it to {scaled} for this module; shown as the others read it": "те саме число, що й у {modules} інших модулів; для цього модуля дані SDD масштабують його до {scaled}; показано так, як читають інші",
+  "no mileage is stored in this module": "у цьому модулі пробіг не збережено",
   "equal to the lower part of the count {modules} other module(s) hold, as a counter that begins again after 65,535 would be; not compared": "дорівнює молодшій частині числа, яке зберігають {modules} інших модулів, — як у лічильника, що після 65 535 починає спочатку; не порівнюється",
   // Standard OBD-II (ADR-0022, decision 7)
   "engine (by convention)": "двигун (за угодою)",
@@ -829,8 +864,6 @@ const uk: Record<string, string> = {
   "Self tests this module declares": "Самотести, які оголошує цей модуль",
   "What this module will accept":
     "Що цей модуль прийме",
-  "SDD declares these; this application sends none of them. A value written into a module, an output driven by hand and a routine the module runs are three different kinds of change, and each belongs to a later stage with its own safety rules. The list is here because the cost of an operation is worth knowing long before anyone decides whether to allow it.":
-    "SDD це оголошує; застосунок не надсилає нічого з цього. Значення, записане в модуль, вихід, яким керують вручну, і процедура, яку модуль виконує сам, — це три різні роди змін, і кожен належить пізнішому етапу з власними правилами безпеки. Список тут тому, що ціну операції варто знати задовго до того, як хтось вирішуватиме, чи її дозволяти.",
   "service {service}":
     "сервіс {service}",
   "session {sessions}":
@@ -839,8 +872,6 @@ const uk: Record<string, string> = {
     "безпека {level}",
   "up to {seconds} s":
     "до {seconds} с",
-  "The year markers are SDD's own and this session does not check them, so a test listed here can belong to another year of the same programme.": "Маркери року — власні позначки SDD, і цей сеанс їх не перевіряє, тож наведений тут тест може належати іншому року тієї самої програми.",
-  "SDD can command these; this application does not. A self test is a routine, not a read, and routines belong to a later stage with their own safety rules. The list is here because knowing what a module can be asked to do is worth having.": "SDD може їх запускати; цей застосунок — ні. Самотест — це процедура, а не читання, і процедури належать до пізнішого етапу з власними правилами безпеки. Перелік тут тому, що знати, про що можна попросити модуль, само по собі корисно.",
   "test {id}": "тест {id}",
   "{seconds} s": "{seconds} с",
   "Readable report": "Звіт для читання",
@@ -1558,6 +1589,23 @@ const uk: Record<string, string> = {
 };
 
 const ru: Record<string, string> = {
+  // A whole-car read that has ended (2026-12-17).
+  "The cable was disconnected. {done} of {total} modules were asked.": "Кабель отсоединён. Опрошено {done} из {total} модулей.",
+  "The check is complete": "Проверка завершена",
+  "The check stopped": "Проверка остановлена",
+  "{answered} of {asked} modules answered.": "Ответили {answered} из {asked} модулей.",
+  "Fault codes: {codes}, modules with codes: {modules}.": "Кодов неисправностей: {codes}, в модулях: {modules}.",
+  "No fault codes were found.": "Кодов неисправностей не найдено.",
+  "The mileage is read": "Пробег прочитан",
+  "The mileage was not read": "Пробег не прочитан",
+  "Show the mileage": "Показать пробег",
+  "The module passports are read": "Паспорта модулей прочитаны",
+  "The module passports were not read": "Паспорта модулей не прочитаны",
+  "Show the passports": "Показать паспорта",
+  "The configuration is read": "Конфигурация прочитана",
+  "The configuration was not read": "Конфигурация не прочитана",
+  "Close": "Закрыть",
+  "behind a gateway": "за шлюзом",
   // The modules behind a gateway (ADR-0036, amendment of 2026-12-17).
   "{gateway} did not answer.": "{gateway} не ответил.",
   "The link to the adapter was lost and the reading stopped": "Связь с адаптером оборвалась, чтение остановлено",
@@ -1724,6 +1772,10 @@ const ru: Record<string, string> = {
   "Survey summary": "Итог осмотра",
   "modules known": "модулей известно",
   // The one line under the map, and the list of what the check found (2026-09-18).
+  "{known} modules known: {reachable} reachable over the adapter, {behind} behind a gateway, {unreachable} not reachable.":
+    "Известно блоков: {known}. Через адаптер достижимы {reachable}, за шлюзом {behind}, недостижимы {unreachable}.",
+  "{known} modules known: {reachable} reachable over the adapter, {unreachable} not reachable.":
+    "Известно блоков: {known}. Через адаптер достижимы {reachable}, недостижимы {unreachable}.",
   "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {unreachable} not reachable.":
     "Известно блоков: {known}. Через адаптер достижимы {reachable}, на непроверенном маршруте {hypothesis}, недостижимы {unreachable}.",
   "{known} modules known: {reachable} reachable over the adapter, {hypothesis} on an unverified route, {behind} behind a gateway, {unreachable} not reachable.":
@@ -1832,6 +1884,9 @@ const ru: Record<string, string> = {
   "Route is a hypothesis: {route}. A read-only answer confirms it; silence refutes it.":
     "Маршрут — гипотеза: {route}. Ответ на запрос чтения подтверждает его; молчание опровергает.",
   "Not on this vehicle": "Не на этом автомобиле",
+  "Car not fully described": "Автомобиль описан не полностью",
+  "This module's data depends on something not yet chosen in the car's description: the model years, the engine or its variant.":
+    "Данные об этом модуле зависят от того, что в описании автомобиля ещё не выбрано: модельных лет, двигателя или его варианта.",
   "The data does not associate this module with the described vehicle.":
     "Данные не связывают этот модуль с описанным автомобилем.",
   "Not reachable": "Недостижим",
@@ -1997,16 +2052,10 @@ const ru: Record<string, string> = {
     "За шлюзом {module}: SDD адресует эту подсеть 29-битной схемой, состав которой в данных не описан. Она ждёт записи с шины или документа, который её назовёт.",
   "Behind the gateway {module}, by each module's own address; no adapter route is recorded for this car.":
     "За шлюзом {module}, по собственному адресу каждого модуля; для этого автомобиля маршрут адаптера не записан.",
-  "Behind the gateway {module} on NGI, which this product has not read about yet.":
-    "За шлюзом {module} на NGI, о котором этот продукт ещё не читал.",
   "Behind the gateway {module} ({method}).":
     "За шлюзом {module} ({method}).",
-  "SDD reaches this sub-network through {module} by each module's own address, with no command. That the gateway forwards a read unasked is this product's reading of the data, unverified until a module here answers.":
-    "SDD достигает этой подсети через {module} по собственному адресу каждого модуля, без команды. Что шлюз пропускает чтение без запроса — прочтение данных этим продуктом, непроверенное, пока какой-нибудь модуль здесь не ответит.",
   "SDD reaches this sub-network through {module} by network address on a 29-bit layout whose composition is not in the data; these modules wait for a capture or a document that names it.":
     "SDD достигает этой подсети через {module} по сетевому адресу в 29-битной схеме, состав которой в данных не описан; эти модули ждут записи с шины или документа, который её назовёт.",
-  "SDD reaches this sub-network through {module} on NGI, which this product has not read about yet; these modules wait.":
-    "SDD достигает этой подсети через {module} на NGI, о котором этот продукт ещё не читал; эти модули ждут.",
   "Connection": "Подключение",
   "Choose folder…": "Выбрать папку…",
   "Reading the library…": "Читаю библиотеку…",
@@ -2041,15 +2090,35 @@ const ru: Record<string, string> = {
   "Clear the fault codes of {module}": "Стереть коды неисправностей {module}",
   "Clear the codes of {module}": "Стереть коды {module}",
   "Run the test": "Запустить тест",
+  "SERVICE_ROUTINE · takes {seconds} s": "SERVICE_ROUTINE · длится {seconds} с",
+  "It takes {time} s. Once it is over the codes are read again: what is new there is what the test found.": "Длится {time} с. После него коды читаются ещё раз: новое среди них и есть то, что нашёл тест.",
+  "A module can test itself: it checks its own circuits and writes what it finds into its fault codes. The service mode starts the test; this list says which tests SDD has for the module.": "Модуль умеет проверить себя сам: он обходит свои цепи и записывает найденное в свои коды неисправностей. Тест запускается в сервисном режиме; здесь перечислены тесты, которые SDD имеет для этого модуля.",
+  "What SDD lists for this module: values it takes, outputs it can be told to drive, routines it runs itself. From here the service mode runs the resets that carry a key, as SDD runs them, and nothing else in the list.": "Что SDD перечисляет для этого модуля: значения, которые он принимает, выходы, которыми можно управлять, процедуры, которые он выполняет сам. Отсюда сервисный режим запускает только сбросы, возле которых есть клавиша, и так же, как SDD; остального в списке не трогает.",
+  "SDD opens the module's security before it runs this. ProwlOne opens no module's security, so it is not run from here.": "Перед этим SDD открывает защиту модуля. ProwlOne защиту не открывает, поэтому отсюда это не запускается.",
+  "SDD names this and does not say how to run it, so it is not run from here.": "SDD это называет, но не говорит, как запускать, поэтому отсюда это не запускается.",
+  "SDD runs this in more than one way, and the loaded data does not say which one applies.": "SDD запускает это несколькими способами, и загруженные данные не говорят, какой именно здесь нужен.",
+  "How SDD runs this depends on the engine. Choose the engine in the vehicle description.": "Способ запуска зависит от двигателя. Выберите двигатель в описании авто.",
+  "The test passed.": "Тест пройден.",
+  "The module says the test failed.": "Модуль говорит, что тест не пройден.",
+  "The module broke the test off.": "Модуль прервал тест.",
+  "The test has run.": "Тест выполнен.",
+  "The module confirms it: done.": "Модуль подтвердил: выполнено.",
+  "The module says it did not work.": "Модуль говорит, что не удалось.",
+  "The module broke it off.": "Модуль прервал процедуру.",
+  "Done: the module accepted it.": "Выполнено: модуль принял команду.",
+  "Asked for its result, the module gave none: {refusal}": "На запрос результата модуль его не дал: {refusal}",
+  "The module was silent while it ran: {count} time(s).": "Пока длилось, модуль молчал: раз {count}.",
+  "test passed": "тест пройден",
+  "test failed": "тест не пройден",
+  "broken off by the module": "прервано модулем",
+  "Each run was confirmed by the person and is a service routine, run as SDD runs it; the bytes are the module's own answer. Found: the codes the module held once the run had ended and not before it.": "Каждый запуск подтвердил человек; это сервисная процедура, выполненная так, как её выполняет SDD; байты — собственный ответ модуля. Найдено: коды, которые модуль имел после завершения и не имел до него.",
   "Run the routine": "Запустить процедуру",
-  "SERVICE_ROUTINE · the module answers at once; the answer is shown as it is.": "SERVICE_ROUTINE · модуль отвечает сразу; ответ показан как есть.",
   "SDD also calls this number “{names}”, so it cannot be run.": "SDD называет этот номер ещё и «{names}», поэтому запустить его нельзя.",
   "Run {name} on {module}": "Запустить {name} на {module}",
   "The module forgets what it has learned and learns it again as the car is driven; until then it may behave differently.": "Модуль забудет выученное и выучит заново во время езды; до тех пор он может вести себя иначе.",
   "The counter starts again, as after the service it counts.": "Счётчик начнёт сначала, как после обслуживания, которое он считает.",
   "The record is erased and cannot be read back.": "Запись будет стёрта, прочитать её снова не удастся.",
   "Waiting for the module's answer…": "Жду ответа модуля…",
-  "the module keeps no result to ask for: {refusal}": "модуль не хранит результата для запроса: {refusal}",
   "The module refused the routine: {refusal}": "Модуль отказал в процедуре: {refusal}",
   "The routine was not run.": "Процедура не выполнена.",
   "Codes after the routine that were not there before: {count}": "Кодов после процедуры, которых не было раньше: {count}",
@@ -2057,12 +2126,9 @@ const ru: Record<string, string> = {
   "Found": "Найдено",
   "What the test found: {count} code(s)": "Что нашёл тест: кодов {count}",
   "The test logged no new code; the module holds {count} code(s).": "Тест не записал новых кодов; модуль держит кодов: {count}.",
-  "SERVICE_ROUTINE · runs {seconds} s; the result is shown as the module answers it.": "SERVICE_ROUTINE · длится {seconds} с; результат показан так, как ответил модуль.",
   "Run the self test on {module}": "Запустить самотест на {module}",
   "Run the test {name} on {module}": "Запустить тест {name} на {module}",
   "Operation: run the routine {routine} · class SERVICE_ROUTINE": "Операция: запуск процедуры {routine} · класс SERVICE_ROUTINE",
-  "It runs {time} s; the tool waits {timeout} s at most.": "Длится {time} с; инструмент ждёт не более {timeout} с.",
-  "The result is shown as the module answers it; this library does not describe it.": "Результат показан так, как ответил модуль; эта библиотека его не описывает.",
   "Running: {elapsed} s of {time} s": "Выполняется: {elapsed} с из {time} с",
   "Stop the test": "Остановить тест",
   "The module answered: {result}": "Модуль ответил: {result}",
@@ -2076,8 +2142,6 @@ const ru: Record<string, string> = {
   completed: "выполнено",
   stopped: "остановлено",
   "timed out": "время вышло",
-  "Each run was confirmed by the person and is a service routine; the result is the bytes the module answered with, and this library does not describe them. Found: the codes the module held once the run had ended and not before it.":
-    "Каждый запуск подтверждён человеком, и это сервисная процедура; результат — байты, которыми ответил модуль, и эта библиотека их не описывает. Найдено: коды, которые модуль держал после окончания теста и не держал до него.",
   "Clear the codes of all {count} modules": "Стереть коды всех модулей ({count})",
   "Clear the fault codes of {count} modules": "Стереть коды неисправностей {count} модулей",
   "Clear the codes of {count} modules": "Стереть коды {count} модулей",
@@ -2153,13 +2217,14 @@ const ru: Record<string, string> = {
     "SDD не привязывает эти значения к модулю и предлагает их так же, как здесь; модуль отказывает в том, чего у него нет, при чтении. Отмечайте их так же, как собственные значения модуля.",
   "Filter by name or address": "Фильтр по названию или адресу",
   "Not woken": "Не разбужен",
-  "No answer. SDD connects this module through {module} ({method}) before reading it; this read-only stage sends no such command, so its silence is expected.":
-    "Нет ответа. SDD подключает этот модуль через {module} ({method}), прежде чем читать его; эта стадия только читает и такой команды не посылает, поэтому молчание ожидаемо.",
-  "silent until another module connects it, which this stage does not do": "молчит, пока другой модуль его не подключит, чего эта стадия не делает",
-  "SDD connects this module through {module} first ({method}); this read-only stage does not, so expect no answer until a later stage sends that command.":
-    "SDD сначала подключает этот модуль через {module} ({method}); эта стадия только читает и этого не делает, поэтому ответа не будет, пока более поздняя стадия не пошлёт ту команду.",
-  "{count} of the silent SDD would first connect through another module; this stage does not.":
-    "{count} из молчащих SDD сначала подключил бы через другой модуль; эта стадия этого не делает.",
+  "No answer, as expected: SDD wakes this module through {module}, whose security it opens first. ProwlOne opens no module's security.":
+    "Ответа нет, и это ожидаемо: SDD будит этот модуль через {module}, сначала открыв защиту того модуля. ProwlOne защиту не открывает.",
+  "silent until it is woken through another module's security, which ProwlOne does not open":
+    "молчит, пока его не разбудят через защиту другого модуля, которую ProwlOne не открывает",
+  "SDD wakes this module through {module}, whose security it opens first. ProwlOne opens no module's security, so expect no answer.":
+    "SDD будит этот модуль через {module}, сначала открыв защиту того модуля. ProwlOne защиту не открывает, поэтому ответа не будет.",
+  "{count} of the silent SDD wakes through another module's security, which ProwlOne does not open.":
+    "{count} из молчащих SDD будит через защиту другого модуля, которую ProwlOne не открывает.",
   "No value matches.": "Совпадений нет.",
   "{own} SDD qualifies to this car, {wide} to every {module}.":
     "{own} SDD относит именно к этому авто, {wide} — к любому {module}.",
@@ -2205,6 +2270,7 @@ const ru: Record<string, string> = {
   "the response holds {held} byte(s); the catalogue places this parameter at bytes {from}..{to}": "ответ содержит {held} байт(ов); каталог размещает этот параметр в байтах {from}..{to}",
   // What the mileage survey says of a reading it set against the car's own counts (ADR-0024, amended 2026-12-05)
   "the same count as {modules} other module(s); SDD's data scales it to {scaled} for this module; shown as the others read it": "то же число, что и у {modules} других модулей; для этого модуля данные SDD масштабируют его до {scaled}; показано так, как читают остальные",
+  "no mileage is stored in this module": "в этом модуле пробег не сохранён",
   "equal to the lower part of the count {modules} other module(s) hold, as a counter that begins again after 65,535 would be; not compared": "равно младшей части числа, которое хранят {modules} других модулей, — как у счётчика, который после 65 535 начинает сначала; не сравнивается",
   // Standard OBD-II (ADR-0022, decision 7)
   "engine (by convention)": "двигатель (по соглашению)",
@@ -2282,8 +2348,6 @@ const ru: Record<string, string> = {
   "Self tests this module declares": "Самотесты, которые объявляет этот модуль",
   "What this module will accept":
     "Что этот модуль примет",
-  "SDD declares these; this application sends none of them. A value written into a module, an output driven by hand and a routine the module runs are three different kinds of change, and each belongs to a later stage with its own safety rules. The list is here because the cost of an operation is worth knowing long before anyone decides whether to allow it.":
-    "SDD это объявляет; приложение не отправляет ничего из этого. Значение, записанное в модуль, выход, которым управляют вручную, и процедура, которую модуль выполняет сам, — это три разных рода изменений, и каждый принадлежит более позднему этапу со своими правилами безопасности. Список здесь потому, что цену операции стоит знать задолго до того, как кто-то будет решать, разрешать ли её.",
   "service {service}":
     "сервис {service}",
   "session {sessions}":
@@ -2292,8 +2356,6 @@ const ru: Record<string, string> = {
     "безопасность {level}",
   "up to {seconds} s":
     "до {seconds} с",
-  "The year markers are SDD's own and this session does not check them, so a test listed here can belong to another year of the same programme.": "Маркеры года — собственные обозначения SDD, и этот сеанс их не проверяет, поэтому приведённый здесь тест может относиться к другому году той же программы.",
-  "SDD can command these; this application does not. A self test is a routine, not a read, and routines belong to a later stage with their own safety rules. The list is here because knowing what a module can be asked to do is worth having.": "SDD может их запускать; это приложение — нет. Самотест — это процедура, а не чтение, и процедуры относятся к более позднему этапу со своими правилами безопасности. Перечень здесь потому, что знать, о чём можно попросить модуль, само по себе полезно.",
   "test {id}": "тест {id}",
   "{seconds} s": "{seconds} с",
   "Readable report": "Отчёт для чтения",

@@ -1,5 +1,5 @@
 import { SwapLabel } from "./StableLabel";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { codeText, dataText, t, useLanguage } from "../i18n";
 import { useHelpLanguage } from "../helpLanguage";
 import { FAULT_CODE_OPERATIONS, type ModuleReadSnapshot } from "../moduleRead";
@@ -19,6 +19,8 @@ interface FaultSummaryProps {
   throughGateway?: Record<string, SubNetworkModuleRead>;
   /** Jump to a module's own panel. */
   onSelect: (ecuFamily: string) => void;
+  /** Counts up when the list is asked for from elsewhere: it unfolds. */
+  shown?: number;
   /**
    * The service mode (ADR-0036): while it is on, the one collective clear
    * is offered here, over every module on the list, after one question
@@ -54,6 +56,7 @@ export function FaultSummary({
   modules,
   throughGateway,
   onSelect,
+  shown = 0,
   serviceMode = false,
   adapterReady = false,
   clearing = false,
@@ -64,6 +67,9 @@ export function FaultSummary({
   const language = useLanguage();
   const [helpLanguage] = useHelpLanguage(language);
   const [open, setOpen] = useState(true);
+  useEffect(() => {
+    if (shown > 0) setOpen(true);
+  }, [shown]);
   // The one question before the collective clear (ADR-0036, decision 3).
   const [confirmAll, setConfirmAll] = useState(false);
 
@@ -125,7 +131,7 @@ export function FaultSummary({
             className="button button--quiet"
             type="button"
             aria-expanded={open}
-            onClick={() => setOpen((shown) => !shown)}
+            onClick={() => setOpen((isOpen) => !isOpen)}
           >
             <SwapLabel on={open} whenOn={t("Hide the codes")} whenOff={t("Show the codes")} />
           </button>
@@ -144,7 +150,7 @@ export function FaultSummary({
             })}`
           : null}
         {needingWakeup > 0
-          ? ` ${t("{count} of the silent SDD would first connect through another module; this stage does not.", {
+          ? ` ${t("{count} of the silent SDD wakes through another module's security, which ProwlOne does not open.", {
               count: needingWakeup,
             })}`
           : null}

@@ -107,6 +107,7 @@ const surveyed: ModuleSurveyEntry[] = [
         description: ["Make sure the ignition is switched on."],
         descriptionTexts: {},
         modelYears: [],
+        run: { session: "03", timeMs: 3000, startOption: null, results: "completion" },
         safetyClass: "SERVICE_ROUTINE",
       },
     ],
@@ -135,6 +136,7 @@ const surveyed: ModuleSurveyEntry[] = [
         restartWhileRunning: "no",
         safetyClass: "SERVICE_ROUTINE",
         runnable: "LEARNED_VALUES",
+        run: { session: "03", timeMs: 5000, startOption: "00", results: null },
       },
       {
         kind: "ROUTINE",
@@ -314,6 +316,11 @@ const loggedByTheTest: DtcSummary = {
 /** The shell's side of a self test, remembered as the shell remembers it:
  *  the start, then a step or two, then the module's fixed status record. */
 class RecordingRoutineClient implements RoutineRunClient {
+  constructor(
+    private readonly verdict: RoutineRunSnapshot["verdict"] = "PASSED",
+    private readonly refusal: string | null = null,
+    private readonly unanswered = 0,
+  ) {}
   starts: RoutineRunRequest[] = [];
   steps = 0;
   stops = 0;
@@ -336,12 +343,12 @@ class RecordingRoutineClient implements RoutineRunClient {
       routeId: "hs-can",
       routeValidation: "SYNTHETIC",
       session: "0x03",
-      timeMs: reset === null ? 3000 : 0,
-      timeoutMs: reset === null ? 5000 : 0,
+      timeMs: reset === null ? 3000 : 5000,
+      timeoutMs: 5000,
       resultHex: reset === null ? null : "00",
       exchanges: [
         ["10 03", "50 03 00 32 01 F4"],
-        reset === null ? ["31 01 02 02", "71 01 02 02"] : ["31 01 04 06", "71 01 04 06 00"],
+        reset === null ? ["31 01 02 02", "71 01 02 02"] : ["31 01 04 06 00", "71 01 04 06 00"],
       ],
     };
     return Promise.resolve(this.last);
@@ -349,20 +356,14 @@ class RecordingRoutineClient implements RoutineRunClient {
   step() {
     this.steps += 1;
     if (this.last.state === "RUNNING" && !this.last.screen) {
-      // A reset: the start answered, the results request is out of sequence.
+      // A reset: asked for nothing, over once its time is.
       this.last = {
         ...this.last,
         state: "COMPLETED",
-        refusal: "RequestSequenceError",
-        elapsedMs: 120,
+        elapsedMs: 5000,
         codesAfter: [],
         codesFound: [],
-        exchanges: [
-          ...this.last.exchanges,
-          ["3E 00", "7E 00"],
-          ["31 03 04 06", "7F 31 24"],
-          ["10 01", "50 01 00 32 01 F4"],
-        ],
+        exchanges: [...this.last.exchanges, ["3E 00", "7E 00"], ["10 01", "50 01 00 32 01 F4"]],
         reportAvailable: true,
       };
       return Promise.resolve(this.last);
@@ -372,6 +373,9 @@ class RecordingRoutineClient implements RoutineRunClient {
         ...this.last,
         state: "COMPLETED",
         resultHex: "00 A5 5A",
+        verdict: this.verdict,
+        unanswered: this.unanswered,
+        refusal: this.refusal,
         elapsedMs: 3100,
         // Read again once the run ended: one code that was not there before.
         codesAfter: [loggedByTheTest],
@@ -606,11 +610,11 @@ describe("the service mode (ADR-0036)", () => {
   /**
    * The on-demand self test (ADR-0036, step 2; built 2026-09-19): listed as
    * before while the mode is off; in the mode, one key under the test the
-   * index and the pack agree on, one question with SDD's own instructions
-   * and the data's times, then the run stepped until the shell says it
-   * ended, and the module's answer shown as the bytes it is.
+   * survey says how to run, one question with SDD's own instructions and the
+   * time it takes, then the run stepped until the shell says it ended, and
+   * what the module said of it in words, its bytes beside.
    */
-  it("runs the self test after one question, steps it, and shows the result as the module answered it", async () => {
+  it("runs the self test after one question, steps it, and says what the module said of it", async () => {
     const session = new RecordingSessionClient();
     const service = new RecordingServiceClient(session);
     const routine = new RecordingRoutineClient();
@@ -632,21 +636,102 @@ describe("the service mode (ADR-0036)", () => {
     // the class; the confirming control names the operation.
     const question = screen.getByRole("dialog", { name: "Run the self test on PCM" });
     expect(within(question).getByText("Make sure the ignition is switched on.")).toBeVisible();
-    expect(within(question).getByText("It runs 3 s; the tool waits 5 s at most.")).toBeVisible();
+    expect(within(question).getByText(/^It takes 3 s\./)).toBeVisible();
     expect(within(question).getByText(/SERVICE_ROUTINE/)).toBeVisible();
     fireEvent.click(within(question).getByRole("button", { name: "Run the test ODST_0202_PCM_HLP on PCM" }));
 
     await waitFor(() => expect(routine.starts).toHaveLength(1));
     expect(routine.starts[0]).toMatchObject({ ecuFamily: "PCM", testId: "202" });
-    // Stepped until the shell says it ended; the answer is bytes, said so.
-    expect(await screen.findByText("The module answered: 00 A5 5A")).toBeVisible();
+    // Stepped until the shell says it ended; the verdict, and its bytes.
+    expect(await screen.findByText("The test passed.")).toBeVisible();
+    expect(screen.getByText(/^The module answered: 00 A5 5A/)).toBeVisible();
     expect(routine.steps).toBeGreaterThanOrEqual(2);
     // And what it found: the code read after the run that was not there before.
     expect(screen.getByText("What the test found: 1 code(s)")).toBeVisible();
     expect(screen.getByText("Steering wheel switch circuit open")).toBeVisible();
-    expect(
-      screen.getByText("The result is shown as the module answers it; this library does not describe it."),
-    ).toBeVisible();
+    expect(screen.queryByText(/The module was silent/)).toBeNull();
+  });
+
+  /**
+   * A test whose result SDD does not ask for, or the module does not give,
+   * has still run: what it found is in the codes, and nothing on the screen
+   * calls it refused (ADR-0036, amended 2026-12-19).
+   */
+  it("never calls a test that has run a refused one", async () => {
+    for (const { client, said, gaveNone, silentTimes } of [
+      { client: new RecordingRoutineClient(null), said: "The test has run.", gaveNone: false, silentTimes: 0 },
+      {
+        client: new RecordingRoutineClient(null, "SubFunctionNotSupported"),
+        said: "The test has run.",
+        gaveNone: true,
+        silentTimes: 0,
+      },
+      {
+        client: new RecordingRoutineClient("FAILED", null, 2),
+        said: "The module says the test failed.",
+        gaveNone: false,
+        silentTimes: 2,
+      },
+    ]) {
+      const session = new RecordingSessionClient();
+      const service = new RecordingServiceClient(session);
+      const view = renderApp(service, session, new TwoCodesClient(), undefined, surveyed, client);
+      await screen.findByRole("button", { name: "Service mode" });
+      fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+      fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+      fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+      await screen.findByRole("heading", { name: "PCM" });
+      fireEvent.click(screen.getByText("Self tests this module declares"));
+      fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+      fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+      fireEvent.click(await screen.findByRole("button", { name: "Run the test" }));
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: "Run the self test on PCM" })).getByRole("button", {
+          name: "Run the test ODST_0202_PCM_HLP on PCM",
+        }),
+      );
+      expect(await screen.findByText(said)).toBeVisible();
+      expect(screen.queryByText(/refused the test/)).toBeNull();
+      expect(screen.queryAllByText(`The module was silent while it ran: ${silentTimes} time(s).`)).toHaveLength(
+        silentTimes > 0 ? 1 : 0,
+      );
+      expect(screen.queryAllByText(/^Asked for its result, the module gave none/)).toHaveLength(gaveNone ? 1 : 0);
+      view.unmount();
+    }
+  });
+
+  /**
+   * A test or a reset SDD runs only behind the module's security is listed
+   * with that as the reason, and the service mode has no key for it.
+   */
+  it("says why a test and a reset are not run and offers no key for them", async () => {
+    const closed: ModuleSurveyEntry[] = [
+      {
+        ...surveyed[0],
+        selfTests: surveyed[0].selfTests.map((test) => ({ ...test, run: null, withheld: "PROTECTED_ACCESS" as const })),
+        acceptedOperations: (surveyed[0].acceptedOperations ?? []).map((operation) =>
+          operation.identifier === "0x0406"
+            ? { ...operation, runnable: null, run: null, withheld: "NO_PROCEDURE" as const }
+            : operation,
+        ),
+      },
+    ];
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session);
+    renderApp(service, session, new TwoCodesClient(), undefined, closed, new RecordingRoutineClient());
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByText("Self tests this module declares"));
+    fireEvent.click(screen.getByText("What this module will accept"));
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    expect(await screen.findByText(/^SDD opens the module's security before it runs this\./)).toBeVisible();
+    expect(screen.getByText(/^SDD names this and does not say how to run it/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Run the test" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Run the routine" })).toBeNull();
   });
 
   /**
@@ -654,10 +739,10 @@ describe("the service mode (ADR-0036)", () => {
    * listed under what the module will accept as before while the mode is
    * off; in the mode, one key under the entry the survey marked runnable
    * and none under the one it did not, one plain question saying what the
-   * reset does, then the start, the one step that ends it, and the answer
-   * as the module gave it.
+   * reset does, then the start, the time SDD gives it, and the module's own
+   * answer to the start beside the word that it is done.
    */
-  it("runs a reviewed reset after one plain question and shows the start's answer as the result", async () => {
+  it("runs a reviewed reset after one plain question and says it is done", async () => {
     const session = new RecordingSessionClient();
     const service = new RecordingServiceClient(session);
     const routine = new RecordingRoutineClient();
@@ -689,10 +774,8 @@ describe("the service mode (ADR-0036)", () => {
 
     await waitFor(() => expect(routine.starts).toHaveLength(1));
     expect(routine.starts[0]).toMatchObject({ ecuFamily: "PCM", testId: "", routine: "0x0406" });
-    // The start's answer is the result; the results request's refusal is
-    // said beside it, not against it.
-    expect(await screen.findByText(/The module answered: 00/)).toBeVisible();
-    expect(screen.getByText(/the module keeps no result to ask for: RequestSequenceError/)).toBeVisible();
+    expect(await screen.findByText("Done: the module accepted it.")).toBeVisible();
+    expect(screen.getByText(/^The module answered: 00/)).toBeVisible();
     expect(screen.getByText("No new code after the routine; the module holds 0 code(s).")).toBeVisible();
   });
 
@@ -707,7 +790,7 @@ describe("the service mode (ADR-0036)", () => {
         ...surveyed[0],
         acceptedOperations: (surveyed[0].acceptedOperations ?? []).map((operation) =>
           operation.identifier === "0x0406"
-            ? { ...operation, runnable: null, otherNames: ["Synthetic part replaced"] }
+            ? { ...operation, runnable: null, run: null, otherNames: ["Synthetic part replaced"] }
             : operation,
         ),
       },

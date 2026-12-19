@@ -389,6 +389,7 @@ impl Run {
                                         .value
                                         .as_deref()
                                         .and_then(|text| text.parse::<f64>().ok());
+                                    say_where_nothing_is_stored(row, entry.identifier);
                                     any = true;
                                 }
                                 None => {
@@ -543,6 +544,25 @@ impl Run {
             error: self.error.clone(),
             report_available,
         }
+    }
+}
+
+/// What is said of a running total whose store is empty.
+const NOTHING_STORED: &str = "no mileage is stored in this module";
+
+/// A count that says nothing is stored is no mileage: the row says so and
+/// takes no part in the comparison. The answer's bytes stay with it.
+fn say_where_nothing_is_stored(row: &mut MileageReading, identifier: u16) {
+    if row.kind == MileageKind::Current
+        && row
+            .raw
+            .is_some_and(|count| mileage::nothing_stored(identifier, count))
+    {
+        row.value = None;
+        row.unit = None;
+        row.number = None;
+        row.raw = None;
+        row.note = Some(NOTHING_STORED.to_string());
     }
 }
 
@@ -939,6 +959,34 @@ mod tests {
         let settled = run.readings.clone();
         run.recompute_differences();
         assert_eq!(run.readings, settled);
+    }
+
+    /// A cluster with nothing in its odometer store answers all ones, and a
+    /// car of 16,777,215 km is not what the survey may then say is its
+    /// highest (ADR-0024, amended 2026-12-19).
+    #[test]
+    fn an_empty_store_takes_no_part_in_the_comparison() {
+        let mut readings = the_car();
+        let mut empty = reading("IPC", 0xFF_FFFF, "16777215", Some("km"));
+        empty.identifier = "0x61BB".into();
+        say_where_nothing_is_stored(&mut empty, 0x61BB);
+        assert_eq!(empty.value, None);
+        assert_eq!(empty.raw, None);
+        assert_eq!(empty.note.as_deref(), Some(NOTHING_STORED));
+        readings.push(empty);
+
+        let run = survey(readings);
+        assert_eq!(run.highest().map(|(_, number)| number), Some(150_134.0));
+        assert_eq!(run.readings[5].difference, None);
+        assert_eq!(run.readings[5].note.as_deref(), Some(NOTHING_STORED));
+
+        // What the odometer stood at when something was recorded is another
+        // day's number, and is left as it is.
+        let mut event = reading("TCM", 0xFF_FFFF, "16777215", Some("km"));
+        event.kind = MileageKind::Event;
+        let before = event.clone();
+        say_where_nothing_is_stored(&mut event, 0x1EC2);
+        assert_eq!(event, before);
     }
 
     #[test]

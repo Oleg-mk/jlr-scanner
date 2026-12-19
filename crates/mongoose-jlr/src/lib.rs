@@ -6,7 +6,8 @@ mod codec;
 mod device;
 mod error;
 mod j1979_live;
-/// The adapter's K-line words, every one of them a hypothesis (ADR-0029).
+/// The adapter's K-line words, and what the adapter has said of each
+/// (ADR-0029).
 pub mod kline;
 mod kline_live;
 mod passive;

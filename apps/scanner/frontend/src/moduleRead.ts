@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { demoReadOutcome } from "./demoVehicle";
 import { saveTextFile } from "./files";
 import { browserDemoEnabled } from "./adapter";
-import type { ModuleReadRequest, ModuleReadSnapshot } from "./contracts.generated";
+import type { DtcSummary, ModuleReadRequest, ModuleReadSnapshot } from "./contracts.generated";
 
 // The core's own types, generated from its contract crate: not written here.
 export type {
@@ -42,6 +42,17 @@ export function dtcStatusWords(status: string): { word: string; lamp: boolean } 
   if ((bits & 0x08) !== 0) return { word: "Confirmed", lamp };
   if ((bits & 0x04) !== 0) return { word: "Pending", lamp };
   return { word: "Historic", lamp };
+}
+
+/**
+ * How a fault stands, in words: by the ISO 14229 status byte, or in the
+ * module's own way where its protocol has no such byte (ADR-0029, amended
+ * 2026-12-19) - and "unknown" where the module says neither.
+ */
+export function dtcStateWords(dtc: Pick<DtcSummary, "status" | "present">): { word: string; lamp: boolean } {
+  if (dtc.present === true) return { word: "Present now", lamp: false };
+  if (dtc.present === false) return { word: "Historic", lamp: false };
+  return dtcStatusWords(dtc.status);
 }
 
 export function isFaultCodesRead(snapshot: ModuleReadSnapshot): boolean {

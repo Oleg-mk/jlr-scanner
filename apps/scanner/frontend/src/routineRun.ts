@@ -4,18 +4,20 @@ import type { RoutineRunRequest, RoutineRunSnapshot } from "./contracts.generate
 
 /**
  * A run of a routine a module declares (ADR-0036, step 2): the on-demand
- * self test, `0x0202`. The shell owns the run - the session it opens and
- * holds, the keep-alive between steps, the request for results once the
- * data's time has run, the way back, and the pace of it (`run_driver`) -
- * and the interface looks at it as it goes. The result is the bytes the
- * module answered with; nothing is read into them.
+ * self test, `0x0202`, or a reset of the reviewed table, each as SDD's data
+ * runs it on that module. The shell owns the run - the session, the
+ * keep-alive, the results where SDD asks for them, the way back, and the
+ * pace of it (`run_driver`) - and the interface looks at it as it goes.
  */
 
 // The core's own types, generated from its contract crate: not written here.
 export type {
+  RoutineRunPlan,
   RoutineRunRequest,
   RoutineRunSnapshot,
   RoutineRunState,
+  RoutineVerdict,
+  RoutineWithheld,
 } from "./contracts.generated";
 
 export interface RoutineRunClient {
@@ -43,6 +45,8 @@ export const createRoutineRunSnapshot = (): RoutineRunSnapshot => ({
   startedUnixMs: null,
   elapsedMs: 0,
   resultHex: null,
+  verdict: null,
+  unanswered: 0,
   refusal: null,
   codesBefore: [],
   codesAfter: null,
@@ -103,13 +107,15 @@ class BrowserRoutineRunClient implements RoutineRunClient {
       routeId: "hs-can",
       routeValidation: "BROWSER_PREVIEW",
       session: "0x03",
-      timeMs: reset === null ? 3000 : 0,
-      timeoutMs: reset === null ? 5000 : 0,
+      timeMs: reset === null ? 3000 : 1000,
+      timeoutMs: reset === null ? 5000 : 1000,
       startedUnixMs: this.startedAt,
       resultHex: reset === null ? null : "00",
       exchanges: [
         ["10 03", "50 03 00 32 01 F4"],
-        [`31 01 ${digits}`, reset === null ? `71 01 ${digits}` : `71 01 ${digits} 00`],
+        reset === null
+          ? [`31 01 ${digits}`, `71 01 ${digits}`]
+          : [`31 01 ${digits} 00`, `71 01 ${digits} 00`],
       ],
     };
     return Promise.resolve(this.last);
@@ -117,27 +123,6 @@ class BrowserRoutineRunClient implements RoutineRunClient {
 
   step() {
     if (this.last.state !== "RUNNING") return Promise.resolve(this.last);
-    if (!this.last.screen) {
-      // A reset: the start's answer was the result, the request for results
-      // is refused as out of sequence, and the module is brought back.
-      const digits = `${this.last.routine.slice(2, 4)} ${this.last.routine.slice(4, 6)}`;
-      this.last = {
-        ...this.last,
-        state: "COMPLETED",
-        elapsedMs: Date.now() - this.startedAt,
-        refusal: "RequestSequenceError",
-        codesAfter: [],
-        codesFound: [],
-        exchanges: [
-          ...this.last.exchanges,
-          ["3E 00", "7E 00"],
-          [`31 03 ${digits}`, "7F 31 24"],
-          ["10 01", "50 01 00 32 01 F4"],
-        ],
-        reportAvailable: true,
-      };
-      return Promise.resolve(this.last);
-    }
     const elapsedMs = Date.now() - this.startedAt;
     if (elapsedMs < this.last.timeMs) {
       this.last = {
@@ -150,13 +135,16 @@ class BrowserRoutineRunClient implements RoutineRunClient {
         ...this.last,
         state: "COMPLETED",
         elapsedMs,
-        resultHex: "00 A5 5A",
+        // A test is asked for its result and says it passed; a reset is
+        // asked for nothing, and its run is over with its time.
+        ...(this.last.screen ? { resultHex: "00 A5 5A", verdict: "PASSED" as const } : {}),
         codesAfter: [],
         codesFound: [],
         exchanges: [
           ...this.last.exchanges,
-          ["3E 00", "7E 00"],
-          ["31 03 02 02", "71 03 02 02 00 A5 5A"],
+          ...(this.last.screen
+            ? ([["31 03 02 02", "71 03 02 02 00 A5 5A"]] as Array<[string, string]>)
+            : []),
           ["10 01", "50 01 00 32 01 F4"],
         ],
         reportAvailable: true,
@@ -173,7 +161,6 @@ class BrowserRoutineRunClient implements RoutineRunClient {
         elapsedMs: Date.now() - this.startedAt,
         exchanges: [
           ...this.last.exchanges,
-          ["3E 00", "7E 00"],
           ["31 02 02 02", "71 02 02 02"],
           ["10 01", "50 01 00 32 01 F4"],
         ],
@@ -187,9 +174,3 @@ class BrowserRoutineRunClient implements RoutineRunClient {
 export const defaultRoutineRunClient: RoutineRunClient = browserDemoEnabled()
   ? new BrowserRoutineRunClient()
   : new TauriRoutineRunClient();
-
-/** The test identifiers the ODST pack gives the self test: the digits of `0x0202`. */
-export const SELF_TEST_IDS = ["202", "0202"];
-
-/** The routine the on-demand self test runs, as SDD's index writes it. */
-export const SELF_TEST_ROUTINE = 0x0202;

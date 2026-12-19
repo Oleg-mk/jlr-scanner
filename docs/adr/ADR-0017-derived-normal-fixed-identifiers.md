@@ -84,3 +84,14 @@ first read on such a car is met with silence, the alternative worth one
 attempt is a request `prefix << 16 | address << 8 | (address + 8)` with the
 response addresses swapped — the literal reading of that configuration —
 and the report intake records which of the two, if either, answered.
+
+## Amendment, 2026-12-19: SDD's tester address is 0xF1
+
+The source address SDD sends on its `normal_fixed` buses is `0xF1`, as this
+decision assumed. The record moves to
+`fixtures/knowledge/documented/normal_fixed_tester_address.json`; the
+alternative of the addendum above, the module's own address plus eight, is
+not SDD's and is not tried. The identifiers derived with it are still this
+project's arithmetic and stay `Unverified` until a module answers. The
+evidence keeps the identifier it was first written under, with the word
+"hypothesis" in it, because issued libraries cite it.

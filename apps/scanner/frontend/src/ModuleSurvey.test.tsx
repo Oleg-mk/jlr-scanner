@@ -210,7 +210,7 @@ describe("data library and module survey", () => {
       // sends, so that a Ukrainian or Russian screen has no English line in
       // the middle of it (2026-09-18).
       await screen.findByText(
-        /2 modules known: 1 reachable over the adapter, 0 on an unverified route, 1 not reachable\./,
+        /2 modules known: 1 reachable over the adapter, 1 not reachable\./,
       ),
     ).toBeVisible();
     expect(client.surveyedVehicle).toEqual({

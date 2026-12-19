@@ -11,8 +11,7 @@
 //! What it decides and what it leaves alone: this crate turns a plan into
 //! bytes and reads bytes back. Which firmware resource opens the line, how a
 //! pin is selected and how the line is woken are the adapter's business and
-//! live in `mongoose-jlr`, where they are hypotheses until the probe of
-//! `ADR-0029` decision 6 has answered them.
+//! live in `mongoose-jlr`, each with what the adapter has said of it.
 
 use diagnostic_environment::{
     DiagnosticEnvironmentResolution, PlanEvidenceTrace, ResolutionConflict, UnresolvedFact,
@@ -56,25 +55,27 @@ impl KlineTarget {
 pub enum ReadOnlyKlineIntent {
     /// DS2 `0x00`: what the module says it is.
     Ds2Identification { target: KlineTarget },
-    /// DS2 `0x04`: the fault memory, as bytes.
-    Ds2FaultMemory { target: KlineTarget },
+    /// DS2 `0x04`: the fault memory, by the method SDD reads this module's
+    /// with - a conversation of one request or several, and no write in any.
+    Ds2FaultMemory {
+        target: KlineTarget,
+        method: ds2::FaultMemoryMethod,
+    },
     /// KWP2000 `0x1A`: one identification record, by SDD's own local
     /// identifier for it.
     KwpEcuIdentification { target: KlineTarget, option: u8 },
-    /// KWP2000 `0x18`: the fault codes matching a status mask.
-    KwpDtcByStatus {
-        target: KlineTarget,
-        status_mask: u8,
-    },
+    /// KWP2000 `0x21`: the two blocks of data a module keeps its faults in,
+    /// one bit to a fault - the way SDD reads the modules of this line.
+    KwpFaultBlocks { target: KlineTarget },
 }
 
 impl ReadOnlyKlineIntent {
     pub fn target(&self) -> &KlineTarget {
         match self {
             Self::Ds2Identification { target }
-            | Self::Ds2FaultMemory { target }
+            | Self::Ds2FaultMemory { target, .. }
             | Self::KwpEcuIdentification { target, .. }
-            | Self::KwpDtcByStatus { target, .. } => target,
+            | Self::KwpFaultBlocks { target } => target,
         }
     }
 
@@ -82,7 +83,7 @@ impl ReadOnlyKlineIntent {
     pub fn protocol_family(&self) -> &'static str {
         match self {
             Self::Ds2Identification { .. } | Self::Ds2FaultMemory { .. } => DS2_PROTOCOL_FAMILY,
-            Self::KwpEcuIdentification { .. } | Self::KwpDtcByStatus { .. } => {
+            Self::KwpEcuIdentification { .. } | Self::KwpFaultBlocks { .. } => {
                 KWP2000_PROTOCOL_FAMILY
             }
         }
@@ -94,7 +95,7 @@ impl ReadOnlyKlineIntent {
             Self::Ds2Identification { .. } => ds2::ECU_IDENTIFICATION_CAPABILITY,
             Self::Ds2FaultMemory { .. } => ds2::FAULT_MEMORY_CAPABILITY,
             Self::KwpEcuIdentification { .. } => kwp2000::READ_ECU_IDENTIFICATION_CAPABILITY,
-            Self::KwpDtcByStatus { .. } => kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
+            Self::KwpFaultBlocks { .. } => kwp2000::READ_FAULT_BLOCKS_CAPABILITY,
         }
     }
 }
@@ -200,6 +201,68 @@ impl KlineRequest {
     }
 }
 
+/// The way a module on a serial line hands over its faults.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FaultsWay {
+    Ds2(ds2::FaultMemoryMethod),
+    KwpBlocks,
+}
+
+/// The conversation a module's faults are read by, whichever the protocol:
+/// what to ask next, and what was heard.
+#[derive(Clone, Debug)]
+pub enum FaultReading {
+    Ds2(ds2::FaultMemoryReading),
+    Kwp(kwp2000::FaultBlocksReading),
+}
+
+impl FaultReading {
+    /// What to put on the line next; `None` once the reading is over.
+    pub fn next_request(&self) -> Option<KlineRequest> {
+        match self {
+            Self::Ds2(reading) => reading.next_request().map(KlineRequest::Ds2),
+            Self::Kwp(reading) => reading.next_request().map(KlineRequest::Kwp),
+        }
+    }
+
+    /// What the line carried after [`Self::next_request`].
+    pub fn heard(&mut self, line: &[u8]) {
+        match self {
+            Self::Ds2(reading) => reading.heard(line),
+            Self::Kwp(reading) => reading.heard(line),
+        }
+    }
+
+    fn finish(self, node_address: u8) -> Result<KlineReadOutcome, DecodeError> {
+        match self {
+            Self::Ds2(reading) => match reading.finish() {
+                Ok(memory) => Ok(KlineReadOutcome::Ds2FaultMemory {
+                    node_address,
+                    faults: memory.faults,
+                    missed: memory.missed,
+                }),
+                Err(ds2::Ds2Error::NotAccepted { status }) => {
+                    Ok(KlineReadOutcome::Ds2NotAccepted {
+                        node_address,
+                        status,
+                    })
+                }
+                Err(ds2::Ds2Error::EmptyReply) => Err(DecodeError::NoAnswer),
+                Err(error) => Err(DecodeError::Ds2(error)),
+            },
+            Self::Kwp(reading) => match reading.finish() {
+                Ok(faults) => Ok(KlineReadOutcome::KwpFaults(faults)),
+                Err(kwp2000::KwpError::Refused { code, .. }) => Ok(KlineReadOutcome::KwpNegative {
+                    code,
+                    text: kwp2000::response_code_text(code).to_string(),
+                }),
+                Err(kwp2000::KwpError::NoAnswer) => Err(DecodeError::NoAnswer),
+                Err(error) => Err(DecodeError::Kwp(error)),
+            },
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TransactionSafetyClass {
     ReadOnly,
@@ -251,6 +314,9 @@ pub struct PreparedKlineTransaction {
     node_address: u8,
     capability_id: String,
     request: KlineRequest,
+    /// The way this module hands over its fault memory, where that is what is
+    /// read: the request above is then the first of the conversation.
+    faults: Option<FaultsWay>,
     provenance: ExecutionProvenance,
 }
 
@@ -312,9 +378,24 @@ impl PreparedKlineTransaction {
         &self.request
     }
 
-    /// The bytes to put on the line, framing and checksum included.
+    /// The bytes to put on the line, framing and checksum included: the
+    /// first of them, where the read is a conversation.
     pub fn encoded_payload(&self) -> &[u8] {
         self.request.as_bytes()
+    }
+
+    /// The conversation the module's faults are read by, from its beginning;
+    /// `None` where the read is one request and its answer. The adapter asks
+    /// it what to send next, and the decoder replays it over what was heard.
+    pub fn fault_reading(&self) -> Option<FaultReading> {
+        self.faults.map(|way| match way {
+            FaultsWay::Ds2(method) => {
+                FaultReading::Ds2(ds2::FaultMemoryReading::new(self.node_address, method))
+            }
+            FaultsWay::KwpBlocks => {
+                FaultReading::Kwp(kwp2000::FaultBlocksReading::new(self.node_address))
+            }
+        })
     }
 
     pub fn provenance(&self) -> &ExecutionProvenance {
@@ -446,22 +527,28 @@ pub fn prepare_read_only_kline_read(
         ReadOnlyKlineIntent::Ds2Identification { .. } => {
             KlineRequest::Ds2(ds2::Ds2Request::ecu_identification(node_address))
         }
-        ReadOnlyKlineIntent::Ds2FaultMemory { .. } => {
-            KlineRequest::Ds2(ds2::Ds2Request::fault_memory(node_address))
-        }
+        ReadOnlyKlineIntent::Ds2FaultMemory { method, .. } => KlineRequest::Ds2(
+            ds2::FaultMemoryReading::new(node_address, *method)
+                .next_request()
+                .unwrap_or_else(|| ds2::Ds2Request::fault_memory(node_address)),
+        ),
         ReadOnlyKlineIntent::KwpEcuIdentification { option, .. } => KlineRequest::Kwp(
             kwp2000::KwpRequest::read_ecu_identification(node_address, *option),
         ),
-        ReadOnlyKlineIntent::KwpDtcByStatus { status_mask, .. } => {
-            KlineRequest::Kwp(kwp2000::KwpRequest::read_dtc_by_status(
-                node_address,
-                *status_mask,
-                kwp2000::ALL_DTC_GROUPS,
-            ))
-        }
+        // The first of the two.
+        ReadOnlyKlineIntent::KwpFaultBlocks { .. } => KlineRequest::Kwp(
+            kwp2000::KwpRequest::read_fault_block(node_address, kwp2000::FaultBlock::First),
+        ),
     };
     let capability_id = route.capability_id.clone();
-    Ok(route.into_transaction(TransactionSafetyClass::ReadOnly, capability_id, request))
+    let mut transaction =
+        route.into_transaction(TransactionSafetyClass::ReadOnly, capability_id, request);
+    transaction.faults = match &intent {
+        ReadOnlyKlineIntent::Ds2FaultMemory { method, .. } => Some(FaultsWay::Ds2(*method)),
+        ReadOnlyKlineIntent::KwpFaultBlocks { .. } => Some(FaultsWay::KwpBlocks),
+        _ => None,
+    };
+    Ok(transaction)
 }
 
 /// Compile one service operation against a RESOLVED plan (`ADR-0036`): the
@@ -488,7 +575,7 @@ pub fn prepare_kline_service(
         ServiceKlineIntent::KwpClearDiagnosticInformation { .. } => {
             KlineRequest::Kwp(kwp2000::KwpRequest::clear_diagnostic_information(
                 node_address,
-                kwp2000::ALL_DTC_GROUPS,
+                kwp2000::CLEAR_EVERY_GROUP,
             ))
         }
     };
@@ -540,6 +627,7 @@ impl CompiledRoute {
             node_address: self.node_address,
             capability_id,
             request,
+            faults: None,
             provenance: self.provenance,
         }
     }
@@ -693,8 +781,16 @@ fn compile_route(
     })
 }
 
+/// One request as it went out, and everything the line carried after it: the
+/// echo of the request, where the line gives one, and the module's answer.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct KlineExchange {
+    pub request: Vec<u8>,
+    pub heard: Vec<u8>,
+}
+
 /// What came back from a module, read as the protocol reads it and no
-/// further. Nothing here is interpreted beyond what the frame says.
+/// further.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum KlineReadOutcome {
     /// DS2 `0x00`: the bytes and their printable text.
@@ -703,12 +799,12 @@ pub enum KlineReadOutcome {
         bytes: Vec<u8>,
         text: String,
     },
-    /// DS2 `0x04`: the fault memory as bytes, with the 16-bit words a fault
-    /// index can be asked about. No layout is decided here.
+    /// DS2 `0x04`: the faults, read the way SDD reads this module's, and how
+    /// many it counted and did not give.
     Ds2FaultMemory {
         node_address: u8,
-        bytes: Vec<u8>,
-        words: Vec<u16>,
+        faults: Vec<ds2::Ds2Fault>,
+        missed: usize,
     },
     /// DS2: the module answered, and its first data byte is not acceptance.
     /// Its own status byte, shown as its own.
@@ -719,16 +815,10 @@ pub enum KlineReadOutcome {
         bytes: Vec<u8>,
         text: String,
     },
-    /// KWP2000 `0x18`: code, status byte, one row per fault.
-    KwpDtcs(Vec<KwpDtc>),
+    /// KWP2000 `0x21`: the faults set in the module's two blocks.
+    KwpFaults(Vec<kwp2000::BlockFault>),
     /// KWP2000: a refusal, with the standard's own word for the code.
     KwpNegative { code: u8, text: String },
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct KwpDtc {
-    pub code: u16,
-    pub status: u8,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -810,11 +900,29 @@ pub fn decode_service_response(
 }
 
 /// Reads back what the line carried: the echo of our own request first, as
-/// a K-line always carries it, then the module's answer.
+/// a K-line always carries it, then the module's answer. A fault memory read
+/// by a conversation is read back by the same conversation, exchange after
+/// exchange, so a saved session gives the faults the read gave.
 pub fn decode_response(
     transaction: &PreparedKlineTransaction,
-    bytes: &[u8],
+    exchanges: &[KlineExchange],
 ) -> Result<KlineReadOutcome, DecodeError> {
+    if let Some(mut reading) = transaction.fault_reading() {
+        if exchanges
+            .iter()
+            .all(|exchange| answer_of(exchange).is_empty())
+        {
+            return Err(DecodeError::NoAnswer);
+        }
+        for exchange in exchanges {
+            reading.heard(&exchange.heard);
+        }
+        return reading.finish(transaction.node_address);
+    }
+    let bytes = exchanges
+        .first()
+        .map(|exchange| exchange.heard.as_slice())
+        .unwrap_or_default();
     match (&transaction.request, bytes) {
         (KlineRequest::Ds2(request), stream) => {
             let rest = ds2::strip_echo(stream, request);
@@ -828,24 +936,12 @@ pub fn decode_response(
                     status: frame.status().unwrap_or_default(),
                 });
             }
-            match request.command() {
-                ds2::COMMAND_FAULT_MEMORY => {
-                    let memory = ds2::fault_memory(&frame).map_err(DecodeError::Ds2)?;
-                    Ok(KlineReadOutcome::Ds2FaultMemory {
-                        node_address: memory.node_address,
-                        words: ds2::words_from(&memory.bytes, 0),
-                        bytes: memory.bytes,
-                    })
-                }
-                _ => {
-                    let identification = ds2::identification(&frame).map_err(DecodeError::Ds2)?;
-                    Ok(KlineReadOutcome::Ds2Identification {
-                        node_address: identification.node_address,
-                        bytes: identification.bytes,
-                        text: identification.text,
-                    })
-                }
-            }
+            let identification = ds2::identification(&frame).map_err(DecodeError::Ds2)?;
+            Ok(KlineReadOutcome::Ds2Identification {
+                node_address: identification.node_address,
+                bytes: identification.bytes,
+                text: identification.text,
+            })
         }
         (KlineRequest::Kwp(request), stream) => {
             let rest = kwp2000::strip_echo(stream, request);
@@ -860,19 +956,6 @@ pub fn decode_response(
                     code: *code,
                     text: kwp2000::response_code_text(*code).to_string(),
                 }),
-                kwp2000::KwpReply::Positive { .. }
-                    if request.service_id() == kwp2000::SID_READ_DTC_BY_STATUS =>
-                {
-                    let rows = kwp2000::dtc_by_status(&reply).map_err(DecodeError::Kwp)?;
-                    Ok(KlineReadOutcome::KwpDtcs(
-                        rows.into_iter()
-                            .map(|row| KwpDtc {
-                                code: row.code,
-                                status: row.status,
-                            })
-                            .collect(),
-                    ))
-                }
                 kwp2000::KwpReply::Positive { .. } => {
                     let record = kwp2000::ecu_identification(&reply).map_err(DecodeError::Kwp)?;
                     Ok(KlineReadOutcome::KwpIdentification {
@@ -884,4 +967,12 @@ pub fn decode_response(
             }
         }
     }
+}
+
+/// What the line carried beside the echo of the request it followed.
+fn answer_of(exchange: &KlineExchange) -> &[u8] {
+    exchange
+        .heard
+        .strip_prefix(exchange.request.as_slice())
+        .unwrap_or(&exchange.heard)
 }

@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic fixture reproducing the SDD element shape only: one run profile
+     with a procedure of every shape the reader tells apart. No JLR content;
+     the module, the numbers and the bytes are invented, except the two
+     numbers the bench answers, 0x0202 and 0x0406. -->
+<mdx_profile>
+	<run_routine id="generic_0202">
+		<specification>GGDS_001_00</specification>
+		<title><tm id="@SYNTH_SELF_TEST"/></title>
+		<routine_setup>
+			<module>generic</module>
+			<definition>MDX_generic</definition>
+			<routine>routine_0202</routine>
+			<time>20000</time>
+			<session>EXTENDED_LOCKED</session>
+		</routine_setup>
+		<routine_start_parameters/>
+	</run_routine>
+	<!-- The self test: the extended session, the results asked for, no
+	     specification named. -->
+	<run_routine id="SYNTHMOD_0202">
+		<title><tm id="@SYNTH_SELF_TEST"/></title>
+		<routine_setup>
+			<module>SYNTHMOD</module>
+			<definition>MDX_SYNTHMOD</definition>
+			<routine>routine_0202</routine>
+			<time>2500</time>
+			<session>EXTENDED_LOCKED</session>
+		</routine_setup>
+		<routine_start_parameters/>
+		<routine_stop_parameters/>
+		<routine_request_results_parameters/>
+	</run_routine>
+	<!-- The same name again: SDD takes the first. -->
+	<run_routine id="SYNTHMOD_0202">
+		<title><tm id="@SYNTH_SELF_TEST"/></title>
+		<routine_setup>
+			<module>SYNTHMOD</module>
+			<definition>MDX_SYNTHMOD</definition>
+			<routine>routine_0202</routine>
+			<time>60000</time>
+			<session>DEFAULT</session>
+		</routine_setup>
+		<routine_start_parameters/>
+	</run_routine>
+	<!-- A reset with one byte after its number. -->
+	<run_routine id="SYNTHMOD_0406">
+		<specification>GGDS_003_00</specification>
+		<title><tm id="@SYNTH_RESET"/></title>
+		<routine_setup>
+			<module>SYNTHMOD</module>
+			<definition>MDX_SYNTHMOD</definition>
+			<routine>routine_0406</routine>
+			<time>1000</time>
+			<session>EXTENDED_LOCKED</session>
+		</routine_setup>
+		<routine_start_parameters>
+			<start_record>
+				<option_record>
+					<location type="literal">0x00</location>
+				</option_record>
+			</start_record>
+		</routine_start_parameters>
+	</run_routine>
+	<!-- The default session, two bytes, and the state judged. -->
+	<run_routine id="SYNTHMOD_0410_D">
+		<specification>GGDS_003_00</specification>
+		<title><tm id="@SYNTH_RESET"/></title>
+		<routine_setup>
+			<module>SYNTHMOD</module>
+			<definition>MDX_SYNTHMOD_D</definition>
+			<routine>routine_0410</routine>
+			<time>5000</time>
+			<session>DEFAULT</session>
+		</routine_setup>
+		<routine_start_parameters>
+			<start_record>
+				<option_record>
+					<location type="literal">0x0b01</location>
+				</option_record>
+			</start_record>
+		</routine_start_parameters>
+		<routine_request_results_parameters/>
+	</run_routine>
+	<!-- Behind the module's security: nothing of it but that. -->
+	<run_routine id="SYNTHMOD_0420">
+		<specification>GGDS_003_00</specification>
+		<title><tm id="@SYNTH_RESET"/></title>
+		<routine_setup>
+			<module>SYNTHMOD</module>
+			<definition>MDX_SYNTHMOD</definition>
+			<routine>routine_0420</routine>
+			<time>5000</time>
+			<session>EXTENDED_UNLOCKED</session>
+			<sec_level>0x03</sec_level>
+		</routine_setup>
+		<routine_start_parameters>
+			<start_record>
+				<option_record>
+					<location type="literal">0x55</location>
+				</option_record>
+			</start_record>
+		</routine_start_parameters>
+	</run_routine>
+	<!-- The session left as it is, and a value computed by an earlier step. -->
+	<run_routine id="SYNTHMOD_0430">
+		<specification>GGDS_IGNORE</specification>
+		<title><tm id="@SYNTH_RESET"/></title>
+		<routine_setup>
+			<module>SYNTHMOD_SYSTEM_A</module>
+			<definition>MDX_SYNTHMOD</definition>
+			<routine>routine_0430</routine>
+			<time>5000</time>
+			<session>IGNORE</session>
+		</routine_setup>
+		<routine_start_parameters>
+			<start_record>
+				<option_record>
+					<location type="stored">SYNTH_COMPUTED_BEFORE</location>
+				</option_record>
+			</start_record>
+		</routine_start_parameters>
+		<routine_request_results_parameters/>
+	</run_routine>
+</mdx_profile>

@@ -103,7 +103,7 @@ impl ModuleLayouts {
 
 /// The identifier and its layout, where the element gives one that can be
 /// read in one way only.
-fn layout_of(did: Node<'_, '_>) -> Option<(u16, IdentifierLayout)> {
+pub(crate) fn layout_of(did: Node<'_, '_>) -> Option<(u16, IdentifierLayout)> {
     let number = u16::try_from(parse_hex(child_text(did, "NUMBER")?.trim())?).ok()?;
     let size: u32 = child_text(did, "BYTE_SIZE")?.trim().parse().ok()?;
     if !(1..=8).contains(&size) {
@@ -180,6 +180,7 @@ fn unit_code(text: &str) -> Option<String> {
         "" | "-" | "None" | "Undefined / Not Used" => None,
         "Amp" => Some("A".into()),
         "%" => Some("pct".into()),
+        "KM" => Some("km".into()),
         other => Some(other.into()),
     }
 }

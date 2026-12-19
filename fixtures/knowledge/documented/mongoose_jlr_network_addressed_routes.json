@@ -1,0 +1,391 @@
+{
+  "schema_version": 1,
+  "source": {
+    "id": "jlr-scanner-network-addressed-routes",
+    "title": "The network-addressed MOST sub-network of the L319, L320 and L322 of MY10 on its main bus's route, by each module's own address",
+    "source_type": "documented",
+    "origin": "SDD platform documents PLATFORM_L319_201000.xml, PLATFORM_L320_201000.xml and PLATFORM_L322_201000.xml, the way SDD opens such a sub-network, and the answers of a Discovery 4 of 2010 (ADR-0039, amendment of 2026-12-19)",
+    "source_locator": "repository:docs/adr/ADR-0039-the-most-modules-by-their-own-address-the-network-addressed-sub-networks.md",
+    "content_fingerprint": {
+      "algorithm": "sha256",
+      "value": "548bc498e5f7de405444ec91056422350964f01dc0c11101d5921a9c9c496d09"
+    },
+    "acquired_on": "2026-12-19",
+    "declared_vehicle_programs": [],
+    "provenance": "Until 2026-12-19 an assumption of this project. The three MY10 documents declare SUB_MOST as a sub-network of CAN_MS behind ACM_SYSTEM_A with access_method NETWORK_ADDRESSED, at 125 kbit/s with 11-bit identifiers; SDD gives a gateway a command only where its documents declare a routine, and asks these modules directly. On a Discovery 4 of 2010 the AAM, the APIM, the FEM and the TEL answered on the ms-can route, each eight identifiers above the one it was asked at, in every session from build 1.2.18 on. Bound only for the documents that declare it so. The fingerprint is of the records in this file as compact JSON with sorted keys.",
+    "redistribution_status": "permitted",
+    "notes": "The older L319, L320 and L322 documents address the same sub-network with a 29-bit layout the data does not compose, and are not bound."
+  },
+  "evidence": [
+    {
+      "id": "evidence-eleven-bit-response-offset-convention",
+      "source_id": "jlr-scanner-network-addressed-routes",
+      "evidence_class": "secondary_corroboration",
+      "locator": {
+        "description": "docs/adr/ADR-0039, Decision 6 and the amendment of 2026-12-19: the response is eight above the request - every one of the 1,528 declared diagnostic can_tx/can_rx pairs in the 45 platform documents, and the four modules of the sub-network that answered on a car",
+        "document_page": null,
+        "document_section": "Decision",
+        "record_key": "response_id = request_id + 8",
+        "capture_timestamp_us": null
+      },
+      "excerpt": "1,528 of 1,528 declared pairs have can_rx = can_tx + 8; AAM 0x7A4/0x7AC, APIM 0x7D0/0x7D8, FEM 0x784/0x78C, TEL 0x781/0x789 on a Discovery 4 of 2010",
+      "notes": "The identifier of this evidence stays as it was first written: issued libraries cite it."
+    },
+    {
+      "id": "evidence-network-addressed-route-answers",
+      "source_id": "jlr-scanner-network-addressed-routes",
+      "evidence_class": "secondary_corroboration",
+      "locator": {
+        "description": "docs/adr/ADR-0039, amendment of 2026-12-19: the sessions of the first tester's Discovery 4 of 2010 on builds 1.2.18 to 1.2.20",
+        "document_page": null,
+        "document_section": "Amendment, 2026-12-19",
+        "record_key": "SUB_MOST L319 MY10",
+        "capture_timestamp_us": null
+      },
+      "excerpt": "AAM, APIM, FEM and TEL answered on ms-can, pins 3/11, 125 kbit/s",
+      "notes": null
+    },
+    {
+      "id": "evidence-network-addressed-route-reasoning",
+      "source_id": "jlr-scanner-network-addressed-routes",
+      "evidence_class": "oem_documentation",
+      "locator": {
+        "description": "docs/adr/ADR-0039, Context and Decision 2: what the three MY10 platform documents declare of SUB_MOST, and that SDD asks its modules with no command to the gateway",
+        "document_page": null,
+        "document_section": "Decision",
+        "record_key": "SUB_MOST L319 L320 L322 MY10",
+        "capture_timestamp_us": null
+      },
+      "excerpt": "SUB_MOST: main_net CAN_MS, gateway ACM_SYSTEM_A, access_method NETWORK_ADDRESSED, 125 kbit/s, 11-bit, normal addressing; no routine declared",
+      "notes": null
+    }
+  ],
+  "records": [
+    {
+      "id": "network-addressed-sub-most-l319-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "SUB_MOST"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "SUB_MOST",
+        "connector": "J1962",
+        "pins": [
+          3,
+          11
+        ],
+        "bitrate_bps": 125000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L319"
+          ]
+        },
+        "model_year": {
+          "state": "range",
+          "model_year_from": 2010,
+          "model_year_to": 2011
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-network-addressed-route-answers",
+        "evidence-network-addressed-route-reasoning"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "network-addressed-sub-most-l319-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "SUB_MOST"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "ms-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L319"
+          ]
+        },
+        "model_year": {
+          "state": "range",
+          "model_year_from": 2010,
+          "model_year_to": 2011
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-network-addressed-route-answers",
+        "evidence-network-addressed-route-reasoning"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "network-addressed-sub-most-l320-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "SUB_MOST"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "SUB_MOST",
+        "connector": "J1962",
+        "pins": [
+          3,
+          11
+        ],
+        "bitrate_bps": 125000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L320"
+          ]
+        },
+        "model_year": {
+          "state": "range",
+          "model_year_from": 2010,
+          "model_year_to": 2011
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-network-addressed-route-reasoning"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "network-addressed-sub-most-l320-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "SUB_MOST"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "ms-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L320"
+          ]
+        },
+        "model_year": {
+          "state": "range",
+          "model_year_from": 2010,
+          "model_year_to": 2011
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-network-addressed-route-reasoning"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "network-addressed-sub-most-l322-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "SUB_MOST"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "SUB_MOST",
+        "connector": "J1962",
+        "pins": [
+          3,
+          11
+        ],
+        "bitrate_bps": 125000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "range",
+          "model_year_from": 2010,
+          "model_year_to": 2012
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-network-addressed-route-reasoning"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "network-addressed-sub-most-l322-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "SUB_MOST"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "ms-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "range",
+          "model_year_from": 2010,
+          "model_year_to": 2012
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-network-addressed-route-reasoning"
+      ],
+      "validation_state": "source_backed"
+    }
+  ]
+}

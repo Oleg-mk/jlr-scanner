@@ -14,14 +14,14 @@
 //! in `crate::kline` and in `docs/evidence/mongoose-probe-2026-09-12/`. The
 //! resource, the pin and the fast init are confirmed on the bench; the
 //! parity command and the inbound record are not, and the first module that
-//! answers is what confirms them. Until one does, the survey keeps calling
-//! these routes a hypothesis — `ADR-0015`'s rule, on a line instead of a bus.
+//! answers is what confirms them. The pins themselves are SDD's own
+//! (`ADR-0029`, amendment of 2026-12-19).
 
 use crate::device::{ExchangeTrace, MongooseDiagnosticError, MongooseJlrDevice};
 use crate::kline::{self, LineParity};
 use crate::passive::VehicleRouteId;
 use kline_execution::{
-    Parity, PreparedKlineService, PreparedKlineTransaction, TransactionSafetyClass,
+    KlineExchange, Parity, PreparedKlineService, PreparedKlineTransaction, TransactionSafetyClass,
     DTC_CLEAR_SERVICE_CAPABILITY,
 };
 use std::time::{Duration, Instant};
@@ -40,7 +40,11 @@ pub struct MongooseKlineReadResult {
     pub route: VehicleRouteId,
     pub node_address: u8,
     pub request_payload: Vec<u8>,
+    /// Everything the line carried, in order.
     pub raw_line_bytes: Vec<u8>,
+    /// The same, request by request: one for a read that is one question,
+    /// and as many as it took for a fault memory read block by block.
+    pub exchanges: Vec<KlineExchange>,
     /// What the adapter did around the read (ADR-0042).
     pub trace: ExchangeTrace,
 }
@@ -113,43 +117,74 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         })
     }
 
+    /// What the transaction asks, on the open line: its one request, or the
+    /// conversation the module's faults are read by, each request decided by
+    /// the answers before it. A question nobody answered is part of a
+    /// conversation; the whole of it unanswered is silence.
     fn kline_exchange(
         &mut self,
         transaction: &PreparedKlineTransaction,
         route_id: VehicleRouteId,
         timeout: Duration,
     ) -> Result<MongooseKlineReadResult, MongooseDiagnosticError> {
-        let request_payload = transaction.encoded_payload().to_vec();
-        self.transmit_line_bytes(&request_payload)
-            .map_err(MongooseDiagnosticError::RequestTransmission)?;
-
-        // A serial line has no frame boundary the adapter reports, so what
-        // comes back is gathered until the line goes quiet or the budget runs
-        // out. Where a frame ends is the protocol's business.
-        let started = Instant::now();
-        let mut raw_line_bytes = Vec::new();
-        while let Some(remaining) = timeout.checked_sub(started.elapsed()) {
-            let gap = KLINE_QUIET_GAP.min(remaining);
-            match self
-                .receive_line_bytes(gap)
-                .map_err(MongooseDiagnosticError::ResponseReception)?
-            {
-                Some(bytes) => raw_line_bytes.extend_from_slice(&bytes),
-                // Quiet for a whole gap after something was heard is the end
-                // of the answer; quiet from the start is silence.
-                None if raw_line_bytes.is_empty() => continue,
-                None => break,
+        let mut exchanges = Vec::new();
+        match transaction.fault_reading() {
+            Some(mut reading) => {
+                while let Some(request) = reading.next_request() {
+                    let exchange = self.ask_the_line(request.as_bytes(), timeout)?;
+                    reading.heard(&exchange.heard);
+                    exchanges.push(exchange);
+                }
             }
+            None => exchanges.push(self.ask_the_line(transaction.encoded_payload(), timeout)?),
         }
+        let raw_line_bytes: Vec<u8> = exchanges
+            .iter()
+            .flat_map(|exchange| exchange.heard.iter().copied())
+            .collect();
         if raw_line_bytes.is_empty() {
             return Err(MongooseDiagnosticError::Timeout);
         }
         Ok(MongooseKlineReadResult {
             route: route_id,
             node_address: transaction.node_address(),
-            request_payload,
+            request_payload: transaction.encoded_payload().to_vec(),
             raw_line_bytes,
+            exchanges,
             trace: self.exchange_trace().clone(),
+        })
+    }
+
+    /// One request, and whatever the line carries until it is quiet.
+    fn ask_the_line(
+        &mut self,
+        request: &[u8],
+        timeout: Duration,
+    ) -> Result<KlineExchange, MongooseDiagnosticError> {
+        self.transmit_line_bytes(request)
+            .map_err(MongooseDiagnosticError::RequestTransmission)?;
+
+        // A serial line has no frame boundary the adapter reports, so what
+        // comes back is gathered until the line goes quiet or the budget runs
+        // out. Where a frame ends is the protocol's business.
+        let started = Instant::now();
+        let mut heard = Vec::new();
+        while let Some(remaining) = timeout.checked_sub(started.elapsed()) {
+            let gap = KLINE_QUIET_GAP.min(remaining);
+            match self
+                .receive_line_bytes(gap)
+                .map_err(MongooseDiagnosticError::ResponseReception)?
+            {
+                Some(bytes) => heard.extend_from_slice(&bytes),
+                // Quiet for a whole gap after something was heard is the end
+                // of the answer; quiet from the start is silence.
+                None if heard.is_empty() => continue,
+                None => break,
+            }
+        }
+        Ok(KlineExchange {
+            request: request.to_vec(),
+            heard,
         })
     }
 }

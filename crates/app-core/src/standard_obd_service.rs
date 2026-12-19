@@ -277,6 +277,7 @@ fn fill(
                         code,
                         failure_type: String::new(),
                         status: String::new(),
+                        present: None,
                         description: described.description,
                         description_scope: described.description_scope,
                         failure_type_text: None,

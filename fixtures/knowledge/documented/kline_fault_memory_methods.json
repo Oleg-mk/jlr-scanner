@@ -1,0 +1,767 @@
+{
+  "schema_version": 1,
+  "source": {
+    "id": "jlr-scanner-kline-fault-memory-methods",
+    "title": "How SDD reads the faults of each module on a serial line: the twelve DS2 methods of the L322, the two blocks of the L316's ABS",
+    "source_type": "documented",
+    "origin": "What SDD sends to each of these modules to read its fault memory, and how it reads what comes back (ADR-0029, amendment of 2026-12-19)",
+    "source_locator": "repository:docs/adr/ADR-0029-k-line-ds2-and-kwp2000-for-the-legacy-buses.md",
+    "content_fingerprint": {
+      "algorithm": "sha256",
+      "value": "43f8d2362ca44d645538a514bce287ae19bbbe6afc1e2f2e43335d1302819ba0"
+    },
+    "acquired_on": "2026-12-19",
+    "declared_vehicle_programs": [
+      "L316",
+      "L322"
+    ],
+    "provenance": "The methods themselves are the DS2 crate's, which knows them by SDD's names and knows no car; which module reads by which is said here. The fuel-burning heater is listed as FBH on MY06 and as AHCM on MY07, and is one module. A module of the same name on a later year speaks another protocol and is never asked by this. The MFSW has no method: SDD reads no fault memory of it. The ABS of the L316 is the one module on a KWP2000 line, and SDD reads every module of such a line by the same two blocks of data; the claim that it can be read so stands here for the libraries issued before 2026-12-19, whose own record names a request SDD does not send it. The fingerprint is of the records in this file as compact JSON with sorted keys.",
+    "redistribution_status": "permitted",
+    "notes": null
+  },
+  "evidence": [
+    {
+      "id": "evidence-kline-fault-memory-methods",
+      "source_id": "jlr-scanner-kline-fault-memory-methods",
+      "evidence_class": "oem_documentation",
+      "locator": {
+        "description": "docs/adr/ADR-0029, amendment of 2026-12-19: the table of the twelve methods and the modules they read, and the two blocks of KWP2000",
+        "document_page": null,
+        "document_section": "Amendment, 2026-12-19",
+        "record_key": "L316 L322",
+        "capture_timestamp_us": null
+      },
+      "excerpt": "BPM DSM FBH FLM GM5 HVAC PAM RAIN RCM SASM SCLM VDM; 0x21 0x47, 0x21 0x11",
+      "notes": null
+    }
+  ],
+  "records": [
+    {
+      "id": "ds2-method-l322-bpm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "BPM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "BPM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "BPM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-dsm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "DSM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "DSM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "DSM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-fbh",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "FBH"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "FBH"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "FBH"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-ahcm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "AHCM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "FBH"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "AHCM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-hvac",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "HVAC"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "HVAC"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "HVAC"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-lcm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LCM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "FLM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "LCM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-pam",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "PAM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "PAM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "PAM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-rain",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "RAIN"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "RAIN"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "RAIN"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-rcm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "RCM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "RCM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "RCM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-sasm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "SASM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "SASM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "SASM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-sclm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "SCLM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "SCLM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "SCLM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-tcm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "TCM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "GM5"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "TCM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ds2-method-l322-vdm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "VDM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "ds2_fault_memory_method"
+      },
+      "value": {
+        "kind": "text",
+        "value": "VDM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L322"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "one_of",
+          "values": [
+            "VDM"
+          ]
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "kwp-fault-blocks-l316-abs",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_ABS_L316"
+      },
+      "key": {
+        "kind": "supports_capability",
+        "capability": "kwp2000.service21.read_fault_blocks.read_only"
+      },
+      "value": {
+        "kind": "capability",
+        "name": "kwp2000.service21.read_fault_blocks.read_only",
+        "supported": true,
+        "safety_class": "read_only"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "one_of",
+          "values": [
+            "L316"
+          ]
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-kline-fault-memory-methods"
+      ],
+      "validation_state": "source_backed"
+    }
+  ]
+}

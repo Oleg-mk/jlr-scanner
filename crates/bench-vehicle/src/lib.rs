@@ -27,7 +27,7 @@
 //! a different number paints a different one, and a tester who quotes the
 //! number can be shown the same screen again.
 
-use app_contracts::{ModuleSurveyEntry, VehicleContextInput};
+use app_contracts::{ModuleSurveyEntry, RoutineRunPlan, VehicleContextInput};
 use diagnostic_environment::{DiagnosticEnvironmentResolver, ReadableParameter};
 use diagnostic_session::decode::{is_text, parameters_span, parse_encoding, placed_span, Encoding};
 use diagnostic_session::{vehicle_context, KnowledgeLibrary};
@@ -46,6 +46,8 @@ const PADDING: u8 = 0x00;
 /// The default and the extended diagnostic session, as ISO 14229 numbers them.
 const DEFAULT_SESSION: u8 = 0x01;
 const EXTENDED_SESSION: u8 = 0x03;
+/// The on-demand self test.
+const SELF_TEST_ROUTINE: u16 = 0x0202;
 /// The VIN identifier every module answers, with the described vehicle's VIN.
 const VIN_IDENTIFIER: u16 = 0xF190;
 /// Data bytes for an identifier whose catalogue entry records no byte range.
@@ -168,6 +170,12 @@ struct ModuleResponder {
     /// its address; none until a tester starts the mode, and none again when
     /// it is stopped or the default session comes back.
     passing_on: Option<u16>,
+    /// The routines this module runs, each in the way the library says SDD
+    /// runs it there (`ADR-0036`, amendment of 2026-12-19).
+    routines: BTreeMap<u16, RoutineStart>,
+    /// The self test is running and has been asked for its results this many
+    /// times: none while it is not running.
+    self_test: Option<u8>,
     /// The diagnostic session the module is in: the default one until a
     /// tester opens another (ADR-0036). Half the bench's modules clear
     /// their codes in the default session and half ask for the extended
@@ -178,6 +186,57 @@ struct ModuleResponder {
     /// Requests this module has answered with a value; the values walk
     /// with it.
     answered: u32,
+}
+
+/// How a routine is started on a bench module.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct RoutineStart {
+    /// The session it is started in. One of the default session is accepted
+    /// in the extended one as well; one of the extended session is not
+    /// accepted in the default one, as a module of a car says.
+    session: u8,
+    /// The byte that follows its number, where one does.
+    option: Option<u8>,
+    /// Whether the module keeps results of it.
+    results: bool,
+}
+
+/// The routines a module runs, from what its own survey entry says of them.
+/// Every module answers the self test, in the extended session where the
+/// library says no other.
+fn routines_of(entry: &ModuleSurveyEntry) -> BTreeMap<u16, RoutineStart> {
+    let start = |run: &RoutineRunPlan| RoutineStart {
+        session: if run.session == "01" {
+            DEFAULT_SESSION
+        } else {
+            EXTENDED_SESSION
+        },
+        option: run
+            .start_option
+            .as_deref()
+            .and_then(|byte| u8::from_str_radix(byte, 16).ok()),
+        results: run.results.is_some(),
+    };
+    let mut routines = BTreeMap::from([(
+        SELF_TEST_ROUTINE,
+        RoutineStart {
+            session: EXTENDED_SESSION,
+            option: None,
+            results: true,
+        },
+    )]);
+    for operation in &entry.accepted_operations {
+        if let (Some(number), Some(run)) = (
+            parse_id(&operation.identifier).and_then(|id| u16::try_from(id).ok()),
+            operation.run.as_ref(),
+        ) {
+            routines.insert(number, start(run));
+        }
+    }
+    if let Some(run) = entry.self_tests.iter().find_map(|test| test.run.as_ref()) {
+        routines.insert(SELF_TEST_ROUTINE, start(run));
+    }
+    routines
 }
 
 /// How a module behind a gateway meets the bench's scenario: an optional one
@@ -289,6 +348,8 @@ impl BenchVehicle {
             ModuleResponder {
                 family: entry.ecu_family.clone(),
                 passing_on: None,
+                routines: routines_of(entry),
+                self_test: None,
                 low_battery: low_battery_scenario(scenario),
                 protocol: entry.protocol.clone().unwrap_or_default(),
                 route,
@@ -473,6 +534,10 @@ impl BenchVehicle {
             0x10 => match request.get(1) {
                 Some(&session) if session == DEFAULT_SESSION || session == EXTENDED_SESSION => {
                     module.session = session;
+                    // A routine that runs in the extended session stops with it.
+                    if session == DEFAULT_SESSION {
+                        module.self_test = None;
+                    }
                     vec![0x50, session, 0x00, 0x32, 0x01, 0xF4]
                 }
                 _ => vec![0x7F, 0x10, 0x12],
@@ -494,32 +559,61 @@ impl BenchVehicle {
                 Some(_) => vec![0x7F, 0x14, 0x31],
                 None => vec![0x7F, 0x14, 0x13],
             },
-            // A routine (ADR-0036, step 2): the self test, 0x0202, in the
-            // extended session only. Started, it runs; asked, it answers a
-            // fixed status record; stopped, it stops. Any other routine is
-            // out of range, as a real module says.
+            // A routine (ADR-0036, step 2), started in the session and with
+            // the byte the library says SDD starts it with on this module
+            // (amendment of 2026-12-19); any other is out of range, as a
+            // real module says.
             0x31 => match (request.get(1), request.get(2..4)) {
-                (Some(&sub), Some([0x02, 0x02])) if (0x01..=0x03).contains(&sub) => {
-                    if module.session != EXTENDED_SESSION {
-                        vec![0x7F, 0x31, 0x7F]
-                    } else if sub == 0x03 {
-                        vec![0x71, 0x03, 0x02, 0x02, 0x00, 0xA5, 0x5A]
-                    } else {
-                        vec![0x71, sub, 0x02, 0x02]
-                    }
-                }
-                // A reset (ADR-0036, amendment of 2026-11-28): 0x0406 "Reset
-                // All Adaptions", in the extended session only. The start's
-                // answer carries its one status byte and is the result; a
-                // request for results or a stop afterwards is out of
-                // sequence, as a module that keeps no result says.
-                (Some(&sub), Some([0x04, 0x06])) if (0x01..=0x03).contains(&sub) => {
-                    if module.session != EXTENDED_SESSION {
-                        vec![0x7F, 0x31, 0x7F]
-                    } else if sub == 0x01 {
-                        vec![0x71, 0x01, 0x04, 0x06, 0x00]
-                    } else {
-                        vec![0x7F, 0x31, 0x24]
+                (Some(&sub), Some(&[high, low])) if (0x01..=0x03).contains(&sub) => {
+                    let number = u16::from_be_bytes([high, low]);
+                    match module.routines.get(&number).copied() {
+                        None => vec![0x7F, 0x31, 0x31],
+                        Some(start)
+                            if start.session == EXTENDED_SESSION
+                                && module.session != EXTENDED_SESSION =>
+                        {
+                            vec![0x7F, 0x31, 0x7F]
+                        }
+                        // The self test: started, it runs; asked for its
+                        // results once it says it is still busy, and the
+                        // second time it answers a fixed status record -
+                        // passed, then two bytes of its own; stopped, it
+                        // stops.
+                        Some(_) if number == SELF_TEST_ROUTINE => match (sub, module.self_test) {
+                            (0x01, _) => {
+                                module.self_test = Some(0);
+                                vec![0x71, 0x01, high, low]
+                            }
+                            (0x02, Some(_)) => {
+                                module.self_test = None;
+                                vec![0x71, 0x02, high, low]
+                            }
+                            (0x03, Some(0)) => {
+                                module.self_test = Some(1);
+                                vec![0x7F, 0x31, 0x21]
+                            }
+                            (0x03, Some(_)) => {
+                                vec![0x71, 0x03, high, low, 0x00, 0xA5, 0x5A]
+                            }
+                            // Nothing was started, so nothing can be asked
+                            // of it or stopped.
+                            _ => vec![0x7F, 0x31, 0x24],
+                        },
+                        // A reset: the start's answer carries its one status
+                        // byte. A stop, or a request for results of one that
+                        // keeps none, is out of sequence.
+                        Some(start) => match (sub, request.get(4..)) {
+                            (0x01, given) => match (start.option, given.unwrap_or_default()) {
+                                (None, []) => vec![0x71, 0x01, high, low, 0x00],
+                                (Some(byte), [one]) if *one == byte => {
+                                    vec![0x71, 0x01, high, low, 0x00]
+                                }
+                                (Some(_), [_]) => vec![0x7F, 0x31, 0x31],
+                                _ => vec![0x7F, 0x31, 0x13],
+                            },
+                            (0x03, _) if start.results => vec![0x71, 0x03, high, low, 0x00],
+                            _ => vec![0x7F, 0x31, 0x24],
+                        },
                     }
                 }
                 (Some(_), Some(_)) => vec![0x7F, 0x31, 0x31],
@@ -756,7 +850,9 @@ impl BenchVehicle {
     /// request echoed, as a K-line echoes, then the module's own frame.
     /// Synthetic like everything else here — the identification is a string
     /// with a `BN` prefix no real part carries, and the fault memory is the
-    /// same codes the CAN modules draw, in DS2's own 16-bit shape.
+    /// same codes the CAN modules draw, given one by one as the fuel-burning
+    /// heater of the twelve methods gives them: the count first, then the two
+    /// bytes of each and how often it was seen.
     fn answer_line(module: &mut ModuleResponder, request: &[u8]) -> Option<Vec<u8>> {
         let node = u8::try_from(module.request_id).ok()?;
         let mut answer = request.to_vec();
@@ -773,11 +869,16 @@ impl BenchVehicle {
                     }
                     Some(ds2::COMMAND_FAULT_MEMORY) => {
                         module.answered += 1;
-                        let mut bytes = Vec::new();
-                        for fault in &module.faults {
-                            bytes.extend_from_slice(&fault[..2]);
+                        let held = u8::try_from(module.faults.len()).unwrap_or(u8::MAX);
+                        match frame.payload().get(1).copied() {
+                            Some(0) => vec![held],
+                            // The first is there now, the rest are stored.
+                            Some(number) if number <= held => {
+                                let fault = module.faults[usize::from(number) - 1];
+                                vec![held, fault[0], fault[1], u8::from(number == 1)]
+                            }
+                            _ => return Some(ds2_reply(node, 0xB0, &[])),
                         }
-                        bytes
                     }
                     // The clear (ADR-0036): accepted, and the memory is empty
                     // for the rest of the session.
@@ -809,13 +910,22 @@ impl BenchVehicle {
                         ));
                         bytes
                     }
-                    kwp2000::SID_READ_DTC_BY_STATUS => {
+                    // The two blocks of faults, a bit to each: the first in
+                    // both, the rest in the second alone.
+                    kwp2000::SID_READ_DATA_BY_LOCAL_IDENTIFIER => {
                         module.answered += 1;
-                        let mut bytes = vec![u8::try_from(module.faults.len()).unwrap_or(u8::MAX)];
-                        for fault in &module.faults {
-                            bytes.extend_from_slice(&fault[..2]);
-                            bytes.push(0x60);
+                        let block = *message.payload.get(1)?;
+                        let mut bits = [0u8; kwp2000::FAULT_BLOCK_BYTES];
+                        let held = match block {
+                            0x47 => module.faults.len().min(1),
+                            0x11 => module.faults.len(),
+                            _ => return Some(answer),
+                        };
+                        for (at, byte) in bits.iter_mut().enumerate().take(held) {
+                            *byte = 1 << (at % 4 + 2);
                         }
+                        let mut bytes = vec![block];
+                        bytes.extend_from_slice(&bits);
                         bytes
                     }
                     // The clear (ADR-0036): the group echoed back, the codes gone
@@ -844,7 +954,16 @@ impl BenchBus for BenchVehicle {
             return Vec::new();
         }
         let Some(module) = self.modules.iter_mut().find(|module| {
-            module.route == route && bytes.first() == u8::try_from(module.request_id).ok().as_ref()
+            // DS2 begins with the module's address; KWP2000 with a format
+            // byte, whose top bit says that the address follows it.
+            let asked = match module.protocol.as_str() {
+                kwp2000::PROTOCOL_FAMILY if bytes[0] & 0x80 != 0 => bytes.get(1),
+                kwp2000::PROTOCOL_FAMILY => None,
+                _ => bytes.first(),
+            };
+            module.route == route
+                && asked.is_some()
+                && asked == u8::try_from(module.request_id).ok().as_ref()
         }) else {
             return Vec::new();
         };

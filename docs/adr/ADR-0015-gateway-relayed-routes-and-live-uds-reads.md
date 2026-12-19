@@ -99,3 +99,21 @@ both to route `ms-can` at 125 kbit/s, `Unverified`, on that statement as
 `UnverifiedResearch` evidence; the mechanism of this decision is unchanged,
 and the first answered read on such a car confirms or refutes the binding
 per vehicle through the F13 intake.
+
+## Amendment, 2026-12-19: no longer a hypothesis
+
+SDD opens a module of these buses by the bus's speed and by nothing else:
+500 kbit/s on J1962 pins 6 and 14, 125 kbit/s on pins 3 and 11, the module
+addressed directly, no command to the gateway. Only a sub-network its
+documents open by a routine, and one on NGI, gets more than that. So the six
+bindings of this decision and of its addendum - `PT_HSCAN`, `CH_HSCAN`,
+`HY_HSCAN`, `CO_HSCAN` on `hs-can`, `BO_MSCAN` and `CO_MSCAN` on `ms-can` -
+are what SDD does, and the community statement the medium-speed half stood on
+is borne out. They move to
+`fixtures/knowledge/documented/mongoose_jlr_relayed_routes.json` and the
+survey shows their modules as reachable.
+
+The mechanism of this decision - a route that is a hypothesis, shown as one,
+settled by the first answer - stays for the next bus nobody has a statement
+about; no built-in record needs it today. That a module of these cars answers
+is still a tester's to show: no car of these buses has been read.

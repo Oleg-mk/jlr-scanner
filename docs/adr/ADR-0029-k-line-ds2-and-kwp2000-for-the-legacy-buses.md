@@ -294,3 +294,121 @@ met.
 
 **Slice B is complete.** What remains is not code: a K-line module has still
 never answered, and the parity command stays a guess until one does.
+
+## Amendment, 2026-12-19: the pin SDD opens, the twelve fault memories, and the two blocks
+
+On the owner's word of 2026-12-18 and 2026-12-19: what SDD does comes before
+any assumption of ours.
+
+**The pin.** Decision 3 put the two buses whose documents state no pin on
+pin 7, as the weaker half of the hypothesis. SDD opens DS2 on pin 8 unless
+the bus is `DS2_PIN7`, and KWP2000 on pin 7 unless the bus says 8. So
+`KW2000STAR` was right and `DS2` was wrong: the twelve body modules of the
+L322 of MY06 and the eight of MY07 were asked on a pin SDD does not use.
+`DS2` is bound to `k-line-8` now. The bindings stop being a hypothesis and
+move to `fixtures/knowledge/documented/mongoose_jlr_kline_routes.json`: the
+pin is the document's or SDD's own, and the adapter's two K-line pins are
+its firmware's words and its user guide's.
+
+**The fault memory.** Decision 5 showed a DS2 fault memory as bytes and
+offered their 16-bit words to the index, "the day a module answers". It
+would have answered wrongly: our request was the bare command, which SDD
+sends to one module of the twelve, and the layout is each module's own. SDD
+reads them in twelve ways, and `crates/ds2/src/fault_memory.rs` holds them
+as SDD names them:
+
+| Method | Asked | A record | The number | Present now |
+| --- | --- | --- | --- | --- |
+| `BPM` | count; block 1; block 2 above 16 | 2 bytes | 10 bits: the first byte, and the top two of the second above it | second byte, `0x20` |
+| `DSM` | mode on; count; block 1; mode off | 2 | as `BPM` | not said |
+| `FBH` | count; each by its number | 2 and how often | 16 bits | seen at least once |
+| `FLM` | count; blocks 1 to 12 without 6 and 10 | 2 | the first byte | `0x20` |
+| `GM5` | count; each by its number | 2 and how often | the first byte | `0x80` and not `0x20` |
+| `HVAC` | count; each by its number | 2 and one more | the first byte above the low half of the second | `0x40` and not `0x80` |
+| `PAM` | blocks 1 and 2, no count | 3, nine in each | its place, 1 to 18 | `0x40`; there at all with `0x40` or `0x80` |
+| `RAIN` | the bare command | one byte, zero is none | that byte | not said |
+| `RCM` | identification; count; each by its number; mode off | 2 and how often | the first byte above the second through `0x7D` | `0x02` |
+| `SASM` | count; block 1 whatever it said | 3 | the first byte | `0x40` and not `0x80` |
+| `SCLM` | count; block 1; block 2 above 10 | 2 | the first byte | `0x20` |
+| `VDM` | block 1 | 5 | the first byte | `0x40` and not `0x80` |
+
+The crate knows the methods by name and no car. Which module reads by which
+is knowledge, `fixtures/knowledge/documented/kline_fault_memory_methods.json`:
+the L322's light module by `FLM`, its gearbox by `GM5`, the fuel-burning
+heater by `FBH` under both of its names, the rest by their own. The MFSW has
+none, and is not asked: "SDD reads no fault memory of this module".
+
+1. **A reading is a conversation** (`FaultMemoryReading`): what is asked next
+   depends on the answers before it. The adapter's code opens the line once,
+   asks the conversation for the next request until there is none, and
+   closes; the record keeps all the line carried, and the same conversation
+   over it gives the same faults.
+2. **What fails, and what goes on.** On three methods (`FBH`, `GM5`, `HVAC`)
+   SDD passes over a fault the module does not give and asks for the next; we
+   do too, count it, and stop after three silences in a row. One block of the
+   parking aid lost costs that block. Anywhere else a refusal ends the
+   reading, and a mode that was entered is left all the same.
+3. **The number is SDD's**, and the index is asked for it with four digits
+   and with two, as SDD writes it. On the gearbox the method keeps the
+   component alone while the index writes its kind beside it: the number with
+   the kind is used only where the index holds it for that module.
+4. **Whether a fault is present** is said in the module's own way and not in
+   an ISO 14229 status byte it does not have (`DtcSummary.present`).
+5. **Two commands more, both of the reading**: `0x9E` and `0x9F`, the
+   diagnostic mode SDD enters before it reads the driver's seat module and
+   leaves after it, and leaves after the restraints module it identified
+   first. Neither writes anything; the mode is left whatever was answered.
+   Decision 7 stands otherwise: the guard names the six DS2 requests and
+   checks that a reading is made of the read ones alone.
+
+**KWP2000.** Decision 4 had the ABS of the L316 asked for a list of codes,
+`ReadDiagnosticTroubleCodesByStatus 0x18`. SDD asks that of a module on a
+KWP2000\* line, and of none on a KWP2000 one. This module it reads by two
+blocks of data, `ReadDataByLocalIdentifier 0x21` with `0x47` and then `0x11`,
+twelve bytes each, and every bit of them is a fault: its number is ten times
+the byte, counted from one, and the bit. Bit 2 of the first byte is the fault
+SDD's index calls `DTC_12` and its text writes `01,2`, a pump failure; the
+index words 66 of them, up to `DTC_110`.
+
+6. **The two blocks are the only reading of faults on this line**
+   (`crates/kwp2000/src/fault_blocks.rs`), both or nothing as SDD has it. The
+   request takes a block and not a number, so no other data can be asked for
+   by it, and `0x18` has left the crate. The guard names the four requests and
+   the two identifiers.
+7. **Every bit that is set is said.** SDD's own arithmetic finds the highest
+   bit of each byte alone; its index words every one of them as a fault of its
+   own, so a second fault in a byte is shown here where SDD passes over it.
+8. **No state is said of such a fault.** What sets the two blocks apart is not
+   stated anywhere in SDD, and it keeps no state for a fault read this way: the
+   screen says that the state is not known, and the record names the blocks the
+   fault stood in.
+
+The clear is as it was, `0x14`, with SDD's group for every code, `0xFFFF`, where
+this product sent `0xFF00`. That the module can be read so is said by a
+built-in record (`fixtures/knowledge/documented/kline_fault_memory_methods.json`),
+so the copies of the library issued before this day have it too.
+
+**What it does not decide.** KWP2000\* (the L322's diesel engine controller
+and transfer case) and ROSCO stay named and not spoken. What the unread
+bytes of the records mean - the third of `SASM`, the last three of `VDM` -
+is not known, and nothing is read into them.
+
+**Validation: `IMPLEMENTED` / `FIXTURE_TESTED`** - every method over answers
+written for it, the conversation end to end on the bench. No car: no tester
+has an L322 of these years.
+
+**The bench found two more, the same day.** The modules of the 2006 Range Rover
+stand in SDD's list under names of their own, `LR_HVAC_L322` for the `HVAC`,
+and neither their method nor the words of their codes was looked for under the
+short one; both are now (`ADR-0037`, amended). And a wording SDD ties to no
+module was said of any module that reported the number: the seat module's
+`0x0120` was called the driver's air bag circuit, which it is in the restraint
+module. A code that is a bare number is one module's own, so it is worded for
+the module SDD words it for and for no other; the failure type, a thing of ISO
+14229 these protocols do not have, is no longer said of their codes. The
+stand-in adapter took pin 7 alone for a serial line; it takes pin 7 or 8 now,
+as the adapter's firmware says it does. The bench's own modules still answer in
+one of the twelve ways, the `FBH`'s: the other eleven are proved on bytes, not
+on the bench. It knew no module of a KWP2000 line by its address, and such a
+module was silent there whatever it was asked; it answers now, in its two
+blocks.

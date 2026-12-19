@@ -25,8 +25,14 @@ const CONVERTER: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_c
 const CONVERTER_KM: &str =
     include_str!("../../../fixtures/knowledge/synthetic/f9_converter_km.xml");
 
-/// A synthetic module on `PT_HSCAN`, the bus ADR-0015 binds to hs-can only
-/// as a hypothesis. Written the way the platform adapter writes its records.
+/// The test-side assumption that puts the synthetic bus `SUB_SYNTH` on the
+/// adapter's hs-can: a hypothesis like the ones ADR-0015 was written about,
+/// now that SDD's own way has settled those.
+const ASSUMED_ROUTE: &str =
+    include_str!("../../../fixtures/knowledge/synthetic/f9_sub_network_route_hypothesis.json");
+
+/// A synthetic module on `SUB_SYNTH`, the bus bound to hs-can only as a
+/// hypothesis. Written the way the platform adapter writes its records.
 const RELAY_MODULE: &str = r#"{
   "schema_version": 1,
   "source": {
@@ -66,7 +72,7 @@ const RELAY_MODULE: &str = r#"{
       "id": "f13-relay.bus",
       "entity": { "kind": "ecu_family", "id": "RELAYMOD" },
       "key": { "kind": "network_route" },
-      "value": { "kind": "network_route", "logical_name": "PT_HSCAN", "connector": null, "pins": [], "bitrate_bps": null },
+      "value": { "kind": "network_route", "logical_name": "SUB_SYNTH", "connector": null, "pins": [], "bitrate_bps": null },
       "applicability": APPLICABILITY,
       "evidence_ids": ["f13-relay.ev"],
       "validation_state": "unverified"
@@ -75,7 +81,7 @@ const RELAY_MODULE: &str = r#"{
       "id": "f13-relay.network",
       "entity": { "kind": "ecu_family", "id": "RELAYMOD" },
       "key": { "kind": "custom", "name": "sdd_network" },
-      "value": { "kind": "text", "value": "PT_HSCAN" },
+      "value": { "kind": "text", "value": "SUB_SYNTH" },
       "applicability": APPLICABILITY,
       "evidence_ids": ["f13-relay.ev"],
       "validation_state": "unverified"
@@ -158,6 +164,7 @@ fn base_manifests() -> Vec<(String, String)> {
             "relay.json".into(),
             RELAY_MODULE.replace("APPLICABILITY", APPLICABILITY),
         ),
+        ("assumed_route.json".into(), ASSUMED_ROUTE.to_string()),
     ]
 }
 
@@ -196,7 +203,7 @@ fn read_report(responder: Option<&str>, response: Option<&str>) -> ModuleReadRep
         vehicle: vehicle(),
         ecu_family: "RELAYMOD".into(),
         operation: "Read confirmed fault codes".into(),
-        logical_bus: "PT_HSCAN".into(),
+        logical_bus: "SUB_SYNTH".into(),
         backend_route: "hs-can".into(),
         physical_route: "J1962 pins 6/14".into(),
         bitrate_bps: Some(500_000),
@@ -464,9 +471,8 @@ fn an_answered_read_turns_a_hypothesised_route_into_a_capture_validated_one() {
         (RouteStatus::Reachable, "CAPTURE_VALIDATED".into())
     );
     let survey = after.survey(&vehicle());
-    // The capture confirmed the relayed route and nothing else: the K-line
-    // module's adapter route (ADR-0029) stays the hypothesis it was, because
-    // no K-line read was in the report.
+    // What was confirmed is the bus's route, so the other module on the same
+    // bus stands on it too, and no assumption is left in this library.
     let still_hypothesised: Vec<&str> = survey
         .modules
         .iter()
@@ -476,8 +482,8 @@ fn an_answered_read_turns_a_hypothesised_route_into_a_capture_validated_one() {
         })
         .map(|module| module.ecu_family.as_str())
         .collect();
-    assert_eq!(still_hypothesised, vec!["DS2MOD"]);
-    assert_eq!(survey.hypothesis, 1);
+    assert!(still_hypothesised.is_empty(), "{still_hypothesised:?}");
+    assert_eq!(survey.hypothesis, 0);
 }
 
 #[test]

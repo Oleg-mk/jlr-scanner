@@ -3,7 +3,7 @@ import { useReadOpen } from "../useReadOpen";
 import { parameterNote, t, useLanguage } from "../i18n";
 import { parameterName } from "../parameterNames";
 import type { MileageReading, MileageSurveySnapshot } from "../mileage";
-import { withUnit } from "../units";
+import { grouped, unitLabel, withUnit } from "../units";
 import { StatusBadge } from "./StatusBadge";
 
 interface MileagePanelProps {
@@ -27,9 +27,14 @@ function badge(snapshot: MileageSurveySnapshot, running: boolean, bench: boolean
   return <StatusBadge tone="neutral">{t("Not started")}</StatusBadge>;
 }
 
-/** A whole number with thin spaces, the way a mileage is read. */
-function grouped(value: number): string {
-  return Math.round(value).toLocaleString("uk-UA").replace(/\u00a0/g, "\u202f");
+/**
+ * Whether the reading's own name says more than the table's head: the odometer
+ * the instrument cluster keeps, or what was recorded when the odometer stood
+ * at the figure shown. The running total nearly every module keeps is the rule
+ * here and needs no name.
+ */
+function named(row: MileageReading): boolean {
+  return row.kind === "EVENT" || row.parameter.trim().toLowerCase() !== "total distance";
 }
 
 /** What one module answered, or what it did instead. */
@@ -86,7 +91,7 @@ export function MileagePanel({
           {row.note !== null ? (
             <div className="module-validation">{parameterNote(row.note)}</div>
           ) : null}
-          {row.kind === "EVENT" ? (
+          {named(row) ? (
             <div className="module-validation">
               {parameterName(row.parameter, row.parameterTexts)}
             </div>
@@ -155,7 +160,7 @@ export function MileagePanel({
         <p className="mileage-highest">
           {t("The highest reading on this car: {value} {unit}, from {module}", {
             value: grouped(snapshot.highest),
-            unit: snapshot.unit ?? "",
+            unit: unitLabel(snapshot.unit),
             module: snapshot.highestModule ?? "",
           })}
         </p>

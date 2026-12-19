@@ -115,7 +115,12 @@ class BrowserMileageClient implements MileageClient {
       {
         ecuFamily,
         identifier,
-        parameter: kind === "EVENT" ? "Gearbox stall event history  -  Odometer reading" : "Total distance",
+        parameter:
+          kind === "EVENT"
+            ? "Gearbox stall event history  -  Odometer reading"
+            : identifier === "0x61BB"
+              ? "Odometer store"
+              : "Total distance",
         kind,
         state: (reason === null ? "SUCCEEDED" : "FAILED") as ModuleReadState,
         value: number === null ? null : String(number),

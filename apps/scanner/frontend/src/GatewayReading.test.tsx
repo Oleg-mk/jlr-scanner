@@ -289,8 +289,16 @@ describe("the modules behind a gateway", () => {
 
     // The module with no address behind the gateway is not counted.
     expect(
-      screen.getByText(/1 reachable over the adapter, 0 on an unverified route, 3 behind a gateway, 1 not reachable/),
+      screen.getByText(/1 reachable over the adapter, 3 behind a gateway, 1 not reachable/),
     ).toBeInTheDocument();
+    // The counts at the top say the same.
+    const counts = within(screen.getByRole("list", { name: "Survey summary" }));
+    expect(counts.getAllByRole("listitem").map((one) => one.textContent)).toEqual([
+      "5 modules known",
+      "1 reachable",
+      "3 behind a gateway",
+      "1 not reachable",
+    ]);
     const key = await screen.findByRole("button", { name: "Read these modules (3)" });
     expect(screen.getByText(/The service mode is asked for first/)).toBeInTheDocument();
     fireEvent.click(key);
@@ -302,6 +310,9 @@ describe("the modules behind a gateway", () => {
       expect(within(question).getByText(named)).toBeInTheDocument();
     }
     expect(within(question).queryByText("CAV")).toBeNull();
+    // On the page itself: the column of the panels would cut it.
+    expect(question.closest(".flow-body")).toBeNull();
+    expect(question.closest(".app-shell")).not.toBeNull();
     expect(within(question).getByText(/Nothing is written to any module/)).toBeInTheDocument();
     expect(run.starts).toHaveLength(0);
     const before = sessionLooks();
@@ -323,6 +334,8 @@ describe("the modules behind a gateway", () => {
     ).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "NCM: Behind FCDIM" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "CAV: Not reachable" })).toBeInTheDocument();
+    // What it came to stands beside its key: no window says it once more.
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("offers no clear for a module that has no route of its own", async () => {

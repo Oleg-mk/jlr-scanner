@@ -15,25 +15,24 @@ SDD sends to read fault codes, identification and live values, and it
 records what the car answers. The capture function does not even send: it
 listens to the bus for a few seconds and records the traffic.
 
-Since version 1.2 it can also do two things that change what a module
-holds — clear its fault codes, and run its on-demand self test — but only in
-the **service mode**, which is off every time the application starts; see
-"The service mode" below. Since 1.2.21 the same mode also reads the modules
-behind a gateway, which changes nothing in them. Adaptations, coding and
-programming it does not do.
+Since version 1.2 it can also do three things that change what a module
+holds — clear its fault codes, run its on-demand self test, and run a reset
+of what it has learned or counted — but only in the **service mode**, which
+is off every time the application starts; see "The service mode" below. Since
+1.2.21 the same mode also reads the modules behind a gateway, which changes
+nothing in them. Coding and programming it does not do.
 
 One consequence you will see on the map: on most cars the modules on the
 MOST ring and other sub-networks — audio, telematics, navigation — carry the
 name of the module they sit behind, "Behind FCDIM" for one, and **Check all
 modules** leaves them out. That module is a gateway and passes a request on
 only after a command. Since 1.2.21 they are read from their own line on the
-map, in the service mode: see **Read these modules** below. One exception: on
-a Discovery 3 or Range Rover Sport of 2010–2011 and a Range Rover of
-2010–2012, SDD's data reaches the MOST ring by each module's own address with
-no command, so
-the map shows those modules as an unverified route on pins 3/11 and the
-check may try them; an answer confirms the route for your car, silence
-refutes it, and the report records either.
+map, in the service mode: see **Read these modules** below. Two kinds of car
+are exceptions, because SDD reaches those modules by their own address with no
+command, and so **Check all modules** asks them with the rest: a Discovery 4
+or Range Rover Sport of 2010–2011 and a Range Rover of 2010–2012, and, since
+1.2.22, the audio amplifier and the infotainment slave controller of the cars
+of 2016 and later that keep them on the network SDD calls NGI.
 
 ## What you need
 
@@ -356,17 +355,21 @@ fault-code help has.
 routine, not a read: the module does something on itself. In the service
 mode a test that both the module's own index and SDD's self-test pack name
 gets one key, **Run the test**: one question naming the test and the
-module, then the run, stepped every second, with **Stop the test** beside
-it. The answer is shown as the bytes the module gave — this library does
-not describe them — and once the run has ended the module's codes are read
-again, so what the test logged is listed under it. For every other test,
-and outside the mode, the list is still worth having: when you take the
-car somewhere else, you know the name of the test to ask for.
+module, then the run, with **Stop the test** beside it. Since 1.2.22 it is run
+the way SDD runs it on your car: in the session SDD uses, for the time SDD
+gives it. Where SDD asks the module how the test went, so does the
+application, and it says in words what came back: passed, failed, or broken
+off. Where SDD asks for nothing more, the test has had its run when its time
+is over. Either way the module's codes are read again afterwards, and what
+the test logged is listed under it: that is where a fault shows. A test SDD
+runs only after it has opened the module's security is listed with that
+reason and has no key. For those, and outside the mode, the list is still
+worth having: when you take the car somewhere else, you know the name of the
+test to ask for.
 
-One caveat is printed above the list: the year markers are SDD's own and
-this version does not check them, so a test qualified for another year of
-the same model can appear. On an X250 the data declares one test for each of
-37 modules; on an X351, 43.
+Since 1.2.22 the list holds the tests SDD has for the year of your car and no
+other, and a test of the engine module that SDD gives to some engines only
+waits until the engine is chosen in the vehicle description.
 
 ## The service mode
 
@@ -391,6 +394,12 @@ In the mode:
   answered with codes, after one question, one module after another; each
   answer is recorded.
 - **Run the test**, under a module's self tests, as described above.
+- **Run the routine**, beside a reset the module declares: learned values the module then
+  learns again as you drive, a service or use counter, a stored record. One
+  question says what will be forgotten before anything is sent, and it cannot
+  be undone. Since 1.2.22 a reset has its key only where SDD's own data says
+  how it is run on your car and runs it without opening the module's
+  security; every other one is listed with the reason.
 - **Read these modules**, on the line of a sub-network behind a gateway. The
   gateway is told to pass the requests on to one module, that module's part
   number and fault codes are read, and the gateway is told to stop; then the
@@ -417,18 +426,16 @@ wire, the *K-line*, not on CAN, and speaks BMW's DS2 protocol on it; a base
 Defender L316 has its ABS and its VIM on the same kind of wire. The survey
 lists these modules like every other, with their bus, the connector pin the
 data states (7 or 8), the baud rate, the protocol and the module's one-byte
-address. Their row says **hypothesis**: the adapter's route to that pin has
-never been opened by this application, and this version does not read a
-K-line module yet — the row also says so in as many words. A protocol the
-data names and the application does not speak (KWP2000\*, ROSCO) is shown
-with that reason.
+address. A protocol the data names and the application does not speak
+(KWP2000\*, ROSCO) is shown with that reason.
 
-**This version reads them.** Pick such a module and the operations are its
-own protocol's: *Fault memory*, and on a DS2 module *Identification*. There
-is no identifier to choose — a serial line has none. The row still says
-*hypothesis* until a module answers, because no K-line module anywhere has
-answered this application yet; your first read is what settles it, whichever
-way it goes.
+Pick such a module and the operations are its own protocol's: *Fault
+memory*, and on a DS2 module *Identification*. There is no identifier to
+choose — a serial line has none. Since 1.2.22 the fault memory is read the way
+SDD reads it, which is a way of its own for each of twelve modules and another
+for the Defender's ABS, and each fault is shown with whether it is present now
+and how often it was seen, where the module says so. No K-line module anywhere has answered this application
+yet, so yours would be the first: the report of it is worth a great deal.
 
 One thing is worth knowing if a DS2 module stays silent. The adapter was
 asked on the bench, without a car, and it takes everything this read needs —
@@ -537,9 +544,11 @@ socket. Then, in order:
 3. **Survey.** The network map shows the modules SDD expects on this car,
    by bus, with each one's reachability and why. Click **Check all
    modules**: the application asks every reachable module to identify
-   itself and marks who answered. If not one module on a pair of pins
-   answers, it listens to that pair for three seconds by itself and says
-   above the map what it heard; the report keeps it.
+   itself and marks who answered. From 1.2.22 a window says when it is
+   complete, how many modules answered and how many fault codes they hold,
+   and leads to the list. If not one module on a pair of pins answers, it
+   listens to that pair for three seconds by itself and says above the map
+   what it heard; the report keeps it.
 4. **Read** one module — the engine module is a good first choice — for its
    fault codes and identification.
 5. **Save the session report** from the header. It is one file that holds

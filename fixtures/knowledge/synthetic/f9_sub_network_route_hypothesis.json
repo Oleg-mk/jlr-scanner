@@ -4,7 +4,7 @@
     "id": "synthetic-sub-network-route-hypothesis",
     "title": "Synthetic: the network-addressed sub-network SUB_SYNTH of SYNTHA is reached on its main bus's route, the way ADR-0039 binds the real ones",
     "source_type": "unverified_research",
-    "origin": "Test fixture. The same form as fixtures/knowledge/research/mongoose_jlr_network_addressed_route_hypotheses.json, for the synthetic platform's sub-network behind SYNTHMOD_SYSTEM_A (ADR-0039, decision 5)",
+    "origin": "Test fixture. The same form as fixtures/knowledge/documented/mongoose_jlr_network_addressed_routes.json, as an assumption and not as a fact, for the synthetic platform's sub-network behind SYNTHMOD_SYSTEM_A (ADR-0039, decision 5)",
     "source_locator": "fixtures/knowledge/synthetic/f9_sub_network_route_hypothesis.json",
     "content_fingerprint": null,
     "acquired_on": "2026-09-19",

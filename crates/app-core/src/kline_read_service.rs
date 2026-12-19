@@ -7,7 +7,8 @@
 //! bytes rather than as an ISO-TP payload.
 //!
 //! What it offers is what `ADR-0029` allows and nothing else: on DS2, the
-//! identification and the fault memory; on KWP2000, the fault codes. A
+//! identification and the fault memory, each module's by the method SDD
+//! reads it with; on KWP2000, the fault codes. A
 //! KWP2000 identification waits for the local identifiers SDD states per
 //! module, which this library does not carry yet, and is refused rather than
 //! guessed at with a default option.
@@ -23,7 +24,9 @@ use app_contracts::{
     ModuleReadState,
 };
 use diagnostic_environment::DiagnosticEnvironmentResolution;
-use diagnostic_session::{validation_label, vehicle_context, KnowledgeLibrary};
+use diagnostic_session::{
+    validation_label, vehicle_context, KnowledgeLibrary, NO_DS2_FAULT_MEMORY_REASON,
+};
 use kline_execution::{
     decode_response, prepare_read_only_kline_read, KlineReadOutcome, KlineTarget,
     PreparedKlineTransaction, ReadOnlyKlineIntent,
@@ -68,29 +71,32 @@ impl KlineReadService {
         };
 
         // Which protocol this module speaks on its line is decided by which
-        // capability the data gives it, not by a guess.
+        // capability the data gives it, not by a guess; and a DS2 module
+        // gives its fault memory in a way of its own, which the data names.
+        let ds2_method = library.ds2_fault_memory_method(&context, &request.ecu_family);
         let candidates: Vec<(&str, ReadOnlyKlineIntent, &'static str, &str)> = match request.kind {
-            ModuleReadKind::FaultCodes => [
-                (
-                    ds2::FAULT_MEMORY_CAPABILITY,
-                    ReadOnlyKlineIntent::Ds2FaultMemory {
+            ModuleReadKind::FaultCodes => ds2_method
+                .map(|method| {
+                    (
+                        ds2::FAULT_MEMORY_CAPABILITY,
+                        ReadOnlyKlineIntent::Ds2FaultMemory {
+                            target: target.clone(),
+                            method,
+                        },
+                        KLINE_OPERATION_FAULT_MEMORY,
+                        DS2_FAULT_MEMORY_OPERATION,
+                    )
+                })
+                .into_iter()
+                .chain([(
+                    kwp2000::READ_FAULT_BLOCKS_CAPABILITY,
+                    ReadOnlyKlineIntent::KwpFaultBlocks {
                         target: target.clone(),
-                    },
-                    KLINE_OPERATION_FAULT_MEMORY,
-                    DS2_FAULT_MEMORY_OPERATION,
-                ),
-                (
-                    kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
-                    ReadOnlyKlineIntent::KwpDtcByStatus {
-                        target: target.clone(),
-                        // ISO 14230's own "all identified faults" mask.
-                        status_mask: 0x00,
                     },
                     KLINE_OPERATION_FAULT_MEMORY,
                     KWP_FAULT_CODES_OPERATION,
-                ),
-            ]
-            .to_vec(),
+                )])
+                .collect(),
             ModuleReadKind::Identifier => [(
                 ds2::ECU_IDENTIFICATION_CAPABILITY,
                 ReadOnlyKlineIntent::Ds2Identification {
@@ -122,6 +128,23 @@ impl KlineReadService {
             );
         }
 
+        // A DS2 module whose fault memory SDD reads by no method: the line
+        // and the module are known, and a request whose answer nobody could
+        // read is not sent.
+        if matches!(request.kind, ModuleReadKind::FaultCodes)
+            && ds2_method.is_none()
+            && library
+                .route(&context, &request.ecu_family, ds2::FAULT_MEMORY_CAPABILITY)
+                .is_ok_and(|resolution| {
+                    matches!(
+                        resolution.as_ref(),
+                        DiagnosticEnvironmentResolution::Resolved(_)
+                    )
+                })
+        {
+            return Some(Err(preparation_error(NO_DS2_FAULT_MEMORY_REASON.into())));
+        }
+
         // A KWP2000 module asked for an identification: the service exists
         // and the local identifier SDD states per module does not reach this
         // library yet, so the answer is that, not a default option sent to a
@@ -131,7 +154,7 @@ impl KlineReadService {
                 .route(
                     &context,
                     &request.ecu_family,
-                    kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
+                    kwp2000::READ_FAULT_BLOCKS_CAPABILITY,
                 )
                 .is_ok_and(|resolution| {
                     matches!(
@@ -178,7 +201,7 @@ impl KlineReadService {
         let outcome = match result {
             Ok(raw) => {
                 snapshot.raw_response_hex = Some(hex(&raw.raw_line_bytes));
-                match decode_response(transaction, &raw.raw_line_bytes) {
+                match decode_response(transaction, &raw.exchanges) {
                     Ok(decoded) => {
                         snapshot.state = ModuleReadState::Succeeded;
                         decoded_result = Some(describe(&decoded));
@@ -252,18 +275,45 @@ fn describe(outcome: &KlineReadOutcome) -> String {
         KlineReadOutcome::Ds2Identification { bytes, text, .. } => {
             format!("identification: {text:?} ({} bytes)", bytes.len())
         }
-        KlineReadOutcome::Ds2FaultMemory { bytes, words, .. } => format!(
-            "fault memory: {} byte(s), {} 16-bit word(s)",
-            bytes.len(),
-            words.len()
-        ),
+        KlineReadOutcome::Ds2FaultMemory { faults, missed, .. } => {
+            let mut said = format!("{} fault code(s)", faults.len());
+            for fault in faults {
+                said.push_str(&format!(
+                    "; 0x{:04X}{}{}",
+                    fault.code,
+                    match fault.present {
+                        Some(true) => " present",
+                        Some(false) => " stored",
+                        None => "",
+                    },
+                    fault
+                        .seen
+                        .map(|times| format!(", seen {times}"))
+                        .unwrap_or_default()
+                ));
+            }
+            if *missed > 0 {
+                said.push_str(&format!("; {missed} counted and not given"));
+            }
+            said
+        }
         KlineReadOutcome::Ds2NotAccepted { status, .. } => {
             format!("the module did not accept the request; its status byte is 0x{status:02X}")
         }
         KlineReadOutcome::KwpIdentification { option, bytes, .. } => {
             format!("identification 0x{option:02X}: {} byte(s)", bytes.len())
         }
-        KlineReadOutcome::KwpDtcs(rows) => format!("{} fault code(s)", rows.len()),
+        KlineReadOutcome::KwpFaults(faults) => {
+            let mut said = format!("{} fault(s)", faults.len());
+            for fault in faults {
+                let blocks: Vec<String> = fault
+                    .blocks()
+                    .map(|block| format!("0x{block:02X}"))
+                    .collect();
+                said.push_str(&format!("; {} in {}", fault.code(), blocks.join(" and ")));
+            }
+            said
+        }
         KlineReadOutcome::KwpNegative { code, text } => {
             format!("negative response 0x{code:02X}: {text}")
         }
@@ -309,22 +359,17 @@ fn fill(
                 note: None,
             }];
         }
-        KlineReadOutcome::Ds2FaultMemory {
-            bytes,
-            words,
-            node_address,
-        } => {
-            snapshot.data_hex = Some(hex(bytes));
-            let _ = node_address;
-            snapshot.dtcs = words
+        KlineReadOutcome::Ds2FaultMemory { faults, .. } => {
+            snapshot.dtcs = faults
                 .iter()
-                .map(|word| dtc_row(format!("0x{word:04X}"), 0, request, library))
+                .map(|fault| ds2_row(fault, request, library))
                 .collect();
         }
-        KlineReadOutcome::KwpDtcs(rows) => {
-            snapshot.dtcs = rows
+        KlineReadOutcome::KwpFaults(faults) => {
+            // The module gives no state with a fault, and SDD keeps none.
+            snapshot.dtcs = faults
                 .iter()
-                .map(|row| dtc_row(format!("0x{:04X}", row.code), row.status, request, library))
+                .map(|fault| dtc_row(fault.code(), request, library))
                 .collect();
         }
         KlineReadOutcome::Ds2NotAccepted { status, .. } => {
@@ -336,12 +381,39 @@ fn fill(
     }
 }
 
+/// One fault of a DS2 module, under the number SDD files it by. SDD writes
+/// most of these numbers with four digits and a few modules' with two, so
+/// both are looked up; and on the one module whose method keeps the
+/// component alone while the index writes its kind beside it, the number with
+/// the kind is the code where the index holds it for this module.
+fn ds2_row(
+    fault: &ds2::Ds2Fault,
+    request: &ModuleReadRequest,
+    library: Option<&KnowledgeLibrary>,
+) -> DtcSummary {
+    let mut numbers = Vec::new();
+    numbers.extend(fault.with_kind.map(|code| format!("0x{code:04X}")));
+    numbers.push(format!("0x{:04X}", fault.code));
+    if let Ok(short) = u8::try_from(fault.code) {
+        numbers.push(format!("0x{short:02X}"));
+    }
+    let plain = format!("0x{:04X}", fault.code);
+    let described = numbers
+        .into_iter()
+        .map(|code| dtc_row(code, request, library))
+        .find(|row| row.description_scope.as_deref() == Some("module"));
+    let mut row = described.unwrap_or_else(|| dtc_row(plain, request, library));
+    row.present = fault.present;
+    row
+}
+
 /// One fault the module reported. The wording is SDD's where the index holds
-/// that code for this module, and absent where it does not: a 16-bit code a
-/// K-line module reports is its own, and nothing is invented around it.
+/// that code for this module, and absent where it does not: the number a
+/// K-line module reports is its own, and nothing is invented around it. A
+/// failure type and a status byte are things of ISO 14229: a fault of these
+/// protocols has neither, and neither is said of it.
 fn dtc_row(
     code: String,
-    status: u8,
     request: &ModuleReadRequest,
     library: Option<&KnowledgeLibrary>,
 ) -> DtcSummary {
@@ -349,7 +421,7 @@ fn dtc_row(
         .map(|library| {
             library.describe_dtc_at_once(
                 &code,
-                status,
+                0,
                 &request.ecu_family,
                 &vehicle_context(&request.context),
             )
@@ -357,12 +429,13 @@ fn dtc_row(
         .unwrap_or_default();
     DtcSummary {
         code,
-        failure_type: format!("{status:02X}"),
-        status: format!("{status:02X}"),
+        failure_type: String::new(),
+        status: String::new(),
+        present: None,
         description: described.description,
         description_scope: described.description_scope,
-        failure_type_text: described.failure_type_text,
-        failure_type_texts: described.failure_type_texts,
+        failure_type_text: None,
+        failure_type_texts: Default::default(),
         description_data_texts: described.description_data_texts,
         description_texts: described.description_texts,
         help: described.help,

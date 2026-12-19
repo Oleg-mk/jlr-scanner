@@ -447,6 +447,7 @@ pub(crate) fn dtc_summaries(
                 code,
                 failure_type: format!("{:02X}", record.failure_type_byte()),
                 status: format!("{:02X}", record.status),
+                present: None,
                 description: described.description,
                 description_scope: described.description_scope,
                 failure_type_text: described.failure_type_text,

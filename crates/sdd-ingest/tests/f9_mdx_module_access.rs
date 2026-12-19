@@ -17,6 +17,7 @@ use sdd_ingest::{
 };
 
 const MODULE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_mdx_module.xml");
+const CLUSTER: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_mdx_cluster.xml");
 
 fn source(id: &str) -> SourceRecord {
     SourceRecord {
@@ -141,6 +142,51 @@ fn the_readable_half_is_left_to_the_catalogues_that_already_hold_it() {
     // reviewed table, ADR-0036 of 2026-11-28 - and 0x0500 of the second
     // section) and the second section's write.
     assert_eq!(store.record_count(), 7);
+}
+
+/// The one exception (ADR-0024, amended 2026-12-19): the odometer an
+/// instrument cluster keeps, which the catalogue names on half of the cars
+/// whose clusters declare it.
+#[test]
+fn the_clusters_own_odometer_is_taken_where_the_catalogue_does_not_name_it() {
+    let mut store = KnowledgeStore::new();
+    store.ingest(&adapter("f9-mdx"), CLUSTER).unwrap();
+
+    let record = store.get_record("f9-mdx.ipc.rd.61bb").unwrap();
+    // In the catalogue's form, so that it is read as the catalogue's are.
+    assert_eq!(
+        record.key,
+        ClaimKey::ParameterDefinition {
+            parameter: "Odometer store".into(),
+        }
+    );
+    assert_eq!(
+        record.value,
+        KnowledgeValue::IdentifierDefinition {
+            identifier: "0x61BB".into(),
+            encoding: Some("size=3;mask=0xffffff;scale=1;offset=0;offset_first=false".into()),
+            unit: Some("km".into()),
+        }
+    );
+    // Nothing else of the readable half comes with it.
+    assert_eq!(store.record_count(), 1);
+
+    // Where the catalogue names it, its record stands alone.
+    let mut store = KnowledgeStore::new();
+    store
+        .ingest(&adapter("f9-mdx").with_catalogued_odometer(), CLUSTER)
+        .unwrap();
+    assert_eq!(store.record_count(), 0);
+
+    // And it is the cluster's: another module's is not the car's odometer.
+    let mut store = KnowledgeStore::new();
+    store
+        .ingest(
+            &adapter("f9-mdx").with_file_module("SYNTHPCM", true),
+            CLUSTER,
+        )
+        .unwrap();
+    assert_eq!(store.record_count(), 0);
 }
 
 /// Seven documents in SDD 169 carry a second `<DATA_IDENTIFIERS>` or a

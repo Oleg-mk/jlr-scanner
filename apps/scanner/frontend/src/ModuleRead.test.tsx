@@ -331,7 +331,7 @@ describe("module read", () => {
     // of this stage, on one line.
     expect(screen.getByText(/test 7 · MY10 · 9 s · SERVICE_ROUTINE/)).toBeVisible();
     expect(screen.getByText("Synthetic screen text, second line.")).toBeVisible();
-    expect(screen.getByText(/this application does not/)).toBeVisible();
+    expect(screen.getByText(/^A module can test itself/)).toBeVisible();
     // Nothing in the section is a control: the only buttons are the reads.
     const buttons = screen.getAllByRole("button").map((button) => button.textContent);
     expect(buttons.some((label) => label?.includes("Synthetic door lock cycle"))).toBe(false);
@@ -360,7 +360,7 @@ describe("module read", () => {
     const accepts = screen.getByText("What this module will accept");
     expect(accepts).toBeVisible();
     fireEvent.click(accepts);
-    expect(screen.getByText(/sends none of them/)).toBeVisible();
+    expect(screen.getByText(/and nothing else in the list\.$/)).toBeVisible();
     // The service, the session, the security level, the run time and the
     // class it would cost, on one line each.
     expect(screen.getByText("Synthetic clear adaption values")).toBeVisible();

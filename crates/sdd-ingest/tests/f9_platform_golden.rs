@@ -596,12 +596,11 @@ fn a_physically_addressed_module_is_recorded_without_can_identifiers() {
 
 const ISO15765_MANIFEST: &str =
     include_str!("../../../fixtures/knowledge/documented/iso15765_normal_fixed_addressing.json");
-const TESTER_ADDRESS_MANIFEST: &str = include_str!(
-    "../../../fixtures/knowledge/research/normal_fixed_tester_address_hypothesis.json"
-);
+const TESTER_ADDRESS_MANIFEST: &str =
+    include_str!("../../../fixtures/knowledge/documented/normal_fixed_tester_address.json");
 
 const NETWORK_ADDRESSED_MANIFEST: &str = include_str!(
-    "../../../fixtures/knowledge/research/mongoose_jlr_network_addressed_route_hypotheses.json"
+    "../../../fixtures/knowledge/documented/mongoose_jlr_network_addressed_routes.json"
 );
 
 /// ADR-0039, decision 6: a physical address in the 11-bit identifier range

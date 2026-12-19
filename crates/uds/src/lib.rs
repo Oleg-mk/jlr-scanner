@@ -81,9 +81,8 @@ impl UdsRequest {
 
     /// Start a routine that takes the address of one node and nothing else
     /// (`ADR-0036`, amendment of 2026-12-17): `0x31 0x01`, the routine's
-    /// identifier, the address with its high byte first. The second routine
-    /// constructor and the last: an option record of any other shape cannot
-    /// be built. Class SERVICE_ROUTINE, sent only as a prepared operation.
+    /// identifier, the address with its high byte first. Class
+    /// SERVICE_ROUTINE, sent only as a prepared operation.
     pub fn routine_start_for_node(routine: u16, node: u16) -> Self {
         let [high, low] = routine.to_be_bytes();
         let [node_high, node_low] = node.to_be_bytes();
@@ -95,6 +94,25 @@ impl UdsRequest {
                 low,
                 node_high,
                 node_low,
+            ],
+        }
+    }
+
+    /// Start a routine that takes one byte after its number (`ADR-0036`,
+    /// amendment of 2026-12-19): `0x31 0x01`, the routine's identifier, the
+    /// byte. SDD tells one function of a number from another by it - which
+    /// part was changed, which counter starts again. The third routine
+    /// constructor and the last: an option record of any other shape cannot
+    /// be built. Class SERVICE_ROUTINE, sent only as a prepared operation.
+    pub fn routine_start_with_option(routine: u16, option: u8) -> Self {
+        let [high, low] = routine.to_be_bytes();
+        Self {
+            bytes: vec![
+                SID_ROUTINE_CONTROL,
+                ROUTINE_CONTROL_START,
+                high,
+                low,
+                option,
             ],
         }
     }
@@ -432,6 +450,22 @@ mod tests {
         assert_eq!(
             decode(&request, &[0x71, 0x01, 0x12, 0x35]),
             Err(UdsError::CorrelationMismatch)
+        );
+    }
+
+    /// ADR-0036, amendment of 2026-12-19: one byte after the number, and the
+    /// answer is matched by the routine, which is all the module repeats.
+    #[test]
+    fn a_routine_started_with_one_byte_carries_it_after_its_number() {
+        let request = UdsRequest::routine_start_with_option(0x4026, 0x0B);
+        assert_eq!(request.as_bytes(), &[0x31, 0x01, 0x40, 0x26, 0x0B]);
+        assert_eq!(
+            decode(&request, &[0x71, 0x01, 0x40, 0x26]).unwrap(),
+            TypedDiagnosticResult::RoutineControl {
+                sub_function: ROUTINE_CONTROL_START,
+                routine: 0x4026,
+                status: vec![],
+            }
         );
     }
 

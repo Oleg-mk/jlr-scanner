@@ -8,6 +8,7 @@ import type {
 } from "../library";
 import { markerLabel } from "../library";
 import { variantsFor } from "../missingDetail";
+import { countBehindGateway } from "../networkMap";
 
 interface VehicleCardProps {
   vehicle: VehicleDescription;
@@ -30,6 +31,13 @@ function optionalText(value: string): string | null {
   return trimmed === "" ? null : trimmed;
 }
 
+
+/** The counts stand in one row, however many of them there are to say. */
+function statsWidth(counts: number): string {
+  if (counts === 3) return " survey-stats--three";
+  return counts === 5 ? " survey-stats--five" : "";
+}
+
 export function VehicleCard({
   vehicle,
   catalogue,
@@ -45,6 +53,7 @@ export function VehicleCard({
   onSurvey,
 }: VehicleCardProps) {
   useLanguage();
+  const behindGateway = survey === null ? 0 : countBehindGateway(survey.modules);
   const canSurvey = libraryReady && !busy && vehicle.vehicleProgram.trim() !== "";
   // The seconds, counted where the person is looking: under the button they
   // pressed, not in the library panel two screens above it.
@@ -320,18 +329,28 @@ export function VehicleCard({
       ) : null}
       </div>
       {survey !== null ? (
-        <ul className="survey-stats" aria-label={t("Survey summary")}>
+        <ul
+          className={`survey-stats${statsWidth(3 + (survey.hypothesis > 0 ? 1 : 0) + (behindGateway > 0 ? 1 : 0))}`}
+          aria-label={t("Survey summary")}
+        >
           <li>
             <strong>{survey.modules.length}</strong> {t("modules known")}
           </li>
           <li>
             <strong>{survey.reachable}</strong> {t("reachable")}
           </li>
+          {survey.hypothesis > 0 ? (
+            <li>
+              <strong>{survey.hypothesis}</strong> {t("on unverified routes")}
+            </li>
+          ) : null}
+          {behindGateway > 0 ? (
+            <li>
+              <strong>{behindGateway}</strong> {t("behind a gateway")}
+            </li>
+          ) : null}
           <li>
-            <strong>{survey.hypothesis}</strong> {t("on unverified routes")}
-          </li>
-          <li>
-            <strong>{survey.unreachable}</strong> {t("not reachable")}
+            <strong>{survey.unreachable - behindGateway}</strong> {t("not reachable")}
           </li>
         </ul>
       ) : null}

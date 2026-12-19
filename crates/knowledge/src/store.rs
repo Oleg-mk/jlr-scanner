@@ -1,9 +1,15 @@
 use crate::{
-    ApplicabilityResolution, DimensionConstraint, EntityKind, EvidenceId, EvidenceRecord,
+    ApplicabilityResolution, ClaimKey, DimensionConstraint, EntityKind, EvidenceId, EvidenceRecord,
     IngestionBatch, KnowledgeEntity, KnowledgeError, KnowledgeRecord, KnowledgeValue,
     RegistrationOutcome, SourceRecord, SourceRegistry, SourceType, ValidationState, VehicleContext,
 };
 use std::collections::{BTreeMap, BTreeSet};
+
+/// The second name SDD gives a module, under which it keeps everything else
+/// it says of it (`ADR-0037`, amended 2026-12-19).
+pub const MODULE_SECOND_NAME_CLAIM: &str = "module_second_name";
+/// The second name of a module on a serial line: for the words of its codes.
+pub const MODULE_NAME_IN_WORDS_CLAIM: &str = "module_name_in_words";
 
 #[derive(Clone, Debug, Default)]
 pub struct KnowledgeStore {
@@ -29,6 +35,9 @@ pub struct KnowledgeStore {
     by_ecu_family: BTreeMap<String, BTreeSet<String>>,
     by_diagnostic_implementation: BTreeMap<String, BTreeSet<String>>,
     by_entity: BTreeMap<KnowledgeEntity, BTreeSet<String>>,
+    /// The second name SDD gives a module, and whether only the words of its
+    /// codes stand under it.
+    second_names: BTreeMap<String, (String, bool)>,
 }
 
 impl KnowledgeStore {
@@ -95,6 +104,44 @@ impl KnowledgeStore {
 
     pub fn record_count(&self) -> usize {
         self.records.len()
+    }
+
+    /// The names this module's data stands under: its own, then the second
+    /// one SDD gives it (`ADR-0037`, amended 2026-12-19). SDD's module lists
+    /// name a module twice, and its words, tests, values and part numbers
+    /// use the second name where the two differ: the keyless vehicle module
+    /// is `KVM` on the car and `RFA` everywhere else.
+    pub fn names_of_module(&self, ecu_family: &str) -> Vec<String> {
+        let second = self.second_names.get(ecu_family);
+        std::iter::once(ecu_family.to_string())
+            .chain(
+                second
+                    .filter(|(_, words_only)| !words_only)
+                    .map(|(name, _)| name.clone()),
+            )
+            .collect()
+    }
+
+    /// The names the words of this module's fault codes stand under. A
+    /// module on a serial line shares them, and nothing else, with a module
+    /// of the same kind on a CAN bus.
+    pub fn names_in_words(&self, ecu_family: &str) -> Vec<String> {
+        std::iter::once(ecu_family.to_string())
+            .chain(
+                self.second_names
+                    .get(ecu_family)
+                    .map(|(name, _)| name.clone()),
+            )
+            .collect()
+    }
+
+    /// Every module whose words stand under a second name, with both: for
+    /// what must speak of modules without the store at hand.
+    pub fn second_names(&self) -> BTreeMap<String, Vec<String>> {
+        self.second_names
+            .keys()
+            .map(|module| (module.clone(), self.names_in_words(module)))
+            .collect()
     }
 
     pub fn evidence_count(&self) -> usize {
@@ -208,6 +255,16 @@ impl KnowledgeStore {
         }
         if record.entity.kind == EntityKind::EcuFamily {
             list(&mut self.by_ecu_family, &record.entity.id);
+            if let (ClaimKey::Custom { name }, KnowledgeValue::Text { value }) =
+                (&record.key, &record.value)
+            {
+                if name == MODULE_SECOND_NAME_CLAIM || name == MODULE_NAME_IN_WORDS_CLAIM {
+                    self.second_names.insert(
+                        record.entity.id.clone(),
+                        (value.clone(), name == MODULE_NAME_IN_WORDS_CLAIM),
+                    );
+                }
+            }
         }
         if let DimensionConstraint::OneOf { values } = &record.applicability.ecu_family {
             for value in values {
@@ -639,6 +696,49 @@ mod tests {
     /// the index must guarantee is that narrowing changes the speed and
     /// nothing else: for every name, what comes back is exactly what the
     /// filter would have kept from a walk of everything.
+    /// ADR-0037, amended 2026-12-19: SDD names a module twice, and a module on
+    /// a serial line shares with its namesake the words of its codes alone.
+    #[test]
+    fn a_module_answers_to_the_second_name_sdd_gives_it() {
+        let mut store = KnowledgeStore::new();
+        store
+            .register_source(documented_source("source-names"))
+            .unwrap();
+        store
+            .add_evidence(evidence("evidence-names", "source-names"))
+            .unwrap();
+        for (module, second, claim) in [
+            ("KVM", "RFA", MODULE_SECOND_NAME_CLAIM),
+            ("LR_DSM_L322", "DSM", MODULE_NAME_IN_WORDS_CLAIM),
+        ] {
+            store
+                .add_record(KnowledgeRecord {
+                    id: format!("name-{module}"),
+                    entity: KnowledgeEntity {
+                        kind: EntityKind::EcuFamily,
+                        id: module.into(),
+                    },
+                    key: ClaimKey::Custom { name: claim.into() },
+                    value: KnowledgeValue::Text {
+                        value: second.into(),
+                    },
+                    applicability: applicability(),
+                    evidence_ids: vec![EvidenceId::new("evidence-names").unwrap()],
+                    validation_state: ValidationState::SourceBacked,
+                })
+                .unwrap();
+        }
+        assert_eq!(store.names_of_module("KVM"), ["KVM", "RFA"]);
+        assert_eq!(store.names_in_words("KVM"), ["KVM", "RFA"]);
+        assert_eq!(store.names_of_module("LR_DSM_L322"), ["LR_DSM_L322"]);
+        assert_eq!(store.names_in_words("LR_DSM_L322"), ["LR_DSM_L322", "DSM"]);
+        // A module with one name has one, and the second name leads nowhere
+        // back: what is asked of the RFA of another car is not the KVM's.
+        assert_eq!(store.names_of_module("PCM"), ["PCM"]);
+        assert_eq!(store.names_in_words("RFA"), ["RFA"]);
+        assert_eq!(store.second_names().len(), 2);
+    }
+
     #[test]
     fn narrowing_by_name_returns_exactly_what_a_walk_of_everything_would() {
         let mut store = KnowledgeStore::new();

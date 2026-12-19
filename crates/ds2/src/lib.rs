@@ -7,18 +7,24 @@
 //! over everything before it. The module answers in the same shape, its
 //! first data byte saying whether the request was accepted.
 //!
-//! Three requests exist here: the identification (`0x00`), the fault
-//! memory (`0x04`), and - since ADR-0036 - the clear of the fault memory
-//! (`0x05`), the one service operation of stage 2's first step, which the
-//! product sends only as a prepared service after the person's confirmation.
-//! Every other command is deliberately absent, the frame encoder is private
-//! so that no caller can build a command this crate does not name, and the
-//! architecture check keeps both so. Nothing here interprets a module's
-//! data beyond the frame: the bytes, their printable text, and the
-//! module's own acceptance byte. Which words of a fault memory are codes
-//! is the module's own layout, and ADR-0029 leaves it to the day a module
-//! answers.
+//! The requests here are the identification (`0x00`), the fault memory
+//! (`0x04`, with or without the number of a block), the diagnostic mode two
+//! modules are read in (`0x9E` and `0x9F`), and - since ADR-0036 - the clear
+//! of the fault memory (`0x05`), the one service operation of stage 2's
+//! first step, which the product sends only as a prepared service after the
+//! person's confirmation. Every other command is deliberately absent, the
+//! frame encoder is private so that no caller can build a command this crate
+//! does not name, and the architecture check keeps both so.
+//!
+//! How a fault memory is laid out is each module's own, and
+//! [`fault_memory`] reads the twelve ways SDD reads them in (ADR-0029,
+//! amendment of 2026-12-19).
 
+pub mod fault_memory;
+
+pub use fault_memory::{
+    Ds2Fault, Ds2FaultMemory, FaultMemoryMethod, FaultMemoryReading, FAULT_MEMORY_METHODS,
+};
 use std::fmt;
 
 /// The protocol family name the platform documents use for these buses.
@@ -35,6 +41,9 @@ pub const COMMAND_IDENTIFICATION: u8 = 0x00;
 pub const COMMAND_FAULT_MEMORY: u8 = 0x04;
 /// Clear the fault memory (ADR-0036): a service operation, never a read.
 pub const COMMAND_CLEAR_FAULT_MEMORY: u8 = 0x05;
+/// Enter and leave the diagnostic mode SDD reads two of these modules in.
+pub const COMMAND_ENTER_DIAGNOSTIC_MODE: u8 = 0x9E;
+pub const COMMAND_LEAVE_DIAGNOSTIC_MODE: u8 = 0x9F;
 /// The first data byte of a reply to a request the module accepted.
 pub const REPLY_ACCEPTED: u8 = 0xA0;
 /// The physical layer DS2 is specified on. The bus record from the platform
@@ -47,8 +56,8 @@ pub const NOMINAL_FRAMING: &str = "data_bits=8;parity=even;stop_bits=1";
 /// The shortest frame: address, length and checksum.
 pub const MIN_FRAME_LEN: usize = 3;
 
-/// A request this product makes: one of the three named commands, framed
-/// for one node address. There is no constructor for any other command.
+/// A request this product makes: one of the named commands, framed for one
+/// node address. There is no constructor for any other command.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Ds2Request {
     bytes: Vec<u8>,
@@ -62,10 +71,32 @@ impl Ds2Request {
         }
     }
 
-    /// The fault-memory request to one module.
+    /// The fault-memory request to one module, no block named.
     pub fn fault_memory(node_address: u8) -> Self {
         Self {
             bytes: encode(node_address, &[COMMAND_FAULT_MEMORY]),
+        }
+    }
+
+    /// One block of the fault memory: block 0 is the count on most modules,
+    /// and the rest hold the faults.
+    pub fn fault_memory_block(node_address: u8, block: u8) -> Self {
+        Self {
+            bytes: encode(node_address, &[COMMAND_FAULT_MEMORY, block]),
+        }
+    }
+
+    /// The diagnostic mode, entered before a reading.
+    pub fn enter_diagnostic_mode(node_address: u8) -> Self {
+        Self {
+            bytes: encode(node_address, &[COMMAND_ENTER_DIAGNOSTIC_MODE]),
+        }
+    }
+
+    /// The diagnostic mode, left after a reading.
+    pub fn leave_diagnostic_mode(node_address: u8) -> Self {
+        Self {
+            bytes: encode(node_address, &[COMMAND_LEAVE_DIAGNOSTIC_MODE]),
         }
     }
 
@@ -240,37 +271,6 @@ pub fn identification(frame: &Ds2Frame) -> Result<Ds2Identification, Ds2Error> {
         bytes: payload.to_vec(),
         text: printable_text(payload),
     })
-}
-
-/// A fault memory as the module hands it over: the bytes. Their layout is
-/// the module's own; the join with SDD's fault index happens where the
-/// index is, one word at a time, and a word the index does not hold stays
-/// raw.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Ds2FaultMemory {
-    pub node_address: u8,
-    pub bytes: Vec<u8>,
-}
-
-/// The fault memory in an accepted reply.
-pub fn fault_memory(frame: &Ds2Frame) -> Result<Ds2FaultMemory, Ds2Error> {
-    let payload = accepted_payload(frame)?;
-    Ok(Ds2FaultMemory {
-        node_address: frame.node_address,
-        bytes: payload.to_vec(),
-    })
-}
-
-/// The 16-bit words of a payload read big-endian from `offset`, as the
-/// candidates a fault index is asked about. A trailing odd byte is not a
-/// word and is left out.
-pub fn words_from(bytes: &[u8], offset: usize) -> Vec<u16> {
-    bytes
-        .get(offset..)
-        .unwrap_or(&[])
-        .chunks_exact(2)
-        .map(|pair| u16::from_be_bytes([pair[0], pair[1]]))
-        .collect()
 }
 
 fn accepted_payload(frame: &Ds2Frame) -> Result<&[u8], Ds2Error> {

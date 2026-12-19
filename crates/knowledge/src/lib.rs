@@ -43,5 +43,5 @@ pub use source::{
 };
 pub use store::{
     ConflictReport, EvidenceTrace, KnowledgeQuery, KnowledgeQueryResult, KnowledgeStore,
-    ResolvedKnowledge,
+    ResolvedKnowledge, MODULE_NAME_IN_WORDS_CLAIM, MODULE_SECOND_NAME_CLAIM,
 };

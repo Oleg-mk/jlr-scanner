@@ -1,13 +1,14 @@
-//! Golden bytes for the three KWP2000 requests this product makes and for
-//! the messages a module answers with (ADR-0029). Synthetic: they prove the
-//! data link, never a vehicle.
+//! Golden bytes for the KWP2000 requests this product makes and for the
+//! messages a module answers with (ADR-0029). Synthetic: they prove the data
+//! link and the arithmetic of the two blocks, never a vehicle.
 
 use kwp2000::{
-    dtc_by_status, ecu_identification, interpret, parse_leading_message, parse_message,
-    response_code_text, split_messages, start_communication_reply, strip_echo, sum_checksum,
-    DtcByStatus, KwpError, KwpMessage, KwpReply, KwpRequest, ALL_DTC_GROUPS, PROTOCOL_FAMILY,
-    READ_DTC_BY_STATUS_CAPABILITY, READ_ECU_IDENTIFICATION_CAPABILITY, RESPONSE_PENDING,
-    SID_READ_DTC_BY_STATUS, SID_READ_ECU_IDENTIFICATION, SID_START_COMMUNICATION, TESTER_ADDRESS,
+    ecu_identification, interpret, parse_leading_message, parse_message, response_code_text,
+    split_messages, start_communication_reply, strip_echo, sum_checksum, FaultBlock,
+    FaultBlocksReading, KwpError, KwpMessage, KwpReply, KwpRequest, CLEAR_EVERY_GROUP,
+    PROTOCOL_FAMILY, READ_ECU_IDENTIFICATION_CAPABILITY, READ_FAULT_BLOCKS_CAPABILITY,
+    RESPONSE_PENDING, SID_READ_DATA_BY_LOCAL_IDENTIFIER, SID_READ_ECU_IDENTIFICATION,
+    SID_START_COMMUNICATION, TESTER_ADDRESS,
 };
 
 const ABS: u8 = 0x29;
@@ -46,14 +47,19 @@ fn read_ecu_identification_carries_the_option() {
     assert_eq!(request.service_id(), SID_READ_ECU_IDENTIFICATION);
 }
 
+/// SDD reads a module of this line by two blocks of data, and clears it by
+/// every group (2026-12-19).
 #[test]
-fn read_dtc_by_status_carries_the_mask_and_the_group_big_endian() {
-    let request = KwpRequest::read_dtc_by_status(ABS, 0x00, ALL_DTC_GROUPS);
+fn the_faults_are_asked_for_by_their_two_blocks_and_by_nothing_else() {
+    let first = KwpRequest::read_fault_block(ABS, FaultBlock::First);
+    assert_eq!(first.as_bytes(), &[0x82, 0x29, 0xF1, 0x21, 0x47, 0x04]);
+    assert_eq!(first.service_id(), SID_READ_DATA_BY_LOCAL_IDENTIFIER);
+    let second = KwpRequest::read_fault_block(ABS, FaultBlock::Second);
+    assert_eq!(second.as_bytes()[3..5], [0x21, 0x11]);
     assert_eq!(
-        request.as_bytes(),
-        &[0x84, 0x29, 0xF1, 0x18, 0x00, 0xFF, 0x00, 0xB5]
+        KwpRequest::clear_diagnostic_information(ABS, CLEAR_EVERY_GROUP).as_bytes()[3..6],
+        [0x14, 0xFF, 0xFF]
     );
-    assert_eq!(request.service_id(), SID_READ_DTC_BY_STATUS);
 }
 
 #[test]
@@ -93,38 +99,89 @@ fn an_identification_is_the_option_the_bytes_and_the_text() {
     assert_eq!(identification.text, "SRB500010.");
 }
 
+/// What the line carries after a request: its echo, and the module's message.
+fn on_the_line(reading: &FaultBlocksReading, payload: &[u8]) -> Vec<u8> {
+    let mut line = reading.next_request().unwrap().into_bytes();
+    line.extend(module_message(ABS, payload));
+    line
+}
+
+/// A block as the module gives it: the service, the identifier, the bytes.
+fn block(identifier: u8, bytes: [u8; 12]) -> Vec<u8> {
+    let mut payload = vec![0x61, identifier];
+    payload.extend(bytes);
+    payload
+}
+
 #[test]
-fn a_fault_list_is_count_then_code_and_status_per_entry() {
-    let payload = [0x58, 0x02, 0xC1, 0x21, 0x60, 0xC1, 0x22, 0xE0];
-    let message = parse_message(&module_message(ABS, &payload)).unwrap();
-    let reply = interpret(&message, SID_READ_DTC_BY_STATUS).unwrap();
+fn every_bit_of_the_two_blocks_is_one_fault_by_sdds_number() {
+    let mut reading = FaultBlocksReading::new(ABS);
+    // Bit 2 of the first byte; bits 4 and 7 of the sixth, two in one byte.
+    let mut first = [0u8; 12];
+    first[0] = 0b0000_0100;
+    first[5] = 0b1001_0000;
+    reading.heard(&on_the_line(&reading, &block(0x47, first)));
+    // The same first one, and bit 0 of the eleventh byte.
+    let mut second = [0u8; 12];
+    second[0] = 0b0000_0100;
+    second[10] = 0b0000_0001;
+    reading.heard(&on_the_line(&reading, &block(0x11, second)));
+    assert!(reading.next_request().is_none());
+
+    let faults = reading.finish().unwrap();
+    let said: Vec<(String, Vec<u8>)> = faults
+        .iter()
+        .map(|fault| (fault.code(), fault.blocks().collect()))
+        .collect();
     assert_eq!(
-        dtc_by_status(&reply).unwrap(),
-        vec![
-            DtcByStatus {
-                code: 0xC121,
-                status: 0x60,
-            },
-            DtcByStatus {
-                code: 0xC122,
-                status: 0xE0,
-            },
+        said,
+        [
+            ("DTC_12".to_string(), vec![0x47, 0x11]),
+            ("DTC_64".to_string(), vec![0x47]),
+            ("DTC_67".to_string(), vec![0x47]),
+            ("DTC_110".to_string(), vec![0x11]),
         ]
     );
-    // No codes: an empty list, not an error.
-    let none = interpret(
-        &parse_message(&module_message(ABS, &[0x58, 0x00])).unwrap(),
-        SID_READ_DTC_BY_STATUS,
-    )
-    .unwrap();
-    assert_eq!(dtc_by_status(&none).unwrap(), Vec::<DtcByStatus>::new());
-    // A count the bytes do not bear out is refused, not guessed at.
-    let short = interpret(
-        &parse_message(&module_message(ABS, &[0x58, 0x02, 0xC1, 0x21, 0x60])).unwrap(),
-        SID_READ_DTC_BY_STATUS,
-    )
-    .unwrap();
-    assert!(matches!(dtc_by_status(&short), Err(KwpError::Malformed(_))));
+}
+
+#[test]
+fn both_blocks_empty_is_no_fault_and_one_block_is_no_reading() {
+    let mut empty = FaultBlocksReading::new(ABS);
+    empty.heard(&on_the_line(&empty, &block(0x47, [0; 12])));
+    let mut alone = empty.clone();
+    empty.heard(&on_the_line(&empty, &block(0x11, [0; 12])));
+    assert_eq!(empty.finish().unwrap(), []);
+
+    // SDD takes both or nothing: a refusal of the second is the module's word.
+    let mut refused = alone.clone();
+    refused.heard(&on_the_line(&refused, &[0x7F, 0x21, 0x31]));
+    assert!(refused.next_request().is_none());
+    assert_eq!(
+        refused.finish(),
+        Err(KwpError::Refused {
+            service: 0x21,
+            code: 0x31
+        })
+    );
+    // Its silence is silence.
+    alone.heard(alone.next_request().unwrap().as_bytes());
+    assert_eq!(alone.finish(), Err(KwpError::NoAnswer));
+    // Another block's bytes are not this one's.
+    let mut wrong = FaultBlocksReading::new(ABS);
+    wrong.heard(&on_the_line(&wrong, &block(0x11, [0; 12])));
+    assert!(matches!(wrong.finish(), Err(KwpError::Malformed(_))));
+}
+
+#[test]
+fn an_answer_that_follows_its_own_delay_is_read() {
+    let mut reading = FaultBlocksReading::new(ABS);
+    let mut line = on_the_line(&reading, &[0x7F, 0x21, RESPONSE_PENDING]);
+    line.extend(module_message(ABS, &block(0x47, [0; 12])));
+    reading.heard(&line);
+    assert_eq!(
+        reading.next_request().unwrap().as_bytes()[3..5],
+        [0x21, 0x11]
+    );
 }
 
 #[test]
@@ -159,9 +216,9 @@ fn a_negative_response_is_the_modules_own_word() {
     );
     // A negative response about another service is not this request's answer.
     assert_eq!(
-        interpret(&message, SID_READ_DTC_BY_STATUS),
+        interpret(&message, SID_READ_DATA_BY_LOCAL_IDENTIFIER),
         Err(KwpError::UnexpectedService {
-            expected: SID_READ_DTC_BY_STATUS,
+            expected: SID_READ_DATA_BY_LOCAL_IDENTIFIER,
             actual: SID_READ_ECU_IDENTIFICATION,
         })
     );
@@ -171,9 +228,9 @@ fn a_negative_response_is_the_modules_own_word() {
 fn a_positive_response_to_another_service_is_not_this_requests_answer() {
     let message = parse_message(&module_message(ABS, &[0x5A, 0x8A, 0x41])).unwrap();
     assert_eq!(
-        interpret(&message, SID_READ_DTC_BY_STATUS),
+        interpret(&message, SID_READ_DATA_BY_LOCAL_IDENTIFIER),
         Err(KwpError::UnexpectedService {
-            expected: 0x58,
+            expected: 0x61,
             actual: 0x5A,
         })
     );
@@ -183,7 +240,7 @@ fn a_positive_response_to_another_service_is_not_this_requests_answer() {
         payload: Vec::new(),
     };
     assert_eq!(
-        interpret(&empty, SID_READ_DTC_BY_STATUS),
+        interpret(&empty, SID_READ_DATA_BY_LOCAL_IDENTIFIER),
         Err(KwpError::EmptyPayload)
     );
 }
@@ -270,7 +327,7 @@ fn the_names_the_knowledge_base_records_are_the_crates_own() {
         "kwp2000.service1a.read_ecu_identification.read_only"
     );
     assert_eq!(
-        READ_DTC_BY_STATUS_CAPABILITY,
-        "kwp2000.service18.read_dtc_by_status.read_only"
+        READ_FAULT_BLOCKS_CAPABILITY,
+        "kwp2000.service21.read_fault_blocks.read_only"
     );
 }

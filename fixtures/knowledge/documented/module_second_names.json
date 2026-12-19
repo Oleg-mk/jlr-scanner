@@ -1,0 +1,1095 @@
+{
+  "schema_version": 1,
+  "source": {
+    "id": "jlr-scanner-module-second-names",
+    "title": "The second name SDD gives a module, under which it keeps the words, the tests, the values and the part numbers of it",
+    "source_type": "documented",
+    "origin": "SDD names every module of a car twice in its own module lists, by an acronym and by an ISO name; where the two differ, the rest of SDD speaks of the module by the second (ADR-0037, amendment of 2026-12-19)",
+    "source_locator": "repository:docs/adr/ADR-0037-a-module-and-its-diagnostic-system.md",
+    "content_fingerprint": {
+      "algorithm": "sha256",
+      "value": "7c547ba0ea1aee1f51a5675c7a2ccb3f621f13ddb572164a60434a20ce6e5791"
+    },
+    "acquired_on": "2026-12-19",
+    "declared_vehicle_programs": [],
+    "provenance": "Counted over the 55 platform documents: 1,897 module entries, 102 of them with two different names. Twenty-three first names, each always with the same second one; the PCM, which one XJ calls Z-EMS, is left out, for its own name holds everything. A module on a serial line takes its second name for the words of its codes only: what stands under that name beside them is written for a module of the same kind on a CAN bus.",
+    "redistribution_status": "permitted",
+    "notes": null
+  },
+  "evidence": [
+    {
+      "id": "evidence-module-second-names",
+      "source_id": "jlr-scanner-module-second-names",
+      "evidence_class": "oem_documentation",
+      "locator": {
+        "description": "docs/adr/ADR-0037, amendment of 2026-12-19: the table of the pairs and where each is used",
+        "document_page": null,
+        "document_section": "Amendment, 2026-12-19",
+        "record_key": "acronym ISOName",
+        "capture_timestamp_us": null
+      },
+      "excerpt": "ADCM=SUMB DCSM=SCME FBH=AHCM FSJB=BCM ICP=FACP KVM=RFA LR_ABS_L316=ABS LR_BPM_L322=BPM LR_DSM_L322=DSM LR_FBH_L322=FBH LR_HVAC_L322=HVAC LR_LCM_L322=LCM LR_MFSW_L322=MFSW LR_PAM_L322=PAM LR_RAIN_L322=RAIN LR_RCM_L322=RCM LR_SASM_L322=SASM LR_SCLM_L322=SCLM LR_TCCM_L322=TCCM LR_VDM_L322=VDM LR_VIM_L316=VIM RDCSM=SCMF RSJB=BCMB",
+      "notes": null
+    }
+  ],
+  "records": [
+    {
+      "id": "module-second-name-adcm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "ADCM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_second_name"
+      },
+      "value": {
+        "kind": "text",
+        "value": "SUMB"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-dcsm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "DCSM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_second_name"
+      },
+      "value": {
+        "kind": "text",
+        "value": "SCME"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-fsjb",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "FSJB"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_second_name"
+      },
+      "value": {
+        "kind": "text",
+        "value": "BCM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-icp",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "ICP"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_second_name"
+      },
+      "value": {
+        "kind": "text",
+        "value": "FACP"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-kvm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "KVM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_second_name"
+      },
+      "value": {
+        "kind": "text",
+        "value": "RFA"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-rdcsm",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "RDCSM"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_second_name"
+      },
+      "value": {
+        "kind": "text",
+        "value": "SCMF"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-rsjb",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "RSJB"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_second_name"
+      },
+      "value": {
+        "kind": "text",
+        "value": "BCMB"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-fbh",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "FBH"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "AHCM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-abs-l316",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_ABS_L316"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "ABS"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-bpm-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_BPM_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "BPM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-dsm-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_DSM_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "DSM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-fbh-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_FBH_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "FBH"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-hvac-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_HVAC_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "HVAC"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-lcm-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_LCM_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "LCM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-mfsw-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_MFSW_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "MFSW"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-pam-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_PAM_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "PAM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-rain-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_RAIN_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "RAIN"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-rcm-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_RCM_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "RCM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-sasm-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_SASM_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "SASM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-sclm-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_SCLM_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "SCLM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-tccm-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_TCCM_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "TCCM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-vdm-l322",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_VDM_L322"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "VDM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "module-second-name-lr-vim-l316",
+      "entity": {
+        "kind": "ecu_family",
+        "id": "LR_VIM_L316"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "module_name_in_words"
+      },
+      "value": {
+        "kind": "text",
+        "value": "VIM"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-module-second-names"
+      ],
+      "validation_state": "source_backed"
+    }
+  ]
+}

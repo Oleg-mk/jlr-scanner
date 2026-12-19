@@ -35,9 +35,6 @@ pub enum BoardCommunicationState {
 pub enum InterfaceImplementationState {
     Available,
     UnsupportedByAdapter,
-    /// The adapter provides the interface and this build has not opened it:
-    /// the route is a hypothesis until the adapter has answered (ADR-0029).
-    Hypothesis,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -303,6 +300,11 @@ pub struct AdapterTrace {
     /// by step (`ADR-0043`, amended 2026-11-30, decision 12).
     #[serde(default)]
     pub recovery: Vec<String>,
+    /// What the module was asked before the first request, where its bus
+    /// wants that (NGI), and what came of it.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub network_opening: Option<String>,
     /// Milliseconds per stage (decision 13): the open, the entries, the
     /// wait for the module after the transmit was acknowledged, the close.
     #[serde(default)]
@@ -645,6 +647,51 @@ pub struct GatewaySummary {
     pub node_address: Option<String>,
 }
 
+/// How SDD runs a routine on this module, as the loaded data says it
+/// (`ADR-0036`, amendment of 2026-12-19): what this product does too, and
+/// nothing beside it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineRunPlan {
+    /// The diagnostic session it is run in: `01`, the default one, or `03`,
+    /// the extended one opened for it and left after it.
+    pub session: String,
+    /// How long it is given, in milliseconds.
+    pub time_ms: u32,
+    /// The byte that follows the routine's number in its start, in hex.
+    /// Absent where SDD sends none.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub start_option: Option<String>,
+    /// How the first byte of its results is judged - `completion`, `state`
+    /// or `any` - where SDD asks for results. Absent where it asks for none:
+    /// the module's answer to the start is all there is.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub results: Option<String>,
+}
+
+/// Why a routine this product knows is not run on this module (`ADR-0036`,
+/// amendment of 2026-12-19). Each is SDD's own data speaking, and the
+/// interface says it in words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RoutineWithheld {
+    /// SDD opens the module's security before it runs this one, and this
+    /// product opens no module's security.
+    ProtectedAccess,
+    /// The module has the routine, and the loaded data does not say how SDD
+    /// runs it.
+    NoProcedure,
+    /// SDD runs it in several ways, told apart by something the car's
+    /// description does not say.
+    SeveralWays,
+    /// The ways differ by engine, and this car's engine is not stated.
+    EngineNotStated,
+}
+
 /// One operation a module declares it will accept (`ADR-0035`). It is
 /// knowledge, not an offer: this product lists these and sends none of
 /// them. Every field is SDD's own, and the safety class is the one the
@@ -683,6 +730,14 @@ pub struct AcceptedOperationSummary {
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<_>", optional))]
     pub other_names: Vec<String>,
+    /// For a runnable routine: how SDD runs it on this module.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub run: Option<RoutineRunPlan>,
+    /// For a routine of the reviewed table that is not runnable here: why.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub withheld: Option<RoutineWithheld>,
     /// For a routine: how long SDD says it may run, and whether it may be
     /// restarted while it is running.
     pub max_run_time: Option<String>,
@@ -724,6 +779,15 @@ pub struct SelfTestSummary {
     /// the data does not rule out for this car, not what it confirms.
     #[serde(default)]
     pub model_years: Vec<String>,
+    /// How SDD runs the test on this module, where it can be run.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub run: Option<RoutineRunPlan>,
+    /// Why it cannot, where SDD's own way of running it is closed to this
+    /// product.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub withheld: Option<RoutineWithheld>,
     /// The class every one of these carries: `SERVICE_ROUTINE`. Stage 1
     /// runs none of them, and the row says so.
     pub safety_class: String,
@@ -900,9 +964,11 @@ pub enum RoutineRunState {
     Idle,
     /// Started and accepted; the session is held while the routine runs.
     Running,
-    /// The module answered the request for results.
+    /// The routine was accepted and has had its time: its results are in,
+    /// where SDD asks for any, and its time has run out where it asks for
+    /// none.
     Completed,
-    /// The module refused a step, by name.
+    /// The module refused the start, by name.
     Refused,
     /// The person stopped it.
     Stopped,
@@ -910,6 +976,17 @@ pub enum RoutineRunState {
     TimedOut,
     /// Not sent, or the adapter failed under it.
     Failed,
+}
+
+/// What a routine's results say of it, read as SDD reads their first byte
+/// (`ADR-0036`, amendment of 2026-12-19).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RoutineVerdict {
+    Passed,
+    Failed,
+    Aborted,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -928,9 +1005,8 @@ pub struct RoutineRunSnapshot {
     /// `LEARNED_VALUES`, `COUNTER` or `RECORD`.
     #[serde(default)]
     pub kind: String,
-    /// Whether the data gives the routine a screen with a time: the self
-    /// test has one and is held and polled; a reset has none, and the
-    /// start's answer is its result.
+    /// Whether the data gives the routine a screen: the self test has one, a
+    /// reset has none.
     #[serde(default)]
     pub screen: bool,
     /// `ROUTINE_RUN`.
@@ -941,7 +1017,7 @@ pub struct RoutineRunSnapshot {
     pub route_validation: String,
     /// The diagnostic session the run was answered in.
     pub session: Option<String>,
-    /// How long the data says the test runs, and the longest it waits.
+    /// How long SDD gives the routine, and the longest it is waited for.
     pub time_ms: u32,
     pub timeout_ms: u32,
     #[cfg_attr(test, ts(type = "number | null"))]
@@ -950,6 +1026,15 @@ pub struct RoutineRunSnapshot {
     pub elapsed_ms: u64,
     /// The routine status record the module answered with, as bytes.
     pub result_hex: Option<String>,
+    /// What its results say of the routine, where SDD asks for them and
+    /// judges them; none where it asks for none.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub verdict: Option<RoutineVerdict>,
+    /// How many times the module gave no answer while the routine ran. A
+    /// module busy with its own test can be silent, and the run goes on.
+    #[serde(default)]
+    pub unanswered: u32,
     /// The module's refusal, in the protocol's own word for it.
     pub refusal: Option<String>,
     /// The codes the module held before the run, as read in this session;
@@ -976,7 +1061,15 @@ pub struct RoutineRunSnapshot {
 pub struct DtcSummary {
     pub code: String,
     pub failure_type: String,
+    /// The ISO 14229 status byte, in hex; empty where the module speaks a
+    /// protocol that has none.
     pub status: String,
+    /// Whether the fault is present now, where a protocol without that byte
+    /// says so in its own way; absent where the byte says it, and where the
+    /// module does not.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub present: Option<bool>,
     /// SDD's wording for the code, when the library holds it.
     pub description: Option<String>,
     /// `module` when the wording is scoped to the module read, `generic`

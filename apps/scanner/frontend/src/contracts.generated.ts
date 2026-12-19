@@ -8,7 +8,7 @@ export type AdapterState = "NO_ADAPTER" | "ADAPTER_DETECTED" | "CONNECTING" | "C
 
 export type BoardCommunicationState = "UNAVAILABLE" | "PENDING" | "VERIFIED" | "FAILED";
 
-export type InterfaceImplementationState = "AVAILABLE" | "UNSUPPORTED_BY_ADAPTER" | "HYPOTHESIS";
+export type InterfaceImplementationState = "AVAILABLE" | "UNSUPPORTED_BY_ADAPTER";
 
 export type VehicleValidationState = "NOT_YET_VALIDATED" | "NOT_APPLICABLE";
 
@@ -125,6 +125,11 @@ brokenAnswer: string | null,
  * by step (`ADR-0043`, amended 2026-11-30, decision 12).
  */
 recovery: Array<string>, 
+/**
+ * What the module was asked before the first request, where its bus
+ * wants that (NGI), and what came of it.
+ */
+networkOpening?: string | null, 
 /**
  * Milliseconds per stage (decision 13): the open, the entries, the
  * wait for the module after the transmit was acknowledged, the close.
@@ -286,6 +291,40 @@ module: string,
 method: string, };
 
 /**
+ * How SDD runs a routine on this module, as the loaded data says it
+ * (`ADR-0036`, amendment of 2026-12-19): what this product does too, and
+ * nothing beside it.
+ */
+export type RoutineRunPlan = { 
+/**
+ * The diagnostic session it is run in: `01`, the default one, or `03`,
+ * the extended one opened for it and left after it.
+ */
+session: string, 
+/**
+ * How long it is given, in milliseconds.
+ */
+timeMs: number, 
+/**
+ * The byte that follows the routine's number in its start, in hex.
+ * Absent where SDD sends none.
+ */
+startOption?: string | null, 
+/**
+ * How the first byte of its results is judged - `completion`, `state`
+ * or `any` - where SDD asks for results. Absent where it asks for none:
+ * the module's answer to the start is all there is.
+ */
+results?: string | null, };
+
+/**
+ * Why a routine this product knows is not run on this module (`ADR-0036`,
+ * amendment of 2026-12-19). Each is SDD's own data speaking, and the
+ * interface says it in words.
+ */
+export type RoutineWithheld = "PROTECTED_ACCESS" | "NO_PROCEDURE" | "SEVERAL_WAYS" | "ENGINE_NOT_STATED";
+
+/**
  * The gateway in front of a sub-network, as the platform document states
  * it (`ADR-0039`): knowledge about why a module is or is not reached,
  * never an instruction to reach it.
@@ -374,6 +413,14 @@ runnable?: string | null,
  */
 otherNames?: Array<string>, 
 /**
+ * For a runnable routine: how SDD runs it on this module.
+ */
+run?: RoutineRunPlan | null, 
+/**
+ * For a routine of the reviewed table that is not runnable here: why.
+ */
+withheld?: RoutineWithheld | null, 
+/**
  * For a routine: how long SDD says it may run, and whether it may be
  * restarted while it is running.
  */
@@ -423,6 +470,15 @@ descriptionTexts: Record<string, Array<string>>,
  * the data does not rule out for this car, not what it confirms.
  */
 modelYears: Array<string>, 
+/**
+ * How SDD runs the test on this module, where it can be run.
+ */
+run?: RoutineRunPlan | null, 
+/**
+ * Why it cannot, where SDD's own way of running it is closed to this
+ * product.
+ */
+withheld?: RoutineWithheld | null, 
 /**
  * The class every one of these carries: `SERVICE_ROUTINE`. Stage 1
  * runs none of them, and the row says so.
@@ -517,6 +573,12 @@ routine?: string | null, context: VehicleContextInput, };
 
 export type RoutineRunState = "IDLE" | "RUNNING" | "COMPLETED" | "REFUSED" | "STOPPED" | "TIMED_OUT" | "FAILED";
 
+/**
+ * What a routine's results say of it, read as SDD reads their first byte
+ * (`ADR-0036`, amendment of 2026-12-19).
+ */
+export type RoutineVerdict = "PASSED" | "FAILED" | "ABORTED";
+
 export type RoutineRunSnapshot = { state: RoutineRunState, ecuFamily: string, 
 /**
  * The routine: `0x0202` for the self test, the reset's identifier
@@ -533,9 +595,8 @@ testName: string,
  */
 kind: string, 
 /**
- * Whether the data gives the routine a screen with a time: the self
- * test has one and is held and polled; a reset has none, and the
- * start's answer is its result.
+ * Whether the data gives the routine a screen: the self test has one, a
+ * reset has none.
  */
 screen: boolean, 
 /**
@@ -551,13 +612,23 @@ safetyClass: string, routeId: string, routeValidation: string,
  */
 session: string | null, 
 /**
- * How long the data says the test runs, and the longest it waits.
+ * How long SDD gives the routine, and the longest it is waited for.
  */
 timeMs: number, timeoutMs: number, startedUnixMs: number | null, elapsedMs: number, 
 /**
  * The routine status record the module answered with, as bytes.
  */
 resultHex: string | null, 
+/**
+ * What its results say of the routine, where SDD asks for them and
+ * judges them; none where it asks for none.
+ */
+verdict?: RoutineVerdict | null, 
+/**
+ * How many times the module gave no answer while the routine ran. A
+ * module busy with its own test can be silent, and the run goes on.
+ */
+unanswered: number, 
 /**
  * The module's refusal, in the protocol's own word for it.
  */
@@ -582,7 +653,18 @@ codesFound: Array<DtcSummary>,
  */
 exchanges: Array<[string, string]>, error: DiagnosticError | null, reportAvailable: boolean, };
 
-export type DtcSummary = { code: string, failureType: string, status: string, 
+export type DtcSummary = { code: string, failureType: string, 
+/**
+ * The ISO 14229 status byte, in hex; empty where the module speaks a
+ * protocol that has none.
+ */
+status: string, 
+/**
+ * Whether the fault is present now, where a protocol without that byte
+ * says so in its own way; absent where the byte says it, and where the
+ * module does not.
+ */
+present?: boolean | null, 
 /**
  * SDD's wording for the code, when the library holds it.
  */

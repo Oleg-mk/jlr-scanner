@@ -1,0 +1,87 @@
+{
+  "schema_version": 1,
+  "source": {
+    "id": "jlr-scanner-normal-fixed-tester-address",
+    "title": "The tester's source address 0xF1 on JLR's normal-fixed diagnostics",
+    "source_type": "documented",
+    "origin": "The source address SDD itself sends on its normal_fixed buses; ISO 15765-4 assigns the same one to external test equipment (ADR-0017, amendment of 2026-12-19)",
+    "source_locator": "repository:docs/adr/ADR-0017-derived-normal-fixed-identifiers.md",
+    "content_fingerprint": {
+      "algorithm": "sha256",
+      "value": "edf1ef5585c2a509d8e906fe2afb1d7fe17148b3b2ae580e2b96d69507932eda"
+    },
+    "acquired_on": "2026-12-19",
+    "declared_vehicle_programs": [
+      "L322",
+      "L319",
+      "L320"
+    ],
+    "provenance": "Until 2026-12-19 an assumption of this project: the platform documents declare no tester address for these buses. SDD uses 0xF1. The fingerprint is of the records in this file as compact JSON with sorted keys.",
+    "redistribution_status": "permitted",
+    "notes": "The identifiers derived with it are still this project's arithmetic (ADR-0017), and stay Unverified until a module answers."
+  },
+  "evidence": [
+    {
+      "id": "evidence-normal-fixed-tester-address-hypothesis",
+      "source_id": "jlr-scanner-normal-fixed-tester-address",
+      "evidence_class": "oem_documentation",
+      "locator": {
+        "description": "docs/adr/ADR-0017, amendment of 2026-12-19: the source address SDD sends on L322 MY04.5-MY07, L319 MY05 and L320 MY06",
+        "document_page": null,
+        "document_section": "Amendment, 2026-12-19",
+        "record_key": "tester_source_address",
+        "capture_timestamp_us": null
+      },
+      "excerpt": "N_SA = 0xF1",
+      "notes": "The identifier of this evidence stays as it was first written: issued libraries cite it."
+    }
+  ],
+  "records": [
+    {
+      "id": "normal-fixed-tester-address",
+      "entity": {
+        "kind": "diagnostic_addressing",
+        "id": "normal_fixed"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "tester_source_address"
+      },
+      "value": {
+        "kind": "text",
+        "value": "0xF1"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-normal-fixed-tester-address-hypothesis"
+      ],
+      "validation_state": "source_backed"
+    }
+  ]
+}

@@ -246,6 +246,7 @@ pub fn x250_2010_supercharged_ecm_environment() -> DiagnosticEnvironmentResoluti
         // belong to a K-line (ADR-0029) and are never invented.
         serial_framing: None,
         serial_wakeup: None,
+        network_opening: None,
         physical_request_id: field(
             0x7e0,
             vec![addressing.clone()],

@@ -8,14 +8,30 @@ interface RoutineOutcomeProps {
 }
 
 /**
- * What a self test came to (ADR-0036, step 2): running, with the seconds
- * it has run of the seconds the data gives it and the one key that stops
- * it; then the module's answer as it wrote it - bytes, and the plain
- * statement that this library does not describe them - or its refusal by
- * name, or the stop, or the time that ran out. Every exchange of the run
- * is behind a spoiler, as a read's is. Once the run has ended the shell
- * reads the module's codes again; the codes that were not there before
- * are what the test found, listed under the answer.
+ * What a run came to, in one line: the verdict where SDD asks the module for
+ * one and reads it, and otherwise that the test or the reset has had its run.
+ */
+function ending(run: RoutineRunSnapshot): string {
+  switch (run.verdict ?? null) {
+    case "PASSED":
+      return run.screen ? t("The test passed.") : t("The module confirms it: done.");
+    case "FAILED":
+      return run.screen ? t("The module says the test failed.") : t("The module says it did not work.");
+    case "ABORTED":
+      return run.screen ? t("The module broke the test off.") : t("The module broke it off.");
+    default:
+      return run.screen ? t("The test has run.") : t("Done: the module accepted it.");
+  }
+}
+
+/**
+ * What a self test or a reset came to (ADR-0036, step 2): running, with the
+ * seconds it has run of the seconds SDD gives it and, for a test, the one
+ * key that stops it; then what the module said of it, with its bytes beside
+ * - or its refusal by name, or the stop, or the time that ran out. Every
+ * exchange of the run is behind a spoiler, as a read's is. Once the run has
+ * ended the shell reads the module's codes again; the codes that were not
+ * there before are what the test found, listed under the answer.
  */
 export function RoutineOutcome({ run, onStop }: RoutineOutcomeProps) {
   const language = useLanguage();
@@ -23,20 +39,17 @@ export function RoutineOutcome({ run, onStop }: RoutineOutcomeProps) {
   const seconds = (ms: number) => Math.round(ms / 1000);
   return (
     <div className={`clear-outcome routine-outcome routine-outcome--${run.state.toLowerCase()}`} role="status">
-      {run.state === "RUNNING" && !run.screen ? (
-        <p>
-          <strong>{t("Waiting for the module's answer…")}</strong>
-        </p>
-      ) : null}
-      {run.state === "RUNNING" && run.screen ? (
+      {run.state === "RUNNING" ? (
         <div className="mode-operation">
           <strong>
-            {t("Running: {elapsed} s of {time} s", {
-              elapsed: seconds(run.elapsedMs),
-              time: seconds(run.timeMs),
-            })}
+            {run.elapsedMs > run.timeMs
+              ? t("Waiting for the module's answer…")
+              : t("Running: {elapsed} s of {time} s", {
+                  elapsed: seconds(run.elapsedMs),
+                  time: seconds(run.timeMs),
+                })}
           </strong>
-          {onStop !== undefined ? (
+          {run.screen && onStop !== undefined ? (
             <button className="button button--quiet" type="button" onClick={onStop}>
               {t("Stop the test")}
             </button>
@@ -44,19 +57,26 @@ export function RoutineOutcome({ run, onStop }: RoutineOutcomeProps) {
         </div>
       ) : null}
       {run.state === "COMPLETED" ? (
-        <p>
-          <strong>{t("The module answered: {result}", { result: run.resultHex ?? "—" })}</strong>
-          {run.session !== null ? ` ${t("in session {session}", { session: run.session })}` : ""}
-          {run.routeValidation === "SYNTHETIC" ? ` · ${t("bench, synthetic")}` : ""}
-          {` · ${t("{seconds} s", { seconds: seconds(run.elapsedMs) })}`}
-          {!run.screen && run.refusal !== null
-            ? ` · ${t("the module keeps no result to ask for: {refusal}", { refusal: run.refusal })}`
-            : ""}
-        </p>
+        <>
+          <p>
+            <strong>{ending(run)}</strong>
+            {` ${t("{seconds} s", { seconds: seconds(run.elapsedMs) })}`}
+            {run.routeValidation === "SYNTHETIC" ? ` · ${t("bench, synthetic")}` : ""}
+          </p>
+          {run.refusal !== null ? (
+            <p>{t("Asked for its result, the module gave none: {refusal}", { refusal: run.refusal })}</p>
+          ) : null}
+          {run.resultHex !== null && run.resultHex !== "" ? (
+            <p className="module-validation">
+              {t("The module answered: {result}", { result: run.resultHex })}
+              {run.session !== null ? ` ${t("in session {session}", { session: run.session })}` : ""}
+            </p>
+          ) : null}
+        </>
       ) : null}
-      {run.state === "COMPLETED" ? (
+      {run.state !== "RUNNING" && run.unanswered > 0 ? (
         <p className="module-validation">
-          {t("The result is shown as the module answers it; this library does not describe it.")}
+          {t("The module was silent while it ran: {count} time(s).", { count: run.unanswered })}
         </p>
       ) : null}
       {run.state === "REFUSED" ? (

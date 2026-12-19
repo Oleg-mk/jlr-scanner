@@ -1,12 +1,11 @@
-//! Golden bytes for the two DS2 requests this product makes and for the
+//! Golden bytes for the DS2 requests this product makes and for the
 //! frames a module answers with (ADR-0029). Synthetic: they prove the
 //! framing, never a vehicle.
 
 use ds2::{
-    fault_memory, identification, parse_frame, parse_leading_frame, printable_text, split_frames,
-    strip_echo, words_from, xor_checksum, Ds2Error, Ds2Frame, Ds2Request, COMMAND_FAULT_MEMORY,
-    COMMAND_IDENTIFICATION, ECU_IDENTIFICATION_CAPABILITY, FAULT_MEMORY_CAPABILITY,
-    PROTOCOL_FAMILY, REPLY_ACCEPTED,
+    identification, parse_frame, parse_leading_frame, printable_text, split_frames, strip_echo,
+    xor_checksum, Ds2Error, Ds2Frame, Ds2Request, COMMAND_FAULT_MEMORY, COMMAND_IDENTIFICATION,
+    ECU_IDENTIFICATION_CAPABILITY, FAULT_MEMORY_CAPABILITY, PROTOCOL_FAMILY, REPLY_ACCEPTED,
 };
 
 /// A module's frame, built the way a module builds it.
@@ -67,27 +66,27 @@ fn a_reply_the_module_did_not_accept_keeps_its_own_word() {
         identification(&frame),
         Err(Ds2Error::NotAccepted { status: 0xFF })
     );
-    assert_eq!(
-        fault_memory(&frame),
-        Err(Ds2Error::NotAccepted { status: 0xFF })
-    );
     let empty = parse_frame(&module_frame(0x72, &[])).unwrap();
-    assert_eq!(fault_memory(&empty), Err(Ds2Error::EmptyReply));
+    assert_eq!(identification(&empty), Err(Ds2Error::EmptyReply));
 }
 
+/// The blocks of a fault memory and the mode two modules are read in
+/// (ADR-0029, amendment of 2026-12-19): one command and its one byte, and two
+/// commands with none.
 #[test]
-fn the_fault_memory_is_handed_over_as_bytes_and_its_words_are_only_candidates() {
-    let bytes = module_frame(0x72, &[0xA0, 0x02, 0x00, 0x0B, 0x21, 0x00, 0x1C, 0x22]);
-    let frame = parse_frame(&bytes).unwrap();
-    let memory = fault_memory(&frame).unwrap();
-    assert_eq!(memory.bytes, vec![0x02, 0x00, 0x0B, 0x21, 0x00, 0x1C, 0x22]);
-    // Read from the second byte, the words are the shape SDD's index uses;
-    // read from the first, they are not — the layout is the module's, and
-    // the crate decides nothing about it.
-    assert_eq!(words_from(&memory.bytes, 1), vec![0x000B, 0x2100, 0x1C22]);
-    assert_eq!(words_from(&memory.bytes, 0), vec![0x0200, 0x0B21, 0x001C]);
-    assert_eq!(words_from(&memory.bytes, 7), Vec::<u16>::new());
-    assert_eq!(words_from(&memory.bytes, 99), Vec::<u16>::new());
+fn a_block_and_the_diagnostic_mode_are_framed_like_every_command() {
+    assert_eq!(
+        Ds2Request::fault_memory_block(0xD0, 0x0C).as_bytes(),
+        &[0xD0, 0x05, 0x04, 0x0C, 0xDD]
+    );
+    assert_eq!(
+        Ds2Request::enter_diagnostic_mode(0x72).as_bytes(),
+        &[0x72, 0x04, 0x9E, 0xE8]
+    );
+    assert_eq!(
+        Ds2Request::leave_diagnostic_mode(0x72).as_bytes(),
+        &[0x72, 0x04, 0x9F, 0xE9]
+    );
 }
 
 #[test]

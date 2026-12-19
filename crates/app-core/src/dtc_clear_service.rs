@@ -130,7 +130,7 @@ impl DtcClearService {
                     },
                 ),
                 (
-                    kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
+                    kwp2000::READ_FAULT_BLOCKS_CAPABILITY,
                     ServiceKlineIntent::KwpClearDiagnosticInformation {
                         target: target.clone(),
                     },

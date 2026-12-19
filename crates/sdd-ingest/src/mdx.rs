@@ -16,6 +16,13 @@
 //! saying a module accepts something; whether a car answers is a different
 //! state, and no car has answered yet.
 //!
+//! One identifier is taken from the readable half as well: the odometer an
+//! instrument cluster keeps (`ADR-0024`, amended 2026-12-19). Forty-one
+//! programme-years declare it, all alike - three bytes, kilometres - and SDD
+//! reads it from the cluster; the catalogue names it on twenty-two of them.
+//! The exporter says which those are, and for the rest the module's own
+//! index gives the parameter, in the catalogue's form.
+//!
 //! Which module a document is of: SDD's header (`<SHORTNAME>`) as a rule,
 //! but in 72 of the 1,764 documents that declare an operation the header
 //! names another module than the file - the petrol engine's `MDX_PCM_P`
@@ -87,6 +94,10 @@ impl Access {
     }
 }
 
+/// The instrument cluster, and the identifier it keeps its odometer under.
+const CLUSTER: &str = "IPC";
+pub const CLUSTER_ODOMETER: u16 = 0x61BB;
+
 /// One module's index, read for what the module will accept.
 ///
 /// The document names the module and nothing else about the car, so the
@@ -103,6 +114,9 @@ pub struct ModuleAccessAdapter {
     file_module: Option<(String, bool)>,
     /// The engines the document serves; empty for every engine.
     powertrains: Vec<String>,
+    /// Whether the catalogue names the cluster's odometer for this
+    /// programme-year itself.
+    odometer_catalogued: bool,
 }
 
 impl ModuleAccessAdapter {
@@ -126,7 +140,15 @@ impl ModuleAccessAdapter {
             timeline: None,
             file_module: None,
             powertrains: Vec::new(),
+            odometer_catalogued: false,
         })
+    }
+
+    /// The catalogue names the cluster's odometer for this programme-year
+    /// itself: one fact is one record, and the catalogue's stands.
+    pub fn with_catalogued_odometer(mut self) -> Self {
+        self.odometer_catalogued = true;
+        self
     }
 
     pub fn with_model_year_timeline(mut self, timeline: ModelYearTimeline) -> Self {
@@ -182,7 +204,7 @@ impl ModuleAccessAdapter {
         locator: String,
         excerpt: String,
         entity: KnowledgeEntity,
-        namespace: &str,
+        key: ClaimKey,
         value: KnowledgeValue,
         applicability: Applicability,
         evidence: &mut BTreeMap<String, EvidenceRecord>,
@@ -212,9 +234,7 @@ impl ModuleAccessAdapter {
             KnowledgeRecord {
                 id: record_id,
                 entity,
-                key: ClaimKey::IdentifierDefinition {
-                    namespace: namespace.to_string(),
-                },
+                key,
                 value,
                 applicability,
                 evidence_ids: vec![EvidenceId::new(evidence_id)?],
@@ -223,6 +243,22 @@ impl ModuleAccessAdapter {
         );
         Ok(())
     }
+}
+
+/// The key of a declaration, by the namespace it is filed under.
+fn declared(namespace: &str) -> ClaimKey {
+    ClaimKey::IdentifierDefinition {
+        namespace: namespace.to_string(),
+    }
+}
+
+/// Whether an identifier is read by `0x22` in the default session, as this
+/// product reads.
+fn readable_at_once(parameters: Node<'_, '_>) -> bool {
+    child_element(parameters, "READABLE").is_some_and(|node| {
+        service(node).split(' ').any(|service| service == "0x22")
+            && sessions(node).split(' ').any(|session| session == "01")
+    })
 }
 
 /// `key=value;…`, the shape the rest of the library encodes a definition in.
@@ -357,6 +393,35 @@ impl IngestionAdapter for ModuleAccessAdapter {
                 let did_type = child_text(did, "DID_TYPE")
                     .map(str::trim)
                     .unwrap_or_default();
+                if identifier == u32::from(CLUSTER_ODOMETER)
+                    && module == CLUSTER
+                    && !self.odometer_catalogued
+                    && readable_at_once(parameters)
+                {
+                    if let Some((_, layout)) = crate::layouts::layout_of(did) {
+                        let identifier_text = format!("0x{identifier:04X}");
+                        self.push(
+                            format!("{}.{module_slug}.rd.{identifier:04x}", self.source.id.0),
+                            format!("{module} READABLE {identifier_text}{note}"),
+                            excerpt(did),
+                            KnowledgeEntity {
+                                kind: EntityKind::IdentifierParameter,
+                                id: format!("DID-{identifier_text}"),
+                            },
+                            ClaimKey::ParameterDefinition {
+                                parameter: name.to_string(),
+                            },
+                            KnowledgeValue::IdentifierDefinition {
+                                identifier: identifier_text,
+                                encoding: Some(layout.encoding),
+                                unit: layout.unit,
+                            },
+                            applicability.clone(),
+                            &mut evidence,
+                            &mut records,
+                        )?;
+                    }
+                }
                 for access in [Access::Write, Access::Control] {
                     let Some(node) = child_element(parameters, access.element()) else {
                         continue;
@@ -386,7 +451,7 @@ impl IngestionAdapter for ModuleAccessAdapter {
                             kind: EntityKind::IdentifierParameter,
                             id: format!("DID-{identifier_text}"),
                         },
-                        access.namespace(),
+                        declared(access.namespace()),
                         KnowledgeValue::IdentifierDefinition {
                             identifier: identifier_text,
                             encoding: Some(encoding),
@@ -448,7 +513,7 @@ impl IngestionAdapter for ModuleAccessAdapter {
                         kind: EntityKind::DiagnosticCapability,
                         id: format!("ROUTINE-{identifier_text}"),
                     },
-                    MODULE_ROUTINE_NAMESPACE,
+                    declared(MODULE_ROUTINE_NAMESPACE),
                     KnowledgeValue::IdentifierDefinition {
                         identifier: identifier_text,
                         encoding: Some(encoding),

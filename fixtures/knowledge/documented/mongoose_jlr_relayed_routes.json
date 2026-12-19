@@ -1,0 +1,804 @@
+{
+  "schema_version": 1,
+  "source": {
+    "id": "jlr-scanner-relayed-routes",
+    "title": "The buses of 2014 and later on the adapter's routes: high-speed and NGI through hs-can, medium-speed through ms-can",
+    "source_type": "documented",
+    "origin": "How SDD itself opens these buses, and the MongoosePro JLR's two CAN pairs (ADR-0015, amendment of 2026-12-19)",
+    "source_locator": "repository:docs/adr/ADR-0015-gateway-relayed-routes-and-live-uds-reads.md",
+    "content_fingerprint": {
+      "algorithm": "sha256",
+      "value": "b10ed97160eb8cde6d4d99508c4323754f67955b9c00cf41bd41203fc49ac5c1"
+    },
+    "acquired_on": "2026-12-19",
+    "declared_vehicle_programs": [],
+    "provenance": "Until 2026-12-19 an assumption of this project, the medium-speed half of it on a community statement alone. SDD opens a module of these buses by the bus's speed: 500 kbit/s on J1962 pins 6 and 14, 125 kbit/s on pins 3 and 11, addressing the module directly and giving the gateway no command; only a sub-network its documents open by a routine, and one on NGI, gets more. The fingerprint is of the records in this file as compact JSON with sorted keys.",
+    "redistribution_status": "permitted",
+    "notes": "That a module on one of them answers is a tester's to show."
+  },
+  "evidence": [
+    {
+      "id": "evidence-ngi-sdd",
+      "source_id": "jlr-scanner-relayed-routes",
+      "evidence_class": "oem_documentation",
+      "locator": {
+        "description": "docs/adr/ADR-0039, amendment of 2026-12-19: how SDD opens a module on NGI - as on any 500 kbit/s bus, by the module's own address, after one read of 0xD100 whose answer it does not wait on and a second's pause",
+        "document_page": null,
+        "document_section": "Amendment, 2026-12-19",
+        "record_key": "NGI",
+        "capture_timestamp_us": null
+      },
+      "excerpt": "500 kbit/s on pins 6/14; 0x22 0xD100, then 1,000 ms; then ordinary requests",
+      "notes": null
+    },
+    {
+      "id": "evidence-relayed-route-adapter-pairs",
+      "source_id": "jlr-scanner-relayed-routes",
+      "evidence_class": "secondary_corroboration",
+      "locator": {
+        "description": "docs/F2_JLR_NETWORK_INVENTORY.md, addendum 2026-09-03: MongoosePro user guide page 17, Vehicle Connector Pin Assignments, JLR column",
+        "document_page": null,
+        "document_section": "Vehicle Connector Pin Assignments",
+        "record_key": "hs-can ms-can",
+        "capture_timestamp_us": null
+      },
+      "excerpt": "pin 6 CAN+; pin 14 CAN-; pin 3 CAN 2+; pin 11 CAN 2-",
+      "notes": null
+    },
+    {
+      "id": "evidence-relayed-route-sdd",
+      "source_id": "jlr-scanner-relayed-routes",
+      "evidence_class": "oem_documentation",
+      "locator": {
+        "description": "docs/adr/ADR-0015, amendment of 2026-12-19: how SDD opens PT_HSCAN, CH_HSCAN, HY_HSCAN, CO_HSCAN, BO_MSCAN and CO_MSCAN",
+        "document_page": null,
+        "document_section": "Amendment, 2026-12-19",
+        "record_key": "PT_HSCAN CH_HSCAN HY_HSCAN CO_HSCAN BO_MSCAN CO_MSCAN",
+        "capture_timestamp_us": null
+      },
+      "excerpt": "500 kbit/s on pins 6/14; 125 kbit/s on pins 3/11; no command to the gateway",
+      "notes": null
+    }
+  ],
+  "records": [
+    {
+      "id": "relayed-pt-hscan-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "PT_HSCAN"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "PT_HSCAN",
+        "connector": "J1962",
+        "pins": [
+          6,
+          14
+        ],
+        "bitrate_bps": 500000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-pt-hscan-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "PT_HSCAN"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "hs-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-adapter-pairs",
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-ch-hscan-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "CH_HSCAN"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "CH_HSCAN",
+        "connector": "J1962",
+        "pins": [
+          6,
+          14
+        ],
+        "bitrate_bps": 500000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-ch-hscan-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "CH_HSCAN"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "hs-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-adapter-pairs",
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-hy-hscan-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "HY_HSCAN"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "HY_HSCAN",
+        "connector": "J1962",
+        "pins": [
+          6,
+          14
+        ],
+        "bitrate_bps": 500000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-hy-hscan-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "HY_HSCAN"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "hs-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-adapter-pairs",
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-co-hscan-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "CO_HSCAN"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "CO_HSCAN",
+        "connector": "J1962",
+        "pins": [
+          6,
+          14
+        ],
+        "bitrate_bps": 500000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-co-hscan-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "CO_HSCAN"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "hs-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-adapter-pairs",
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-bo-mscan-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "BO_MSCAN"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "BO_MSCAN",
+        "connector": "J1962",
+        "pins": [
+          3,
+          11
+        ],
+        "bitrate_bps": 125000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-bo-mscan-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "BO_MSCAN"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "ms-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-adapter-pairs",
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-co-mscan-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "CO_MSCAN"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "CO_MSCAN",
+        "connector": "J1962",
+        "pins": [
+          3,
+          11
+        ],
+        "bitrate_bps": 125000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "relayed-co-mscan-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "CO_MSCAN"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "ms-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-relayed-route-adapter-pairs",
+        "evidence-relayed-route-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ngi-route",
+      "entity": {
+        "kind": "network_route",
+        "id": "NGI"
+      },
+      "key": {
+        "kind": "network_route"
+      },
+      "value": {
+        "kind": "network_route",
+        "logical_name": "NGI",
+        "connector": "J1962",
+        "pins": [
+          6,
+          14
+        ],
+        "bitrate_bps": 500000
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-ngi-sdd"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ngi-backend",
+      "entity": {
+        "kind": "network_route",
+        "id": "NGI"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "backend_route"
+      },
+      "value": {
+        "kind": "backend_route",
+        "backend": "mongoose-jlr",
+        "route_id": "hs-can"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-ngi-sdd",
+        "evidence-relayed-route-adapter-pairs"
+      ],
+      "validation_state": "source_backed"
+    },
+    {
+      "id": "ngi-opening",
+      "entity": {
+        "kind": "network_route",
+        "id": "NGI"
+      },
+      "key": {
+        "kind": "custom",
+        "name": "network_opening"
+      },
+      "value": {
+        "kind": "text",
+        "value": "read=0xD100;wait_ms=1000"
+      },
+      "applicability": {
+        "vehicle_program": {
+          "state": "any"
+        },
+        "model_year": {
+          "state": "any"
+        },
+        "architecture_generation": {
+          "state": "any"
+        },
+        "ecu_family": {
+          "state": "any"
+        },
+        "powertrain": {
+          "state": "any"
+        },
+        "variant": {
+          "state": "any"
+        },
+        "market": {
+          "state": "any"
+        },
+        "diagnostic_implementation": {
+          "state": "any"
+        },
+        "other": {}
+      },
+      "evidence_ids": [
+        "evidence-ngi-sdd"
+      ],
+      "validation_state": "source_backed"
+    }
+  ]
+}

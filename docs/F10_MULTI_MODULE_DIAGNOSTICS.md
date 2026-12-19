@@ -335,7 +335,10 @@ in `mongoose-jlr` is the prerequisite for that read.
 ## Slice 6: route hypotheses and live UDS reads (`ADR-0015`)
 
 Two decisions taken together, because the second turns the first from a
-guess into evidence.
+guess into evidence. *Since 2026-12-19 the routes below are no hypotheses:
+SDD drives these buses the same way, and the records are documented
+(`fixtures/knowledge/documented/mongoose_jlr_relayed_routes.json`, `ADR-0015`,
+amended). What follows is the account of 2026-09-03.*
 
 **Hypotheses.** `fixtures/knowledge/research/mongoose_jlr_relayed_route_hypotheses.json`
 is an F5 source of type `UnverifiedResearch`, built into the application

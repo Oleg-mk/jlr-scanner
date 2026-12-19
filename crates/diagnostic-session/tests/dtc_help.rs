@@ -105,6 +105,37 @@ fn car(model_year: Option<u16>) -> VehicleContext {
     }
 }
 
+/// The help stands under the module's second name (ADR-0037, amended
+/// 2026-12-19), for a module on a CAN bus and for one on a serial line.
+#[test]
+fn the_help_is_found_under_the_second_name_sdd_gives_the_module() {
+    for (module, second) in [("KVM", "RFA"), ("LR_SCLM_L322", "SCLM")] {
+        let text = FIXTURE.replace("SYNTHMOD", second);
+        let batch = DtcHelpAdapter::new(source(
+            "dtc-help-second-name",
+            "fixtures/knowledge/synthetic/f9_dtc_help.xml",
+            &text,
+        ))
+        .unwrap()
+        .with_timeline(timeline())
+        .parse(&text)
+        .unwrap();
+        let library = diagnostic_session::KnowledgeLibrary::from_manifests([(
+            "dtc_help.json",
+            serde_json::to_string(&batch).unwrap().as_str(),
+        )]);
+        let described = library.describe_dtc_with_help("0x0000", 17, module, &car(Some(2006)));
+        assert_eq!(
+            described.help.first().map(String::as_str),
+            Some("Possible causes:"),
+            "{module}"
+        );
+        // Another module of the car has no part in it.
+        let other = library.describe_dtc_with_help("0x0000", 17, "PCM", &car(Some(2006)));
+        assert!(other.help.is_empty(), "{:?}", other.help);
+    }
+}
+
 #[test]
 fn the_model_year_chooses_the_screen_and_the_fault_type_chooses_the_wording() {
     let library = library();
@@ -152,8 +183,10 @@ fn the_name_of_a_text_is_never_said_for_a_description() {
     .unwrap();
     let exported_before = serde_json::to_string(&english)
         .unwrap()
-        .replace("Synthetic watchdog reset", "SYNTH_14229_DTC_0000");
-    let index = r#"<dtcDescriptionList><dtc id="0x0000">Synthetic generic wording</dtc></dtcDescriptionList>"#;
+        .replace("Synthetic watchdog reset", "SYNTH_14229_DTC_0000")
+        // A lettered code: only that one takes a wording for any module.
+        .replace("DTC-0x0000", "DTC-P0000");
+    let index = r#"<dtcDescriptionList><dtc id="P0000">Synthetic generic wording</dtc></dtcDescriptionList>"#;
     let generic = DtcDescriptionAdapter::new(source("dtc-index-test", "synthetic", index))
         .unwrap()
         .parse(index)
@@ -173,7 +206,7 @@ fn the_name_of_a_text_is_never_said_for_a_description() {
         "dtc_help.json",
         exported_before.as_str(),
     )]);
-    let said = nameless.describe_dtc_with_help("0x0000", 17, "SYNTHMOD", &car);
+    let said = nameless.describe_dtc_with_help("P0000", 17, "SYNTHMOD", &car);
     assert_eq!(said.description, None);
     assert_eq!(said.description_scope, None);
     assert_eq!(said.help.len(), 4, "the help is still offered");
@@ -183,7 +216,7 @@ fn the_name_of_a_text_is_never_said_for_a_description() {
         ("dtc_index.json", generic.as_str()),
         ("dtc_index.json", named_too.as_str()),
     ]);
-    let said = worded.describe_dtc("0x0000", 17, "SYNTHMOD");
+    let said = worded.describe_dtc("P0000", 17, "SYNTHMOD");
     assert_eq!(
         said.description.as_deref(),
         Some("Synthetic generic wording")

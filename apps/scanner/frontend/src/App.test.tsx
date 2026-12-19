@@ -50,8 +50,8 @@ const capabilities: VehicleInterfaceCapability[] = [
     pins: "7",
     nominalBitrate: null,
     hardwareConfirmed: false,
-    fixtureTested: false,
-    implementation: "HYPOTHESIS",
+    fixtureTested: true,
+    implementation: "AVAILABLE",
     vehicleValidation: "NOT_YET_VALIDATED",
   },
   {

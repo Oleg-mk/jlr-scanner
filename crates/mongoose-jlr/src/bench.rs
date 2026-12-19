@@ -322,6 +322,15 @@ impl BenchTransport {
             );
             return;
         };
+        // The resource names the protocol of a serial line and the pin names
+        // the line: the adapter takes pin 7 or 8 on either resource, and so
+        // does this (it has a third, pin 3, which no bus of SDD's uses).
+        if channel.route.is_serial() {
+            channel.route = match pins {
+                (Some(8), Some(0)) => BenchRoute::KLine8,
+                _ => BenchRoute::KLine7,
+            };
+        }
         let (expected, text) = match channel.route {
             BenchRoute::HsCan => (
                 (Some(6), Some(14)),
@@ -763,6 +772,72 @@ mod tests {
         fn describe(&self) -> String {
             "a rail".into()
         }
+    }
+
+    /// A line that remembers on which of its two wires it was spoken to.
+    struct TwoWires(std::sync::Arc<std::sync::Mutex<Vec<BenchRoute>>>);
+
+    impl BenchBus for TwoWires {
+        fn on_frame(&mut self, _route: BenchRoute, _frame: &CanFrame) -> Vec<CanFrame> {
+            Vec::new()
+        }
+
+        fn on_line_bytes(&mut self, route: BenchRoute, bytes: &[u8]) -> Vec<u8> {
+            self.0.lock().unwrap().push(route);
+            bytes.to_vec()
+        }
+
+        fn describe(&self) -> String {
+            "two wires".into()
+        }
+    }
+
+    /// The adapter takes pin 7 or pin 8 for a serial line, whichever
+    /// protocol's resource it was opened with, and refuses any other in its
+    /// own words. The stand-in took pin 7 alone until 2026-12-19, so that a
+    /// DS2 module on pin 8, where SDD asks it, could not be read on the bench.
+    #[test]
+    fn a_serial_line_is_the_one_its_pin_names() {
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        for resource in [
+            crate::kline::ISO9141_RESOURCE_ROUTE,
+            crate::kline::ISO14230_RESOURCE_ROUTE,
+        ] {
+            for (pin, wire) in [(7, BenchRoute::KLine7), (8, BenchRoute::KLine8)] {
+                let bus = share_bus(Box::new(TwoWires(heard.clone())));
+                let mut device = MongooseJlrDevice::open(BenchTransport::new(bus));
+                device
+                    .open_kline_line(
+                        resource,
+                        9_600,
+                        pin,
+                        crate::kline::LineParity::Even,
+                        crate::kline::WAKEUP_NONE,
+                        0x5B,
+                    )
+                    .unwrap();
+                device
+                    .transmit_line_bytes(&[0x5B, 0x04, 0x04, 0x5B])
+                    .unwrap();
+                assert_eq!(heard.lock().unwrap().pop(), Some(wire), "pin {pin}");
+            }
+        }
+        let bus = share_bus(Box::new(TwoWires(heard)));
+        let mut device = MongooseJlrDevice::open(BenchTransport::new(bus));
+        let refused = device
+            .open_kline_line(
+                crate::kline::ISO9141_RESOURCE_ROUTE,
+                9_600,
+                12,
+                crate::kline::LineParity::Even,
+                crate::kline::WAKEUP_NONE,
+                0x5B,
+            )
+            .unwrap_err();
+        assert!(
+            refused.to_string().contains("on pin 3, 7 or 8"),
+            "{refused}"
+        );
     }
 
     /// ADR-0030, amended 2026-11-15: the voltage at the connector through the

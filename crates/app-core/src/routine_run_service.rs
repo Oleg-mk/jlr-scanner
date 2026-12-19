@@ -5,43 +5,51 @@
 //!
 //! The shell's side of it, beside `dtc_clear_service`: the run is planned
 //! from the same survey and the same resolved plan a read uses, and sent only
-//! as prepared services - the start with the extended session opened and
-//! held, a keep-alive on every step while the test runs, the request for
-//! results once the data's time has run, and the way back to the default
-//! session with whichever step ends the run. A reset has no screen and no
-//! time: the start's answer is its result, the one request for results that
-//! follows ends the run whatever it answers. Each step is one request over
-//! the adapter, taken and released, so a stop gets through between two. The
-//! result is the bytes the module answered with; nothing is read into them.
+//! as prepared services. Since the amendment of 2026-12-19 it goes as SDD's
+//! own data runs the routine on this module: in the default session or in
+//! the extended one, with the byte SDD sends after the number where there is
+//! one, for as long as SDD gives it. Where SDD asks for the routine's
+//! results they are asked for until the module has them, and their first
+//! byte is read as SDD reads it; where it asks for none, the module's answer
+//! to the start is all there is, and the run is over when its time is. An
+//! extended session is held by a keep-alive between steps and left once,
+//! after the run, whatever ended it. Each step is one request over the
+//! adapter, taken and released, so a stop gets through between two.
 //! Nothing here decides whether the run was a good idea; the person did, in
 //! the confirmation, and the record says so.
 
 use crate::module_read_service::{hex, map_live_error, preparation_error};
 use app_contracts::{
     AdapterInfo, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage, DtcSummary,
-    ModuleReadReport, ModuleReadSnapshot, ModuleSurveyEntry, RoutineRunRequest, RoutineRunSnapshot,
-    RoutineRunState,
+    ModuleReadReport, ModuleReadSnapshot, ModuleSurveyEntry, RoutineRunPlan, RoutineRunRequest,
+    RoutineRunSnapshot, RoutineRunState, RoutineVerdict, RoutineWithheld,
 };
 use diagnostic_environment::DiagnosticEnvironmentResolution;
-use diagnostic_session::{validation_label, vehicle_context, KnowledgeLibrary};
+use diagnostic_session::{
+    routine_runs::routine_run, validation_label, vehicle_context, KnowledgeLibrary,
+};
 use mongoose_jlr::{MongooseDiagnosticError, MongooseUdsServiceResult};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use uds_execution::{
     decode_service_response, prepare_service_transaction, DiagnosticTargetIdentity,
-    PreparedUdsService, RoutineKind, RoutineStep, ServiceUdsIntent, StageTwoRoutine,
-    UdsServiceOutcome, READ_DTC_INFORMATION_CAPABILITY, SELF_TEST_ROUTINE,
+    NegativeResponseCode, PreparedUdsService, RoutineKind, RoutineSession, RoutineStep,
+    ServiceUdsIntent, StageTwoRoutine, UdsServiceOutcome, READ_DTC_INFORMATION_CAPABILITY,
+    SELF_TEST_ROUTINE,
 };
 
-/// How long one step is given: the start, a keep-alive, the stop. The
-/// request for results waits what the data allows, never less than this.
+/// How long one step is given: the start, a keep-alive, one request for the
+/// results, the stop, the way back to the default session.
 pub const ROUTINE_STEP_TIMEOUT: Duration = Duration::from_secs(2);
+/// The results are first asked for this long after the start, or once the
+/// routine's whole time has run where it is shorter, as SDD asks for them.
+pub const ROUTINE_RESULTS_AFTER: Duration = Duration::from_secs(2);
 /// A keep-alive at most this long after the last exchange: ISO 14229's
 /// server keeps the extended session five seconds without one.
 pub const ROUTINE_KEEP_ALIVE_EVERY: Duration = Duration::from_millis(1500);
 /// The record's schema in the session bundle (`ADR-0036`, decision 5).
 pub const ROUTINE_RUN_SCHEMA: &str = "prowlone.routine-run";
-pub const ROUTINE_RUN_SCHEMA_VERSION: u16 = 1;
+pub const ROUTINE_RUN_SCHEMA_VERSION: u16 = 2;
 /// The operation's name in `SAFETY_BOUNDARIES.md` and in every record.
 pub const ROUTINE_RUN_OPERATION: &str = "ROUTINE_RUN";
 pub const ROUTINE_RUN_SAFETY_CLASS: &str = "SERVICE_ROUTINE";
@@ -55,33 +63,73 @@ pub struct PreparedRoutineRun {
     pub results: PreparedUdsService,
     pub stop: PreparedUdsService,
     pub route_validation: String,
-    /// The routine as the reviewed table names it: identifier, name, kind.
+    /// The routine as the reviewed table names it: identifier, name, kind,
+    /// and the way SDD's data runs it on this module.
     pub routine: StageTwoRoutine,
     /// SDD's own name for it in this car's data.
     pub test_name: String,
-    /// Whether the data gives it a screen with a time (the self test) or
-    /// not (a reset: the start's answer is the result).
+    /// Whether the data gives it a screen (the self test) or not (a reset).
     pub screen: bool,
+    /// How long SDD gives the routine: where it asks for no results the run
+    /// is over after this long.
     pub time_ms: u32,
+    /// The longest its results are waited for.
     pub timeout_ms: u32,
+    /// How the first byte of the results is judged, where SDD asks for them.
+    pub judged: Option<ResultsJudged>,
 }
 
-impl PreparedRoutineRun {
-    /// How long the request for results may wait: what the data allows
-    /// beyond the test's own time, never less than a step.
-    pub fn results_timeout(&self) -> Duration {
-        Duration::from_millis(u64::from(self.timeout_ms.saturating_sub(self.time_ms)))
-            .max(ROUTINE_STEP_TIMEOUT)
+/// How SDD reads the first byte of a routine's results (`ADR-0036`,
+/// amendment of 2026-12-19), by the specification its procedure names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResultsJudged {
+    /// The whole byte: 0 passed, 1 failed, 2 aborted.
+    Completion,
+    /// Its low half: 0 passed, 1 failed, 2 still running.
+    State,
+    /// Not judged: any positive answer ends the run.
+    Any,
+}
+
+impl ResultsJudged {
+    fn named(word: &str) -> Self {
+        match word {
+            "completion" => Self::Completion,
+            "state" => Self::State,
+            _ => Self::Any,
+        }
     }
+
+    /// What one results answer says: the routine is still running, or it is
+    /// over with this verdict, or with none.
+    fn read(self, status: &[u8]) -> Results {
+        let Some(&first) = status.first() else {
+            return Results::Over(None);
+        };
+        Results::Over(match (self, first, first & 0x0F) {
+            (Self::State, _, 2) => return Results::StillRunning,
+            (Self::Completion, 0, _) | (Self::State, _, 0) => Some(RoutineVerdict::Passed),
+            (Self::Completion, 1, _) | (Self::State, _, 1) => Some(RoutineVerdict::Failed),
+            (Self::Completion, 2, _) => Some(RoutineVerdict::Aborted),
+            _ => None,
+        })
+    }
+}
+
+enum Results {
+    StillRunning,
+    Over(Option<RoutineVerdict>),
 }
 
 /// What the next step should do, by the clock and the data.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RoutineDue {
-    /// Hold the session: a keep-alive.
+    /// Hold the extended session: a keep-alive.
     KeepAlive,
-    /// The data's time has run: ask for the result, and leave the session.
+    /// Ask for the routine's results.
     RequestResults,
+    /// The routine has had its time, and SDD asks it for nothing.
+    Finish,
 }
 
 pub struct RoutineRunService {
@@ -95,6 +143,9 @@ pub struct RoutineRunService {
     /// The fault-code read made before the run in this session, if any:
     /// what the test's codes are set against.
     before: Option<(ModuleReadSnapshot, ModuleReadReport)>,
+    /// The run has ended and the extended session its start opened is still
+    /// to be left; the record waits for that exchange.
+    leaving: bool,
     /// The record of a run that ended, until the session report takes it.
     finished: Option<Value>,
 }
@@ -116,6 +167,7 @@ impl RoutineRunService {
             last_exchange: None,
             exchanges: Vec::new(),
             before: None,
+            leaving: false,
             finished: None,
         }
     }
@@ -165,20 +217,20 @@ impl RoutineRunService {
         self.prepared.as_ref().map(|prepared| &prepared.stop)
     }
 
-    pub fn results_timeout(&self) -> Duration {
-        self.prepared
-            .as_ref()
-            .map(PreparedRoutineRun::results_timeout)
-            .unwrap_or(ROUTINE_STEP_TIMEOUT)
+    /// The run has ended and the module is still in the extended session its
+    /// start opened: the way back is due (`ADR-0036`, decision 4).
+    pub fn session_to_leave(&self) -> bool {
+        self.leaving
     }
 
     /// The three steps, from the plan the read uses, where the records
-    /// agree that this module runs this routine. For the self test
+    /// agree that this module runs this routine and how. For the self test
     /// (`ADR-0036`, step 2, decision 1): the module's index declares
     /// `0x0202` without a security level, and the ODST pack gives this car
-    /// the test with its time and timeout. For a reset (amendment of
-    /// 2026-11-28): the module's index declares the identifier without a
-    /// security level, under a name the reviewed table covers.
+    /// the test. For a reset (amendment of 2026-11-28): the module's index
+    /// declares the identifier without a security level, under a name the
+    /// reviewed table covers. For both (amendment of 2026-12-19): the way
+    /// SDD runs it is known, and is one this product can take.
     pub fn prepare(
         library: &KnowledgeLibrary,
         module: &ModuleSurveyEntry,
@@ -187,7 +239,24 @@ impl RoutineRunService {
         if module.ecu_family != request.ecu_family {
             return Err(not_offered("the survey entry is another module's"));
         }
-        let (routine, test_name, screen, time_ms, timeout_ms) = match &request.routine {
+        let declared = |identifier: u16| {
+            module
+                .accepted_operations
+                .iter()
+                .find(|operation| {
+                    operation.kind == "ROUTINE"
+                        && parse_hex_identifier(&operation.identifier) == Some(identifier)
+                        && operation.security.is_none()
+                })
+                .ok_or_else(|| {
+                    not_offered(&format!(
+                        "the module's index does not declare routine 0x{identifier:04X} for this car, or names a security level for it"
+                    ))
+                })
+        };
+        let (identifier, declared_name, test_name, screen, plan, timeout_ms) = match &request
+            .routine
+        {
             Some(asked) => {
                 let Some(identifier) = parse_hex_identifier(asked) else {
                     return Err(not_offered("the routine identifier is not a number"));
@@ -197,38 +266,24 @@ impl RoutineRunService {
                         "the self test is run through its screen, not as a reset",
                     ));
                 }
-                let declared = module.accepted_operations.iter().find(|operation| {
-                    operation.kind == "ROUTINE"
-                        && parse_hex_identifier(&operation.identifier) == Some(identifier)
-                        && operation.security.is_none()
-                });
-                let Some(declared) = declared else {
-                    return Err(not_offered(
-                        "the module's index does not declare this routine for this car, or names a security level for it",
-                    ));
-                };
+                let declared = declared(identifier)?;
                 let name = declared.name.clone().unwrap_or_default();
-                let Some(routine) = StageTwoRoutine::reviewed(identifier, &name) else {
+                if uds_execution::reviewed_routine(identifier, &name).is_none() {
                     return Err(not_offered(
                         "this routine, under the name the module's index gives it, is not in the reviewed table of ADR-0036",
                     ));
-                };
+                }
                 // Reviewed, and still not offered: SDD's documents for this
                 // car give the number another name as well (ADR-0036, amended
-                // 2026-12-15), or the declaration is one engine's and this
-                // car's engine is not stated (ADR-0035, amended 2026-12-09).
+                // 2026-12-15).
                 if !declared.other_names.is_empty() {
                     return Err(not_offered(&format!(
                         "SDD's documents for this car give this number another name as well: {}",
                         declared.other_names.join("; ")
                     )));
                 }
-                if declared.runnable.is_none() {
-                    return Err(not_offered(
-                        "the module's index declares this routine for one engine, and this car's engine is not stated",
-                    ));
-                }
-                (routine, name, false, 0, 0)
+                let plan = runnable(declared.run.as_ref(), declared.withheld)?;
+                (identifier, name.clone(), name, false, plan, plan.time_ms)
             }
             None => {
                 if !SELF_TEST_IDS.contains(&request.test_id.as_str()) {
@@ -236,21 +291,7 @@ impl RoutineRunService {
                         "only the on-demand self test, routine 0x0202, is run through a screen",
                     ));
                 }
-                let declared = module.accepted_operations.iter().find(|operation| {
-                    operation.kind == "ROUTINE"
-                        && parse_hex_identifier(&operation.identifier) == Some(SELF_TEST_ROUTINE)
-                        && operation.security.is_none()
-                });
-                let Some(declared) = declared else {
-                    return Err(not_offered(
-                        "the module's index does not declare routine 0x0202 for this car, or names a security level for it",
-                    ));
-                };
-                let routine = StageTwoRoutine::reviewed(
-                    SELF_TEST_ROUTINE,
-                    declared.name.as_deref().unwrap_or_default(),
-                )
-                .ok_or_else(|| not_offered("the self test is not in the reviewed table"))?;
+                let declared = declared(SELF_TEST_ROUTINE)?;
                 let test = module
                     .self_tests
                     .iter()
@@ -260,14 +301,23 @@ impl RoutineRunService {
                             "the ODST pack gives this car no screen for the self test of this module",
                         )
                     })?;
-                let (Some(time_ms), Some(timeout_ms)) = (test.time_ms, test.timeout_ms) else {
-                    return Err(not_offered(
-                        "the data does not say how long the test runs, so the product does not run it",
-                    ));
-                };
-                (routine, test.name.clone(), true, time_ms, timeout_ms)
+                let plan = runnable(test.run.as_ref(), test.withheld)?;
+                (
+                    SELF_TEST_ROUTINE,
+                    declared.name.clone().unwrap_or_default(),
+                    test.name.clone(),
+                    true,
+                    plan,
+                    // The screen says how long to wait for the test.
+                    plan.time_ms.max(test.timeout_ms.unwrap_or_default()),
+                )
             }
         };
+        let routine = routine_run(plan)
+            .and_then(|run| StageTwoRoutine::reviewed(identifier, &declared_name, run))
+            .ok_or_else(|| {
+                not_offered("the way SDD runs this routine is not one the reviewed table covers")
+            })?;
 
         let context = vehicle_context(&request.context);
         let resolution = library
@@ -300,8 +350,9 @@ impl RoutineRunService {
             routine,
             test_name,
             screen,
-            time_ms,
+            time_ms: plan.time_ms,
             timeout_ms,
+            judged: plan.results.as_deref().map(ResultsJudged::named),
         })
     }
 
@@ -373,6 +424,10 @@ impl RoutineRunService {
         self.adapter = adapter.cloned();
         self.started = Some(Instant::now());
         self.last_exchange = self.started;
+        // Whatever answered the start, an extended session was asked for
+        // before it, and the module may be in it.
+        self.leaving = false;
+        let extended = prepared.routine.run().session == RoutineSession::Extended;
 
         match result {
             Ok(raw) => {
@@ -381,10 +436,9 @@ impl RoutineRunService {
                 match decode_service_response(&prepared.start, &raw.raw_diagnostic_response) {
                     Ok(Some(UdsServiceOutcome::RoutineControlled { status, .. })) => {
                         snapshot.state = RoutineRunState::Running;
-                        // A reset has no screen: the start's answer is its
-                        // result, and the request for results that follows
-                        // at once may add to it or be refused.
-                        if !prepared.screen {
+                        // The bytes beside the answer to the start are all a
+                        // routine says where SDD asks it for no results.
+                        if prepared.judged.is_none() {
                             snapshot.result_hex = Some(hex(&status));
                         }
                     }
@@ -414,22 +468,32 @@ impl RoutineRunService {
         self.prepared = Some(prepared);
         self.snapshot = snapshot;
         if !self.is_running() {
-            self.close();
+            self.end(extended);
         }
         self.snapshot()
     }
 
     /// What the next step is, by the clock: nothing while the run is not on
-    /// or the last exchange is recent enough; a keep-alive while the test
-    /// runs; the request for results once the data's time has run.
+    /// or the last exchange is recent enough; the request for results from
+    /// [`ROUTINE_RESULTS_AFTER`] on, where SDD asks for them, and the end of
+    /// the run once its time is over, where it does not; a keep-alive while
+    /// an extended session is held.
     pub fn next_due(&self) -> Option<RoutineDue> {
         if !self.is_running() {
             return None;
         }
-        let started = self.started?;
-        let time = Duration::from_millis(u64::from(self.snapshot.time_ms));
-        if started.elapsed() >= time {
-            return Some(RoutineDue::RequestResults);
+        let elapsed = self.started?.elapsed();
+        let prepared = self.prepared.as_ref()?;
+        let time = Duration::from_millis(u64::from(prepared.time_ms));
+        if prepared.judged.is_some() {
+            if elapsed >= time.min(ROUTINE_RESULTS_AFTER) {
+                return Some(RoutineDue::RequestResults);
+            }
+        } else if elapsed >= time {
+            return Some(RoutineDue::Finish);
+        }
+        if prepared.routine.run().session == RoutineSession::Default {
+            return None;
         }
         let since = self
             .last_exchange
@@ -438,11 +502,12 @@ impl RoutineRunService {
         (since >= ROUTINE_KEEP_ALIVE_EVERY).then_some(RoutineDue::KeepAlive)
     }
 
-    /// A keep-alive answered, or not: a session that cannot be held is a run
-    /// that cannot go on.
+    /// A keep-alive answered, or not. A module busy with its own test can be
+    /// silent: that is counted, and the run goes on to its end, as SDD's
+    /// does. An adapter that failed is a run that cannot go on.
     pub fn record_keep_alive(
         &mut self,
-        result: Result<MongooseUdsServiceResult, DiagnosticError>,
+        result: Result<MongooseUdsServiceResult, MongooseDiagnosticError>,
     ) -> RoutineRunSnapshot {
         self.last_exchange = Some(Instant::now());
         match result {
@@ -450,22 +515,39 @@ impl RoutineRunService {
                 self.exchanges.extend(raw.exchanges.iter().cloned());
                 self.snapshot.exchanges = self.exchanges_hex();
             }
+            Err(MongooseDiagnosticError::Timeout) => self.snapshot.unanswered += 1,
             Err(error) => {
                 self.snapshot.state = RoutineRunState::Failed;
-                self.snapshot.error = Some(error);
-                self.close();
+                self.snapshot.error = Some(map_live_error(error));
+                self.end(true);
             }
         }
         self.snapshot()
     }
 
-    /// The request for results answered: the run's result, as the module
-    /// wrote it, and the session left behind it whatever it said.
+    /// The routine has had its time and SDD asks it for nothing: the run is
+    /// over, and what the test found is in the codes read after it.
+    pub fn record_time_over(&mut self) -> RoutineRunSnapshot {
+        self.snapshot.state = RoutineRunState::Completed;
+        self.end(true);
+        self.snapshot()
+    }
+
+    /// A request for results answered, or not: the run's result as the
+    /// module wrote it and as SDD reads it, or a routine that is not ready,
+    /// asked again until the longest it is waited for has passed.
     pub fn record_results(
         &mut self,
         result: Result<MongooseUdsServiceResult, MongooseDiagnosticError>,
     ) -> RoutineRunSnapshot {
         self.last_exchange = Some(Instant::now());
+        let judged = self
+            .prepared
+            .as_ref()
+            .and_then(|prepared| prepared.judged)
+            .unwrap_or(ResultsJudged::Any);
+        // Nothing yet: whether to ask again is the clock's to say.
+        let mut not_ready = false;
         match result {
             Ok(raw) => {
                 self.exchanges.extend(raw.exchanges.iter().cloned());
@@ -474,30 +556,33 @@ impl RoutineRunService {
                     .map(|results| decode_service_response(results, &raw.raw_diagnostic_response));
                 match decoded {
                     Some(Ok(Some(UdsServiceOutcome::RoutineControlled { status, .. }))) => {
-                        self.snapshot.state = RoutineRunState::Completed;
-                        if !status.is_empty() || self.snapshot.result_hex.is_none() {
-                            self.snapshot.result_hex = Some(hex(&status));
+                        self.snapshot.result_hex = Some(hex(&status));
+                        match judged.read(&status) {
+                            Results::StillRunning => not_ready = true,
+                            Results::Over(verdict) => {
+                                self.snapshot.verdict = verdict;
+                                self.snapshot.state = RoutineRunState::Completed;
+                            }
                         }
                     }
+                    Some(Ok(Some(UdsServiceOutcome::Negative(negative))))
+                        if negative.code == NegativeResponseCode::BusyRepeatRequest =>
+                    {
+                        not_ready = true;
+                    }
                     Some(Ok(Some(UdsServiceOutcome::Negative(negative)))) => {
-                        // A reset keeps no result to ask for: the start
-                        // answered, and the refusal here is recorded beside
-                        // it, not against it (ADR-0036, 2026-11-28).
-                        self.snapshot.state = if self.snapshot.screen {
-                            RoutineRunState::Refused
-                        } else {
-                            RoutineRunState::Completed
-                        };
+                        // The start was accepted and the routine ran: a
+                        // module that gives no results of it has refused a
+                        // question, not the routine, and the record says
+                        // both (ADR-0036, 2026-12-19).
+                        self.snapshot.state = RoutineRunState::Completed;
                         self.snapshot.refusal = Some(format!("{:?}", negative.code));
                     }
                     Some(Ok(Some(UdsServiceOutcome::Cleared { .. }))) => fail(
                         &mut self.snapshot,
                         "a clear answered a request for results".to_string(),
                     ),
-                    Some(Ok(None)) => fail(
-                        &mut self.snapshot,
-                        "the final answer was still ResponsePending".to_string(),
-                    ),
+                    Some(Ok(None)) => not_ready = true,
                     Some(Err(error)) => fail(&mut self.snapshot, error.to_string()),
                     None => fail(
                         &mut self.snapshot,
@@ -506,15 +591,27 @@ impl RoutineRunService {
                 }
             }
             Err(MongooseDiagnosticError::Timeout) => {
-                self.snapshot.state = RoutineRunState::TimedOut;
-                self.snapshot.error = Some(map_live_error(MongooseDiagnosticError::Timeout));
+                self.snapshot.unanswered += 1;
+                not_ready = true;
             }
             Err(error) => {
                 self.snapshot.state = RoutineRunState::Failed;
                 self.snapshot.error = Some(map_live_error(error));
             }
         }
-        self.close();
+        if not_ready {
+            self.snapshot.exchanges = self.exchanges_hex();
+            let longest = Duration::from_millis(u64::from(self.snapshot.timeout_ms));
+            if self
+                .started
+                .is_some_and(|started| started.elapsed() < longest)
+            {
+                return self.snapshot();
+            }
+            self.snapshot.state = RoutineRunState::TimedOut;
+            self.snapshot.error = Some(map_live_error(MongooseDiagnosticError::Timeout));
+        }
+        self.end(true);
         self.snapshot()
     }
 
@@ -540,8 +637,40 @@ impl RoutineRunService {
             }
         }
         self.snapshot.state = RoutineRunState::Stopped;
+        self.end(true);
+        self.snapshot()
+    }
+
+    /// The way back to the default session, answered or not. A module that
+    /// fell silent leaves the extended session on its own timer, so this
+    /// changes nothing of how the run ended; the exchange is on the record.
+    pub fn record_leave(
+        &mut self,
+        result: Result<MongooseUdsServiceResult, MongooseDiagnosticError>,
+    ) -> RoutineRunSnapshot {
+        if let Ok(raw) = result {
+            self.exchanges.extend(raw.exchanges.iter().cloned());
+        }
+        self.leaving = false;
         self.close();
         self.snapshot()
+    }
+
+    /// The run has ended. Where its start opened the extended session the
+    /// way back comes first, and the record is written after it.
+    fn end(&mut self, started: bool) {
+        if let Some(started) = self.started {
+            self.snapshot.elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
+        }
+        self.snapshot.exchanges = self.exchanges_hex();
+        self.leaving = started
+            && self
+                .prepared
+                .as_ref()
+                .is_some_and(|prepared| prepared.routine.run().session == RoutineSession::Extended);
+        if !self.leaving {
+            self.close();
+        }
     }
 
     /// The module was read again once the run had ended: what it holds
@@ -590,9 +719,6 @@ impl RoutineRunService {
     /// The run ended: the snapshot is frozen and the record written, with
     /// every exchange and what each answered (`ADR-0036`, step 2, decision 5).
     fn close(&mut self) {
-        if let Some(started) = self.started {
-            self.snapshot.elapsed_ms = started.elapsed().as_millis().try_into().unwrap_or(u64::MAX);
-        }
         self.snapshot.exchanges = self.exchanges_hex();
         self.snapshot.report_available = true;
         let Some(request) = &self.request else {
@@ -626,7 +752,10 @@ impl RoutineRunService {
             "started_unix_ms": self.snapshot.started_unix_ms,
             "elapsed_ms": self.snapshot.elapsed_ms,
             "state": self.snapshot.state,
+            "asks_for_results": self.prepared.as_ref().is_some_and(|prepared| prepared.judged.is_some()),
             "result_hex": self.snapshot.result_hex,
+            "verdict": self.snapshot.verdict,
+            "unanswered": self.snapshot.unanswered,
             "refusal": self.snapshot.refusal,
             "error": self.snapshot.error,
             "codes_before": self.snapshot.codes_before,
@@ -636,10 +765,34 @@ impl RoutineRunService {
             "codes_found": Vec::<DtcSummary>::new(),
             "exchanges": self.snapshot.exchanges,
             "answers": answers,
-            "validation": "a service operation of stage 2; the person confirmed it, the module answered, the result is the bytes it answered with and nothing is read into them; nothing here is vehicle-confirmed by being here",
+            "validation": "a service operation of stage 2, run as the loaded data says SDD runs it; the person confirmed it, the module answered, the result is the bytes it answered with, and the verdict is how SDD reads the first of them; nothing here is vehicle-confirmed by being here",
         }));
         self.started = None;
     }
+}
+
+/// The way a routine is run, or the refusal in words: what the survey said
+/// of this module stands here too, whatever was asked for.
+fn runnable(
+    plan: Option<&RoutineRunPlan>,
+    withheld: Option<RoutineWithheld>,
+) -> Result<&RoutineRunPlan, DiagnosticError> {
+    plan.ok_or_else(|| {
+        not_offered(match withheld {
+            Some(RoutineWithheld::ProtectedAccess) => {
+                "SDD opens the module's security before it runs this routine, and this product does not"
+            }
+            Some(RoutineWithheld::SeveralWays) => {
+                "SDD runs this routine in several ways on this car, and nothing known of the car tells them apart"
+            }
+            Some(RoutineWithheld::EngineNotStated) => {
+                "this routine is run one way on one engine and another on another, and this car's engine is not stated"
+            }
+            Some(RoutineWithheld::NoProcedure) | None => {
+                "the loaded data does not say how SDD runs this routine on this module"
+            }
+        })
+    })
 }
 
 /// `0x0202` as the survey writes an identifier, or any other text, as a number.
@@ -708,6 +861,8 @@ fn idle() -> RoutineRunSnapshot {
         started_unix_ms: None,
         elapsed_ms: 0,
         result_hex: None,
+        verdict: None,
+        unanswered: 0,
         refusal: None,
         codes_before: Vec::new(),
         codes_after: None,

@@ -1,10 +1,15 @@
 import { useEffect, useRef, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 /**
  * One question before an operation (ADR-0036, decision 3): what will
  * happen, said in full, and two ways out. The cancelling control holds the
  * focus when the dialog opens and the Escape key is the same as pressing
  * it; the confirming control names the operation and is never the default.
+ *
+ * It is put on the page itself and not into the panel that asks: the column
+ * of the panels cuts what reaches out of it, and on a window 1,100 to 1,270
+ * points wide it cut the beginning of every line of the question (2026-12-17).
  */
 interface ConfirmDialogProps {
   title: string;
@@ -37,7 +42,7 @@ export function ConfirmDialog({
     return () => window.removeEventListener("keydown", onKey);
   }, [onCancel]);
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" role="presentation">
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="confirm-title">
         <h3 id="confirm-title" className="modal-title">
@@ -64,6 +69,7 @@ export function ConfirmDialog({
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.querySelector(".app-shell") ?? document.body,
   );
 }

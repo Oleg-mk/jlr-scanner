@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Synthetic configuration menu in SDD's shape, for the procedures of
+     f9_routine_profile.xml: one offered on every car, one under an engine of
+     its own, one under the engine of the heading above it. -->
+<configmenu>
+	<menuitem id="100" parentid="0">
+		<tm id="@SYNTH_ENGINE_HEADING"/>
+		<qualifier>
+			<qual type="type" value="V6SYNTH"/>
+		</qualifier>
+	</menuitem>
+	<menuitem id="110" parentid="100">
+		<tm id="@SYNTH_RESET"/>
+		<job_list>
+			<job id="J_10" target="SYNTHMOD_0410_D" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="200" parentid="0">
+		<tm id="@SYNTH_SELF_TEST"/>
+		<job_list>
+			<job id="J_10" target="SYNTHMOD_0202" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="210" parentid="200">
+		<tm id="@SYNTH_RESET"/>
+		<qualifier>
+			<qual type="type" value="V8SYNTH"/>
+			<qual type="CM_QUAL_SYNTH_GEARBOX" value="VAL_SYNTH_AUTO"/>
+		</qualifier>
+		<job_list>
+			<job id="J_10" target="SYNTHMOD_0420" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+			<job id="J_20" target="SYNTHMOD_0202" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="900" parentid="901">
+		<tm id="@SYNTH_RING"/>
+		<job_list>
+			<job id="J_10" target="SYNTHMOD_0430" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="901" parentid="900">
+		<tm id="@SYNTH_RING"/>
+	</menuitem>
+</configmenu>

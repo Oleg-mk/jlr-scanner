@@ -78,6 +78,7 @@ pub fn adapter_trace(trace: &ExchangeTrace) -> AdapterTrace {
         narrow_fallback: trace.narrow_fallback.clone(),
         broken_answer: trace.broken_answer.clone(),
         recovery: trace.recovery.clone(),
+        network_opening: trace.network_opening.clone(),
         stage_open_ms: trace.stage_ms.open_ms,
         stage_entries_ms: trace.stage_ms.entries_ms,
         stage_wait_ms: trace.stage_ms.wait_ms,

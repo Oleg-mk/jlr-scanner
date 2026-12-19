@@ -24,8 +24,9 @@ use sdd_ingest::{
     CcfAdapter, ConfigurationMenuAdapter, ConverterCatalogue, DidFormattingAdapter,
     DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, IvsLineageAdapter,
     ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleLayouts,
-    ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, TextLookup, VinDecodeAdapter,
-    DTC_HELP_LANGUAGE_RUSSIAN, PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
+    ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers, RoutineProfileAdapter,
+    TextLookup, VinDecodeAdapter, CLUSTER_ODOMETER, DTC_HELP_LANGUAGE_RUSSIAN,
+    PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -70,6 +71,11 @@ struct Corpus {
     /// SDD's configuration menus, `CONFIG_MENU_*.xml`: the qualifier each
     /// configure-module procedure is offered under.
     menus: Vec<Found>,
+    /// SDD's run profiles, `MDX_PROFILE_*.xml`: how it runs each routine of
+    /// a programme-year (`ADR-0036`, 2026-12-19).
+    run_profiles: Vec<Found>,
+    /// SDD's own list of documents per car, `VEHICLE_MANIFEST.xml`.
+    vehicle_manifest: Option<Found>,
     /// Every item of SDD's text database, for the configuration's titles
     /// and options.
     texts: Vec<Found>,
@@ -190,6 +196,10 @@ fn walk(root: &Path, dir: &Path, corpus: &mut Corpus) -> std::io::Result<()> {
             corpus.vin.push(found);
         } else if name.starts_with("CCF_DATA_") {
             corpus.ccf.push(found);
+        } else if name.starts_with("MDX_PROFILE_") {
+            corpus.run_profiles.push(found);
+        } else if name == "VEHICLE_MANIFEST.xml" {
+            corpus.vehicle_manifest = Some(found);
         } else if name.starts_with("MDX_") {
             corpus.mdx.push(found);
         } else if name.starts_with("CONFIG_MENU_") {
@@ -251,18 +261,40 @@ fn mdx_source(found: &Found, text: &str) -> Result<SourceRecord, KnowledgeError>
     Ok(source)
 }
 
-/// The programme and the model-year marker a module index belongs to, read
-/// from the directory it sits in: `X150_201000` is `X150` at `MY10`. The
-/// document itself names neither, and guessing from its contents is not
-/// possible — so a directory that does not carry the shape is skipped
-/// rather than ingested against the wrong car.
-fn mdx_qualification(found: &Found) -> Option<(String, String)> {
-    let directory = found.path.parent()?.file_name()?.to_str()?;
+/// The programme and the model-year marker a module index belongs to, by the
+/// directory it sits in. The document itself names neither, and guessing
+/// from its contents is not possible — so one in a directory neither SDD's
+/// own list nor its name places is skipped rather than ingested against the
+/// wrong car.
+fn mdx_qualification(found: &Found, pairing: &Pairing) -> Option<(String, String)> {
+    pairing.car(found.path.parent()?.file_name()?.to_str()?)
+}
+
+/// `X150_201000` as `X150` and `MY10`.
+fn programme_year(directory: &str) -> Option<(String, String)> {
     let (program, year) = directory.rsplit_once('_')?;
     if program.is_empty() || year.len() != 6 || !year.chars().all(|c| c.is_ascii_digit()) {
         return None;
     }
     Some((program.to_string(), format!("MY{}", &year[2..4])))
+}
+
+/// The programme-years a record is qualified to, each programme with each
+/// marker; none where it names no programme or no marker.
+fn programme_years(applicability: &knowledge::Applicability) -> Vec<(String, String)> {
+    let named = |constraint: Option<&knowledge::DimensionConstraint>| match constraint {
+        Some(knowledge::DimensionConstraint::OneOf { values }) => values.to_vec(),
+        _ => Vec::new(),
+    };
+    let markers = named(applicability.other.get(YEAR_BREAKPOINT_DIMENSION));
+    named(Some(&applicability.vehicle_program))
+        .into_iter()
+        .flat_map(|program| {
+            markers
+                .iter()
+                .map(move |marker| (program.clone(), marker.clone()))
+        })
+        .collect()
 }
 
 /// The module a module index is of, by its file name: `MDX_PCM_D.xml` is the
@@ -312,8 +344,115 @@ struct PcmEngines {
     by_document: BTreeMap<String, BTreeSet<String>>,
 }
 
+/// Which run profile and which configuration menu a programme-year's folder
+/// goes with, as SDD's own list of documents per car says it. Most share the
+/// folder's name; a later year can keep an earlier one's profile
+/// (`X250_201000` runs by `MDX_PROFILE_X250.xml`), and the cars built in
+/// another country keep the profile of the car they are built from.
+#[derive(Default)]
+struct Pairing {
+    by_folder: BTreeMap<String, BTreeMap<String, String>>,
+    /// The programme and the marker of the cars each folder serves.
+    cars: BTreeMap<String, (String, String)>,
+}
+
+impl Pairing {
+    fn read(text: &str) -> Result<Self, roxmltree::Error> {
+        let document = roxmltree::Document::parse(text)?;
+        let mut by_folder: BTreeMap<String, BTreeMap<String, String>> = BTreeMap::new();
+        let mut folder_of: BTreeMap<String, String> = BTreeMap::new();
+        for car in document
+            .descendants()
+            .filter(|node| node.has_tag_name("manifest"))
+        {
+            let files: BTreeMap<&str, &str> = car
+                .children()
+                .filter(|node| node.has_tag_name("file"))
+                .filter_map(|file| Some((file.attribute("type")?, file.text()?.trim())))
+                .collect();
+            let Some(folder) = files
+                .get("XML_MODULE_DATA_PATH")
+                .map(|path| path.trim_matches('/'))
+            else {
+                continue;
+            };
+            if let Some(id) = car.attribute("id") {
+                folder_of.insert(id.to_string(), folder.to_string());
+            }
+            let documents = by_folder.entry(folder.to_string()).or_default();
+            for (kind, prefix) in [
+                ("XML_MDX_PROFILE", "MDX_PROFILE"),
+                ("XML_CONFIG_MENU", "CONFIG_MENU"),
+            ] {
+                if let Some(name) = files.get(kind).filter(|name| name.starts_with(prefix)) {
+                    documents
+                        .entry(prefix.to_string())
+                        .or_insert_with(|| name.to_string());
+                }
+            }
+        }
+        // Each car of the list names itself and its set of documents: that,
+        // and not the folder's name, says which car a folder is of. The two
+        // differ where a name is older than the car - the Discovery 3 of
+        // `MY05` reads `L319_200400`, the XK of `MY06_5` reads `X150_200650`.
+        let mut cars: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
+        for variant in document
+            .descendants()
+            .filter(|node| node.has_tag_name("variant"))
+        {
+            let child = |name: &str| variant.children().find(|node| node.has_tag_name(name));
+            let (Some(qualifier), Some(manifest)) = (child("qualifier"), child("file_manifest"))
+            else {
+                continue;
+            };
+            if let (Some(model), Some(year), Some(folder)) = (
+                qualifier.attribute("model"),
+                qualifier.attribute("year"),
+                manifest.attribute("id").and_then(|id| folder_of.get(id)),
+            ) {
+                cars.entry(folder.clone())
+                    .or_default()
+                    .insert((model.trim().to_string(), year.trim().to_string()));
+            }
+        }
+        Ok(Self {
+            by_folder,
+            // A folder two cars share is of neither alone.
+            cars: cars
+                .into_iter()
+                .filter(|(_, cars)| cars.len() == 1)
+                .filter_map(|(folder, cars)| Some((folder, cars.into_iter().next()?)))
+                .collect(),
+        })
+    }
+
+    /// The car a programme-year's folder is of: SDD's own list says, and the
+    /// folder's name only where the list is not there or has no such folder.
+    fn car(&self, folder: &str) -> Option<(String, String)> {
+        self.cars
+            .get(folder)
+            .cloned()
+            .or_else(|| programme_year(folder))
+    }
+
+    /// The document of `prefix` that goes with a programme-year's folder:
+    /// the one SDD's list names, or the one of the folder's name where the
+    /// list is not there.
+    fn document(&self, directory: &Path, prefix: &str) -> Option<PathBuf> {
+        let parent = directory.parent()?;
+        let folder = directory.file_name()?.to_str()?;
+        match self.by_folder.get(folder) {
+            Some(documents) => {
+                let path = parent.join(documents.get(prefix)?);
+                path.exists().then_some(path)
+            }
+            None => paired_document(parent, prefix, folder),
+        }
+    }
+}
+
 impl PcmEngines {
-    fn read(directory: &Path) -> Self {
+    fn read(directory: &Path, pairing: &Pairing) -> Self {
         let mut found = Self::default();
         if let Ok(text) = std::fs::read_to_string(directory.join("PCM.xml")) {
             if let Ok(document) = roxmltree::Document::parse(&text) {
@@ -336,15 +475,9 @@ impl PcmEngines {
                 }
             }
         }
-        let (Some(parent), Some(folder)) = (
-            directory.parent(),
-            directory.file_name().and_then(|value| value.to_str()),
-        ) else {
-            return found;
-        };
         let (Some(profile), Some(menu)) = (
-            paired_document(parent, "MDX_PROFILE", folder),
-            paired_document(parent, "CONFIG_MENU", folder),
+            pairing.document(directory, "MDX_PROFILE"),
+            pairing.document(directory, "CONFIG_MENU"),
         ) else {
             return found;
         };
@@ -528,7 +661,7 @@ fn source_in(
 /// The manifests the application carries built in, in the order it loads
 /// them; the exporter's store starts with the same so that what is exported
 /// validates the way it will load.
-const BUILT_IN_MANIFESTS: [(&str, &str); 7] = [
+const BUILT_IN_MANIFESTS: [(&str, &str); 9] = [
     (
         "mongoose_jlr_route_bindings.json",
         include_str!("../../../fixtures/knowledge/documented/mongoose_jlr_route_bindings.json"),
@@ -544,28 +677,30 @@ const BUILT_IN_MANIFESTS: [(&str, &str); 7] = [
         ),
     ),
     (
-        "mongoose_jlr_relayed_route_hypotheses.json",
+        "mongoose_jlr_relayed_routes.json",
+        include_str!("../../../fixtures/knowledge/documented/mongoose_jlr_relayed_routes.json"),
+    ),
+    (
+        "mongoose_jlr_network_addressed_routes.json",
         include_str!(
-            "../../../fixtures/knowledge/research/mongoose_jlr_relayed_route_hypotheses.json"
+            "../../../fixtures/knowledge/documented/mongoose_jlr_network_addressed_routes.json"
         ),
     ),
     (
-        "mongoose_jlr_network_addressed_route_hypotheses.json",
-        include_str!(
-            "../../../fixtures/knowledge/research/mongoose_jlr_network_addressed_route_hypotheses.json"
-        ),
+        "mongoose_jlr_kline_routes.json",
+        include_str!("../../../fixtures/knowledge/documented/mongoose_jlr_kline_routes.json"),
     ),
     (
-        "mongoose_jlr_kline_route_hypotheses.json",
-        include_str!(
-            "../../../fixtures/knowledge/research/mongoose_jlr_kline_route_hypotheses.json"
-        ),
+        "kline_fault_memory_methods.json",
+        include_str!("../../../fixtures/knowledge/documented/kline_fault_memory_methods.json"),
     ),
     (
-        "normal_fixed_tester_address_hypothesis.json",
-        include_str!(
-            "../../../fixtures/knowledge/research/normal_fixed_tester_address_hypothesis.json"
-        ),
+        "module_second_names.json",
+        include_str!("../../../fixtures/knowledge/documented/module_second_names.json"),
+    ),
+    (
+        "normal_fixed_tester_address.json",
+        include_str!("../../../fixtures/knowledge/documented/normal_fixed_tester_address.json"),
     ),
 ];
 
@@ -767,6 +902,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // those files are read for it.
     let mut battery_rows: BTreeMap<String, (u16, usize)> = BTreeMap::new();
     let mut battery_files: BTreeSet<std::ffi::OsString> = BTreeSet::new();
+    // And the programme-years whose cluster's odometer the catalogue names
+    // itself (ADR-0024, amended 2026-12-19): the module's own index gives it
+    // for the rest.
+    let mut odometers: BTreeSet<(String, String)> = BTreeSet::new();
     for found in &corpus.snapshots {
         let text = read(found)?;
         if let Ok(batch) =
@@ -791,6 +930,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 else {
                     continue;
                 };
+                if number == CLUSTER_ODOMETER {
+                    odometers.extend(programme_years(&record.applicability));
+                }
                 let Some(index) = battery_formatting.insert(
                     number,
                     parameter,
@@ -857,11 +999,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // And what each module's own index says of its identifiers' bytes
     // (ADR-0030, amended 2026-12-15), filed by the directory's car and the
     // file name's module, as the index itself is below.
+    let pairing = match &corpus.vehicle_manifest {
+        Some(found) => Pairing::read(&read(found)?)
+            .map_err(|error| format!("the list of documents per car: {error}"))?,
+        None => Pairing::default(),
+    };
     let mut module_layouts = ModuleLayouts::new();
     let mut laid_out = 0usize;
     for found in &corpus.mdx {
         let (Some((program, marker)), Some(module)) =
-            (mdx_qualification(found), file_module(found))
+            (mdx_qualification(found, &pairing), file_module(found))
         else {
             continue;
         };
@@ -870,6 +1017,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .unwrap_or(0);
     }
     println!("module indexes: {laid_out} identifiers with a layout of their own");
+    println!(
+        "the cluster's odometer: the catalogue names it on {} programme-years; the module indexes give it for the rest",
+        odometers.len()
+    );
     let module_layouts = std::sync::Arc::new(module_layouts);
     println!(
         "battery: {} identifiers described byte by byte, {} rows named in {}",
@@ -946,8 +1097,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut refiled = 0usize;
     let mut by_engine = 0usize;
     let mut engines_cache: BTreeMap<PathBuf, PcmEngines> = BTreeMap::new();
+    // The documents of each folder and the engines the fuel-split ones serve,
+    // for the run profiles below.
+    let mut folders: BTreeMap<PathBuf, BTreeMap<String, BTreeSet<String>>> = BTreeMap::new();
     for found in &corpus.mdx {
-        let Some((program, marker)) = mdx_qualification(found) else {
+        let Some((program, marker)) = mdx_qualification(found, &pairing) else {
             without_qualification += 1;
             continue;
         };
@@ -970,22 +1124,28 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         {
             refiled += 1;
         }
+        let catalogued = odometers.contains(&(program.clone(), marker.clone()));
         let mut adapter = ModuleAccessAdapter::new(mdx_source(found, &text)?, program, marker)?
             .with_model_year_timeline(timeline.clone())
             .with_file_module(file_module, listed);
+        if catalogued {
+            adapter = adapter.with_catalogued_odometer();
+        }
+        let directory = found
+            .path
+            .parent()
+            .map(Path::to_path_buf)
+            .unwrap_or_default();
+        let documents = folders.entry(directory.clone()).or_default();
         if let Some(kind) = pcm_fuel(&stem) {
-            let directory = found
-                .path
-                .parent()
-                .map(Path::to_path_buf)
-                .unwrap_or_default();
             let engines = engines_cache
                 .entry(directory.clone())
-                .or_insert_with(|| PcmEngines::read(&directory));
+                .or_insert_with(|| PcmEngines::read(&directory, &pairing));
             let served = engines.served(kind, &stem);
             if !served.is_empty() {
                 by_engine += 1;
-                adapter = adapter.with_powertrains(served);
+                adapter = adapter.with_powertrains(served.clone());
+                documents.insert(stem.clone(), served);
             }
         }
         export(
@@ -1005,6 +1165,63 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!(
         "  module indexes: {refiled} filed under the module of their file name, not their header; {by_engine} engine-controller documents narrowed to the engines they serve"
     );
+    summary.push(bundle.finish()?);
+
+    // How SDD runs each routine of a programme-year (ADR-0036, 2026-12-19):
+    // the run profile its own list names for the folder, the engines of its
+    // configuration menu and, where the menu names none, of the document that
+    // defines the routine. One profile can serve several folders, so the
+    // folder joins the source's identifier.
+    let mut bundle = Bundle::create(out, "routine_runs.json")?;
+    let mut without_profile = Vec::new();
+    for (directory, documents) in &folders {
+        let folder = directory
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
+        let Some(path) = pairing.document(directory, "MDX_PROFILE") else {
+            without_profile.push(folder.to_string());
+            continue;
+        };
+        let (Some(found), Some((program, marker))) = (
+            corpus.run_profiles.iter().find(|found| found.path == path),
+            pairing.car(folder),
+        ) else {
+            without_profile.push(folder.to_string());
+            continue;
+        };
+        let offers = match pairing.document(directory, "CONFIG_MENU") {
+            Some(menu) => ProcedureOffers::read(&std::fs::read_to_string(menu)?)?,
+            None => ProcedureOffers::default(),
+        };
+        let text = read(found)?;
+        let mut source = source(found, &text)?;
+        source.id = SourceId::new(format!("sdd-169-{}-runs", slug(folder)))?;
+        source.title = format!(
+            "SDD {folder} {}",
+            path.file_stem()
+                .and_then(|value| value.to_str())
+                .unwrap_or_default()
+        );
+        let adapter = RoutineProfileAdapter::new(source, program, marker)?
+            .with_model_year_timeline(timeline.clone())
+            .with_offers(offers)
+            .with_definition_engines(documents.clone());
+        export(
+            &mut store,
+            &mut bundle,
+            &adapter,
+            &text,
+            "routine runs",
+            &mut rejections,
+        )?;
+    }
+    if !without_profile.is_empty() {
+        println!(
+            "  no run profile for {}: their routines stay declarations",
+            without_profile.join(", ")
+        );
+    }
     summary.push(bundle.finish()?);
 
     let mut bundle = Bundle::create(out, "did_catalogue.json")?;

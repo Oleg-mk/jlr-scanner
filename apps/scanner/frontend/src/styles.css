@@ -1972,6 +1972,16 @@ html {
   border-top: 1px solid var(--border);
 }
 
+/* Modules behind a gateway are a count of their own (2026-12-17), and those
+   on a route nobody has settled are one only where there are any. */
+.survey-stats--three {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.survey-stats--five {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
 @media (max-width: 900px) {
   .flow-vehicle .vehicle-card {
     grid-template-columns: 1fr;
@@ -2064,8 +2074,11 @@ html {
 }
 
 /* Header controls on one line, one height.                            */
+/* In two rows - a narrower screen, a longer language - the head is as high as
+   what is in it, and the name stood against the window's very edge. */
 .app-header {
   min-height: 68px;
+  padding-block: 0.5rem 0.4rem;
 }
 
 .app-header h1 {
@@ -5367,6 +5380,14 @@ table.live-read-identifiers label {
   margin: 0;
 }
 
+/* Where the window that says a read has ended leads to. */
+.fault-summary,
+.mileage-panel,
+.passport-panel,
+.ccf-panel {
+  scroll-margin-top: 1rem;
+}
+
 .modal-actions {
   display: flex;
   justify-content: flex-end;
@@ -6273,6 +6294,14 @@ table.live-read-identifiers label {
      not under the window's edge where both would cover them. */
   .app-shell .section-heading--pinned {
     top: calc(var(--app-header-height, 0px) + var(--flow-rail-height, 0px));
+  }
+
+  /* And a panel that is gone to stands under both as well. */
+  .app-shell .fault-summary,
+  .app-shell .mileage-panel,
+  .app-shell .passport-panel,
+  .app-shell .ccf-panel {
+    scroll-margin-top: calc(var(--app-header-height, 0px) + var(--flow-rail-height, 0px) + 0.5rem);
   }
 
   .app-shell .flow-rail .session-panel {

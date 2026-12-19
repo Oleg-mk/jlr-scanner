@@ -167,6 +167,46 @@ describe("the mileage survey", () => {
     }
   });
 
+  it("names the odometer the cluster keeps, and says where none is stored (ADR-0024, amended 2026-12-19)", () => {
+    setCurrentLanguage("uk");
+    render(
+      <MileagePanel
+        snapshot={{
+          ...createMileageSnapshot(),
+          state: "FINISHED",
+          planned: 2,
+          asked: 2,
+          answered: 2,
+          highest: 268_905,
+          highestModule: "ABS",
+          unit: "km",
+          readings: [
+            reading({}),
+            reading({
+              ecuFamily: "IPC",
+              identifier: "0x61BB",
+              parameter: "Odometer store",
+              value: null,
+              unit: null,
+              number: null,
+              raw: null,
+              difference: null,
+              note: "no mileage is stored in this module",
+            }),
+          ],
+        }}
+        running={false}
+        adapterReady
+        surveyed
+      />,
+    );
+    // The running total every module keeps needs no name; the cluster's own does.
+    expect(screen.queryByText("Total distance")).not.toBeInTheDocument();
+    const cluster = screen.getByText("IPC").closest("tr");
+    expect(cluster).toHaveTextContent("Odometer store");
+    expect(cluster).toHaveTextContent("у цьому модулі пробіг не збережено");
+  });
+
   it("names an event's parameter in SDD's own Russian where we have no word for it (ADR-0034, amended)", () => {
     setCurrentLanguage("ru");
     render(

@@ -1,8 +1,8 @@
 //! F14 golden tests: from SDD-shaped knowledge to a prepared K-line read.
 //!
 //! The store is built the way the product builds it — the synthetic platform
-//! fixture through the F9 adapter, the K-line route hypotheses through their
-//! own manifest — then resolved and prepared. The load-bearing tests are the
+//! fixture through the F9 adapter, the K-line routes through their own
+//! manifest — then resolved and prepared. The load-bearing tests are the
 //! refusals: a plan that states no framing, a protocol this product does not
 //! speak, an addressing mode that is not a node address. Fixtures are
 //! synthetic and prove behaviour only.
@@ -10,9 +10,9 @@
 use diagnostic_environment::{DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver};
 use kline_execution::{
     decode_response, decode_service_response, prepare_kline_service, prepare_read_only_kline_read,
-    DecodeError, KlineReadOutcome, KlineRequest, KlineServiceOutcome, KlineTarget, Parity,
-    PreparationError, ProvenanceField, ReadOnlyKlineIntent, SerialFraming, ServiceKlineIntent,
-    TransactionSafetyClass, DTC_CLEAR_OPERATION, DTC_CLEAR_SERVICE_CAPABILITY,
+    DecodeError, KlineExchange, KlineReadOutcome, KlineRequest, KlineServiceOutcome, KlineTarget,
+    Parity, PreparationError, ProvenanceField, ReadOnlyKlineIntent, SerialFraming,
+    ServiceKlineIntent, TransactionSafetyClass, DTC_CLEAR_OPERATION, DTC_CLEAR_SERVICE_CAPABILITY,
     SERIAL_NODE_ADDRESSING_MODE,
 };
 use knowledge::{
@@ -24,7 +24,7 @@ use std::collections::BTreeMap;
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
 const KLINE_ROUTES: &str =
-    include_str!("../../../fixtures/knowledge/research/mongoose_jlr_kline_route_hypotheses.json");
+    include_str!("../../../fixtures/knowledge/documented/mongoose_jlr_kline_routes.json");
 
 fn synthetic_source(id: &str, text: &str) -> SourceRecord {
     SourceRecord {
@@ -101,6 +101,17 @@ fn on_the_wire(request: &[u8], reply: &[u8]) -> Vec<u8> {
     stream
 }
 
+/// What the line carried after the transaction's request, as one exchange.
+fn heard(
+    transaction: &kline_execution::PreparedKlineTransaction,
+    stream: &[u8],
+) -> [KlineExchange; 1] {
+    [KlineExchange {
+        request: transaction.encoded_payload().to_vec(),
+        heard: stream.to_vec(),
+    }]
+}
+
 fn ds2_reply(node: u8, payload: &[u8]) -> Vec<u8> {
     let mut frame = vec![node, 0, ds2::REPLY_ACCEPTED];
     frame.extend_from_slice(payload);
@@ -168,10 +179,15 @@ fn the_fault_memory_is_a_second_intent_and_a_different_capability() {
         &resolved("DS2MOD", ds2::FAULT_MEMORY_CAPABILITY),
         ReadOnlyKlineIntent::Ds2FaultMemory {
             target: ds2_target(),
+            method: ds2::FaultMemoryMethod::Hvac,
         },
     )
     .expect("the fault memory resolves too");
-    assert_eq!(transaction.encoded_payload(), [0x72, 0x04, 0x04, 0x72]);
+    // The first question of the conversation: how many.
+    assert_eq!(
+        transaction.encoded_payload(),
+        [0x72, 0x05, 0x04, 0x00, 0x73]
+    );
     assert_eq!(transaction.capability_id(), ds2::FAULT_MEMORY_CAPABILITY);
 
     // A plan resolved for one capability does not carry another read.
@@ -293,7 +309,8 @@ fn a_ds2_answer_is_read_back_as_the_module_sent_it() {
     let payload = b"SYNTH-DS2-0001";
     let stream = on_the_wire(transaction.encoded_payload(), &ds2_reply(0x72, payload));
 
-    let outcome = decode_response(&transaction, &stream).expect("the frame reads back");
+    let outcome =
+        decode_response(&transaction, &heard(&transaction, &stream)).expect("the frame reads back");
     let KlineReadOutcome::Ds2Identification {
         node_address,
         bytes,
@@ -312,7 +329,10 @@ fn a_ds2_answer_is_read_back_as_the_module_sent_it() {
     refused.push(ds2::xor_checksum(&refused));
     let outcome = decode_response(
         &transaction,
-        &on_the_wire(transaction.encoded_payload(), &refused),
+        &heard(
+            &transaction,
+            &on_the_wire(transaction.encoded_payload(), &refused),
+        ),
     )
     .expect("a refusal is an answer");
     assert_eq!(
@@ -325,30 +345,207 @@ fn a_ds2_answer_is_read_back_as_the_module_sent_it() {
 
     // Silence is silence.
     assert!(matches!(
-        decode_response(&transaction, transaction.encoded_payload()),
+        decode_response(
+            &transaction,
+            &heard(&transaction, transaction.encoded_payload())
+        ),
         Err(DecodeError::NoAnswer)
     ));
 }
 
+/// ADR-0029, amendment of 2026-12-19: a fault memory is a conversation, and
+/// what a saved session kept of it reads back to the same faults.
 #[test]
-fn a_ds2_fault_memory_offers_its_words_and_decides_no_layout() {
-    let transaction = prepare_read_only_kline_read(
-        &resolved("DS2MOD", ds2::FAULT_MEMORY_CAPABILITY),
-        ReadOnlyKlineIntent::Ds2FaultMemory {
-            target: ds2_target(),
-        },
+fn a_ds2_fault_memory_is_read_back_by_the_conversation_it_was_read_by() {
+    let prepared = |method| {
+        prepare_read_only_kline_read(
+            &resolved("DS2MOD", ds2::FAULT_MEMORY_CAPABILITY),
+            ReadOnlyKlineIntent::Ds2FaultMemory {
+                target: ds2_target(),
+                method,
+            },
+        )
+        .unwrap()
+    };
+    // The line as a module leaves it, question by question; a question with
+    // no answer keeps its echo alone.
+    let exchanges = |transaction: &kline_execution::PreparedKlineTransaction,
+                     answers: &[Option<&[u8]>]| {
+        let mut reading = transaction
+            .fault_reading()
+            .expect("a fault memory is a conversation");
+        let mut kept = Vec::new();
+        for answer in answers {
+            let request = reading
+                .next_request()
+                .expect("asked for")
+                .as_bytes()
+                .to_vec();
+            let heard = match answer {
+                Some(payload) => on_the_wire(&request, &ds2_reply(0x72, payload)),
+                None => request.clone(),
+            };
+            reading.heard(&heard);
+            kept.push(KlineExchange { request, heard });
+        }
+        assert!(reading.next_request().is_none(), "the conversation is over");
+        kept
+    };
+
+    let hvac = prepared(ds2::FaultMemoryMethod::Hvac);
+    let kept = exchanges(
+        &hvac,
+        &[
+            Some(&[0x03]),
+            Some(&[0x03, 0x12, 0x44, 0x02]),
+            None,
+            Some(&[0x03, 0x13, 0x82, 0x01]),
+        ],
+    );
+    let KlineReadOutcome::Ds2FaultMemory {
+        node_address,
+        faults,
+        missed,
+    } = decode_response(&hvac, &kept).unwrap()
+    else {
+        panic!("a fault memory");
+    };
+    assert_eq!((node_address, missed), (0x72, 1));
+    let read: Vec<(u16, Option<bool>)> = faults
+        .iter()
+        .map(|fault| (fault.code, fault.present))
+        .collect();
+    assert_eq!(read, [(0x1204, Some(true)), (0x1302, Some(false))]);
+
+    // Nobody answered at all: silence, not an empty memory.
+    let bpm = prepared(ds2::FaultMemoryMethod::Bpm);
+    assert!(matches!(
+        decode_response(&bpm, &exchanges(&bpm, &[None])),
+        Err(DecodeError::NoAnswer)
+    ));
+    // An empty memory is an answer.
+    let KlineReadOutcome::Ds2FaultMemory { faults, missed, .. } =
+        decode_response(&bpm, &exchanges(&bpm, &[Some(&[0x00])])).unwrap()
+    else {
+        panic!("a fault memory");
+    };
+    assert!(faults.is_empty() && missed == 0);
+    // An identification has no conversation.
+    assert!(prepared_identification().fault_reading().is_none());
+}
+
+/// ADR-0029, amendment of 2026-12-19: SDD reads a module of a KWP2000 line by
+/// two blocks of data, and so does this product. The fixture's other serial
+/// module, put on such a line.
+#[test]
+fn a_kwp2000_module_is_read_by_the_two_blocks_sdd_reads() {
+    let on_the_line = PLATFORM.replace("KW2000STAR", "KW2000").replace(
+        "<wakeup type=\"bmw_kw2000_star\"/>",
+        "<wakeup type=\"kw2000_fast\"/>\
+         <connection><pin type=\"K_LINE\">K_LINE_PIN_7</pin></connection>",
+    );
+    let platform = PlatformAdapter::new(synthetic_source("f14-kwp", &on_the_line))
+        .unwrap()
+        .with_timeline(timeline());
+    let mut store = KnowledgeStore::new();
+    store.ingest(&platform, &on_the_line).unwrap();
+    store.ingest(&JsonManifestAdapter, KLINE_ROUTES).unwrap();
+    let resolution = DiagnosticEnvironmentResolver::resolve_ecu_family(
+        &store,
+        &context(),
+        "STARMOD",
+        kwp2000::READ_FAULT_BLOCKS_CAPABILITY,
     )
     .unwrap();
-    let stream = on_the_wire(
-        transaction.encoded_payload(),
-        &ds2_reply(0x72, &[0x00, 0x0B, 0x00, 0x2A]),
+    let transaction = prepare_read_only_kline_read(
+        &resolution,
+        ReadOnlyKlineIntent::KwpFaultBlocks {
+            target: KlineTarget::family("STARMOD").unwrap(),
+        },
+    )
+    .expect("a module of this line is read");
+    assert_eq!(transaction.safety_class(), TransactionSafetyClass::ReadOnly);
+    assert_eq!(transaction.backend_route(), "k-line-7");
+    assert_eq!(transaction.wakeup(), "kw2000_fast");
+    assert_eq!(
+        transaction.encoded_payload()[..5],
+        [0x82, 0x12, 0xF1, 0x21, 0x47]
     );
-    let outcome = decode_response(&transaction, &stream).unwrap();
-    let KlineReadOutcome::Ds2FaultMemory { bytes, words, .. } = outcome else {
-        panic!("expected a fault memory, got {outcome:?}");
+
+    let message = |payload: &[u8]| {
+        let mut bytes = vec![0x80 | payload.len() as u8, kwp2000::TESTER_ADDRESS, 0x12];
+        bytes.extend_from_slice(payload);
+        bytes.push(kwp2000::sum_checksum(&bytes));
+        bytes
     };
-    assert_eq!(bytes, [0x00, 0x0B, 0x00, 0x2A]);
-    assert_eq!(words, [0x000B, 0x002A]);
+    let block = |identifier: u8, first: u8| {
+        let mut payload = vec![0x61, identifier, first];
+        payload.extend([0u8; 11]);
+        message(&payload)
+    };
+    let kept = |answers: &[Option<Vec<u8>>]| {
+        let mut reading = transaction.fault_reading().expect("two questions");
+        let mut kept = Vec::new();
+        for answer in answers {
+            let request = reading
+                .next_request()
+                .expect("asked for")
+                .as_bytes()
+                .to_vec();
+            let heard = on_the_wire(&request, answer.as_deref().unwrap_or_default());
+            reading.heard(&heard);
+            kept.push(KlineExchange { request, heard });
+        }
+        assert!(reading.next_request().is_none(), "the conversation is over");
+        kept
+    };
+    let KlineReadOutcome::KwpFaults(faults) = decode_response(
+        &transaction,
+        &kept(&[Some(block(0x47, 0x04)), Some(block(0x11, 0x08))]),
+    )
+    .unwrap() else {
+        panic!("the faults of the two blocks");
+    };
+    let codes: Vec<String> = faults.iter().map(kwp2000::BlockFault::code).collect();
+    assert_eq!(codes, ["DTC_12", "DTC_13"]);
+    // The module's refusal is its own word, and silence is silence.
+    assert!(matches!(
+        decode_response(&transaction, &kept(&[Some(message(&[0x7F, 0x21, 0x11]))])),
+        Ok(KlineReadOutcome::KwpNegative { code: 0x11, .. })
+    ));
+    assert!(matches!(
+        decode_response(&transaction, &kept(&[None])),
+        Err(DecodeError::NoAnswer)
+    ));
+}
+
+/// Where no pin is stated SDD opens DS2 on pin 8 and KWP2000 on pin 7, and
+/// the record stands on that and not on an assumption of ours
+/// (ADR-0029, amendment of 2026-12-19).
+#[test]
+fn the_lines_are_the_ones_sdd_opens() {
+    let store = store();
+    let line = |bus: &str| {
+        let route = store
+            .get_record(&format!("kline-{bus}-route"))
+            .expect("the pin of a bus with none stated");
+        let backend = store
+            .get_record(&format!("kline-{bus}-backend"))
+            .expect("the route that carries it");
+        assert_eq!(
+            route.validation_state,
+            knowledge::ValidationState::SourceBacked
+        );
+        let knowledge::KnowledgeValue::NetworkRoute { pins, .. } = &route.value else {
+            panic!("{bus}: {:?}", route.value);
+        };
+        let knowledge::KnowledgeValue::BackendRoute { route_id, .. } = &backend.value else {
+            panic!("{bus}: {:?}", backend.value);
+        };
+        (pins.clone(), route_id.clone())
+    };
+    assert_eq!(line("ds2"), (vec![8], "k-line-8".to_string()));
+    assert_eq!(line("kw2000star"), (vec![7], "k-line-7".to_string()));
 }
 
 /// ADR-0036, stage 2 step 1: the DS2 clear compiles on the line the read

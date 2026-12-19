@@ -267,18 +267,20 @@ impl BatteryFormatting {
 
 /// Evidence the derived normal-fixed identifiers cite, from the built-in
 /// manifests `fixtures/knowledge/documented/iso15765_normal_fixed_addressing.json`
-/// and `fixtures/knowledge/research/normal_fixed_tester_address_hypothesis.json`.
+/// and `fixtures/knowledge/documented/normal_fixed_tester_address.json`. Its
+/// identifier is as it was first written: issued libraries cite it.
 pub const ISO15765_NORMAL_FIXED_LAYOUT_EVIDENCE: &str = "evidence-iso15765-2-normal-fixed-layout";
 pub const NORMAL_FIXED_TESTER_ADDRESS_EVIDENCE: &str =
     "evidence-normal-fixed-tester-address-hypothesis";
-/// The tester's source address the derivation assumes (ISO 15765-4's external
-/// test equipment address); a hypothesis for JLR enhanced diagnostics.
+/// The tester's source address: ISO 15765-4's external test equipment
+/// address, and the one SDD sends on these buses (ADR-0017, amendment of
+/// 2026-12-19).
 pub const NORMAL_FIXED_TESTER_ADDRESS: u32 = 0xF1;
 const NORMAL_FIXED_MODE: &str = "normal_fixed";
 /// Evidence the derived 11-bit identifiers cite (ADR-0039, decision 6): the
 /// measured convention that a module answers eight identifiers above the
 /// one it is asked at, kept in
-/// `fixtures/knowledge/research/mongoose_jlr_network_addressed_route_hypotheses.json`.
+/// `fixtures/knowledge/documented/mongoose_jlr_network_addressed_routes.json`.
 pub const ELEVEN_BIT_RESPONSE_OFFSET_EVIDENCE: &str =
     "evidence-eleven-bit-response-offset-convention";
 /// The response identifier's distance above the request's on JLR's 11-bit
@@ -415,8 +417,8 @@ pub const DS2_ECU_IDENTIFICATION_CAPABILITY: &str = "ds2.ecu_identification.read
 pub const DS2_FAULT_MEMORY_CAPABILITY: &str = "ds2.fault_memory.read_only";
 pub const KWP2000_READ_ECU_IDENTIFICATION_CAPABILITY: &str =
     "kwp2000.service1a.read_ecu_identification.read_only";
-pub const KWP2000_READ_DTC_BY_STATUS_CAPABILITY: &str =
-    "kwp2000.service18.read_dtc_by_status.read_only";
+pub const KWP2000_READ_FAULT_BLOCKS_CAPABILITY: &str =
+    "kwp2000.service21.read_fault_blocks.read_only";
 
 /// Diagnostic protocol name SDD declares for buses spoken to with ISO 14229.
 pub const UDS_DIAGNOSTIC_PROTOCOL: &str = "ISO14229";
@@ -646,7 +648,7 @@ impl PlatformAdapter {
         // it is connected to, its baud rate, its byte framing and its wake-up.
         // These are recorded on the bus's own name, where the resolver looks
         // for a physical route, so the document's statement reaches the plan;
-        // the adapter route that carries the bus stays a hypothesis elsewhere.
+        // the adapter route that carries the bus is the adapter's own record.
         if let Some(iso) = &network.iso {
             let bus_locator = format!("network_architecture/network[@net_id='{}']/iso", network.id);
             let bus = KnowledgeEntity {
@@ -792,9 +794,9 @@ impl PlatformAdapter {
     /// gets the identifiers ISO 15765-2 composes from the bus's prefix, the
     /// module's address and the tester's address. The record cites the
     /// module's own physical-address evidence, the standard, and the tester
-    /// address hypothesis, and is therefore `Unverified` until a module
-    /// answers. Nothing is derived when the bus is not `normal_fixed`, is not
-    /// 29-bit, declares no prefix, or the address is not one byte.
+    /// address SDD sends, and stays `Unverified` until a module answers.
+    /// Nothing is derived when the bus is not `normal_fixed`, is not 29-bit,
+    /// declares no prefix, or the address is not one byte.
     #[allow(clippy::too_many_arguments)]
     fn derive_normal_fixed_addressing(
         &self,
@@ -1562,8 +1564,8 @@ impl PlatformAdapter {
                     KWP2000_READ_ECU_IDENTIFICATION_CAPABILITY,
                 ),
                 (
-                    "kwp_read_dtc_by_status",
-                    KWP2000_READ_DTC_BY_STATUS_CAPABILITY,
+                    "kwp_read_fault_blocks",
+                    KWP2000_READ_FAULT_BLOCKS_CAPABILITY,
                 ),
             ],
             _ => return Ok(()),

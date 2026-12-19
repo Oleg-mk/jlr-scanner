@@ -20,6 +20,7 @@ pub mod mileage;
 pub mod pack;
 pub mod parameter_text;
 pub mod presence;
+pub mod routine_runs;
 pub mod vin;
 
 pub use issue::ISSUE_STAMP_FILE;
@@ -37,9 +38,9 @@ use app_contracts::{
     AcceptedOperationSummary, CatalogueComparison, GatewaySummary, LibraryIssue,
     LibraryIssueIntegrity, LibrarySnapshot, LibraryState, ManifestFailure, MarkerEntry,
     ModuleApplicability, ModuleSurveyEntry, PassportReading, PowertrainVariants, ProgrammeEntry,
-    ReadableIdentifierSummary, RouteStatus, RouteSummary, SelfTestSummary,
-    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
-    WakeSummary,
+    ReadableIdentifierSummary, RouteStatus, RouteSummary, RoutineRunPlan, RoutineWithheld,
+    SelfTestSummary, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
+    VinDecodeSnapshot, WakeSummary,
 };
 use diagnostic_environment::{
     DiagnosticEnvironmentPlan, DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver,
@@ -52,6 +53,7 @@ use knowledge::{
     KnowledgeError, KnowledgeQuery, KnowledgeRecord, KnowledgeStore, KnowledgeValue,
     YearConstraint,
 };
+use routine_runs::{routine_number, routine_ways, RoutineWays};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -110,17 +112,22 @@ const MODULE_CODE_CLAIM: &str = "sdd_module_code";
 /// identifiers of its own (`sdd-ingest`'s `PHYSICAL_ADDRESS_CLAIM`).
 const PHYSICAL_ADDRESS_CLAIM: &str = diagnostic_environment::SDD_PHYSICAL_ADDRESS_CLAIM;
 const DEFINITION_CONDITION_CLAIM: &str = "sdd_definition_condition";
+/// By which of SDD's methods a DS2 module gives its fault memory (ADR-0029,
+/// amendment of 2026-12-19): the method's name, as the `ds2` crate knows it.
+const DS2_FAULT_MEMORY_METHOD_CLAIM: &str = "ds2_fault_memory_method";
 const MENU_CONDITION_CLAIM: &str = "sdd_menu_condition";
 
 /// Manifests that ship with the application: the documented adapter route
-/// bindings (ADR-0013), the X250 CCP connector route, the relayed-route
-/// hypotheses for the 2014-and-later high-speed buses (ADR-0015), the
-/// K-line route hypotheses for the legacy buses (ADR-0029), and the route
-/// of the network-addressed MOST sub-network of the L319, L320 and L322 of
-/// MY10 (ADR-0039). They describe
-/// the adapter, public wiring documentation and this project's own
-/// reasoning, never SDD content.
-const BUILT_IN_MANIFESTS: [(&str, &str); 7] = [
+/// bindings (ADR-0013), the X250 CCP connector route, the routes of the
+/// buses of 2014 and later (ADR-0015), the K-line routes of the legacy buses
+/// and the way each of their DS2 modules gives its fault memory (ADR-0029),
+/// the route of the network-addressed MOST sub-network of the L319, L320 and
+/// L322 of MY10 (ADR-0039), and the two facts a normal-fixed identifier is
+/// composed by (ADR-0017). They describe the adapter, public wiring
+/// documentation and what SDD does on these buses, never SDD's content. Four
+/// of them were this project's assumptions until 2026-12-19, when SDD's own
+/// way settled them.
+const BUILT_IN_MANIFESTS: [(&str, &str); 9] = [
     (
         "built-in:mongoose_jlr_route_bindings.json",
         include_str!("../../../fixtures/knowledge/documented/mongoose_jlr_route_bindings.json"),
@@ -136,28 +143,30 @@ const BUILT_IN_MANIFESTS: [(&str, &str); 7] = [
         ),
     ),
     (
-        "built-in:mongoose_jlr_relayed_route_hypotheses.json",
+        "built-in:mongoose_jlr_relayed_routes.json",
+        include_str!("../../../fixtures/knowledge/documented/mongoose_jlr_relayed_routes.json"),
+    ),
+    (
+        "built-in:mongoose_jlr_network_addressed_routes.json",
         include_str!(
-            "../../../fixtures/knowledge/research/mongoose_jlr_relayed_route_hypotheses.json"
+            "../../../fixtures/knowledge/documented/mongoose_jlr_network_addressed_routes.json"
         ),
     ),
     (
-        "built-in:mongoose_jlr_network_addressed_route_hypotheses.json",
-        include_str!(
-            "../../../fixtures/knowledge/research/mongoose_jlr_network_addressed_route_hypotheses.json"
-        ),
+        "built-in:mongoose_jlr_kline_routes.json",
+        include_str!("../../../fixtures/knowledge/documented/mongoose_jlr_kline_routes.json"),
     ),
     (
-        "built-in:mongoose_jlr_kline_route_hypotheses.json",
-        include_str!(
-            "../../../fixtures/knowledge/research/mongoose_jlr_kline_route_hypotheses.json"
-        ),
+        "built-in:kline_fault_memory_methods.json",
+        include_str!("../../../fixtures/knowledge/documented/kline_fault_memory_methods.json"),
     ),
     (
-        "built-in:normal_fixed_tester_address_hypothesis.json",
-        include_str!(
-            "../../../fixtures/knowledge/research/normal_fixed_tester_address_hypothesis.json"
-        ),
+        "built-in:normal_fixed_tester_address.json",
+        include_str!("../../../fixtures/knowledge/documented/normal_fixed_tester_address.json"),
+    ),
+    (
+        "built-in:module_second_names.json",
+        include_str!("../../../fixtures/knowledge/documented/module_second_names.json"),
     ),
 ];
 
@@ -445,6 +454,9 @@ struct DtcWording {
 /// the check stood still for 81 seconds over it.
 pub struct HelpShelf {
     file: pack::PackFile,
+    /// The modules whose words stand under another name as well
+    /// (`ADR-0037`, amended 2026-12-19).
+    names: BTreeMap<String, Vec<String>>,
     /// What was read, by code, indexed as the store's help is. Not held while
     /// the file is being read: a check under way looks in here at every code,
     /// and must not wait for the help somebody opened beside it.
@@ -452,9 +464,10 @@ pub struct HelpShelf {
 }
 
 impl HelpShelf {
-    fn of(file: pack::PackFile) -> Self {
+    fn of(file: pack::PackFile, names: BTreeMap<String, Vec<String>>) -> Self {
         Self {
             file,
+            names,
             read: Mutex::default(),
         }
     }
@@ -537,7 +550,9 @@ impl HelpShelf {
             Some(index) => index,
             None => self.read_off(&entity)?,
         };
-        Ok(help_in(&index, &entity, failure_type, module, context))
+        let own = [module.to_string()];
+        let names = self.names.get(module).map_or(&own[..], Vec::as_slice);
+        Ok(help_in(&index, &entity, failure_type, names, context))
     }
 }
 
@@ -869,7 +884,7 @@ impl KnowledgeLibrary {
         }
         let pieces = pack.contents.pieces.len();
         library.pack = Some(PackState {
-            help: Arc::new(HelpShelf::of(pack.clone())),
+            help: Arc::new(HelpShelf::of(pack.clone(), library.store.second_names())),
             file: pack,
             loaded,
             overview,
@@ -1068,7 +1083,31 @@ impl KnowledgeLibrary {
     /// entry when one exists, otherwise the programme-independent one, plus
     /// the failure type byte's wording. Absent wording stays absent, and the
     /// name of a text nobody has is no wording (`names_a_text`).
+    ///
+    /// The module's entry stands under its own name or under the second one
+    /// SDD gives it (`ADR-0037`, amended 2026-12-19).
     pub fn describe_dtc(&self, code: &str, failure_type: u8, module: &str) -> DtcDescription {
+        let names = self.store.names_in_words(module);
+        let of_the_module = |entries: &[(Option<String>, String)]| {
+            names.iter().find_map(|name| {
+                entries
+                    .iter()
+                    .find(|(scope, _)| scope.as_deref() == Some(name.as_str()))
+                    .map(|(_, text)| text.clone())
+            })
+        };
+        // A code that is a bare number is one module's own: the same number
+        // is the driver's air bag in one module of a car and a seat motor in
+        // another, and a wording SDD ties to no module is some other's
+        // (ADR-0029, amended 2026-12-19). A lettered code is the standard's,
+        // and a wording for any module is a wording for this one.
+        let lettered = code.starts_with(['P', 'C', 'B', 'U']);
+        let of_any_module = |entries: &[(Option<String>, String)]| {
+            entries
+                .iter()
+                .find(|(scope, _)| scope.is_none() && lettered)
+                .map(|(_, text)| text.clone())
+        };
         let mut description = DtcDescription::default();
         if let Some(entries) = self
             .indexes
@@ -1076,15 +1115,11 @@ impl KnowledgeLibrary {
             .descriptions
             .get(&format!("DTC-{code}"))
         {
-            let scoped = entries
-                .iter()
-                .find(|(scope, _)| scope.as_deref() == Some(module));
-            let generic = entries.iter().find(|(scope, _)| scope.is_none());
-            if let Some((_, text)) = scoped {
-                description.description = Some(text.clone());
+            if let Some(text) = of_the_module(entries) {
+                description.description = Some(text);
                 description.description_scope = Some("module".into());
-            } else if let Some((_, text)) = generic {
-                description.description = Some(text.clone());
+            } else if let Some(text) = of_any_module(entries) {
+                description.description = Some(text);
                 description.description_scope = Some("generic".into());
             }
         }
@@ -1100,17 +1135,15 @@ impl KnowledgeLibrary {
                 .get(&format!("DTC-{code}"))
             {
                 for (language, entries) in in_languages {
-                    let wanted = if scope == "module" {
-                        Some(module)
+                    let text = if scope == "module" {
+                        of_the_module(entries)
                     } else {
-                        None
+                        of_any_module(entries)
                     };
-                    if let Some((_, text)) =
-                        entries.iter().find(|(entry, _)| entry.as_deref() == wanted)
-                    {
+                    if let Some(text) = text {
                         description
                             .description_data_texts
-                            .insert(language.clone(), text.clone());
+                            .insert(language.clone(), text);
                     }
                 }
             }
@@ -1177,7 +1210,13 @@ impl KnowledgeLibrary {
             None => return said.with(self.help_in_memory(code, failure_type, module, context)),
         };
         match at_hand {
-            Some(index) => said.with(help_in(&index, &entity, failure_type, module, context)),
+            Some(index) => said.with(help_in(
+                &index,
+                &entity,
+                failure_type,
+                &self.store.names_in_words(module),
+                context,
+            )),
             None => DtcDescription {
                 help_pending: true,
                 ..said
@@ -1203,7 +1242,7 @@ impl KnowledgeLibrary {
             &self.indexes.dtc_index,
             &format!("DTC-{code}"),
             failure_type,
-            module,
+            &self.store.names_in_words(module),
             context,
         )
     }
@@ -1242,7 +1281,44 @@ impl KnowledgeLibrary {
     /// one carries `SERVICE_ROUTINE`, which is what keeps it out of stage 1.
     pub fn self_tests(&self, context: &VehicleContext, ecu_family: &str) -> Vec<SelfTestSummary> {
         let screens = self_test_screens(&self.store, context);
-        self_tests_for(&self.store, context, ecu_family, &screens)
+        let tests = self_tests_of(&self.store, context, ecu_family, &screens);
+        let (accepted, ways) = accepted_operations_for(&self.store, context, ecu_family);
+        settle_the_self_test(tests, &accepted, &ways)
+    }
+
+    /// By which of SDD's methods a DS2 module of this car gives its fault
+    /// memory (ADR-0029, amendment of 2026-12-19); `None` for a module SDD
+    /// reads none of.
+    pub fn ds2_fault_memory_method(
+        &self,
+        context: &VehicleContext,
+        ecu_family: &str,
+    ) -> Option<ds2::FaultMemoryMethod> {
+        self.store
+            .names_in_words(ecu_family)
+            .iter()
+            .find_map(|name| {
+                let result = self.store.query(
+                    &KnowledgeQuery::for_vehicle(context.clone())
+                        .with_ecu_family(name)
+                        .include_indeterminate(true),
+                );
+                result
+                    .records
+                    .iter()
+                    .filter(|entry| {
+                        entry.applicability_resolution != ApplicabilityResolution::NotApplicable
+                            && entry.record.entity.id == *name
+                    })
+                    .find_map(|entry| match (&entry.record.key, &entry.record.value) {
+                        (ClaimKey::Custom { name }, KnowledgeValue::Text { value })
+                            if name == DS2_FAULT_MEMORY_METHOD_CLAIM =>
+                        {
+                            ds2::FaultMemoryMethod::named(value)
+                        }
+                        _ => None,
+                    })
+            })
     }
 
     /// What one module declares it will accept on this car (`ADR-0035`).
@@ -1252,7 +1328,7 @@ impl KnowledgeLibrary {
         context: &VehicleContext,
         ecu_family: &str,
     ) -> Vec<AcceptedOperationSummary> {
-        accepted_operations_for(&self.store, context, ecu_family)
+        accepted_operations_for(&self.store, context, ecu_family).0
     }
 
     /// The battery parameters the loaded data declares for this module
@@ -1361,36 +1437,38 @@ impl KnowledgeLibrary {
         context: &VehicleContext,
         ecu_family: &str,
     ) -> Vec<CatalogueAssembly> {
+        let mut found: Vec<CatalogueAssembly> = Vec::new();
         // The module is part of what chooses a lineage, so it is part of the
         // context the record is resolved against — as the fault-code help
-        // does with a screen.
-        let mut context = context.clone();
-        context.ecu_family = Some(ecu_family.to_string());
-        let result = self
-            .store
-            .query(&KnowledgeQuery::for_vehicle(context).include_indeterminate(true));
-        let mut found: Vec<CatalogueAssembly> = Vec::new();
-        for entry in &result.records {
-            if entry.applicability_resolution == ApplicabilityResolution::NotApplicable
-                || entry.record.entity.kind != EntityKind::ModuleAssembly
-            {
-                continue;
-            }
-            let ClaimKey::Custom { name } = &entry.record.key else {
-                continue;
-            };
-            if name != IVS_ASSEMBLY_CLAIM {
-                continue;
-            }
-            let KnowledgeValue::Text { value } = &entry.record.value else {
-                continue;
-            };
-            if let Some(assembly) = parse_assembly(value) {
-                if !found
-                    .iter()
-                    .any(|known| known.assembly == assembly.assembly)
+        // does with a screen, and under each name SDD gives the module.
+        for name in self.store.names_of_module(ecu_family) {
+            let mut context = context.clone();
+            context.ecu_family = Some(name);
+            let result = self
+                .store
+                .query(&KnowledgeQuery::for_vehicle(context).include_indeterminate(true));
+            for entry in &result.records {
+                if entry.applicability_resolution == ApplicabilityResolution::NotApplicable
+                    || entry.record.entity.kind != EntityKind::ModuleAssembly
                 {
-                    found.push(assembly);
+                    continue;
+                }
+                let ClaimKey::Custom { name } = &entry.record.key else {
+                    continue;
+                };
+                if name != IVS_ASSEMBLY_CLAIM {
+                    continue;
+                }
+                let KnowledgeValue::Text { value } = &entry.record.value else {
+                    continue;
+                };
+                if let Some(assembly) = parse_assembly(value) {
+                    if !found
+                        .iter()
+                        .any(|known| known.assembly == assembly.assembly)
+                    {
+                        found.push(assembly);
+                    }
                 }
             }
         }
@@ -1623,6 +1701,7 @@ impl KnowledgeLibrary {
     /// from — the bench picks its codes here so that whatever it reports has
     /// wording to show.
     pub fn dtc_codes_for(&self, module: &str) -> Vec<&str> {
+        let names = self.store.names_in_words(module);
         let mut scoped = Vec::new();
         let mut generic = Vec::new();
         for (id, entries) in &self.indexes.dtc_index.descriptions {
@@ -1631,7 +1710,7 @@ impl KnowledgeLibrary {
             };
             if entries
                 .iter()
-                .any(|(scope, _)| scope.as_deref() == Some(module))
+                .any(|(scope, _)| scope.as_ref().is_some_and(|scope| names.contains(scope)))
             {
                 scoped.push(code);
             } else if entries.iter().any(|(scope, _)| scope.is_none()) {
@@ -1663,7 +1742,7 @@ impl KnowledgeLibrary {
         }) {
             for capability in [
                 ds2::FAULT_MEMORY_CAPABILITY,
-                kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
+                kwp2000::READ_FAULT_BLOCKS_CAPABILITY,
             ] {
                 let _ = self.route(&context, &module.ecu_family, capability);
             }
@@ -1867,7 +1946,7 @@ fn help_in(
     help_index: &DtcIndex,
     entity: &str,
     failure_type: u8,
-    module: &str,
+    names: &[String],
     context: &VehicleContext,
 ) -> DtcHelpText {
     let mut said = DtcHelpText::default();
@@ -1875,9 +1954,15 @@ fn help_in(
         return said;
     };
     // The module is part of what chooses a screen, so it is part of the
-    // context the record is resolved against.
-    let mut context = context.clone();
-    context.ecu_family = Some(module.to_string());
+    // context the record is resolved against - under each name SDD gives it
+    // (ADR-0037, amended 2026-12-19).
+    let contexts: Vec<VehicleContext> = names
+        .iter()
+        .map(|name| VehicleContext {
+            ecu_family: Some(name.clone()),
+            ..context.clone()
+        })
+        .collect();
 
     let wanted = failure_type.to_string();
     let mut screens: Vec<&str> = Vec::new();
@@ -1891,10 +1976,9 @@ fn help_in(
             if !exact && !names_none {
                 continue;
             }
-            if matches!(
-                selection.applicability.resolve(&context),
-                ApplicabilityResolution::NotApplicable
-            ) {
+            if contexts.iter().all(|context| {
+                selection.applicability.resolve(context) == ApplicabilityResolution::NotApplicable
+            }) {
                 continue;
             }
             if !screens.contains(&selection.screen.as_str()) {
@@ -2475,20 +2559,24 @@ fn survey_by(
         // ADR-0029: a module on a K-line speaks DS2 or KWP2000, whose
         // read-only services carry their own names. The first resolution
         // has told us the protocol; a K-line module is resolved again
-        // against the services its protocol crate speaks, and the reason
-        // the line is not open yet is said beside the route.
+        // against the services its protocol crate speaks. A DS2 module
+        // gives its fault memory in a way of its own, and one whose way is
+        // not known is not asked for it.
         match k_line_read_capabilities(entry.protocol.as_deref()) {
             Some((identification, faults)) => {
                 entry.identifier_read = route_summary(&mut entry, resolve(identification));
                 entry.dtc_read = route_summary(&mut entry, resolve(faults));
-                entry
-                    .identifier_read
-                    .reasons
-                    .push(K_LINE_NOT_OPENED_REASON.to_string());
-                entry
-                    .dtc_read
-                    .reasons
-                    .push(K_LINE_NOT_OPENED_REASON.to_string());
+                if entry.protocol.as_deref() == Some(ds2::PROTOCOL_FAMILY)
+                    && !store
+                        .names_in_words(family)
+                        .iter()
+                        .any(|name| facts.ds2_methods.contains_key(name))
+                {
+                    entry.dtc_read = RouteSummary {
+                        status: RouteStatus::NotApplicable,
+                        reasons: vec![NO_DS2_FAULT_MEMORY_REASON.to_string()],
+                    };
+                }
             }
             None => {
                 entry.dtc_read =
@@ -2506,8 +2594,13 @@ fn survey_by(
                 }
             }
         }
-        entry.self_tests = self_tests_for(store, &context, family, &screens);
-        entry.accepted_operations = accepted_operations_for(store, &context, family);
+        let (accepted, ways) = accepted_operations_for(store, &context, family);
+        entry.self_tests = settle_the_self_test(
+            self_tests_of(store, &context, family, &screens),
+            &accepted,
+            &ways,
+        );
+        entry.accepted_operations = accepted;
         entry.readable_identifiers =
             DiagnosticEnvironmentResolver::readable_identifiers(store, &context, family)
                 .into_iter()
@@ -2565,11 +2658,15 @@ fn not_applicable() -> RouteSummary {
 /// carry the service, the session and the security level so that the cost of
 /// an operation can be read long before anyone decides whether to allow one,
 /// and every row carries the class that decision would have to grant.
+///
+/// Beside the rows come the ways SDD runs the module's routines, from the
+/// same records: what makes a routine of the reviewed table runnable, and
+/// what the self test is settled by.
 fn accepted_operations_for(
     store: &KnowledgeStore,
     context: &VehicleContext,
     ecu_family: &str,
-) -> Vec<AcceptedOperationSummary> {
+) -> (Vec<AcceptedOperationSummary>, RoutineWays) {
     let mut context = context.clone();
     context.ecu_family = Some(ecu_family.to_string());
     let engine_stated = context.powertrain.is_some();
@@ -2583,6 +2680,7 @@ fn accepted_operations_for(
             .with_ecu_family(ecu_family)
             .include_indeterminate(true),
     );
+    let ways = routine_ways(&result, engine_stated);
     let mut found: Vec<AcceptedOperationSummary> = Vec::new();
     for entry in &result.records {
         if entry.applicability_resolution == ApplicabilityResolution::NotApplicable {
@@ -2609,8 +2707,9 @@ fn accepted_operations_for(
         let field = |name: &str| fields.get(name).cloned().filter(|text| !text.is_empty());
         // A routine the reviewed table of ADR-0036 (2026-11-28) covers by
         // identifier and name, with no security level in front of it, is
-        // the one kind of declaration the product runs; the self test has
-        // its own list and its own rule.
+        // the one kind of declaration the product runs, and since 2026-12-19
+        // only in the way SDD's own data runs it; the self test has its own
+        // list and its own rule.
         // A declaration of one engine's document (the diesel or the petrol
         // engine controller's, ADR-0035 amended 2026-12-09) whose engine
         // this car's description does not settle stays a declaration: it
@@ -2620,10 +2719,17 @@ fn accepted_operations_for(
                 entry.record.applicability.powertrain,
                 DimensionConstraint::OneOf { .. }
             );
-        let runnable = (kind == "ROUTINE" && field("security").is_none() && !engine_unsettled)
+        let line = (kind == "ROUTINE" && field("security").is_none())
             .then(|| reviewed_reset(identifier, field("name").as_deref()))
-            .flatten()
-            .map(|routine| routine.kind().name().to_string());
+            .flatten();
+        let settled = line.map(|line| {
+            if engine_unsettled {
+                return Err(RoutineWithheld::EngineNotStated);
+            }
+            let ways = ways.get(&line.identifier).map(Vec::as_slice);
+            routine_runs::plan(ways.unwrap_or_default(), line.options)
+        });
+        let run = settled.clone().and_then(Result::ok);
         found.push(AcceptedOperationSummary {
             kind: kind.to_string(),
             identifier: identifier.clone(),
@@ -2636,7 +2742,11 @@ fn accepted_operations_for(
             max_run_time: field("max_run_time"),
             restart_while_running: field("restart_while_running"),
             safety_class: safety_class.to_string(),
-            runnable,
+            runnable: line
+                .filter(|_| run.is_some())
+                .map(|line| line.kind.name().to_string()),
+            run,
+            withheld: settled.and_then(Result::err),
             other_names: Vec::new(),
         });
     }
@@ -2652,15 +2762,74 @@ fn accepted_operations_for(
         withhold_a_number_of_two_meanings(one_number);
     }
     found.dedup_by(|left, right| left.kind == right.kind && left.identifier == right.identifier);
-    found
+    (found, ways)
 }
 
 /// The reset of the reviewed table a declaration names, by its number and its
 /// name together. The self test has its own list and its own rule.
-fn reviewed_reset(identifier: &str, name: Option<&str>) -> Option<uds_execution::StageTwoRoutine> {
-    let number = u16::from_str_radix(identifier.trim_start_matches("0x"), 16).ok()?;
-    uds_execution::StageTwoRoutine::reviewed(number, name.unwrap_or_default())
-        .filter(|routine| routine.kind() != uds_execution::RoutineKind::SelfTest)
+fn reviewed_reset(
+    identifier: &str,
+    name: Option<&str>,
+) -> Option<&'static uds_execution::ReviewedRoutine> {
+    uds_execution::reviewed_routine(routine_number(identifier)?, name.unwrap_or_default())
+        .filter(|line| line.kind != uds_execution::RoutineKind::SelfTest)
+}
+
+/// The identifiers the ODST pack gives the self test: the digits of `0x0202`.
+const SELF_TEST_IDS: [&str; 2] = ["202", "0202"];
+
+/// How the self test is run on this module, or why it is not (`ADR-0036`,
+/// amendment of 2026-12-19). SDD's run profile says it where it has the
+/// module; where it has not, the module's own index and the screen still do:
+/// the index declares the routine and the extended session it asks for, the
+/// screen how long it runs, and no results are asked for, because nothing
+/// says the module keeps any. A module whose index does not declare the
+/// routine is given neither.
+///
+/// The time is the longer of the two the data gives: the screen says how
+/// long the test takes, and the profile's own can be a few milliseconds,
+/// which is SDD's way of not waiting for it.
+fn settle_the_self_test(
+    tests: Vec<SelfTest>,
+    accepted: &[AcceptedOperationSummary],
+    ways: &RoutineWays,
+) -> Vec<SelfTestSummary> {
+    let number = uds_execution::SELF_TEST_ROUTINE;
+    let declared = accepted.iter().any(|row| {
+        row.kind == "ROUTINE"
+            && routine_number(&row.identifier) == Some(number)
+            && row.security.is_none()
+    });
+    let line = uds_execution::reviewed_routine(number, "").filter(|_| declared);
+    tests
+        .into_iter()
+        .map(|test| {
+            let mut summary = test.summary;
+            let Some(line) = line.filter(|_| SELF_TEST_IDS.contains(&summary.test_id.as_str()))
+            else {
+                return summary;
+            };
+            let settled = match (ways.get(&number), summary.time_ms, summary.timeout_ms) {
+                _ if test.engine_open => Err(RoutineWithheld::EngineNotStated),
+                (Some(ways), time_ms, _) => {
+                    routine_runs::plan(ways, line.options).map(|plan| RoutineRunPlan {
+                        time_ms: plan.time_ms.max(time_ms.unwrap_or_default()),
+                        ..plan
+                    })
+                }
+                (None, Some(time_ms), Some(_)) => Ok(RoutineRunPlan {
+                    session: "03".into(),
+                    time_ms,
+                    start_option: None,
+                    results: None,
+                }),
+                (None, ..) => Err(RoutineWithheld::NoProcedure),
+            };
+            summary.withheld = settled.as_ref().err().copied();
+            summary.run = settled.ok();
+            summary
+        })
+        .collect()
 }
 
 /// Every declaration of one number that may apply to the car, the one that
@@ -2671,6 +2840,13 @@ fn reviewed_reset(identifier: &str, name: Option<&str>) -> Option<uds_execution:
 /// names and nothing runs it (`ADR-0036`, amended 2026-12-15). Two names the
 /// table covers are one meaning, and a declaration of an engine the car's
 /// description does not settle counts, because it may be this car's.
+///
+/// Where SDD's run of the reset carries a byte after the number (amended
+/// 2026-12-19) the number has several functions and the byte says which is
+/// meant: the other names are other functions of it, not other meanings of
+/// this command, and the reset is listed by its own name. So it is where
+/// SDD's own data already closes the reset: that is the reason it is not
+/// run, and a second name of the number adds nothing to it.
 fn withhold_a_number_of_two_meanings(declarations: &mut [AcceptedOperationSummary]) {
     let reviewed = |row: &AcceptedOperationSummary| {
         row.kind == "ROUTINE" && reviewed_reset(&row.identifier, row.name.as_deref()).is_some()
@@ -2678,10 +2854,33 @@ fn withhold_a_number_of_two_meanings(declarations: &mut [AcceptedOperationSummar
     if !declarations.iter().any(reviewed) || declarations.iter().all(reviewed) {
         return;
     }
+    let settled = |row: &AcceptedOperationSummary| {
+        let told_apart = row
+            .run
+            .as_ref()
+            .is_some_and(|run| run.start_option.is_some());
+        reviewed(row) && (told_apart || row.withheld.is_some())
+    };
+    let by_its_own_name = declarations
+        .iter()
+        .position(|row| row.run.is_some() && settled(row))
+        .or_else(|| {
+            declarations
+                .iter()
+                .all(|row| row.run.is_none())
+                .then(|| declarations.iter().position(settled))
+                .flatten()
+        });
+    if let Some(at) = by_its_own_name {
+        declarations.swap(0, at);
+        return;
+    }
     let Some((listed, others)) = declarations.split_first_mut() else {
         return;
     };
     listed.runnable = None;
+    listed.run = None;
+    listed.withheld = None;
     for name in others.iter().filter_map(|row| row.name.as_ref()) {
         let said = |known: &String| known.eq_ignore_ascii_case(name);
         if !listed.name.as_ref().is_some_and(said) && !listed.other_names.iter().any(said) {
@@ -2768,12 +2967,45 @@ fn self_test_screens(store: &KnowledgeStore, context: &VehicleContext) -> SelfTe
     gathered
 }
 
+/// The self tests of a module, under its own name first and then under the
+/// second one SDD gives it (`ADR-0037`, amended 2026-12-19). A test both
+/// name is one test.
+fn self_tests_of(
+    store: &KnowledgeStore,
+    context: &VehicleContext,
+    ecu_family: &str,
+    gathered: &SelfTestScreens,
+) -> Vec<SelfTest> {
+    let mut found: Vec<SelfTest> = Vec::new();
+    for name in store.names_of_module(ecu_family) {
+        for test in self_tests_for(store, context, &name, gathered) {
+            if !found
+                .iter()
+                .any(|known| known.summary.test_id == test.summary.test_id)
+            {
+                found.push(test);
+            }
+        }
+    }
+    found.sort_by(|left, right| test_order(&left.summary, &right.summary));
+    found
+}
+
+/// SDD's order of a module's tests: by number, and by text where two numbers
+/// are no numbers.
+fn test_order(left: &SelfTestSummary, right: &SelfTestSummary) -> std::cmp::Ordering {
+    let number = |test: &SelfTestSummary| test.test_id.parse::<u32>().unwrap_or(u32::MAX);
+    number(left)
+        .cmp(&number(right))
+        .then_with(|| left.test_id.cmp(&right.test_id))
+}
+
 fn self_tests_for(
     store: &KnowledgeStore,
     context: &VehicleContext,
     ecu_family: &str,
     gathered: &SelfTestScreens,
-) -> Vec<SelfTestSummary> {
+) -> Vec<SelfTest> {
     // This module's own records only. A test and the screen it is given both
     // name their module, so the store can drop the rest before it copies a
     // record or traces its evidence.
@@ -2782,12 +3014,10 @@ fn self_tests_for(
             .with_ecu_family(ecu_family)
             .include_indeterminate(true),
     );
-    // What the data does not rule out for this car, which is the same rule
-    // `describe_dtc_with_help` uses for a help screen and for the same
-    // reason: SDD qualifies a test by a model-year marker on a dimension
-    // this session does not state, so requiring a match would list nothing
-    // at all. The programme still rules out what belongs to another car,
-    // and the marker itself is carried to the surface below.
+    // What the data does not rule out for this car. The year marker SDD
+    // qualifies a test by stands on a dimension of its own, which the car's
+    // description does not state: it is weighed below, against the marker
+    // the car is described with.
     let applicable: Vec<_> = result
         .records
         .iter()
@@ -2816,10 +3046,12 @@ fn self_tests_for(
     }
 
     let prefix = format!("ODST-{ecu_family}-");
-    let mut found: Vec<SelfTestSummary> = Vec::new();
+    let marker = context.other.get(SDD_YEAR_BREAKPOINT_DIMENSION);
+    let mut found: Vec<SelfTest> = Vec::new();
     for entry in &applicable {
         if entry.record.entity.kind != EntityKind::DiagnosticCapability
             || !entry.record.entity.id.starts_with(&prefix)
+            || is_another_years(&entry.record.applicability, marker)
         {
             continue;
         }
@@ -2879,34 +3111,68 @@ fn self_tests_for(
             description,
             description_texts,
             model_years: year_markers(&entry.record.applicability),
+            run: None,
+            withheld: None,
             safety_class: "SERVICE_ROUTINE".into(),
         };
+        // SDD gives many of the engine controller's tests to some engines
+        // only: whether this car is one of them is not known until its
+        // engine is.
+        let engine_open = context.powertrain.is_none()
+            && matches!(
+                entry.record.applicability.powertrain,
+                DimensionConstraint::OneOf { .. }
+            );
         match found
             .iter_mut()
-            .find(|known| known.test_id == summary.test_id)
+            .find(|known| known.summary.test_id == summary.test_id)
         {
             // One test, one row: SDD qualifies the same test once per car it
             // applies to, so the markers are gathered rather than the row
             // repeated.
             Some(known) => {
                 for marker in summary.model_years {
-                    if !known.model_years.contains(&marker) {
-                        known.model_years.push(marker);
+                    if !known.summary.model_years.contains(&marker) {
+                        known.summary.model_years.push(marker);
                     }
                 }
-                known.model_years.sort();
+                known.summary.model_years.sort();
+                known.engine_open &= engine_open;
             }
-            None => found.push(summary),
+            None => found.push(SelfTest {
+                summary,
+                engine_open,
+            }),
         }
     }
-    found.sort_by(|left, right| {
-        left.test_id
-            .parse::<u32>()
-            .unwrap_or(u32::MAX)
-            .cmp(&right.test_id.parse::<u32>().unwrap_or(u32::MAX))
-            .then_with(|| left.test_id.cmp(&right.test_id))
-    });
     found
+}
+
+/// A self test as the list shows it, and whether SDD gives it to some
+/// engines only while this car's is not stated.
+struct SelfTest {
+    summary: SelfTestSummary,
+    engine_open: bool,
+}
+
+/// Whether a record's year markers say it is for another year of the
+/// programme (`ADR-0032`, amended 2026-12-19). SDD writes one vocabulary on
+/// two attributes: the tests carry the very markers the car's own documents
+/// do, so a car whose marker is known has the tests of that marker and no
+/// others. `BASE` names no year and rules nothing out, and neither does a
+/// car described without its marker. One marker is written two ways, `MY02_5`
+/// and `MY02.5`.
+fn is_another_years(applicability: &knowledge::Applicability, marker: Option<&String>) -> bool {
+    let plain = |text: &str| text.trim().replace('.', "_").to_ascii_uppercase();
+    let Some(ours) = marker.map(|marker| plain(marker)) else {
+        return false;
+    };
+    let theirs = year_markers(applicability);
+    !theirs.is_empty()
+        && theirs
+            .iter()
+            .map(|marker| plain(marker))
+            .all(|marker| marker != ours && marker != "BASE")
 }
 
 /// SDD's own model-year markers on one record, verbatim (ADR-0032).
@@ -3101,9 +3367,10 @@ fn parse_fields(text: &str) -> BTreeMap<String, String> {
         .collect()
 }
 
-/// ADR-0029: why a K-line module is not read by this build even where its
-/// route resolves.
-const K_LINE_NOT_OPENED_REASON: &str = "the adapter has not opened a K-line yet: the read path is the second slice of ADR-0029, and until it lands the module is shown with what the data says about it";
+/// Why a DS2 module's fault memory is not asked for (ADR-0029, amendment of
+/// 2026-12-19): each lays it out in a way of its own, and SDD has none for
+/// this one.
+pub const NO_DS2_FAULT_MEMORY_REASON: &str = "SDD reads no fault memory of this module";
 
 /// The read-only services a K-line protocol crate speaks, in the names the
 /// knowledge base records — the identification first, the faults second —
@@ -3116,7 +3383,7 @@ fn k_line_read_capabilities(protocol: Option<&str>) -> Option<(&'static str, &'s
         )),
         Some(kwp2000::PROTOCOL_FAMILY) => Some((
             kwp2000::READ_ECU_IDENTIFICATION_CAPABILITY,
-            kwp2000::READ_DTC_BY_STATUS_CAPABILITY,
+            kwp2000::READ_FAULT_BLOCKS_CAPABILITY,
         )),
         _ => None,
     }
@@ -3183,6 +3450,8 @@ struct ModuleFacts {
     gateways: BTreeMap<String, GatewaySummary>,
     fitments: BTreeMap<String, String>,
     wakes: BTreeMap<String, WakeSummary>,
+    /// How each DS2 module gives its fault memory (ADR-0029).
+    ds2_methods: BTreeMap<String, String>,
 }
 
 /// One pass over the records per survey, as the self tests' screens are
@@ -3214,6 +3483,12 @@ fn module_facts_for(store: &KnowledgeStore, context: &VehicleContext) -> ModuleF
                 .entry(entry.record.entity.id.clone())
                 .or_default()
                 .insert(value.trim().to_string());
+            continue;
+        }
+        if name == DS2_FAULT_MEMORY_METHOD_CLAIM {
+            facts
+                .ds2_methods
+                .insert(entry.record.entity.id.clone(), value.trim().to_string());
             continue;
         }
         if name == MODULE_CODE_CLAIM {
@@ -3319,7 +3594,7 @@ fn hypothesis_reason(gateway: Option<&GatewaySummary>) -> String {
 
 /// Why a module behind a gateway is not reached, from what the data says
 /// about the gateway (ADR-0039): the routine SDD would send and this
-/// build does not, a layout the data does not compose, NGI not read yet.
+/// build does not, or a layout the data does not compose.
 fn gateway_reason(gateway: &GatewaySummary) -> String {
     match gateway.access_method.as_str() {
         "NETWORK_ADDRESSED" => match &gateway.layout {
@@ -3337,7 +3612,7 @@ fn gateway_reason(gateway: &GatewaySummary) -> String {
             gateway.module
         ),
         "NGI_NETWORK_ADDRESSED" => format!(
-            "behind the gateway {} on NGI, which this product has not read about yet",
+            "behind the gateway {} on NGI, by the module's own address, where a route and identifiers are recorded (ADR-0039)",
             gateway.module
         ),
         other => format!("behind the gateway {} by {other}", gateway.module),
@@ -3531,6 +3806,7 @@ fn field_label(field: EnvironmentField) -> String {
         EnvironmentField::CanIdFormat => "CAN identifier width".into(),
         EnvironmentField::SerialFraming => "serial line framing".into(),
         EnvironmentField::SerialWakeup => "serial line wake-up".into(),
+        EnvironmentField::NetworkOpening => "the opening of the bus".into(),
         EnvironmentField::PhysicalRequestId => "request identifier".into(),
         EnvironmentField::PhysicalResponseId => "response identifier".into(),
         EnvironmentField::FunctionalRequestId => "functional request identifier".into(),

@@ -269,3 +269,46 @@ documents that write `ROUTINE_CONTROL` are read by an operation of the
 service mode: `ADR-0036`, amendment of 2026-12-17. The survey still lists
 them as not reachable by a check, and now says by which button they are read.
 Nothing changes for the network-addressed sub-networks above.
+
+## Amendment, 2026-12-19: the network-addressed sub-network is settled
+
+The hypothesis of decisions 2 and 6 is settled twice over. SDD gives a
+gateway a command only where its documents declare a routine, and asks the
+modules of a network-addressed sub-network directly. And they answer: on the
+first tester's Discovery 4 of 2010 the AAM, the APIM, the FEM and the TEL
+answered on the `ms-can` route, each eight identifiers above the one it was
+asked at, in every session from build 1.2.18 on. The DABM, the DACMC, the
+REM, the SRM and the TVM were silent each time, which on one car says no more
+than that: which of them it carries is not known.
+
+The route records move to
+`fixtures/knowledge/documented/mongoose_jlr_network_addressed_routes.json`,
+for the same three documents and no others. The derived identifiers stay
+`Unverified`, their evidence keeps its identifier, and the older 29-bit
+layout of decision 3 stays unbound.
+
+### NGI, read the same day
+
+Twelve modules of seven programme-years of 2016 and later sit on `NGI`
+behind the IMC: the AAM on all seven, the ISC on five. Their documents give
+each one an 11-bit pair of its own, and SDD asks them as it asks a module of
+any 500 kbit/s bus - no routine, no command to the gateway - with one thing
+before it: **one read of `0xD100`, whose answer it does not look at, and a
+pause of 1,000 ms.** Then ordinary requests.
+
+`fixtures/knowledge/documented/mongoose_jlr_relayed_routes.json` records the
+bus on `hs-can`, pins 6/14, 500 kbit/s, and the opening beside it as a fact
+of the bus (`network_opening`: `read=0xD100;wait_ms=1000`). The plan carries
+it, the prepared request carries it with its evidence, and the adapter asks
+it on the module's own channel before the first request. What comes back
+decides nothing and goes into the record of the read. A read that follows
+within three seconds of the last word with the same module - SDD's own
+keep-alive period - finds the conversation going on and asks nothing more
+than its own question. A module silent at the opening is asked its question
+all the same, on a channel opened anew, so that a late answer to the first is
+not taken for the answer to the second. A record that does not give both the
+identifier and the pause is refused.
+
+The survey now lists these modules as reachable and the check asks them with
+the rest. `IMPLEMENTED` / `FIXTURE_TESTED`; no car of these years has been
+read.

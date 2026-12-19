@@ -212,3 +212,26 @@ guard of stage 2 refuses it in the same words. The plain `MDX_PCM` and
 every other module's documents serve every engine, as before.
 
 Built and checked the same day; see the journal entry of 2026-12-09.
+
+## Amendment, 2026-12-19: which car a folder of module documents is of
+
+A module's index names no car; the folder it sits in does, and the exporter
+read the programme and the year marker out of the folder's name. On three
+programme-years the name is not the car's marker: the Discovery 3 of `MY05`
+reads `L319_200400`, the XK of `MY06_5` reads `X150_200650`, the Range Rover
+of `MY04_5` reads `L322_200400`. Everything taken from those folders - what a
+module accepts, its resets, its self test, how SDD runs them, the bytes of its
+battery values - was filed under a marker no car carries, so on those cars
+nothing of it applied and no self test or reset could be run. A count of the
+year marks of every part of the library against the platform documents found
+it.
+
+SDD's own list of documents per car says which folder each car reads. The
+exporter takes the programme and the marker from there, and from the folder's
+name only where the list is not at hand or does not name the folder. The same
+list files the older Jaguars' folders under the programme their platform
+documents carry (`X204_200400` is the X202 of `MY04`).
+
+It is in the library, not in the application: the copies issued until
+2026-12-15 carry the old marks, and those made from the export of 2026-12-19
+do not. `FIXTURE_TESTED` on the corpus; no car.

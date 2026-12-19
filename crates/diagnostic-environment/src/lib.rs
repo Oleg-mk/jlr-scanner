@@ -20,6 +20,9 @@ use std::fmt;
 /// agree.
 const ISO_SETTINGS_CLAIM: &str = "sdd_iso_settings";
 const ISO_WAKEUP_CLAIM: &str = "sdd_iso_wakeup";
+/// Claim on a bus whose modules are spoken to once before anything is asked
+/// of them (`ADR-0039`, amendment of 2026-12-19): `read=0xD100;wait_ms=1000`.
+const NETWORK_OPENING_CLAIM: &str = "network_opening";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DiagnosticEnvironmentQuery {
@@ -191,6 +194,10 @@ pub struct DiagnosticEnvironmentPlan {
     /// plan carries neither, and neither is ever invented.
     pub serial_framing: Option<PlanField<String>>,
     pub serial_wakeup: Option<PlanField<String>>,
+    /// What a module of this bus is asked once before the first request, and
+    /// how long it is then given, in the record's own words. Present only
+    /// where the bus has such an opening; never invented.
+    pub network_opening: Option<PlanField<String>>,
     pub physical_request_id: PlanField<u32>,
     pub physical_response_id: PlanField<u32>,
     pub functional_request_id: Option<PlanField<u32>>,
@@ -213,6 +220,7 @@ pub struct PartialDiagnosticEnvironment {
     pub can_id_format: Option<PlanField<CanIdFormat>>,
     pub serial_framing: Option<PlanField<String>>,
     pub serial_wakeup: Option<PlanField<String>>,
+    pub network_opening: Option<PlanField<String>>,
     pub physical_request_id: Option<PlanField<u32>>,
     pub physical_response_id: Option<PlanField<u32>>,
     pub functional_request_id: Option<PlanField<u32>>,
@@ -298,6 +306,7 @@ pub enum EnvironmentField {
     CanIdFormat,
     SerialFraming,
     SerialWakeup,
+    NetworkOpening,
     PhysicalRequestId,
     PhysicalResponseId,
     FunctionalRequestId,
@@ -413,6 +422,7 @@ impl DiagnosticEnvironmentResolver {
         // records as text on the bus itself (ADR-0029).
         let mut serial_framings = BTreeMap::new();
         let mut serial_wakeups = BTreeMap::new();
+        let mut network_openings = BTreeMap::new();
         let mut markers: BTreeMap<
             ImplementationMarkerKind,
             BTreeMap<String, Vec<ResolvedKnowledge>>,
@@ -437,6 +447,8 @@ impl DiagnosticEnvironmentResolver {
                     insert_candidate(&mut serial_framings, value.clone(), record.clone());
                 } else if name == ISO_WAKEUP_CLAIM {
                     insert_candidate(&mut serial_wakeups, value.clone(), record.clone());
+                } else if name == NETWORK_OPENING_CLAIM {
+                    insert_candidate(&mut network_openings, value.clone(), record.clone());
                 }
             }
 
@@ -581,6 +593,12 @@ impl DiagnosticEnvironmentResolver {
             &mut unresolved,
             &mut conflicts,
         );
+        let network_opening = select_optional_field(
+            EnvironmentField::NetworkOpening,
+            network_openings,
+            &mut unresolved,
+            &mut conflicts,
+        );
 
         let partial = PartialDiagnosticEnvironment {
             vehicle_applicability: select_field(
@@ -646,6 +664,7 @@ impl DiagnosticEnvironmentResolver {
             can_id_format,
             serial_framing,
             serial_wakeup,
+            network_opening,
             physical_request_id: select_field(
                 EnvironmentField::PhysicalRequestId,
                 request_ids,
@@ -749,6 +768,7 @@ impl PartialDiagnosticEnvironment {
             can_id_format: self.can_id_format,
             serial_framing: self.serial_framing,
             serial_wakeup: self.serial_wakeup,
+            network_opening: self.network_opening,
             physical_request_id: self.physical_request_id.unwrap(),
             physical_response_id: self.physical_response_id.unwrap(),
             functional_request_id: self.functional_request_id,
@@ -1264,22 +1284,31 @@ impl DiagnosticEnvironmentResolver {
         vehicle_context: &VehicleContext,
         ecu_family: &str,
     ) -> Vec<ReadableIdentifier> {
-        let mut context = vehicle_context.clone();
-        context.ecu_family = Some(ecu_family.to_string());
-        // The module is named to the store as well as to the context. Every
-        // record this loop keeps names its module anyway — the check below
-        // is unchanged — so naming it in the query only saves the store from
-        // copying and tracing what it would then throw away. A survey asks
-        // this once per module, and a car has hundreds.
-        let result = store.query(
-            &KnowledgeQuery::for_vehicle(context)
-                .with_ecu_family(ecu_family)
-                .include_indeterminate(true),
-        );
-        collect_readable(&result.records, |entry| {
-            entry.applicability_resolution == ApplicabilityResolution::Applicable
-                && record_mentions_ecu(entry, ecu_family)
-        })
+        // Under each name SDD gives the module (ADR-0037, amended
+        // 2026-12-19); what its own name lists stands before the second's.
+        let mut found: BTreeMap<u16, ReadableIdentifier> = BTreeMap::new();
+        for name in store.names_of_module(ecu_family) {
+            let mut context = vehicle_context.clone();
+            context.ecu_family = Some(name.clone());
+            // The module is named to the store as well as to the context.
+            // Every record this loop keeps names its module anyway — the
+            // check below is unchanged — so naming it in the query only
+            // saves the store from copying and tracing what it would then
+            // throw away. A survey asks this once per module, and a car has
+            // hundreds.
+            let result = store.query(
+                &KnowledgeQuery::for_vehicle(context)
+                    .with_ecu_family(&name)
+                    .include_indeterminate(true),
+            );
+            for identifier in collect_readable(&result.records, |entry| {
+                entry.applicability_resolution == ApplicabilityResolution::Applicable
+                    && record_mentions_ecu(entry, &name)
+            }) {
+                found.entry(identifier.identifier).or_insert(identifier);
+            }
+        }
+        found.into_values().collect()
     }
 
     /// The catalogue's identifiers qualified to nothing — no module, no car

@@ -29,6 +29,20 @@ pub enum MileageKind {
     Event,
 }
 
+/// The identifier an instrument cluster keeps its own odometer under.
+pub const CLUSTER_ODOMETER: u16 = 0x61BB;
+
+/// Whether a running total's count says that nothing is stored there.
+///
+/// SDD takes the cluster's odometer for empty when it reads all zeros or all
+/// ones, and so does this (`ADR-0024`, amended 2026-12-19). All ones is the
+/// largest count the three bytes of a running total hold, 16,777,215 km, and
+/// no car's in any other module either; a zero there is left as it is, for a
+/// module replaced by a new one counts from nothing.
+pub fn nothing_stored(identifier: u16, count: u64) -> bool {
+    count == 0xFF_FFFF || (identifier == CLUSTER_ODOMETER && count == 0)
+}
+
 /// Whether SDD's name for a parameter is a mileage, and of which kind.
 pub fn mileage_kind(parameter: &str) -> Option<MileageKind> {
     let name = parameter.to_ascii_lowercase();
@@ -56,6 +70,16 @@ pub fn mileage_kind(parameter: &str) -> Option<MileageKind> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_empty_store_is_not_a_mileage() {
+        assert!(nothing_stored(CLUSTER_ODOMETER, 0));
+        assert!(nothing_stored(CLUSTER_ODOMETER, 0xFF_FFFF));
+        assert!(!nothing_stored(CLUSTER_ODOMETER, 150_134));
+        // Another module's: all ones is nothing, a zero is a new module's.
+        assert!(nothing_stored(0xDD01, 0xFF_FFFF));
+        assert!(!nothing_stored(0xDD01, 0));
+    }
 
     #[test]
     fn the_running_total_is_told_apart_from_a_stamp_and_from_a_counter() {

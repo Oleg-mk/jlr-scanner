@@ -643,21 +643,24 @@ for (const forbidden of [
 }
 // ADR-0036 step 2: the routine constructor - the sub-function and the routine,
 // no option record. Since the amendment of 2026-12-17 a second one, which
-// takes one node's address and nothing else, and no third.
+// takes one node's address and nothing else; since that of 2026-12-19 a
+// third, which takes the one byte SDD sends after a routine's number, and no
+// fourth.
 const udsRoutineConstructors = (udsSource.match(/^\s*pub\s+fn\s+routine\w*\s*\(/gm) ?? []).length;
 if (
-  udsRoutineConstructors !== 2 ||
+  udsRoutineConstructors !== 3 ||
   !/^\s*pub\s+fn\s+routine_control\(sub_function: u8, routine: u16\) -> Self/m.test(udsSource) ||
-  !/^\s*pub\s+fn\s+routine_start_for_node\(routine: u16, node: u16\) -> Self/m.test(udsSource)
+  !/^\s*pub\s+fn\s+routine_start_for_node\(routine: u16, node: u16\) -> Self/m.test(udsSource) ||
+  !/^\s*pub\s+fn\s+routine_start_with_option\(routine: u16, option: u8\) -> Self/m.test(udsSource)
 ) {
-  failures.push("UDS must have exactly the two routine constructors ADR-0036 names: routine_control(sub_function, routine) and routine_start_for_node(routine, node)");
+  failures.push("UDS must have exactly the three routine constructors ADR-0036 names: routine_control(sub_function, routine), routine_start_for_node(routine, node) and routine_start_with_option(routine, option)");
 }
 // Every request this product can make is one of these, whatever a new one is
 // called: a rule by the name's beginning sees only the names it expects.
 const udsRequestBlock = udsSource.slice(udsSource.indexOf("impl UdsRequest {"));
 const udsRequests = [...udsRequestBlock.slice(0, udsRequestBlock.indexOf(String.fromCharCode(10) + "}")).matchAll(/^ {4}pub fn (\w+)\([^)]*\) -> (?:Self|Option<Self>|Result<Self)/gm)].map((found) => found[1]).sort().join(" ");
-if (udsRequests !== "clear_diagnostic_information diagnostic_session_control read_data_by_identifier read_dtc_information routine_control routine_start_for_node tester_present") {
-  failures.push(`UDS makes other requests than the seven its ADRs name: ${udsRequests}`);
+if (udsRequests !== "clear_diagnostic_information diagnostic_session_control read_data_by_identifier read_dtc_information routine_control routine_start_for_node routine_start_with_option tester_present") {
+  failures.push(`UDS makes other requests than the eight its ADRs name: ${udsRequests}`);
 }
 
 // ADR-0029 decision 7, amended by ADR-0036 step 1: the K-line protocol
@@ -684,11 +687,32 @@ for (const forbidden of [
   if (forbidden.test(kwpSource)) failures.push("KWP2000 exposes a service or an encoder outside ADR-0029 and ADR-0036");
 }
 // The K-line request types must have exactly the constructors ADR-0029 and
-// ADR-0036 name: three for DS2, four for KWP2000.
-const ds2Constructors = (ds2Source.match(/^\s{4}pub fn \w+\(node_address: u8/gm) ?? []).length;
-if (ds2Constructors !== 3) failures.push(`DS2 has ${ds2Constructors} request constructors, ADR-0029 and ADR-0036 name 3`);
-const kwpConstructors = (kwpSource.match(/^\s{4}pub fn \w+\(target: u8/gm) ?? []).length;
-if (kwpConstructors !== 4) failures.push(`KWP2000 has ${kwpConstructors} request constructors, ADR-0029 and ADR-0036 name 4`);
+// ADR-0036 name, by name: six for DS2, four for KWP2000. Since the amendment
+// of ADR-0029 of 2026-12-19 a module's faults are read as a conversation; it
+// is built from the read requests alone and never from the clear.
+const ds2Constructors = [...ds2Source.matchAll(/^\s{4}pub fn (\w+)\(node_address: u8/gm)].map((found) => found[1]).sort().join(" ");
+if (ds2Constructors !== "clear_fault_memory ecu_identification enter_diagnostic_mode fault_memory fault_memory_block leave_diagnostic_mode") {
+  failures.push(`DS2 makes other requests than the six ADR-0029 and ADR-0036 name: ${ds2Constructors}`);
+}
+const ds2ReadingSource = await readFile(new URL("crates/ds2/src/fault_memory.rs", root), "utf8");
+const ds2Reading = ds2ReadingSource.split("#[cfg(test)]")[0];
+const ds2ReadingRequests = [...new Set([...ds2Reading.matchAll(/Ds2Request::(\w+)\(/g)].map((found) => found[1]))].sort().join(" ");
+if (ds2ReadingRequests !== "ecu_identification enter_diagnostic_mode fault_memory fault_memory_block leave_diagnostic_mode" ||
+    /\bencode\b|CLEAR|\bL3\d\d\b|\bX\d{3}\b/.test(ds2Reading)) {
+  failures.push("the reading of a DS2 fault memory must be made of the read requests alone and know no car (ADR-0029, 2026-12-19)");
+}
+const kwpConstructors = [...kwpSource.matchAll(/^\s{4}pub fn (\w+)\(target: u8/gm)].map((found) => found[1]).sort().join(" ");
+if (kwpConstructors !== "clear_diagnostic_information read_ecu_identification read_fault_block start_communication") {
+  failures.push(`KWP2000 makes other requests than the four ADR-0029 and ADR-0036 name: ${kwpConstructors}`);
+}
+// A block of data is read by its identifier, and only the two SDD reads the
+// faults by exist: no caller names a block of its own.
+const kwpBlocksSource = await readFile(new URL("crates/kwp2000/src/fault_blocks.rs", root), "utf8");
+const kwpBlocks = [...kwpBlocksSource.matchAll(/Self::\w+ => (0x[0-9A-F]{2}),/g)].map((found) => found[1]).join(" ");
+if (kwpBlocks !== "0x47 0x11" || !/pub fn read_fault_block\(target: u8, block: FaultBlock\)/.test(kwpSource) ||
+    /\bencode_physical\b|SID_CLEAR|\bL3\d\d\b|\bX\d{3}\b/.test(kwpBlocksSource)) {
+  failures.push("the reading of a KWP2000 module's faults must be its two blocks and nothing else (ADR-0029, 2026-12-19)");
+}
 
 for (const path of [
   "crates/transport-api/src/can.rs",
@@ -772,10 +796,11 @@ if (udsServices !== 2) {
 }
 // ADR-0036 step 2, widened on 2026-11-28: the routines this product sends
 // are a closed set - the reviewed table, one line per entry of the ADR's
-// table (the self test and twenty-four resets) - and the closed routine
-// type is built from a line of that table and a declaration's name, by
-// its one constructor, never from a number the interface chose.
-const STAGE_2_ROUTINE_LINES = 25;
+// table (the self test and twenty-three resets since 2026-12-19) - and the
+// closed routine type is built from a line of that table, a declaration's
+// name and the way SDD runs it, by its one constructor, never from a number
+// the interface chose.
+const STAGE_2_ROUTINE_LINES = 24;
 if (!/pub const SELF_TEST_ROUTINE: u16 = 0x0202;/.test(udsExecutionSource)) {
   failures.push("uds-execution must name the self test, 0x0202, as ADR-0036 step 2 does");
 }
@@ -789,8 +814,22 @@ const routineTable =
 const routineLines = (routineTable.match(/ReviewedRoutine \{/g) ?? []).length;
 if (routineLines !== STAGE_2_ROUTINE_LINES) {
   failures.push(
-    `uds-execution's reviewed table holds ${routineLines} routines, ADR-0036 (2026-11-28) names ${STAGE_2_ROUTINE_LINES}`,
+    `uds-execution's reviewed table holds ${routineLines} routines, ADR-0036 (2026-12-19) names ${STAGE_2_ROUTINE_LINES}`,
   );
+}
+// What may follow a routine's number in its start is the table's to say, one
+// line at a time: the byte the data gives is sent only where the line of the
+// routine covers it, and the request with a byte is built in one place, from
+// the closed type (ADR-0036, 2026-12-19).
+if ((routineTable.match(/^ {8}options: &\[/gm) ?? []).length !== STAGE_2_ROUTINE_LINES) {
+  failures.push("every line of uds-execution's reviewed table must say what may follow the routine's number (ADR-0036, 2026-12-19)");
+}
+if (!/if !line\.options\.contains\(&run\.option\) \{\s*return None;/.test(udsExecutionSource)) {
+  failures.push("uds-execution's closed routine type must refuse a byte its reviewed line does not cover (ADR-0036, 2026-12-19)");
+}
+if ((udsExecutionSource.match(/routine_start_with_option\(/g) ?? []).length !== 1 ||
+    !/UdsRequest::routine_start_with_option\(routine\.identifier\(\), option\)/.test(udsExecutionSource)) {
+  failures.push("uds-execution must build the start with a byte in one place, from the closed routine type (ADR-0036, 2026-12-19)");
 }
 const routineStructStart = udsExecutionSource.indexOf("pub struct StageTwoRoutine {");
 const routineStructEnd =
@@ -803,10 +842,10 @@ if (routineStruct === "" || /^\s{4}pub /m.test(routineStruct)) {
   failures.push("uds-execution's closed routine type must keep its fields private: it is built from the reviewed table alone");
 }
 const reviewedConstructors = (
-  udsExecutionSource.match(/^\s{4}pub fn reviewed\(identifier: u16, declared_name: &str\) -> Option<Self>/gm) ?? []
+  udsExecutionSource.match(/^\s{4}pub fn reviewed\(identifier: u16, declared_name: &str, run: RoutineRun\) -> Option<Self>/gm) ?? []
 ).length;
 if (reviewedConstructors !== 1) {
-  failures.push("uds-execution's closed routine type must have the one constructor ADR-0036 (2026-11-28) names: reviewed(identifier, declared_name)");
+  failures.push("uds-execution's closed routine type must have the one constructor ADR-0036 (2026-12-19) names: reviewed(identifier, declared_name, run)");
 }
 if (!/routine: StageTwoRoutine,/.test(udsServiceBlock)) {
   failures.push("uds-execution's routine intent must take the closed routine type, not a number");

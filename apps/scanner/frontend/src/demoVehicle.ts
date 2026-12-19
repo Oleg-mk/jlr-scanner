@@ -4,7 +4,7 @@ import type { DtcSummary, ModuleReadRequest, ModuleReadSnapshot } from "./module
 /**
  * The browser demo's vehicle: synthetic, but shaped like a real survey so
  * the interface can be judged — a two-bus car with a gatewayed sub-network
- * for MY10, and the 2014-and-later layout with hypothesised buses for MY14.
+ * for MY10, and the 2014-and-later layout with its own buses for MY14.
  * Nothing here is vehicle evidence; the programme is called SYNTHA on
  * purpose.
  */
@@ -21,8 +21,6 @@ interface Bus {
   gateway?: GatewaySummary;
 }
 
-const HYPOTHESIS_REASON =
-  "the adapter route for this bus is an unverified hypothesis (ADR-0015); a first read-only request confirms or refutes it";
 const SUB_NETWORK_REASONS = [
   "adapter route: no applicable evidence-backed value",
   "connector pins: no applicable evidence-backed value",
@@ -57,19 +55,13 @@ const MOST: Bus = {
 };
 /** The modules' own addresses behind that gateway; invented, as the rest is. */
 const RING_ADDRESSES: Record<string, string> = { AAM: "0x86", TEL: "0x80", IMC: "0x82" };
-const hypothesised = (name: string, base: Bus): Bus => ({
-  ...base,
-  logicalNetwork: name,
-  routeValidation: "UNVERIFIED",
-  status: "HYPOTHESIS",
-  reasons: [HYPOTHESIS_REASON],
-});
-const PT_HSCAN = hypothesised("PT_HSCAN", HS);
-const CH_HSCAN = hypothesised("CH_HSCAN", HS);
-const CO_HSCAN = hypothesised("CO_HSCAN", HS);
-const BO_MSCAN = hypothesised("BO_MSCAN", MS);
+const PT_HSCAN: Bus = { ...HS, logicalNetwork: "PT_HSCAN" };
+const CH_HSCAN: Bus = { ...HS, logicalNetwork: "CH_HSCAN" };
+const CO_HSCAN: Bus = { ...HS, logicalNetwork: "CO_HSCAN" };
+const BO_MSCAN: Bus = { ...MS, logicalNetwork: "BO_MSCAN" };
+/** Behind its gateway too, and each module is reached by its own address. */
 const NGI: Bus = {
-  ...MOST,
+  ...HS,
   logicalNetwork: "NGI",
   gateway: { mainNet: "CO_HSCAN", subNet: "NGI", module: "IMC_SYSTEM_A", accessMethod: "NGI_NETWORK_ADDRESSED", layout: null },
 };
@@ -140,7 +132,7 @@ const MY14_ROWS: Row[] = [
   ["PDM", "0x741", "0x749", BO_MSCAN, null, null],
   ["DRDM", "0x742", "0x74A", BO_MSCAN, null, null],
   ["DSM", "0x744", "0x74C", BO_MSCAN, null, null],
-  ["AAM", null, null, NGI, null, null],
+  ["AAM", "0x7A4", "0x7AC", NGI, null, null],
 ];
 
 /**
@@ -168,6 +160,22 @@ const DEMO_ACCEPTED_OPERATIONS: Record<string, AcceptedOperationSummary[]> = {
       restartWhileRunning: "no",
       safetyClass: "SERVICE_ROUTINE",
       runnable: "LEARNED_VALUES",
+      run: { session: "03", timeMs: 1000, startOption: "00", results: null },
+    },
+    {
+      // A reset SDD runs only behind the module's security (ADR-0036,
+      // amended 2026-12-19): the row says so and has no key.
+      kind: "ROUTINE",
+      identifier: "0x0403",
+      name: "Clear flight recorder data",
+      service: "0x31",
+      sessions: ["03"],
+      security: null,
+      maxRunTime: null,
+      restartWhileRunning: "no",
+      safetyClass: "SERVICE_ROUTINE",
+      runnable: null,
+      withheld: "PROTECTED_ACCESS",
     },
     {
       // One number under two names (ADR-0036, amended 2026-12-15): both are
@@ -223,6 +231,19 @@ const DEMO_ACCEPTED_OPERATIONS: Record<string, AcceptedOperationSummary[]> = {
 };
 
 const DEMO_SELF_TESTS: Record<string, SelfTestSummary[]> = {
+  PCM: [
+    {
+      testId: "202",
+      name: "Synthetic engine controller self test",
+      timeMs: 3_000,
+      timeoutMs: 5_000,
+      description: ["A demonstration entry, not a procedure: nothing here was taken from a vehicle."],
+      descriptionTexts: {},
+      modelYears: ["MY10"],
+      run: { session: "03", timeMs: 3_000, startOption: null, results: "completion" },
+      safetyClass: "SERVICE_ROUTINE",
+    },
+  ],
   ABS: [
     {
       testId: "1",

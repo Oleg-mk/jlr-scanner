@@ -904,3 +904,118 @@ gateway that does not let go and a cable that dies; the whole of it on the
 bench against a made-up car with a ring. Points 1, 2, 4 and 5 are as an
 independent reading of the first draft left them, the same day. No car. The
 first is asked of the first tester's F-Type.
+
+## Amendment, 2026-12-19: a routine is run as SDD runs it
+
+On the owner's word of 2026-12-18 and 2026-12-19: what SDD itself does comes
+before any assumption of ours, and the differences found are to be mended.
+
+**What was wrong here.** The amendment of 2026-11-28 said of the routines: no
+security level on any, no run time on any, none takes a parameter. That is
+true of the module indexes it had read and false of SDD. A second document of
+each programme-year says how SDD runs each routine, and it names all three:
+the session, the time, one or more bytes after the number, whether the
+module's security is opened first, whether the results are asked for and how
+they are judged. 8,607 procedures over 50 documents; 3,621 of them open the
+module's security. Set against them, of the resets this product offered over
+the fleet about a third were run as SDD runs them; the rest were run in
+another session, without a byte SDD sends, or without the security SDD opens
+first, and would have been refused.
+
+**What is recorded.** `sdd-ingest` reads those documents
+(`routine_profile.rs`, namespace `sdd_module_routine_run`), each paired with
+its programme-year by SDD's own list of documents per car, and takes the
+engines from the configuration menu, or from the engine controller's document
+where the menu names none. A procedure behind the module's security is
+recorded as that and no more: neither the level nor the bytes of it enter the
+library. Decision 7 stands - this product opens no module's security.
+
+**The rule.**
+
+1. **A reset is run where SDD's data runs it and only as it does**: in the
+   session named, with the byte named, for the time named. It is listed with
+   the reason otherwise: behind the module's security; no procedure in the
+   data; several procedures that differ in what they send and nothing in the
+   car's description to tell them apart; an engine not stated.
+2. **The byte is the table's to allow.** Each line of the reviewed table says
+   what may follow its number - nothing, or one byte - because SDD tells the
+   functions of one number apart by it: `0x0406` with `0x00` is every
+   adaption, with another byte one part of them; `0x4026` is the pressure
+   sensor's with `0x0B` and another part's with another. A byte outside the
+   line is another function and builds no request. Nothing longer than one
+   byte, and nothing SDD computes as it goes, can be sent.
+3. **`0x4063` leaves the table.** What SDD sends under it sets the market the
+   oil service is counted for: a choice, not a reset. Twenty-three resets and
+   the self test stay.
+4. **The self test is run as its procedure says**, and where SDD has no
+   procedure of its own for the module, as the module's index and the test's
+   screen say: the extended session, the screen's time, no results asked for.
+5. **A run ends as SDD ends it.** Where SDD asks for results, they are asked
+   for from two seconds after the start until the module has them or the
+   longest time the data gives has passed; a module that says it is busy, or
+   says nothing, is asked again. Their first byte is read as SDD reads it and
+   the interface says it in words: passed, failed, broken off. Where SDD asks
+   for none, the answer to the start is all there is and the run is over when
+   its time is. A module that gives no results of a routine it accepted has
+   refused a question, not the routine: the run is complete and says so. Until
+   now every self test was asked for results, and the tests that keep none -
+   most of them - would have been shown as refused.
+6. **The session.** A routine SDD runs in the default session is run there:
+   `0x10 01`, then the start, and nothing is held. In the extended one the
+   keep-alives hold it between steps; one the module does not answer is
+   counted and ends nothing, because a module may be busy with its own test.
+   The way back, `0x10 01`, is a step of its own after the run, whatever ended
+   it - a start refused included, which until now was left without it.
+7. **Two procedures of one command in two sessions** are one command: SDD
+   offers both on one car, and the module's index allows every routine in the
+   extended session, so that one is used.
+8. **A second name of the number** (the amendment of 2026-12-15) withholds a
+   reset only where its run carries no byte. Where it carries one, the byte
+   says which function is meant and the other name is another function; and
+   where SDD's data closes the reset by itself, that is the reason given.
+
+**What it comes to**, over the 45 programme-years of 2004 and later on the
+library exported the same day. With no engine stated 145 resets run, 111 are
+behind the module's security, 36 have no procedure, 6 have several ways, and
+199 of the engine controller's wait for the engine; of the self tests of the
+car's own year (`ADR-0032`, amended the same day) 730 run, 62 are behind the
+security and 47 wait for the engine. With an engine stated, over the 168 cars
+the engines make of them, about half of the resets run - 825 of 1,664 - and
+3,159 of 3,416 self tests.
+
+The tester's gearbox reset of the amendment of 2026-11-28, `0x4013`
+on the L322 of MY10, is run as before: the extended session and no byte.
+
+**The guard** counts the lines of the table and the options each must carry,
+names the third routine constructor, `routine_start_with_option(routine,
+option)`, and the one place that may call it, and checks that the closed type
+refuses a byte its line does not cover.
+
+**Why not all of them.** Of the 839 resets that do not run with the engine
+stated, 678 are behind the module's security, and so are the 257 self tests.
+The other 161:
+
+- 82 SDD offers on no car at all, though the modules' indexes declare them: the
+  flight recorder of the `RDCM`, the adaptions and the oil counter of the
+  `AWDCM`.
+- 21 are a second number of one thing: the gearbox's `0x0413`, on cars where SDD
+  clears the adaptions with `0x4013`, and this product with it.
+- 24 SDD offers on that car with another engine only.
+- 2 are a fault of ours: the hybrids of the L405 and the L494 of 2016, whose
+  condition in the menu the reader does not know yet.
+- 32 are the seats' of the X351 of 2013 and the X260 of 2016. SDD takes one of
+  two commands by the model year; this product is told the programme-year and
+  not always the year.
+
+**What it does not decide.** The routines behind the module's security; the
+choice by the model year; whether the module's index and a procedure that
+disagree on the session are to be reconciled - the procedure wins. And SDD also
+resets by programs of its own, outside the documents read here: the engine's and
+the gearbox's adaptions of the L319, L320, L322 and X150 of before 2010, the
+suspension's of the L405 and L494, the service message of the cars of 2016 and
+later. They are not in the numbers above and are not offered.
+
+**Validation: `IMPLEMENTED` / `FIXTURE_TESTED`** - the reader, the choice and
+the closed type by their tests, the run on the bench from end to end: a test
+that is busy when first asked, a module that is silent, a reset with its byte.
+No car yet.

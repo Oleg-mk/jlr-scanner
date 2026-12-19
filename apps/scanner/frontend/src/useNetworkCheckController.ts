@@ -18,6 +18,17 @@ function failedCheck(ecuFamily: string, error: unknown): ModuleReadSnapshot {
   };
 }
 
+/** What a check that was let go to its end came to. */
+export interface CheckEnd {
+  asked: number;
+  answered: number;
+  /** The codes, and how many modules hold them. */
+  codes: number;
+  withCodes: number;
+  /** How far it got before the cable was gone, where that ended it. */
+  cableLost: { done: number; total: number } | null;
+}
+
 /**
  * SDD's network integrity test, read-only: one confirmed-fault-code request
  * to each module in turn, each answer handed back as it arrives. Stopping
@@ -46,9 +57,10 @@ export function useNetworkCheckController(
   const stopRequested = useRef(false);
 
   const run = useCallback(
-    async (modules: ModuleSurveyEntry[]) => {
-      if (modules.length === 0) return;
+    async (modules: ModuleSurveyEntry[]): Promise<CheckEnd | null> => {
+      if (modules.length === 0) return null;
       stopRequested.current = false;
+      let lost: CheckEnd["cableLost"] = null;
       setSilent([]);
       setCableLost(null);
       const asked: { module: ModuleSurveyEntry; snapshot: ModuleReadSnapshot }[] = [];
@@ -68,7 +80,8 @@ export function useNetworkCheckController(
           snapshot = failedCheck(module.ecuFamily, error);
         }
         if (snapshot.error?.category === "ADAPTER_NOT_FOUND") {
-          setCableLost({ done: index, total: modules.length });
+          lost = { done: index, total: modules.length };
+          setCableLost(lost);
           stopRequested.current = true;
           break;
         }
@@ -96,6 +109,17 @@ export function useNetworkCheckController(
         setSilent(notices);
       }
       setProgress(null);
+      // Stopped by the person: they know.
+      if (stopRequested.current && lost === null) return null;
+      const answered = asked.filter(({ snapshot }) => snapshot.state === "SUCCEEDED");
+      const withCodes = answered.filter(({ snapshot }) => snapshot.dtcs.length > 0);
+      return {
+        asked: asked.length,
+        answered: answered.length,
+        codes: withCodes.reduce((total, { snapshot }) => total + snapshot.dtcs.length, 0),
+        withCodes: withCodes.length,
+        cableLost: lost,
+      };
     },
     [captureClient, client, onResult, vehicle],
   );

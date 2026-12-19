@@ -148,3 +148,22 @@ help already does.
 
 See `CURRENT_STATE.md` for the state and `F9_SDD_KNOWLEDGE_INGESTION.md` for
 the ingest slice's real-source numbers.
+
+## Amendment, 2026-12-19: a test's year and engine are weighed
+
+Decision 5 listed whatever the data did not rule out and said above the list
+that the year markers are not checked. They can be: counted over the pack, the
+markers of every self test of every programme from 2004 on are exactly the
+markers that programme's own documents carry, so a car whose marker is known
+has the tests of that marker and no others. The session compares the two in
+the one place the tests are gathered; the two dimensions stay two in the
+library, and the fault-code help, where `BASE` and a range of years mean more,
+is not touched. A test that names no year, and a car described without its
+marker, rule nothing out, as before. The sentence above the list is gone.
+
+SDD also gives many of the engine controller's tests to some engines only.
+With the engine stated the store rules the others out, as it always did; with
+no engine stated such a test was offered to run, and now waits with that
+reason, as a reset of one engine's document does (`ADR-0036`).
+
+`IMPLEMENTED` / `FIXTURE_TESTED`.

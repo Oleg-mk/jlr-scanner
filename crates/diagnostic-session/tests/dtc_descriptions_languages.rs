@@ -53,6 +53,41 @@ fn library(with_russian: bool) -> diagnostic_session::KnowledgeLibrary {
     )
 }
 
+/// A bare number is one module's own (ADR-0029, amended 2026-12-19): SDD's
+/// wording of it for another module, or for none, is not this one's, while a
+/// lettered code is the standard's and any module's.
+#[test]
+fn a_bare_number_is_worded_for_the_module_that_owns_it_and_for_no_other() {
+    let text = ENGLISH.replace(
+        "<dtcDescriptionList>",
+        "<dtcDescriptionList>\
+         <dtc id=\"0x0120\"><![CDATA[Words of some module]]></dtc>\
+         <dtc id=\"0x0121\" module=\"SYNTHMOD\"><![CDATA[Words of this one]]></dtc>",
+    );
+    assert_ne!(text, ENGLISH);
+    let batch = DtcDescriptionAdapter::new(source("desc-own-numbers", &text))
+        .unwrap()
+        .parse(&text)
+        .unwrap();
+    let batch = serde_json::to_string(&batch).unwrap();
+    let library =
+        diagnostic_session::KnowledgeLibrary::from_manifests([("dtc_index.json", batch.as_str())]);
+
+    let nobodys = library.describe_dtc("0x0120", 0, "SYNTHMOD");
+    assert_eq!(
+        (nobodys.description, nobodys.description_scope),
+        (None, None)
+    );
+    let own = library.describe_dtc("0x0121", 0, "SYNTHMOD");
+    assert_eq!(own.description.as_deref(), Some("Words of this one"));
+    assert_eq!(
+        library.describe_dtc("0x0121", 0, "ANYMOD").description,
+        None
+    );
+    let lettered = library.describe_dtc("P0100", 0, "SYNTHMOD");
+    assert_eq!(lettered.description_scope.as_deref(), Some("generic"));
+}
+
 #[test]
 fn the_russian_description_stands_beside_the_english_with_the_same_scope() {
     let library = library(true);

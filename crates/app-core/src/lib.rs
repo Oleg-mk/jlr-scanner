@@ -23,7 +23,8 @@ mod standard_obd_service;
 mod sub_network_service;
 
 use adapter_service::{
-    lock_service, shared_service, SharedAdapterService, CONNECTOR_VOLTAGE_UNSUPPORTED,
+    lock_service, shared_service, AdapterService, SharedAdapterService, SystemAdapterBackend,
+    CONNECTOR_VOLTAGE_UNSUPPORTED,
 };
 use app_contracts::{
     AdapterSnapshot, AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
@@ -1128,17 +1129,43 @@ fn start_routine_run_now(
     let before = lock_module_read(module_read_state)
         .last_fault_codes(&request.ecu_family)
         .cloned();
-    let snapshot = lock_routine_run(routine_state).start(
-        &request,
-        prepared,
-        Some(&adapter),
-        before.as_ref(),
-        bench,
-        result,
-    );
+    let snapshot = {
+        let mut service = lock_service(adapter_state);
+        let mut routine = lock_routine_run(routine_state);
+        routine.start(
+            &request,
+            prepared,
+            Some(&adapter),
+            before.as_ref(),
+            bench,
+            result,
+        );
+        leave_the_session(&mut service, &mut routine);
+        routine.snapshot()
+    };
     record_routine_run(routine_state, report_state, bench);
     snapshot
 }
+
+/// The way back to the default session once a run has ended, whatever ended
+/// it (`ADR-0036`, decision 4): asked for once, and on the run's record.
+fn leave_the_session(
+    service: &mut AdapterService<SystemAdapterBackend>,
+    routine: &mut RoutineRunService,
+) {
+    if !routine.session_to_leave() {
+        return;
+    }
+    let result = routine
+        .prepared_start()
+        .and_then(|start| service.execute_uds_leave(start, ROUTINE_STEP_TIMEOUT))
+        .unwrap_or(Err(ADAPTER_GONE));
+    routine.record_leave(result);
+}
+
+/// The adapter was taken away under a run.
+const ADAPTER_GONE: MongooseDiagnosticError =
+    MongooseDiagnosticError::UnsupportedTransaction("the adapter is no longer connected");
 
 fn routine_run_step_now(
     adapter_state: &SharedAdapterService,
@@ -1162,21 +1189,21 @@ fn routine_run_step_now(
                 let result = routine
                     .prepared_start()
                     .and_then(|start| service.execute_uds_keep_alive(start, ROUTINE_STEP_TIMEOUT))
-                    .map(|result| result.map_err(map_live_error))
-                    .unwrap_or_else(|| Err(adapter_unavailable()));
+                    .unwrap_or(Err(ADAPTER_GONE));
                 routine.record_keep_alive(result);
             }
             RoutineDue::RequestResults => {
-                let timeout = routine.results_timeout();
                 let result = routine
                     .prepared_results()
-                    .and_then(|results| service.execute_uds_service(results, timeout))
-                    .unwrap_or(Err(MongooseDiagnosticError::UnsupportedTransaction(
-                        "the adapter is no longer connected",
-                    )));
+                    .and_then(|results| service.execute_uds_service(results, ROUTINE_STEP_TIMEOUT))
+                    .unwrap_or(Err(ADAPTER_GONE));
                 routine.record_results(result);
             }
+            RoutineDue::Finish => {
+                routine.record_time_over();
+            }
         }
+        leave_the_session(&mut service, &mut routine);
         bench
     };
     reread_after_routine(
@@ -1208,6 +1235,7 @@ fn stop_routine_run_now(
                 .map(|result| result.map_err(map_live_error))
                 .unwrap_or_else(|| Err(adapter_unavailable()));
             routine.record_stop(result);
+            leave_the_session(&mut service, &mut routine);
         }
         bench
     };

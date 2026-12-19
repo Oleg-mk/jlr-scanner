@@ -118,6 +118,15 @@ export function moduleReasons(module: ModuleSurveyEntry): string[] {
   return reasons;
 }
 
+/**
+ * How many modules have no route of their own and are read through their
+ * gateway: counted apart from those nothing reaches, everywhere the counts
+ * of a survey are shown.
+ */
+export function countBehindGateway(modules: ModuleSurveyEntry[]): number {
+  return modules.filter((module) => moduleRoute(module) === "none" && readThroughGateway(module)).length;
+}
+
 /** The gateway a module is read through, as the survey lists it. */
 function gatewayOf(module: ModuleSurveyEntry): string {
   return module.gateway?.gatewayFamily ?? "";
@@ -175,8 +184,8 @@ export function nodeStatus(
           state: "needs_wakeup",
           label: t("Not woken"),
           detail: t(
-            "No answer. SDD connects this module through {module} ({method}) before reading it; this read-only stage sends no such command, so its silence is expected.",
-            { module: module.wake.module, method: module.wake.method },
+            "No answer, as expected: SDD wakes this module through {module}, whose security it opens first. ProwlOne opens no module's security.",
+            { module: module.wake.module },
           ),
         };
       }
@@ -238,6 +247,17 @@ export function nodeStatus(
         }),
       };
     default: {
+      // Left out for want of a detail of the car, not because the car is
+      // another: the notice above the check asks for it.
+      if (module.applicability === "INSUFFICIENT_CONTEXT") {
+        return {
+          state: "not_applicable",
+          label: t("Car not fully described"),
+          detail: t(
+            "This module's data depends on something not yet chosen in the car's description: the model years, the engine or its variant.",
+          ),
+        };
+      }
       const reasons = moduleReasons(module);
       const notApplicable =
         module.identifierRead.status === "NOT_APPLICABLE" &&
@@ -299,9 +319,9 @@ export function isGatewayedSubNetwork(bus: string | null) {
 /**
  * Why no check reaches a module behind a gateway, from what the data says
  * about the gateway (ADR-0039): it is opened by a routine command, and so by
- * a button of its own; a 29-bit layout the data does not compose; NGI not
- * read yet. A library issued before the gateway was recorded falls back to
- * the bus's name.
+ * a button of its own; or a 29-bit layout the data does not compose. A
+ * library issued before the gateway was recorded falls back to the bus's
+ * name.
  *
  * @param addressed Whether the data gives the module an address behind it.
  */
@@ -328,6 +348,7 @@ export function gatewayNote(
             { module },
           );
     case "NETWORK_ADDRESSED":
+    case "NGI_NETWORK_ADDRESSED":
       return gateway.layout !== null
         ? t(
             "Behind the gateway {module}: SDD addresses this sub-network with a 29-bit layout whose composition is not in the data. It waits for a capture or a document that names it.",
@@ -337,28 +358,18 @@ export function gatewayNote(
             "Behind the gateway {module}, by each module's own address; no adapter route is recorded for this car.",
             { module },
           );
-    case "NGI_NETWORK_ADDRESSED":
-      return t("Behind the gateway {module} on NGI, which this product has not read about yet.", { module });
     default:
       return t("Behind the gateway {module} ({method}).", { module, method: gateway.accessMethod });
   }
 }
 
 /**
- * The note under a lane of a gatewayed sub-network: for one reached through
- * its gateway by address, that the route is this product's reading of the
- * data (ADR-0039); for one not reached, why it waits.
+ * The note under a lane of a sub-network no check reaches: why it waits. One
+ * reached through its gateway by each module's own address is a lane like any
+ * other, and needs no note.
  */
 function laneNote(kind: LaneKind, bus: string, modules: ModuleSurveyEntry[]): string | null {
   const gateway = modules.find((module) => module.gateway)?.gateway ?? null;
-  if (kind === "hypothesis") {
-    return gateway !== null && gateway.accessMethod === "NETWORK_ADDRESSED"
-      ? t(
-          "SDD reaches this sub-network through {module} by each module's own address, with no command. That the gateway forwards a read unasked is this product's reading of the data, unverified until a module here answers.",
-          { module: gateway.module },
-        )
-      : null;
-  }
   if (kind !== "unbound") return null;
   if (gateway === null) return gatewayNote(gateway, bus, false);
   const module = gateway.module;
@@ -375,11 +386,6 @@ function laneNote(kind: LaneKind, bus: string, modules: ModuleSurveyEntry[]): st
             { module },
           )
         : gatewayNote(gateway, bus, false);
-    case "NGI_NETWORK_ADDRESSED":
-      return t(
-        "SDD reaches this sub-network through {module} on NGI, which this product has not read about yet; these modules wait.",
-        { module },
-      );
     default:
       return gatewayNote(gateway, bus, false);
   }

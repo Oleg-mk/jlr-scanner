@@ -83,6 +83,7 @@ import { useModuleReadController } from "./useModuleReadController";
 import { useNetworkCheckController } from "./useNetworkCheckController";
 import { useSessionReportController } from "./useSessionReportController";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { FAULT_SUMMARY_HEADING, ReadEnded, type EndedRead } from "./components/ReadEnded";
 import { defaultServiceClient, type DtcClearSnapshot, type ServiceClient } from "./serviceMode";
 import { defaultRoutineRunClient, type RoutineRunClient } from "./routineRun";
 import { useRoutineRunController } from "./useRoutineRunController";
@@ -90,6 +91,7 @@ import { defaultSubNetworkClient, type SubNetworkClient } from "./subNetworkRead
 import { useSubNetworkController } from "./useSubNetworkController";
 import { useServiceModeController } from "./useServiceModeController";
 import { usePinnedFrame } from "./usePinnedFrame";
+import { useReadEnd } from "./useReadEnd";
 import "./styles.css";
 
 interface AppProps {
@@ -172,6 +174,14 @@ function jumpTo(sectionId: string) {
   const element = document.getElementById(`section-${sectionId}`);
   if (element && typeof element.scrollIntoView === "function") {
     element.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+}
+
+/** Goes to the panel under this heading, wherever on the page it stands. */
+function showPanel(headingId: string) {
+  const panel = document.getElementById(headingId)?.closest("section");
+  if (panel && typeof panel.scrollIntoView === "function") {
+    panel.scrollIntoView({ behavior: "smooth", block: "start" });
   }
 }
 
@@ -375,16 +385,41 @@ export function App({
   // has none, so every optional module's silence is read against it
   // (ADR-0046): the owner's order - the car's blocks, then which of them its
   // configuration says it has, then which answered.
+  // A whole-car read whose result appears out of sight of its button says
+  // that it has ended, and leads there (`ReadEnded`).
+  const [ended, setEnded] = useState<EndedRead | null>(null);
+  const [faultsShown, setFaultsShown] = useState(0);
+  const mileageEnd = useReadEnd(mileage.snapshot, () =>
+    setEnded({ read: "MILEAGE", snapshot: mileage.snapshot }),
+  );
+  const passportEnd = useReadEnd(passport.snapshot, () =>
+    setEnded({ read: "PASSPORTS", snapshot: passport.snapshot }),
+  );
+  const ccfEnd = useReadEnd(ccf.snapshot, () =>
+    setEnded({ read: "CONFIGURATION", snapshot: ccf.snapshot }),
+  );
+  const showEnded = useCallback((heading: string) => {
+    setEnded(null);
+    if (heading === FAULT_SUMMARY_HEADING) setFaultsShown((times) => times + 1);
+    showPanel(heading);
+  }, []);
+  const surveyed = useRef(library.survey);
+  useEffect(() => {
+    surveyed.current = library.survey;
+  }, [library.survey]);
   const runCcfToEnd = ccf.runToEnd;
   const ccfReadings = ccf.snapshot.readings.length;
   const runCheck = check.run;
   const recountReport = session.refresh;
   const checkAll = useCallback(
     async (modules: ModuleSurveyEntry[]) => {
+      const car = surveyed.current;
       if (ccfReadings === 0) await runCcfToEnd();
-      await runCheck(modules);
+      const end = await runCheck(modules);
       // A silent bus was listened to after the last module answered.
       await recountReport();
+      // Another car surveyed meanwhile: the count is not about it.
+      if (end !== null && surveyed.current === car) setEnded({ read: "CHECK", end });
     },
     [ccfReadings, recountReport, runCcfToEnd, runCheck],
   );
@@ -687,6 +722,9 @@ export function App({
           </p>
         </ConfirmDialog>
       ) : null}
+      {ended !== null ? (
+        <ReadEnded ended={ended} onShow={showEnded} onClose={() => setEnded(null)} />
+      ) : null}
       {demoPreview ? (
         <div className="demo-banner" role="status">
           {t("Development preview only — no Mongoose or vehicle communication.")}
@@ -804,16 +842,34 @@ export function App({
                       onIncludeHypothesisChange={check.setIncludeHypothesis}
                       mileageRunning={mileage.running}
                       mileageBusy={mileage.busy}
-                      onReadMileage={() => void mileage.start()}
-                      onStopMileage={() => void mileage.stop()}
+                      onReadMileage={() => {
+                        mileageEnd.begin();
+                        void mileage.start();
+                      }}
+                      onStopMileage={() => {
+                        mileageEnd.stop();
+                        void mileage.stop();
+                      }}
                       passportRunning={passport.running}
                       passportBusy={passport.busy}
-                      onReadPassports={() => void passport.start()}
-                      onStopPassports={() => void passport.stop()}
+                      onReadPassports={() => {
+                        passportEnd.begin();
+                        void passport.start();
+                      }}
+                      onStopPassports={() => {
+                        passportEnd.stop();
+                        void passport.stop();
+                      }}
                       ccfRunning={ccf.running}
                       ccfBusy={ccf.busy}
-                      onReadCcf={() => void ccf.start()}
-                      onStopCcf={() => void ccf.stop()}
+                      onReadCcf={() => {
+                        ccfEnd.begin();
+                        void ccf.start();
+                      }}
+                      onStopCcf={() => {
+                        ccfEnd.stop();
+                        void ccf.stop();
+                      }}
                       presence={ccf.snapshot.presence}
                       ccfReadings={ccf.snapshot.readings}
                       behindGateway={behindGateway.snapshot}
@@ -846,6 +902,7 @@ export function App({
                       modules={surveyModules}
                       throughGateway={behindGateway.rows}
                       onSelect={selectModule}
+                      shown={faultsShown}
                       serviceMode={service.on}
                       adapterReady={adapterReady}
                       clearing={service.clearing || behindGateway.inUse}

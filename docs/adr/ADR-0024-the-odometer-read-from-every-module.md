@@ -210,3 +210,37 @@ notes in English, Ukrainian and Russian, and the printed report carries
 them beside the value. Run once over the whole survey of 2026-11-15: two
 rows of 46 change, the ABS and the parking brake; nineteen of twenty
 running totals stand at the highest.
+
+## Amendment, 2026-12-19: the odometer the cluster keeps, on every car whose cluster declares it
+
+The table above counts 23 records of `0x61BB`, the cluster's own odometer,
+because that is how many the catalogue holds. SDD itself reads it from more
+cars: the cluster's own module index declares the identifier on **41 of the
+44 programme-years** that have one, every time in the same way - three bytes,
+kilometres, readable in the default session - and on nineteen of them the
+catalogue does not name it. Those are the Discovery 4 and the Range Rover
+Sport of 2010 and later, every Range Rover of the L322 and the L405, the XK,
+the XF of 2010 and later and the XJ: on them the survey asked forty modules
+and not the one the driver looks at.
+
+### Decision 11 - the module's own index gives it where the catalogue does not
+
+The module index reader takes this one identifier from the readable half,
+for the instrument cluster alone, in the catalogue's form. Where the
+catalogue names it for the programme-year, its record stands alone. Nothing
+else of the readable half comes with it.
+
+### Decision 12 - an empty store is not a mileage
+
+SDD takes the cluster's odometer for empty when it reads all zeros or all
+ones. The survey does the same, and takes all ones for empty in any module:
+it is the largest count three bytes hold, 16,777,215 km. Such a reading has
+no value and no part in the comparison, its note says that nothing is stored,
+and its bytes stay in the record. A zero in another module is left as a zero:
+a module replaced by a new one counts from nothing.
+
+The cluster's row carries the name of what it is; a running total, which
+nearly every module keeps, carries none.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`; no car has been asked by a build that
+holds these records.

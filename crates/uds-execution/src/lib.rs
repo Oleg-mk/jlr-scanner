@@ -17,6 +17,7 @@ use diagnostic_environment::{
 use diagnostic_simulator::SimulatorSource;
 use std::collections::BTreeMap;
 use std::fmt;
+use std::time::Duration;
 use transport_api::{CanFrameSource, CanId, CanSourceError, CanSourceKind};
 use transport_replay::{FixtureClass, ReplaySource};
 use uds::{
@@ -88,21 +89,58 @@ impl RoutineKind {
 /// identifier and its name are both here; an empty list of names stands
 /// for the self test alone, which decision 10 identifies by its number and
 /// its ODST screen.
+///
+/// Since 2026-12-19 the line also says what may follow the number in the
+/// start: nothing (`None`), or the one byte by which SDD tells this reset
+/// from the other functions of the same number. What SDD's data gives for a
+/// car is run only where it is one of these.
 #[derive(Debug)]
 pub struct ReviewedRoutine {
     pub identifier: u16,
     pub names: &'static [&'static str],
     pub kind: RoutineKind,
+    pub options: &'static [Option<u8>],
+}
+
+/// The session SDD runs a routine in (`ADR-0036`, amendment of 2026-12-19).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RoutineSession {
+    /// The module put in its default session, and the routine run there.
+    Default,
+    /// The extended session opened for the routine and held while it runs.
+    Extended,
+}
+
+/// How SDD runs a routine on a module, as the loaded data says it: the
+/// session, and the byte that follows the number in the start.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RoutineRun {
+    pub session: RoutineSession,
+    pub option: Option<u8>,
+}
+
+/// The line of the reviewed table a declaration of a module's index matches,
+/// by its identifier and its name together; the self test's line covers
+/// every name, as decision 10 identifies it by its number and its screen.
+pub fn reviewed_routine(identifier: u16, declared_name: &str) -> Option<&'static ReviewedRoutine> {
+    let declared = fold_name(declared_name);
+    STAGE_2_ROUTINES.iter().find(|line| {
+        line.identifier == identifier
+            && (line.names.is_empty() || line.names.iter().any(|name| fold_name(name) == declared))
+    })
 }
 
 /// Every routine this product will send, in every step of stage 2 so far -
 /// the closed set the architecture guard reads, one line per entry of the
-/// ADR's table. Twenty-five lines: the self test and twenty-four resets.
+/// ADR's table. Twenty-four lines: the self test and twenty-three resets.
+/// `0x4063` left it on 2026-12-19: what SDD sends under that number sets the
+/// market the oil service is counted for, which is a choice and not a reset.
 pub const STAGE_2_ROUTINES: &[ReviewedRoutine] = &[
     ReviewedRoutine {
         identifier: SELF_TEST_ROUTINE,
         names: &[],
         kind: RoutineKind::SelfTest,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x0402,
@@ -112,6 +150,7 @@ pub const STAGE_2_ROUTINES: &[ReviewedRoutine] = &[
             "Clear Pre-Adaptations",
         ],
         kind: RoutineKind::LearnedValues,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x0403,
@@ -121,6 +160,7 @@ pub const STAGE_2_ROUTINES: &[ReviewedRoutine] = &[
             "Erase Data Record",
         ],
         kind: RoutineKind::Record,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x0406,
@@ -130,26 +170,31 @@ pub const STAGE_2_ROUTINES: &[ReviewedRoutine] = &[
             "Adaption Clear",
         ],
         kind: RoutineKind::LearnedValues,
+        options: &[None, Some(0x00)],
     },
     ReviewedRoutine {
         identifier: 0x0413,
         names: &["Clear Adaptations", "Clear adaptation"],
         kind: RoutineKind::LearnedValues,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x201A,
         names: &["Reset of battery monitoring data"],
         kind: RoutineKind::Counter,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x205E,
         names: &["Ignition counter reset"],
         kind: RoutineKind::Counter,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x304C,
         names: &["Reset Disc wear protection"],
         kind: RoutineKind::Counter,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x400D,
@@ -158,16 +203,19 @@ pub const STAGE_2_ROUTINES: &[ReviewedRoutine] = &[
             "Reset AC compressor protection counter",
         ],
         kind: RoutineKind::LearnedValues,
+        options: &[None, Some(0x00)],
     },
     ReviewedRoutine {
         identifier: 0x400E,
         names: &["Clear flight recorder data"],
         kind: RoutineKind::Record,
+        options: &[Some(0x00)],
     },
     ReviewedRoutine {
         identifier: 0x400F,
         names: &["High pressure fuel system adaption clear"],
         kind: RoutineKind::LearnedValues,
+        options: &[Some(0x00)],
     },
     ReviewedRoutine {
         identifier: 0x4013,
@@ -177,71 +225,79 @@ pub const STAGE_2_ROUTINES: &[ReviewedRoutine] = &[
             "Oil change reset",
         ],
         kind: RoutineKind::LearnedValues,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x4024,
         names: &["Oil Change Reset", "Service interval reset"],
         kind: RoutineKind::Counter,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x4026,
         names: &["Reset DPF pressure sensor adaptation value"],
         kind: RoutineKind::LearnedValues,
+        options: &[Some(0x0B)],
     },
     ReviewedRoutine {
         identifier: 0x402C,
         names: &["Reset Fuel Mass Observer"],
         kind: RoutineKind::LearnedValues,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x4060,
         names: &["Reset injector pilot correction learning"],
         kind: RoutineKind::LearnedValues,
-    },
-    ReviewedRoutine {
-        identifier: 0x4063,
-        names: &["Reset Oil Market Counter"],
-        kind: RoutineKind::Counter,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x4064,
         names: &["Reset water in fuel level"],
         kind: RoutineKind::Counter,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x40BA,
         names: &["Clear Particulate values"],
         kind: RoutineKind::Record,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0x900F,
         names: &["Reset AC compressor protection counter"],
         kind: RoutineKind::Counter,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0xDC02,
         names: &["Oil change reset"],
         kind: RoutineKind::Counter,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0xF002,
         names: &["Clear Adaptations"],
         kind: RoutineKind::LearnedValues,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0xF003,
         names: &["Clear Oil Degradation"],
         kind: RoutineKind::Counter,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0xF011,
         names: &["Clear Pre-Adaptations"],
         kind: RoutineKind::LearnedValues,
+        options: &[None],
     },
     ReviewedRoutine {
         identifier: 0xF026,
         names: &["Reset of battery monitoring data"],
         kind: RoutineKind::Counter,
+        options: &[None],
     },
 ];
 
@@ -384,43 +440,40 @@ impl ReadOnlyUdsIntent {
 }
 
 /// A routine of stage 2 as a closed type: built from one line of the
-/// reviewed table and a declaration of the module's index that matches it,
-/// and from nothing else, so that a routine identifier is never a number
-/// the interface chose (`ADR-0036`, step 2; amendment of 2026-11-28).
+/// reviewed table, a declaration of the module's index that matches it and
+/// the way SDD's data runs it, and from nothing else, so that neither a
+/// routine identifier nor the byte after it is ever a number the interface
+/// chose (`ADR-0036`, step 2; amendments of 2026-11-28 and 2026-12-19).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct StageTwoRoutine {
     identifier: u16,
     name: &'static str,
     kind: RoutineKind,
+    run: RoutineRun,
 }
 
 impl StageTwoRoutine {
     /// The only way to build one: the identifier and the name as the
     /// module's own record writes them, found together in the reviewed
-    /// table. The self test's line covers every name, as decision 10
-    /// identifies it by its number and its ODST screen.
-    pub fn reviewed(identifier: u16, declared_name: &str) -> Option<Self> {
+    /// table, and a run whose byte that line covers.
+    pub fn reviewed(identifier: u16, declared_name: &str, run: RoutineRun) -> Option<Self> {
+        let line = reviewed_routine(identifier, declared_name)?;
+        if !line.options.contains(&run.option) {
+            return None;
+        }
         let declared = fold_name(declared_name);
-        STAGE_2_ROUTINES
+        let name = line
+            .names
             .iter()
-            .filter(|line| line.identifier == identifier)
-            .find_map(|line| {
-                if line.names.is_empty() {
-                    return Some(Self {
-                        identifier,
-                        name: "Self Test",
-                        kind: line.kind,
-                    });
-                }
-                line.names
-                    .iter()
-                    .find(|name| fold_name(name) == declared)
-                    .map(|name| Self {
-                        identifier,
-                        name,
-                        kind: line.kind,
-                    })
-            })
+            .find(|name| fold_name(name) == declared)
+            .copied()
+            .unwrap_or("Self Test");
+        Some(Self {
+            identifier,
+            name,
+            kind: line.kind,
+            run,
+        })
     }
 
     pub fn identifier(self) -> u16 {
@@ -434,6 +487,11 @@ impl StageTwoRoutine {
 
     pub fn kind(self) -> RoutineKind {
         self.kind
+    }
+
+    /// How SDD's data runs it on this module.
+    pub fn run(self) -> RoutineRun {
+        self.run
     }
 }
 
@@ -520,15 +578,20 @@ impl ServiceUdsIntent {
             // ISO 14229 allows a clear in the default session; a module that
             // refuses it there is asked again in the extended one.
             Self::ClearDiagnosticInformation { .. } => SessionUse::DefaultThenExtended,
-            // The data requires the extended session for every routine it
-            // declares: opened at the start and held while the routine runs;
-            // the request for results and the stop each end the run, so each
-            // brings the module back to the default session.
+            // The session SDD runs the routine in, put in place by its
+            // start. Every step after it stays in that session, because the
+            // run may go on behind it: the results are asked for until the
+            // module has them. An extended session is left by a step of its
+            // own once the run has ended, whatever ended it.
             Self::RoutineControl {
+                routine,
                 step: RoutineStep::Start,
                 ..
-            } => SessionUse::OpenAndHold,
-            Self::RoutineControl { .. } => SessionUse::KeepAliveThenLeave,
+            } => match routine.run().session {
+                RoutineSession::Default => SessionUse::DefaultFirst,
+                RoutineSession::Extended => SessionUse::OpenAndHold,
+            },
+            Self::RoutineControl { routine, .. } => SessionUse::AsItStands(routine.run().session),
         }
     }
 }
@@ -546,9 +609,13 @@ pub enum SessionUse {
     /// starts a routine the module keeps running, and the executor's
     /// keep-alive holds the session until the run ends (`ADR-0036`, step 2).
     OpenAndHold,
-    /// A keep-alive first, then the operation, then the default session
-    /// back: the last step of a routine run, whatever it answers.
-    KeepAliveThenLeave,
+    /// The default session asked for first, then the operation in it: how
+    /// SDD runs a routine it does not open the extended session for.
+    /// Nothing is opened, so nothing has to be held or left.
+    DefaultFirst,
+    /// The operation alone, in the session the routine's start put the
+    /// module in.
+    AsItStands(RoutineSession),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -577,6 +644,8 @@ pub enum ProvenanceField {
     /// Why the requested identifier was allowed: the catalogue entries that
     /// list it for this module (ADR-0012 gate).
     Identifier,
+    /// Why a module of this bus is asked something before the first request.
+    NetworkOpening,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -587,6 +656,49 @@ pub struct ExecutionProvenance {
 impl ExecutionProvenance {
     pub fn traces_for(&self, field: ProvenanceField) -> &[PlanEvidenceTrace] {
         self.traces.get(&field).map(Vec::as_slice).unwrap_or(&[])
+    }
+}
+
+/// What a module of some buses is asked once before the first request, and how
+/// long it is then given (`ADR-0039`, amendment of 2026-12-19): an ordinary
+/// read whose answer nobody waits for, by which SDD starts a conversation on
+/// NGI. It is the bus's fact, not the module's, and comes from the plan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct NetworkOpening {
+    request: UdsRequest,
+    wait: Duration,
+}
+
+impl NetworkOpening {
+    /// Reads the record's own text, `read=0xD100;wait_ms=1000`. Anything it
+    /// does not state is refused rather than assumed.
+    fn parse(text: &str) -> Result<Self, PreparationError> {
+        let field = |name: &str| {
+            text.split(';')
+                .filter_map(|part| part.split_once('='))
+                .find(|(key, _)| key.trim() == name)
+                .map(|(_, value)| value.trim())
+        };
+        let unreadable = || PreparationError::UnreadableOpening(text.to_string());
+        let identifier = field("read")
+            .and_then(|value| u16::from_str_radix(value.trim_start_matches("0x"), 16).ok())
+            .ok_or_else(unreadable)?;
+        let wait = field("wait_ms")
+            .and_then(|value| value.parse().ok())
+            .map(Duration::from_millis)
+            .ok_or_else(unreadable)?;
+        Ok(Self {
+            request: UdsRequest::read_data_by_identifier(identifier),
+            wait,
+        })
+    }
+
+    pub fn request(&self) -> &UdsRequest {
+        &self.request
+    }
+
+    pub fn wait(&self) -> Duration {
+        self.wait
     }
 }
 
@@ -607,10 +719,17 @@ pub struct PreparedUdsTransaction {
     capability_id: String,
     request: UdsRequest,
     identifier: Option<ReadableIdentifier>,
+    opening: Option<NetworkOpening>,
     provenance: ExecutionProvenance,
 }
 
 impl PreparedUdsTransaction {
+    /// What this module's bus wants before the first request, where it wants
+    /// anything.
+    pub fn opening(&self) -> Option<&NetworkOpening> {
+        self.opening.as_ref()
+    }
+
     pub fn safety_class(&self) -> TransactionSafetyClass {
         self.safety_class
     }
@@ -919,11 +1038,18 @@ pub enum PreparationError {
     IdentifierNotReadable {
         identifier: u16,
     },
+    /// The bus has an opening and its record cannot be read: a conversation
+    /// is not begun on a guess.
+    UnreadableOpening(String),
 }
 
 impl fmt::Display for PreparationError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::UnreadableOpening(text) => write!(
+                formatter,
+                "what this bus wants before the first request cannot be read: {text:?}"
+            ),
             Self::GatewayNotOpenedByRoutine(method) => write!(
                 formatter,
                 "the gateway in front of this module is not opened by a routine command: {method}"
@@ -1050,7 +1176,12 @@ pub fn prepare_service_transaction(
             CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY.to_string(),
         ),
         ServiceUdsIntent::RoutineControl { routine, step, .. } => (
-            UdsRequest::routine_control(step.sub_function(), routine.identifier()),
+            match (step, routine.run().option) {
+                (RoutineStep::Start, Some(option)) => {
+                    UdsRequest::routine_start_with_option(routine.identifier(), option)
+                }
+                _ => UdsRequest::routine_control(step.sub_function(), routine.identifier()),
+            },
             ROUTINE_CONTROL_CAPABILITY.to_string(),
         ),
     };
@@ -1107,6 +1238,7 @@ struct CompiledRoute {
     expected_response_id: CanId,
     functional_request_id: Option<CanId>,
     capability_id: String,
+    opening: Option<NetworkOpening>,
     provenance: ExecutionProvenance,
 }
 
@@ -1134,6 +1266,7 @@ impl CompiledRoute {
             capability_id,
             request,
             identifier,
+            opening: self.opening,
             provenance: self.provenance,
         }
     }
@@ -1291,6 +1424,15 @@ fn compile_route(
         plan.read_only_capability.evidence.clone(),
     );
 
+    let opening = plan
+        .network_opening
+        .as_ref()
+        .map(|field| {
+            traces.insert(ProvenanceField::NetworkOpening, field.evidence.clone());
+            NetworkOpening::parse(&field.value)
+        })
+        .transpose()?;
+
     Ok(CompiledRoute {
         target,
         logical_network: plan.logical_network.value.clone(),
@@ -1304,6 +1446,7 @@ fn compile_route(
         expected_response_id,
         functional_request_id,
         capability_id: plan.read_only_capability.value.id.clone(),
+        opening,
         provenance: ExecutionProvenance { traces },
     })
 }

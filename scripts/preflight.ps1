@@ -20,7 +20,9 @@
 
   Rust never runs natively on the owner's host, so 3 and 4 need Docker
   Desktop running. -SkipShell leaves out step 4, which is the slow one;
-  use it only for a change that cannot touch the shell.
+  use it only for a change that cannot touch the shell. -Cpus is how many
+  processors a container may take: a container is not a child of the shell
+  that starts it, so no limit set on that shell reaches it.
 
 .EXAMPLE
   powershell -File scripts/preflight.ps1
@@ -28,7 +30,8 @@
 #>
 param(
   [switch]$SkipShell,
-  [string]$RegistryVolume = "jlr-cargo-registry"
+  [string]$RegistryVolume = "jlr-cargo-registry",
+  [int]$Cpus = 8
 )
 
 $repo = Split-Path -Parent $PSScriptRoot
@@ -69,13 +72,13 @@ Invoke-Step "frontend tests" { pnpm --filter ./apps/scanner/frontend test }
 Invoke-Step "frontend build" { pnpm --filter ./apps/scanner/frontend build }
 
 Invoke-Step "rust: fmt, clippy, tests" {
-  docker run --rm -v "${repo}:/w" -w /w -v "${RegistryVolume}:/usr/local/cargo/registry" `
+  docker run --rm --cpus $Cpus -v "${repo}:/w" -w /w -v "${RegistryVolume}:/usr/local/cargo/registry" `
     rust:1.98-slim sh /w/scripts/preflight-workspace.sh
 }
 
 if (-not $SkipShell) {
   Invoke-Step "shell crate: clippy, tests" {
-    docker run --rm -v "${repo}:/w" -w /w -v "${RegistryVolume}:/usr/local/cargo/registry" `
+    docker run --rm --cpus $Cpus -v "${repo}:/w" -w /w -v "${RegistryVolume}:/usr/local/cargo/registry" `
       rust:1.98-bookworm sh /w/scripts/preflight-shell.sh
   }
 } else {

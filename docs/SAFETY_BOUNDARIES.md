@@ -35,9 +35,10 @@ Actuator commands whose effects end with the session or power cycle.
 ### `SERVICE_ROUTINE`
 
 Explicit, validated service procedures. SDD's on-demand self tests are
-classified here; since `ADR-0032` the product **lists** them per module, with
-SDD's own name, timings and instructions, and runs none yet: listing is
-knowledge, running is a routine, and the class is what keeps the two apart.
+classified here: `ADR-0032` **lists** them per module, with SDD's own name,
+timings and instructions, and `ADR-0036` runs the one self test `0x0202`.
+Listing is knowledge, running is a routine, and the class is what keeps the
+two apart.
 
 The operations of this class the product has, since stage 2 began
 (`ADR-0036`, 2026-09-18). Each exists in the interface only inside the
@@ -47,7 +48,7 @@ confirmation, and is recorded with what it changed:
 | bundle field | record schema | what it is | decided |
 | --- | --- | --- | --- |
 | `dtc_clears` | `prowlone.dtc-clear`, operation `DTC_CLEAR` | one `ClearDiagnosticInformation` (UDS `0x14`, every group; DS2 `0x05`; KWP2000 `0x14`) to one module whose fault codes were read in this session — the read that found them and the read made after the clear travel with the record, so what was erased is kept; over UDS the clear is tried in the default session and, where the module asks, in the extended session opened for it and left after it | `ADR-0036`, step 1 |
-| `routine_runs` | `prowlone.routine-run`, operation `ROUTINE_RUN` | one run of a routine of the reviewed table of `ADR-0036` (amendment of 2026-11-28: the self test `0x0202` and twenty-four resets of learned values, counters and records, each matched by identifier and by the name the module's own index writes, and since 2026-12-15 no reset whose identifier SDD's documents for the car also give a name outside the table), on a module whose index declares it without a security level. The self test: only where the ODST pack gives this car the test with its time and timeout — the extended session opened first and held with `TesterPresent` while the test runs, `RoutineControl` start, the request for results once the data's time has run, the way back with whichever step ends the run (results, refusal, the person's stop, an error). A reset: no screen and no time, the extended session opened, `RoutineControl` start with no option record, the start's positive answer is the result, one request for results whose refusal by name ends nothing, the way back at once. In both: the result is the bytes the module answered with, every exchange is in the record, and once the run has ended the module's codes are read again — both reads in the record | `ADR-0036`, step 2, amended 2026-11-28 and 2026-12-15 |
+| `routine_runs` | `prowlone.routine-run`, operation `ROUTINE_RUN` | one run of a routine of the reviewed table of `ADR-0036` (the self test `0x0202` and twenty-three resets of learned values, counters and records, each matched by identifier and by the name the module's own index writes), on a module whose index declares it without a security level, and since 2026-12-19 only in the way SDD's own data runs it there: the session it names - the default one asked for, or the extended one opened and held with `TesterPresent` - `RoutineControl` start with nothing after the number or with the one byte the table's line covers, and the time it gives. A routine SDD opens the module's security for is listed with that as the reason and never sent. Where SDD asks for results they are asked for until the module has them or the time has passed, and their first byte is read as SDD reads it; where it asks for none the run is over when its time is. The way back to the default session is a step of its own after the run, whatever ended it; every exchange is in the record, and once the run has ended the module's codes are read again - both reads in the record | `ADR-0036`, step 2, amended 2026-11-28, 2026-12-15 and 2026-12-19 |
 | `sub_network_reads` | `prowlone.sub-network-read`, operation `SUB_NETWORK_READ` | the fault codes and the part number of the modules behind a gateway the data opens with a routine command, one module at a time: the extended session on the gateway, the gateway mode `0x0300` started with the module's own address, two ordinary reads answered through the gateway, the mode stopped and the default session back whatever was answered; no second start over a gateway that has not let go, and no clear or routine beside it; the gateway and the address are the data's, nothing is written to any module | `ADR-0036`, amendment of 2026-12-17 |
 
 Validation of these, as earned: the clear is `VEHICLE_CONFIRMED` since
@@ -89,11 +90,11 @@ never enter the library.
   or bitrates.
 - Automatic adapter detection, USB connection, and board-info never authorize
   or trigger vehicle CAN transmission.
-- The K-line protocols (`ADR-0029`) carry the same rule as UDS: the `ds2`
-  crate has no clear-fault request (`0x05`) and the `kwp2000` crate no
-  `ClearDiagnosticInformation` (`0x14`), no `StartDiagnosticSession`, no
-  `SecurityAccess`, no routine, no write, no download or upload; the frame
-  encoders are private and the architecture check names the forbidden
-  constructors. `StartCommunication 0x81` is the link handshake ISO 14230
-  requires, not a diagnostic session. Until the second slice's probe has run
-  on the adapter, the K-line routes refuse every open.
+- The K-line protocols (`ADR-0029`) carry the same rule as UDS: beside the
+  clear of `ADR-0036`, the `ds2` and `kwp2000` crates have no
+  `StartDiagnosticSession`, no `SecurityAccess`, no routine, no write, no
+  download or upload; the frame encoders are private and the architecture
+  check names every request they can make. `StartCommunication 0x81` is the
+  link handshake ISO 14230 requires, not a diagnostic session. Of a KWP2000
+  module's data only the two blocks SDD reads its faults by can be asked for
+  (2026-12-19).

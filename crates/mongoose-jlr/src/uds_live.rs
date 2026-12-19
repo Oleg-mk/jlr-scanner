@@ -26,12 +26,16 @@ use uds::{
     NegativeResponseCode, UdsRequest, UdsResponse, DEFAULT_SESSION, EXTENDED_DIAGNOSTIC_SESSION,
 };
 use uds_execution::{
-    PreparedUdsService, PreparedUdsTransaction, SessionUse, TransactionSafetyClass,
+    PreparedUdsService, PreparedUdsTransaction, RoutineSession, SessionUse, TransactionSafetyClass,
     CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY, GATEWAY_MODE_CAPABILITY,
     READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY,
     ROUTINE_CONTROL_CAPABILITY, UDS_PROTOCOL_FAMILY,
 };
 
+/// How long a conversation opened on a bus that wants one opened is taken to
+/// last without a word: SDD speaks to a module it has opened one with at
+/// least this often (`ADR-0039`, amendment of 2026-12-19).
+pub const CONVERSATION_LASTS: Duration = Duration::from_secs(3);
 /// How long to keep waiting once a module has answered ResponsePending.
 pub const UDS_PENDING_TIMEOUT: Duration = Duration::from_secs(5);
 /// ISO 15765-4 frames are eight bytes; JLR modules are strict about it.
@@ -86,6 +90,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         let filter = self
             .open_narrow_or_everything(route_id, narrow)
             .map_err(MongooseDiagnosticError::CanConnection)?;
+        self.open_the_conversation(transaction, route_id, filter, timeout)?;
         let waiting = Instant::now();
         let mut result = self.exchange_uds(
             transaction,
@@ -203,6 +208,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
                 ReceiveFilter::Narrow(transaction.expected_response_id()),
             )
             .map_err(MongooseDiagnosticError::CanConnection)?;
+        self.open_the_conversation(transaction, route_id, filter, timeout)?;
         let waiting = Instant::now();
         let result = self.service_sequence(service, route_id, timeout);
         self.note_wait(waiting);
@@ -258,30 +264,49 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
                     trace: ExchangeTrace::default(),
                 });
             }
-            // A routine's last step: a keep-alive so the session is still
-            // there, the operation, and the way back whatever it answered.
-            SessionUse::KeepAliveThenLeave => {
-                let alive = UdsRequest::tester_present(false);
-                let kept = self.exchange_uds(transaction, alive.as_bytes(), route_id, timeout)?;
+            // A routine SDD runs in the default session: the module is put in
+            // it by the request for it, as SDD puts it, and the start follows.
+            SessionUse::DefaultFirst => {
+                let default = UdsRequest::diagnostic_session_control(DEFAULT_SESSION);
+                let entered =
+                    self.exchange_uds(transaction, default.as_bytes(), route_id, timeout)?;
                 exchanges.push((
-                    alive.as_bytes().to_vec(),
-                    kept.raw_diagnostic_response.clone(),
+                    default.as_bytes().to_vec(),
+                    entered.raw_diagnostic_response.clone(),
                 ));
-                let answer = self.exchange_uds(transaction, &operation, route_id, timeout);
-                let back = UdsRequest::diagnostic_session_control(DEFAULT_SESSION);
-                let returned = self.exchange_uds(transaction, back.as_bytes(), route_id, timeout);
-                let answer = answer?;
-                exchanges.push((operation.clone(), answer.raw_diagnostic_response.clone()));
-                if let Ok(returned) = returned {
-                    exchanges.push((back.as_bytes().to_vec(), returned.raw_diagnostic_response));
+                if !is_positive(&entered.raw_diagnostic_response) {
+                    return Err(MongooseDiagnosticError::UnsupportedTransaction(
+                        "the module did not answer the request for its default session",
+                    ));
                 }
+                let answer = self.exchange_uds(transaction, &operation, route_id, timeout)?;
+                exchanges.push((operation.clone(), answer.raw_diagnostic_response.clone()));
                 return Ok(MongooseUdsServiceResult {
                     route: route_id,
                     responder: answer.responder,
                     request_payload: operation,
                     raw_diagnostic_response: answer.raw_diagnostic_response,
                     pending_responses: answer.pending_responses,
-                    session: EXTENDED_DIAGNOSTIC_SESSION,
+                    session: DEFAULT_SESSION,
+                    exchanges,
+                    trace: ExchangeTrace::default(),
+                });
+            }
+            // A step of a routine that is running: the operation alone, the
+            // session as the start left it. The run may go on behind it.
+            SessionUse::AsItStands(session) => {
+                let answer = self.exchange_uds(transaction, &operation, route_id, timeout)?;
+                exchanges.push((operation.clone(), answer.raw_diagnostic_response.clone()));
+                return Ok(MongooseUdsServiceResult {
+                    route: route_id,
+                    responder: answer.responder,
+                    request_payload: operation,
+                    raw_diagnostic_response: answer.raw_diagnostic_response,
+                    pending_responses: answer.pending_responses,
+                    session: match session {
+                        RoutineSession::Default => DEFAULT_SESSION,
+                        RoutineSession::Extended => EXTENDED_DIAGNOSTIC_SESSION,
+                    },
                     exchanges,
                     trace: ExchangeTrace::default(),
                 });
@@ -349,6 +374,40 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         service: &PreparedUdsService,
         timeout: Duration,
     ) -> Result<MongooseUdsServiceResult, MongooseDiagnosticError> {
+        self.session_step(
+            service,
+            &UdsRequest::tester_present(false),
+            EXTENDED_DIAGNOSTIC_SESSION,
+            timeout,
+        )
+    }
+
+    /// The way back on a routine's route (ADR-0036, decision 4): the default
+    /// session asked for once the run has ended, whatever ended it. A step
+    /// of its own since the results are asked for more than once, so no
+    /// answer along the way leaves the session a routine still runs in.
+    pub fn execute_prepared_uds_leave(
+        &mut self,
+        service: &PreparedUdsService,
+        timeout: Duration,
+    ) -> Result<MongooseUdsServiceResult, MongooseDiagnosticError> {
+        self.session_step(
+            service,
+            &UdsRequest::diagnostic_session_control(DEFAULT_SESSION),
+            DEFAULT_SESSION,
+            timeout,
+        )
+    }
+
+    /// One exchange about the session on a service's route, and nothing of
+    /// the service itself.
+    fn session_step(
+        &mut self,
+        service: &PreparedUdsService,
+        request: &UdsRequest,
+        session: u8,
+        timeout: Duration,
+    ) -> Result<MongooseUdsServiceResult, MongooseDiagnosticError> {
         let transaction = service.transaction();
         let route_id =
             validate_uds_transaction(transaction, TransactionSafetyClass::ServiceRoutine)?;
@@ -358,35 +417,68 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
                 ReceiveFilter::Narrow(transaction.expected_response_id()),
             )
             .map_err(MongooseDiagnosticError::CanConnection)?;
-        let result = self.keep_alive_exchange(transaction, route_id, timeout);
+        let result = self.exchange_uds(transaction, request.as_bytes(), route_id, timeout);
         if result.is_ok() {
             self.note_answer_behind(filter);
         }
         let _ = self.close_route();
-        result.map(|mut result| {
-            result.trace = self.exchange_trace().clone();
-            result
+        result.map(|answer| MongooseUdsServiceResult {
+            route: route_id,
+            responder: answer.responder,
+            request_payload: request.as_bytes().to_vec(),
+            raw_diagnostic_response: answer.raw_diagnostic_response.clone(),
+            pending_responses: answer.pending_responses,
+            session,
+            exchanges: vec![(request.as_bytes().to_vec(), answer.raw_diagnostic_response)],
+            trace: self.exchange_trace().clone(),
         })
     }
 
-    fn keep_alive_exchange(
+    /// What a module of some buses is asked once before the first request,
+    /// and the time it is given after it: NGI, and no other today. The answer
+    /// is not waited for longer than a read's and decides nothing, as SDD's
+    /// does not; what matters is that the module was spoken to. Nothing is
+    /// asked while a conversation with the same module is still going on.
+    fn open_the_conversation(
         &mut self,
         transaction: &PreparedUdsTransaction,
         route_id: VehicleRouteId,
+        filter: ReceiveFilter,
         timeout: Duration,
-    ) -> Result<MongooseUdsServiceResult, MongooseDiagnosticError> {
-        let alive = UdsRequest::tester_present(false);
-        let answer = self.exchange_uds(transaction, alive.as_bytes(), route_id, timeout)?;
-        Ok(MongooseUdsServiceResult {
-            route: route_id,
-            responder: answer.responder,
-            request_payload: alive.as_bytes().to_vec(),
-            raw_diagnostic_response: answer.raw_diagnostic_response.clone(),
-            pending_responses: answer.pending_responses,
-            session: EXTENDED_DIAGNOSTIC_SESSION,
-            exchanges: vec![(alive.as_bytes().to_vec(), answer.raw_diagnostic_response)],
-            trace: ExchangeTrace::default(),
-        })
+    ) -> Result<(), MongooseDiagnosticError> {
+        let Some(opening) = transaction.opening() else {
+            return Ok(());
+        };
+        let module = transaction.physical_request_id().value();
+        if self
+            .conversation
+            .is_some_and(|(with, at)| with == module && at.elapsed() < CONVERSATION_LASTS)
+        {
+            return Ok(());
+        }
+        let asked = opening.request().as_bytes();
+        let answer = self.exchange_uds(transaction, asked, route_id, timeout);
+        self.note_network_opening(format!(
+            "{asked:02X?}: {}; then {} ms",
+            match &answer {
+                Ok(answer) => format!("answered {:02X?}", answer.raw_diagnostic_response),
+                Err(error) => error.to_string(),
+            },
+            opening.wait().as_millis()
+        ));
+        std::thread::sleep(opening.wait());
+        self.conversation = Some((module, Instant::now()));
+        // An answer that did not come in time may still come, and would be
+        // taken for the answer to the request that follows: the channel is
+        // opened anew, as it is after an answer that broke off.
+        if answer.is_err() {
+            let _ = self.close_route();
+            let first = self.take_trace();
+            self.open_route_internal(route_id, false, filter)
+                .map_err(MongooseDiagnosticError::CanConnection)?;
+            self.merge_attempts(first);
+        }
+        Ok(())
     }
 
     /// One request and its one final answer on an open route: the frames,
@@ -416,6 +508,13 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         let service_id = request_payload[0];
         self.transmit_diagnostic_frame(request_id, request_frame)
             .map_err(MongooseDiagnosticError::RequestTransmission)?;
+        if let Some((_, at)) = self
+            .conversation
+            .as_mut()
+            .filter(|(with, _)| *with == request_id.value())
+        {
+            *at = Instant::now();
+        }
 
         let mut started = Instant::now();
         let mut budget = timeout;
@@ -602,7 +701,7 @@ mod tests {
     use crate::sub_network::MongooseSubNetworkResult;
     use crate::ProtocolError;
     use diagnostic_environment::{
-        CanIdFormat as IdFormat, DiagnosticEnvironmentResolution, ReadableIdentifier,
+        CanIdFormat as IdFormat, DiagnosticEnvironmentResolution, PlanField, ReadableIdentifier,
         ValidationState,
     };
     use jlr_profiles::{x250_2010_supercharged_ecm_environment, ECU_FAMILY};
@@ -712,6 +811,38 @@ mod tests {
         };
         prepare_read_only_transaction(
             &plan(READ_DATA_BY_IDENTIFIER_CAPABILITY, addressing, backend),
+            ReadOnlyUdsIntent::read_data_by_identifier(
+                DiagnosticTargetIdentity::family(ECU_FAMILY).unwrap(),
+                0x1945,
+            ),
+            &[readable],
+        )
+        .unwrap()
+    }
+
+    /// The same read on a bus whose modules are spoken to once before
+    /// anything is asked of them (ADR-0039, amendment of 2026-12-19). The
+    /// pause is the record's, and none here, so that the test does not wait.
+    fn ngi_transaction() -> PreparedUdsTransaction {
+        let DiagnosticEnvironmentResolution::Resolved(mut plan) =
+            plan(READ_DATA_BY_IDENTIFIER_CAPABILITY, "normal", "hs-can")
+        else {
+            unreachable!()
+        };
+        plan.network_opening = Some(PlanField {
+            value: "read=0xD100;wait_ms=0".into(),
+            evidence: Vec::new(),
+            validation_state: ValidationState::SourceBacked,
+        });
+        let readable = ReadableIdentifier {
+            identifier: 0x1945,
+            parameters: Vec::new(),
+            evidence: Vec::new(),
+            validation_state: ValidationState::SourceBacked,
+            qualification: diagnostic_environment::ReadableQualification::Module,
+        };
+        prepare_read_only_transaction(
+            &DiagnosticEnvironmentResolution::Resolved(plan),
             ReadOnlyUdsIntent::read_data_by_identifier(
                 DiagnosticTargetIdentity::family(ECU_FAMILY).unwrap(),
                 0x1945,
@@ -947,6 +1078,124 @@ mod tests {
         // Board-info, open, pins, the narrow entry, request, close; the
         // fallback's seven; open, pins, the narrow entry, request, close.
         assert_eq!(writes.lock().unwrap().len(), 9 + 2 * E + FALLBACK_WRITES);
+    }
+
+    /// On NGI a module is read once before the first request, and what it
+    /// says to that decides nothing (ADR-0039, amendment of 2026-12-19). A
+    /// read that follows at once finds the conversation going on and asks
+    /// nothing more than its own question.
+    #[test]
+    fn an_ngi_module_is_spoken_to_once_before_its_first_request() {
+        let value = [0x05, 0x62, 0x19, 0x45, 0x12, 0x34, 0x00, 0x00];
+        let mut steps = opened();
+        // The opening is refused, and the read goes out all the same.
+        steps.extend(exchange(NEXT, 10, &[0x03, 0x7F, 0x22, 0x31, 0, 0, 0, 0]));
+        steps.extend(exchange(NEXT + 1, 20, &value));
+        steps.push(answered(NEXT + 2));
+        let next = NEXT + 3;
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            OPEN_CHANNEL_RESPONSE,
+            next,
+            0,
+        )));
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            SET_PIN_RESPONSE,
+            next + 1,
+            0,
+        )));
+        steps.extend(entry_steps(next + 2));
+        steps.extend(exchange(next + 2 + ENTRIES, 30, &value));
+        steps.push(answered(next + 3 + ENTRIES));
+        let (transport, writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+
+        let first = device
+            .execute_prepared_uds_read(&ngi_transaction(), Duration::from_millis(250))
+            .unwrap();
+        assert_eq!(
+            first.raw_diagnostic_response,
+            [0x62, 0x19, 0x45, 0x12, 0x34]
+        );
+        assert_eq!(
+            first.trace.network_opening.as_deref(),
+            Some("[22, D1, 00]: answered [7F, 22, 31]; then 0 ms")
+        );
+        assert_eq!(first.trace.transmits, 2);
+
+        let second = device
+            .execute_prepared_uds_read(&ngi_transaction(), Duration::from_millis(250))
+            .unwrap();
+        assert_eq!(
+            second.raw_diagnostic_response,
+            [0x62, 0x19, 0x45, 0x12, 0x34]
+        );
+        assert_eq!(second.trace.network_opening, None);
+        assert_eq!(second.trace.transmits, 1);
+
+        let writes = writes.lock().unwrap();
+        // Board-info, open, pins, the entry, the opening, the read, close;
+        // then open, pins, the entry, the read, close.
+        assert_eq!(writes.len(), 10 + 2 * E);
+        assert!(
+            writes[3 + E].ends_with(&[0x00, 0x00, 0x07, 0xE0, 0x03, 0x22, 0xD1, 0x00, 0, 0, 0, 0])
+        );
+        assert!(
+            writes[4 + E].ends_with(&[0x00, 0x00, 0x07, 0xE0, 0x03, 0x22, 0x19, 0x45, 0, 0, 0, 0])
+        );
+    }
+
+    /// A module that says nothing to the opening is asked its question all
+    /// the same, on a channel opened anew: a late answer to the first must
+    /// not be taken for the answer to the second.
+    #[test]
+    fn an_ngi_module_silent_at_the_opening_is_asked_on_a_channel_opened_anew() {
+        let mut steps = opened();
+        steps.push(acknowledged(NEXT, 10));
+        steps.push(Step::Silent);
+        steps.push(answered(NEXT + 1));
+        let next = NEXT + 2;
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            OPEN_CHANNEL_RESPONSE,
+            next,
+            0,
+        )));
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            SET_PIN_RESPONSE,
+            next + 1,
+            0,
+        )));
+        steps.extend(entry_steps(next + 2));
+        steps.extend(exchange(
+            next + 2 + ENTRIES,
+            30,
+            &[0x05, 0x62, 0x19, 0x45, 0x12, 0x34, 0x00, 0x00],
+        ));
+        steps.push(answered(next + 3 + ENTRIES));
+        let (transport, writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+
+        let read = device
+            .execute_prepared_uds_read(&ngi_transaction(), Duration::from_millis(40))
+            .unwrap();
+        assert_eq!(read.raw_diagnostic_response, [0x62, 0x19, 0x45, 0x12, 0x34]);
+        // Both channels on one record, and no word of a fallback.
+        assert!(
+            read.trace
+                .network_opening
+                .as_deref()
+                .is_some_and(|said| said.starts_with("[22, D1, 00]: ") && said.ends_with("0 ms")),
+            "{:?}",
+            read.trace
+        );
+        assert_eq!(read.trace.transmits, 2);
+        assert_eq!(read.trace.receive_filters.len(), 2 * E);
+        assert_eq!(read.trace.narrow_fallback, None);
+        assert_eq!(read.trace.broken_answer, None);
+        assert_eq!(writes.lock().unwrap().len(), 9 + 2 * E);
     }
 
     /// Decision 15 (ADR-0043, 2026-12-01): once a narrow entry has answered

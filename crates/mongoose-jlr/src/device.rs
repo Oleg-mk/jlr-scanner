@@ -168,6 +168,9 @@ pub struct ExchangeTrace {
     /// What was done to bring the adapter back, step by step, and what it
     /// answered (decision 12).
     pub recovery: Vec<String>,
+    /// What was asked of the module before the first request, where its bus
+    /// wants that, and what came of it.
+    pub network_opening: Option<String>,
     /// How long each stage took (decision 13).
     pub stage_ms: StageTimings,
 }
@@ -445,6 +448,9 @@ pub struct MongooseJlrDevice<T: ByteTransport> {
     /// that gets no answer behind its narrow entry is not sent again behind
     /// the pass-all pair (ADR-0043, decision 15, 2026-12-01).
     narrow_answered: bool,
+    /// The module a conversation was last opened with on a bus that wants
+    /// one opened, and when something was last said to it.
+    pub(crate) conversation: Option<(u32, Instant)>,
 }
 
 impl<T: ByteTransport> MongooseJlrDevice<T> {
@@ -461,6 +467,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             pending_frames: VecDeque::new(),
             trace: ExchangeTrace::default(),
             narrow_answered: false,
+            conversation: None,
         }
     }
 
@@ -482,6 +489,14 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
     /// (ADR-0043, decision 15).
     pub(crate) fn note_narrow_not_resent(&mut self) {
         self.trace.narrow_fallback = Some(NARROW_NOT_RESENT.to_string());
+    }
+
+    /// What was asked to open a conversation, and what came of it. An answer
+    /// of it that broke off is this step's own, and not the answer the
+    /// operation after it is judged by.
+    pub(crate) fn note_network_opening(&mut self, said: String) {
+        self.trace.network_opening = Some(said);
+        self.trace.broken_answer = None;
     }
 
     /// What the adapter did around the last operation — or around this one,
@@ -683,9 +698,8 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         }
     }
 
-    /// Opens a K-line for one read (`ADR-0029`, slice B). Every word this
-    /// sends is a hypothesis and lives in `crate::kline`; the adapter has
-    /// never answered one. Only the probe path calls it.
+    /// Opens a K-line for one read (`ADR-0029`, slice B). The words it sends
+    /// live in `crate::kline`, each with what the adapter has said of it.
     pub(crate) fn open_kline_line(
         &mut self,
         resource: u16,
@@ -1314,7 +1328,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
 
     /// Two attempts at one operation on one record: the first one's entries
     /// and counts in front of the second's.
-    fn merge_attempts(&mut self, first: ExchangeTrace) {
+    pub(crate) fn merge_attempts(&mut self, first: ExchangeTrace) {
         let mut filters = first.receive_filters;
         filters.append(&mut self.trace.receive_filters);
         self.trace.receive_filters = filters;
@@ -1324,6 +1338,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         self.trace.stale_frames += first.stale_frames;
         self.trace.dropped_frames += first.dropped_frames;
         self.trace.dropped_bytes += first.dropped_bytes;
+        self.trace.network_opening = first.network_opening.or(self.trace.network_opening.take());
         let mut recovery = first.recovery;
         recovery.append(&mut self.trace.recovery);
         self.trace.recovery = recovery;
@@ -2434,6 +2449,7 @@ mod tests {
             narrow_fallback: None,
             broken_answer: None,
             recovery: Vec::new(),
+            network_opening: None,
             stage_ms: StageTimings::default(),
             transmits: 1,
             last_acknowledgement: Some(TransmitAcknowledgement {

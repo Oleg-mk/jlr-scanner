@@ -88,6 +88,8 @@ interface RoutineRunRecord {
   test_name?: string;
   state?: string;
   result_hex?: string | null;
+  /** What the module's own result says, where SDD asks for one (2026-12-19). */
+  verdict?: "PASSED" | "FAILED" | "ABORTED" | null;
   refusal?: string | null;
   route_validation?: string;
   elapsed_ms?: number;
@@ -509,8 +511,16 @@ export function buildReport(
   if (runs.length > 0) {
     const ended = (run: RoutineRunRecord): string => {
       switch (run.state) {
-        case "COMPLETED":
-          return `${t("completed")} · ${run.result_hex ?? "—"}`;
+        case "COMPLETED": {
+          const verdict = {
+            PASSED: t("test passed"),
+            FAILED: t("test failed"),
+            ABORTED: t("broken off by the module"),
+          };
+          return [run.verdict ? verdict[run.verdict] : t("completed"), run.result_hex || null]
+            .filter((part) => part !== null)
+            .join(" · ");
+        }
         case "REFUSED":
           return `${t("refused")}${run.refusal ? `: ${run.refusal}` : ""}`;
         case "STOPPED":
@@ -539,7 +549,7 @@ export function buildReport(
               .join(", ") || "0",
       ]),
       note: t(
-        "Each run was confirmed by the person and is a service routine; the result is the bytes the module answered with, and this library does not describe them. Found: the codes the module held once the run had ended and not before it.",
+        "Each run was confirmed by the person and is a service routine, run as SDD runs it; the bytes are the module's own answer. Found: the codes the module held once the run had ended and not before it.",
       ),
     });
   }

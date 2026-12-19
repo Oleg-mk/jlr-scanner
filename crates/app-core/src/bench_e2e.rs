@@ -22,9 +22,9 @@ use app_contracts::{
     AdapterErrorCode, AdapterInfo, AdapterState, BatteryReadState, CcfReadState,
     DiagnosticErrorCategory, LiveReadEntryRequest, LiveReadRequest, LiveReadState, MileageKind,
     MileageSurveyState, ModulePassportState, ModuleReadKind, ModuleReadRequest, ModuleReadState,
-    RouteStatus, RoutineRunRequest, RoutineRunState, StandardObdReadKind, StandardObdRequest,
-    SubNetworkModuleRead, SubNetworkOutcome, SubNetworkReadRequest, SubNetworkReadSnapshot,
-    SubNetworkReadState, VehicleContextInput,
+    RouteStatus, RoutineRunRequest, RoutineRunState, RoutineVerdict, RoutineWithheld,
+    StandardObdReadKind, StandardObdRequest, SubNetworkModuleRead, SubNetworkOutcome,
+    SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState, VehicleContextInput,
 };
 use app_contracts::{DtcClearRequest, DtcClearState};
 use diagnostic_session::KnowledgeLibrary;
@@ -33,10 +33,13 @@ use knowledge::{
     SourceRecord, SourceType,
 };
 use mongoose_jlr::bench::share_bus;
-use mongoose_jlr::{MongooseSubNetworkResult, SubNetworkExchange, VehicleRouteId};
+use mongoose_jlr::{
+    MongooseDiagnosticError, MongooseSubNetworkResult, SubNetworkExchange, VehicleRouteId,
+};
 use sdd_ingest::{
     BatteryFormatting, CcfAdapter, ConverterCatalogue, DidFormattingAdapter, ModelYearTimeline,
-    ModuleAccessAdapter, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, VinDecodeAdapter,
+    ModuleAccessAdapter, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter,
+    RoutineProfileAdapter, VinDecodeAdapter,
 };
 use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
@@ -66,8 +69,15 @@ const CCF: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_ccf_dat
 /// desk, and so that walking it proves what it is meant to prove — that
 /// nothing is sent.
 const MDX: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_mdx_module.xml");
+/// How the car's routines are run (`ADR-0036`, amendment of 2026-12-19).
+const RUN_PROFILE: &str =
+    include_str!("../../../fixtures/knowledge/synthetic/f9_routine_profile.xml");
 /// The self tests SYNTHMOD declares, with the screen of 0x0202 (ADR-0036, step 2).
 const ODST: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_odst_info.xml");
+/// The method the bench's DS2 module gives its fault memory by (ADR-0029,
+/// amendment of 2026-12-19).
+const DS2_METHOD: &str =
+    include_str!("../../../fixtures/knowledge/synthetic/f9_ds2_fault_memory_method.json");
 /// The test-side binding of the synthetic sub-network to the adapter
 /// (ADR-0039, decision 5).
 const SUB_NETWORK_ROUTE: &str =
@@ -93,6 +103,16 @@ fn synthetic_source(id: &str, text: &str) -> SourceRecord {
 
 /// The SYNTHA library, built the way the application builds one.
 fn library() -> KnowledgeLibrary {
+    library_run_by(RUN_PROFILE)
+}
+
+/// The same car with its routines run as `profile` says.
+fn library_run_by(profile: &str) -> KnowledgeLibrary {
+    library_of(PLATFORM, profile)
+}
+
+/// The car of a platform document, its routines run as `profile` says.
+fn library_of(platform_text: &str, profile: &str) -> KnowledgeLibrary {
     let mut timeline = ModelYearTimeline::new();
     for marker in ["MY08", "MY10", "MY12"] {
         timeline.observe("SYNTHA", marker).unwrap();
@@ -119,7 +139,7 @@ fn library() -> KnowledgeLibrary {
     // The same name in SDD's Russian, as the exporter joins it from the
     // Russian catalogue by structure (ADR-0034, amended 2026-10-03).
     assert!(battery_formatting.insert_text(0x402A, 0, "rus", "Напряжение аккумуляторной батареи"));
-    let platform = PlatformAdapter::new(synthetic_source("bench-plat", PLATFORM))
+    let platform = PlatformAdapter::new(synthetic_source("bench-plat", platform_text))
         .unwrap()
         .with_timeline(timeline.clone())
         .with_battery_formatting(std::sync::Arc::new(battery_formatting));
@@ -132,7 +152,7 @@ fn library() -> KnowledgeLibrary {
     let dids = DidFormattingAdapter::new(synthetic_source("bench-did", DIDS), converters)
         .unwrap()
         .with_timeline(timeline.clone());
-    let platform_batch = platform.parse(PLATFORM).unwrap();
+    let platform_batch = platform.parse(platform_text).unwrap();
     let did_batch = dids.parse(DIDS).unwrap();
     let mut russian_converters = ConverterCatalogue::new();
     russian_converters.insert_from_xml(CONVERTER_RUS).unwrap();
@@ -160,6 +180,11 @@ fn library() -> KnowledgeLibrary {
             .unwrap()
             .parse(MDX)
             .unwrap();
+    let runs_batch =
+        RoutineProfileAdapter::new(synthetic_source("bench-runs", profile), "SYNTHA", "MY10")
+            .unwrap()
+            .parse(profile)
+            .unwrap();
     let odst_batch = OdstInfoAdapter::new(synthetic_source("bench-odst", ODST))
         .unwrap()
         .parse(ODST)
@@ -178,6 +203,7 @@ fn library() -> KnowledgeLibrary {
                 vin_batch,
                 ccf_batch,
                 access_batch,
+                runs_batch,
                 odst_batch,
             ])
             .unwrap(),
@@ -186,6 +212,7 @@ fn library() -> KnowledgeLibrary {
             "sub_network_route.json".to_string(),
             SUB_NETWORK_ROUTE.to_string(),
         ),
+        ("ds2_method.json".to_string(), DS2_METHOD.to_string()),
     ];
     KnowledgeLibrary::from_manifests(
         manifests
@@ -683,6 +710,189 @@ fn a_scenario_ending_in_nine_reads_a_low_battery_through_the_whole_stack() {
     assert!((over_obd - 14.0).abs() < 1e-9, "{over_obd} V");
 }
 
+/// A self test SDD runs in the default session is run there (ADR-0036,
+/// amendment of 2026-12-19): the default session asked for, the start, no
+/// keep-alive and no results. Until that day the bench itself refused every
+/// routine outside the extended session, whatever the module's data said.
+#[test]
+fn a_self_test_sdd_runs_in_the_default_session_runs_there() {
+    let of_the_extended_session = "<time>2500</time>\n\t\t\t<session>EXTENDED_LOCKED</session>";
+    let results = "<routine_stop_parameters/>\n\t\t<routine_request_results_parameters/>";
+    assert!(RUN_PROFILE.contains(of_the_extended_session) && RUN_PROFILE.contains(results));
+    let profile = RUN_PROFILE
+        .replace(
+            of_the_extended_session,
+            "<time>2500</time><session>DEFAULT</session>",
+        )
+        .replace(results, "");
+
+    let bench = share_bus(Box::new(EmptyBench));
+    let mut adapter = AdapterService::new(SystemAdapterBackend::new(bench.clone()));
+    adapter.connect_bench(bench_vehicle::SCENARIO_DEFAULT);
+    let info = adapter.connected_adapter().expect("the bench is connected");
+    let mut session = SessionService::with_library(library_run_by(&profile));
+    let survey = session.survey(&vehicle());
+    let _ = refresh_bench(
+        &bench,
+        &BenchBuild(Mutex::new(None)),
+        &session,
+        bench_vehicle::SCENARIO_DEFAULT,
+    );
+    let synthmod = survey
+        .modules
+        .iter()
+        .find(|module| module.ecu_family == "SYNTHMOD")
+        .expect("SYNTHMOD is surveyed");
+
+    let request = RoutineRunRequest {
+        ecu_family: "SYNTHMOD".into(),
+        test_id: "202".into(),
+        routine: None,
+        context: vehicle(),
+    };
+    let prepared = RoutineRunService::prepare(session.library(), synthmod, &request)
+        .expect("the profile runs it in the default session");
+    let started = adapter
+        .execute_uds_service(&prepared.start, ROUTINE_STEP_TIMEOUT)
+        .expect("the bench is connected");
+    let mut routine = RoutineRunService::new();
+    let running = routine.start(&request, prepared, Some(&info), None, true, started);
+    assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
+    assert_eq!(running.session.as_deref(), Some("0x01"));
+    assert_eq!(
+        running
+            .exchanges
+            .iter()
+            .map(|(request, answer)| (request.as_str(), answer.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("10 01", "50 01 00 32 01 F4"),
+            ("31 01 02 02", "71 01 02 02")
+        ]
+    );
+    // Nothing more is asked: the run is over when its time is, and no other
+    // session was opened that would have to be left.
+    assert_eq!(routine.next_due(), None);
+    let done = routine.record_time_over();
+    assert_eq!(done.state, RoutineRunState::Completed, "{done:?}");
+    assert_eq!(done.verdict, None);
+    assert_eq!(done.exchanges.len(), 2);
+    assert!(!routine.session_to_leave());
+}
+
+/// A module of a KWP2000 line gives its faults in two blocks, a bit to each,
+/// and is read so through the whole stack (ADR-0029, amendment of
+/// 2026-12-19); and it is cleared as it was. Until that day it was asked for a
+/// list of codes SDD does not ask it for, and the bench knew no module of such
+/// a line by its address, so nobody could have seen it.
+#[test]
+fn a_module_of_a_kwp2000_line_is_read_by_its_two_blocks_and_cleared() {
+    let on_the_line = PLATFORM.replace("KW2000STAR", "KW2000").replace(
+        "<wakeup type=\"bmw_kw2000_star\"/>",
+        "<wakeup type=\"kw2000_fast\"/>\
+         <connection><pin type=\"K_LINE\">K_LINE_PIN_7</pin></connection>",
+    );
+    let mut session = SessionService::with_library(library_of(&on_the_line, RUN_PROFILE));
+    let survey = session.survey(&vehicle());
+    let module = survey
+        .modules
+        .iter()
+        .find(|module| module.ecu_family == "STARMOD")
+        .expect("STARMOD is surveyed");
+    assert_eq!(module.protocol.as_deref(), Some("KW2000"));
+    assert_eq!(module.dtc_read.status, RouteStatus::Reachable, "{module:?}");
+
+    let request = ModuleReadRequest {
+        ecu_family: "STARMOD".into(),
+        kind: ModuleReadKind::FaultCodes,
+        identifier: None,
+        context: vehicle(),
+    };
+    // A scenario of the bench in which this module holds a fault.
+    let (mut adapter, info, read, record) = (1..60)
+        .find_map(|scenario| {
+            let bench = share_bus(Box::new(EmptyBench));
+            let mut adapter = AdapterService::new(SystemAdapterBackend::new(bench.clone()));
+            adapter.connect_bench(scenario);
+            let info = adapter.connected_adapter().expect("the bench is connected");
+            let _ = refresh_bench(&bench, &BenchBuild(Mutex::new(None)), &session, scenario);
+            let (read, record) = read_over_the_line(&mut adapter, &info, &session, &request);
+            assert_eq!(read.state, ModuleReadState::Succeeded, "{read:?}");
+            (!read.dtcs.is_empty()).then_some((adapter, info, read, record))
+        })
+        .expect("some scenario has a fault in this module");
+    assert_eq!(record.protocol, "KW2000");
+    let kept = serde_json::to_string(&record).unwrap();
+    assert!(
+        kept.contains("1 fault(s); DTC_12 in 0x47 and 0x11"),
+        "{kept}"
+    );
+    assert_eq!(read.request_hex, "82 12 F1 21 47 ED");
+    let codes: Vec<&str> = read.dtcs.iter().map(|dtc| dtc.code.as_str()).collect();
+    assert_eq!(codes, ["DTC_12"]);
+    // The module says no more of a fault than that it is there.
+    for dtc in &read.dtcs {
+        assert_eq!((dtc.present, dtc.status.as_str()), (None, ""));
+        assert_eq!((dtc.failure_type.as_str(), &dtc.description), ("", &None));
+    }
+
+    let clear = DtcClearRequest {
+        ecu_family: "STARMOD".into(),
+        context: vehicle(),
+    };
+    let prepared = DtcClearService::prepare(session.library(), &clear)
+        .expect("the clear takes the plan of the read");
+    let PreparedDtcClear::Kline { ref service, .. } = prepared else {
+        panic!("STARMOD is on a K-line");
+    };
+    assert_eq!(
+        service.transaction().encoded_payload()[3..6],
+        [0x14, 0xFF, 0xFF]
+    );
+    let result = adapter
+        .execute_kline_service(service, DTC_CLEAR_TIMEOUT)
+        .expect("the bench is connected");
+    let cleared = DtcClearService::new().finish(
+        &clear,
+        Some(&prepared),
+        Some(&info),
+        Some(&(read, record)),
+        Ok(ClearResult::Kline(result)),
+    );
+    assert_eq!(cleared.state, DtcClearState::Cleared, "{cleared:?}");
+    let (again, _) = read_over_the_line(&mut adapter, &info, &session, &request);
+    assert_eq!(again.state, ModuleReadState::Succeeded, "{again:?}");
+    assert!(again.dtcs.is_empty(), "{again:?}");
+}
+
+/// One read over a serial line of the bench, prepared, sent and finished.
+fn read_over_the_line(
+    adapter: &mut AdapterService<SystemAdapterBackend>,
+    info: &AdapterInfo,
+    session: &SessionService,
+    request: &ModuleReadRequest,
+) -> (
+    app_contracts::ModuleReadSnapshot,
+    app_contracts::ModuleReadReport,
+) {
+    let prepared = KlineReadService::prepare(session.library(), request)
+        .expect("the module is on a K-line")
+        .expect("its read prepares from the library");
+    let result = adapter
+        .execute_kline_read(&prepared.transaction, Duration::from_secs(2))
+        .expect("the bench is connected")
+        .map_err(map_live_error);
+    KlineReadService::finish(
+        request,
+        &prepared,
+        Some(info),
+        Some(session.library()),
+        true,
+        result,
+        None,
+    )
+}
+
 #[test]
 fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everything_synthetic() {
     let bench = share_bus(Box::new(EmptyBench));
@@ -947,6 +1157,26 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         ModuleReadState::Succeeded,
         "{faults_read:?}"
     );
+    // The count first, then each by its number; the first is there now and
+    // the rest are stored, in the module's own words and not in a status byte
+    // it does not have.
+    assert!(!faults_read.dtcs.is_empty(), "{faults_read:?}");
+    assert_eq!(faults_read.dtcs[0].present, Some(true));
+    assert!(faults_read.dtcs[1..]
+        .iter()
+        .all(|dtc| dtc.present == Some(false)));
+    assert!(faults_read.dtcs.iter().all(|dtc| dtc.status.is_empty()));
+    assert_eq!(faults_read.request_hex, "72 05 04 00 73");
+    let line = faults_record
+        .raw_diagnostic_response
+        .clone()
+        .expect("what the line carried is on the record");
+    for number in 0..=faults_read.dtcs.len() {
+        assert!(
+            line.contains(&format!("72 05 04 {number:02X}")),
+            "the echo of request {number} is in {line}"
+        );
+    }
     // Taken in as the shell's own command takes it in, so the clear below
     // finds what it will have erased.
     let ds2_codes_read = faults_read.dtcs.len();
@@ -1667,9 +1897,11 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     // Stage 2, step 2 (ADR-0036, amendment of 2026-09-19): the on-demand self
     // test, run through the whole stack. The survey's entry for SYNTHMOD
     // declares 0x0202 in its index and carries the test's screen from the
-    // ODST pack; the start opens the extended session and holds it, a
-    // keep-alive holds it between steps, the request for results ends the
-    // run and brings the module back, and the record has every exchange.
+    // ODST pack, and the run profile says how it is run (amendment of
+    // 2026-12-19): the start opens the extended session and holds it, a
+    // keep-alive holds it between steps, the results are asked for until the
+    // module has them, the session is left once the run has ended, and the
+    // record has every exchange.
     let routine_request = RoutineRunRequest {
         ecu_family: "SYNTHMOD".into(),
         test_id: "202".into(),
@@ -1709,13 +1941,16 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
     assert_eq!(running.session.as_deref(), Some("0x03"));
     assert_eq!(running.route_validation, "SYNTHETIC");
+    assert_eq!(
+        running.result_hex, None,
+        "the results are still to be asked for"
+    );
     // Too soon for anything: no keep-alive is due right after the start.
     assert_eq!(routine.next_due(), None);
     // A keep-alive, as the run would send one: the session holds.
     let kept = adapter
         .execute_uds_keep_alive(routine.prepared_start().unwrap(), ROUTINE_STEP_TIMEOUT)
-        .expect("the bench is connected")
-        .map_err(map_live_error);
+        .expect("the bench is connected");
     let held = routine.record_keep_alive(kept);
     assert_eq!(held.state, RoutineRunState::Running, "{held:?}");
     assert_eq!(
@@ -1742,16 +1977,41 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     assert_eq!(still.ecu_family, "SYNTHMOD");
     assert_eq!(still.exchanges, held.exchanges);
     assert!(routine.prepared_results().is_some());
-    // The result, as the module wrote it: the bench's fixed status record.
-    let results = adapter
-        .execute_uds_service(
-            routine.prepared_results().unwrap(),
-            routine.results_timeout(),
-        )
-        .expect("the bench is connected");
+    // A module too busy with its test to hold the conversation is counted,
+    // and the run goes on (ADR-0036, 2026-12-19).
+    let silent = routine.record_keep_alive(Err(MongooseDiagnosticError::Timeout));
+    assert_eq!(silent.state, RoutineRunState::Running, "{silent:?}");
+    assert_eq!(silent.unanswered, 1);
+    // Asked too early, the module says it is busy: the run goes on and the
+    // results are asked for again, in the same session.
+    let ask = |adapter: &mut AdapterService<SystemAdapterBackend>, routine: &RoutineRunService| {
+        adapter
+            .execute_uds_service(routine.prepared_results().unwrap(), ROUTINE_STEP_TIMEOUT)
+            .expect("the bench is connected")
+    };
+    let early = ask(&mut adapter, &routine);
+    let busy = routine.record_results(early);
+    assert_eq!(busy.state, RoutineRunState::Running, "{busy:?}");
+    assert!(!routine.session_to_leave(), "the test still runs");
+    // The result, as the module wrote it: the bench's fixed status record,
+    // whose first byte SDD reads as passed.
+    let results = ask(&mut adapter, &routine);
     let done = routine.record_results(results);
     assert_eq!(done.state, RoutineRunState::Completed, "{done:?}");
     assert_eq!(done.result_hex.as_deref(), Some("00 A5 5A"));
+    assert_eq!(done.verdict, Some(RoutineVerdict::Passed));
+    // The way back, and only then the record.
+    assert!(routine.session_to_leave());
+    assert!(
+        routine.take_report_json().is_none(),
+        "not before the way back"
+    );
+    let left = adapter
+        .execute_uds_leave(routine.prepared_start().unwrap(), ROUTINE_STEP_TIMEOUT)
+        .expect("the bench is connected");
+    let done = routine.record_leave(left);
+    assert_eq!(done.state, RoutineRunState::Completed, "{done:?}");
+    assert!(!routine.session_to_leave());
     let requests: Vec<&str> = done
         .exchanges
         .iter()
@@ -1763,11 +2023,11 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
             "10 03",
             "31 01 02 02",
             "3E 00",
-            "3E 00",
+            "31 03 02 02",
             "31 03 02 02",
             "10 01"
         ],
-        "the session opened, the start, the keep-alives, the results, the way back"
+        "the session opened, the start, the keep-alive, the results asked twice, the way back"
     );
     // Read again once the run has ended, as the shell does: what the test
     // logged is a code that is there now and was not before. The bench's
@@ -1815,6 +2075,11 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         "{routine_json}"
     );
     assert!(
+        routine_json.contains("\"verdict\": \"PASSED\""),
+        "{routine_json}"
+    );
+    assert!(routine_json.contains("\"unanswered\": 1"), "{routine_json}");
+    assert!(
         routine.take_report_json().is_none(),
         "a record is taken once"
     );
@@ -1833,10 +2098,10 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
 
     // A reset of the reviewed table (ADR-0036, amendment of 2026-11-28):
     // 0x0406 "Reset All Adaptions", declared by SYNTHMOD's index under a name
-    // the table covers. No screen and no time: the start opens the extended
-    // session and its answer is the result; the request for results that
-    // follows at once is refused as out of sequence, which ends the run
-    // complete and brings the module back.
+    // the table covers. The run profile gives it one byte after the number
+    // and a second to run in, and asks it for no results (amendment of
+    // 2026-12-19): the start's answer is all it says, and the run is over
+    // when its time is.
     let reset_request = RoutineRunRequest {
         ecu_family: "SYNTHMOD".into(),
         test_id: String::new(),
@@ -1853,8 +2118,10 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     assert_eq!(reset_prepared.routine.name(), "Reset All Adaptions");
     assert_eq!(
         reset_prepared.start.transaction().encoded_payload(),
-        [0x31, 0x01, 0x04, 0x06]
+        [0x31, 0x01, 0x04, 0x06, 0x00],
+        "the byte the run profile sends after the number"
     );
+    assert_eq!(reset_prepared.time_ms, 1_000);
     let mut reset = RoutineRunService::new();
     let started = adapter
         .execute_uds_service(&reset_prepared.start, ROUTINE_STEP_TIMEOUT)
@@ -1877,15 +2144,24 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         Some("00"),
         "the start's answer is the result"
     );
-    // No time to wait through: the request for results is due at once.
-    assert_eq!(reset.next_due(), Some(RoutineDue::RequestResults));
-    let results = adapter
-        .execute_uds_service(reset.prepared_results().unwrap(), reset.results_timeout())
+    // Nothing to ask it for, and its time still runs.
+    assert_eq!(reset.next_due(), None);
+    std::thread::sleep(Duration::from_millis(1_050));
+    assert_eq!(reset.next_due(), Some(RoutineDue::Finish));
+    let over = reset.record_time_over();
+    assert_eq!(over.state, RoutineRunState::Completed, "{over:?}");
+    assert_eq!(
+        over.verdict, None,
+        "nothing was asked, so nothing is judged"
+    );
+    assert!(reset.session_to_leave());
+    let left = adapter
+        .execute_uds_leave(reset.prepared_start().unwrap(), ROUTINE_STEP_TIMEOUT)
         .expect("the bench is connected");
-    let done = reset.record_results(results);
+    let done = reset.record_leave(left);
     assert_eq!(done.state, RoutineRunState::Completed, "{done:?}");
     assert_eq!(done.result_hex.as_deref(), Some("00"));
-    assert_eq!(done.refusal.as_deref(), Some("RequestSequenceError"));
+    assert_eq!(done.refusal, None);
     let requests: Vec<&str> = done
         .exchanges
         .iter()
@@ -1893,8 +2169,8 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         .collect();
     assert_eq!(
         requests,
-        ["10 03", "31 01 04 06", "3E 00", "31 03 04 06", "10 01"],
-        "the session opened, the start, the keep-alive, the results refused, the way back"
+        ["10 03", "31 01 04 06 00", "10 01"],
+        "the session opened, the start with its byte, the way back"
     );
     let reset_json = reset
         .take_report_json()
@@ -1936,12 +2212,29 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         .find(|operation| operation.identifier == "0x0406")
         .expect("the reset is listed");
     row.runnable = None;
+    row.run = None;
     row.other_names = vec!["Synthetic part replaced".into()];
     let refusal = RoutineRunService::prepare(session.library(), &two_meanings, &reset_request)
         .err()
         .and_then(|error| error.technical_details)
         .expect("a number of two meanings is not run");
     assert!(refusal.contains("Synthetic part replaced"), "{refusal}");
+    // Nor is one SDD runs only behind the module's security, and the refusal
+    // says so whatever the request asked for (ADR-0036, 2026-12-19).
+    let mut behind_security = synthmod.clone();
+    let row = behind_security
+        .accepted_operations
+        .iter_mut()
+        .find(|operation| operation.identifier == "0x0406")
+        .expect("the reset is listed");
+    row.runnable = None;
+    row.run = None;
+    row.withheld = Some(RoutineWithheld::ProtectedAccess);
+    let refusal = RoutineRunService::prepare(session.library(), &behind_security, &reset_request)
+        .err()
+        .and_then(|error| error.technical_details)
+        .expect("a routine behind security is not run");
+    assert!(refusal.contains("security"), "{refusal}");
 
     // The session is a bench session: it says so in the bundle, it refuses a
     // real adapter once it holds records, and the intake refuses the bundle.
