@@ -322,7 +322,7 @@ results?: string | null, };
  * amendment of 2026-12-19). Each is SDD's own data speaking, and the
  * interface says it in words.
  */
-export type RoutineWithheld = "PROTECTED_ACCESS" | "NO_PROCEDURE" | "SEVERAL_WAYS" | "ENGINE_NOT_STATED" | "LIBRARY_OLDER";
+export type RoutineWithheld = "PROTECTED_ACCESS" | "NO_PROCEDURE" | "SEVERAL_WAYS" | "ENGINE_NOT_STATED" | "LIBRARY_OLDER" | "NOT_OFFERED" | "CONFIGURATION_NOT_READ" | "CONFIGURATION_NOT_READABLE";
 
 /**
  * The gateway in front of a sub-network, as the platform document states
@@ -1406,6 +1406,30 @@ qualifier: string, value: string, };
  */
 export type ConfigurationPresence = { ecuFamily: string, verdict: ConfigurationPresenceVerdict, statement?: ConfigurationPresenceStatement | null, causes: Array<ConfigurationPresenceCause>, };
 
+/**
+ * The routines of one module as the configuration read out of the car
+ * settles them (`ADR-0036`, amendment of 2026-12-19, the second): the rows
+ * that take the place of the survey's for that module.
+ */
+export type ConfiguredModuleRoutines = { ecuFamily: string, selfTests: Array<SelfTestSummary>, acceptedOperations: Array<AcceptedOperationSummary>, };
+
+/**
+ * What the car's configuration changed in the survey of the car, once it
+ * was read: SDD offers a procedure by the configuration, and a survey made
+ * before the read could only say that it waits for it.
+ */
+export type ConfiguredRoutines = { 
+/**
+ * The description the survey was made for. The rows are of that survey
+ * and of no other: a car described otherwise since is surveyed anew,
+ * with the configuration already in it.
+ */
+context: VehicleContextInput, 
+/**
+ * The modules whose rows the configuration changed.
+ */
+modules: Array<ConfiguredModuleRoutines>, };
+
 export type CcfReadSnapshot = { state: CcfReadState, 
 /**
  * `did` when the car's configuration is read block by block; `vdf` when
@@ -1430,7 +1454,12 @@ differences: Array<CcfDifference>,
  * master's configuration decides it (ADR-0046); empty before a read and
  * with a library from before SDD's statements were exported.
  */
-presence?: Array<ConfigurationPresence>, planned: number, asked: number, answered: number, 
+presence?: Array<ConfigurationPresence>, 
+/**
+ * The routines the configuration settled, once it was read: absent
+ * before the read, and where no survey of the car was made.
+ */
+routines?: ConfiguredRoutines | null, planned: number, asked: number, answered: number, 
 /**
  * Rows SDD's editor hides, counted so the switch can say how many.
  */

@@ -8,8 +8,8 @@
 //! diagnostic session it is run in and whether the module is unlocked
 //! first, how long it is given, the bytes sent with its start, whether its
 //! results are asked for and how the first byte of that answer is judged.
-//! A third, the configuration menu, says on which engines each procedure is
-//! offered.
+//! A third, the configuration menu, says on which cars each procedure is
+//! offered: by the engine, and by whatever else SDD's menu asks of the car.
 //!
 //! Until 2026-12-19 only the index was read, and `ADR-0036` said from it
 //! that no routine names a security level, a time or a parameter. The
@@ -53,13 +53,53 @@ const PARSER_VERSION: &str = "1.0.0";
 /// - `answer` — how the first byte of the results is judged: `completion`
 ///   (0 passed, 1 failed, 2 aborted), `state` (its low half: 0 passed,
 ///   1 failed, 2 still running), `any` where no byte is judged;
-/// - `offered` — `yes` where the configuration menu of the programme-year
-///   offers the procedure.
+/// - `offered` — `yes` where an item of the programme-year's configuration
+///   menu runs the procedure, `no` where the menu was read and none does;
+/// - `conditions` — `read` where the menu was read by its whole rule, the
+///   conditions of every item and heading with it, which is every record
+///   made since the second amendment of 2026-12-19. A record without it is
+///   of a copy made before: its `offered=yes` meant that an item names the
+///   procedure, under conditions nobody had read, and is not taken for an
+///   offer on any car;
+/// - `when` — the conditions it is offered under, absent where it is
+///   offered on every car: the ways parted by `|`, the conditions of one
+///   way, all of which must hold, by `&`, each `QUALIFIER=VALUE` or
+///   `QUALIFIER!=VALUE` (ADR-0036, amendment of 2026-12-19, the second).
 pub const ROUTINE_RUN_NAMESPACE: &str = "sdd_module_routine_run";
 
-/// The engine a menu item or a module definition is qualified by: SDD writes
-/// it under two names.
-const ENGINE_QUALIFIERS: [&str; 2] = ["type", "CM_ENGINE_TYPE"];
+/// The qualifier of the engine, and of its capacity, as SDD's own tables
+/// name them.
+pub const ENGINE_QUALIFIER: &str = "CM_ENGINE_TYPE";
+pub const ENGINE_SUB_TYPE_QUALIFIER: &str = "CM_ENGINE_SUB_TYPE";
+
+/// Four qualifiers SDD's documents write under an older name: the engine,
+/// its capacity, the programme and the model-year marker. SDD takes the old
+/// name for the new one in whatever case it is written.
+const OLD_NAMES: [(&str, &str); 4] = [
+    ("type", ENGINE_QUALIFIER),
+    ("subtype", ENGINE_SUB_TYPE_QUALIFIER),
+    ("model", "CM_MODEL"),
+    ("year", "CM_YEAR_BREAKPOINT"),
+];
+
+/// A qualifier's name as SDD's tables keep it.
+pub fn qualifier_name(written: &str) -> String {
+    let written = written.trim();
+    OLD_NAMES
+        .iter()
+        .find(|(old, _)| written.eq_ignore_ascii_case(old))
+        .map(|(_, name)| name.to_string())
+        .unwrap_or_else(|| written.to_string())
+}
+
+/// One test a menu item puts to the car: its qualifier has this value, or,
+/// turned round by `operator="NOT"`, has not.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct MenuCondition {
+    pub qualifier: String,
+    pub value: String,
+    pub negated: bool,
+}
 
 /// On which engines something applies: on every one, or on those named.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -68,25 +108,28 @@ pub enum Engines {
     Of(BTreeSet<String>),
 }
 
-impl Engines {
-    fn join(&mut self, other: &BTreeSet<String>) {
-        match self {
-            _ if other.is_empty() => *self = Self::Every,
-            Self::Every => {}
-            Self::Of(engines) => engines.extend(other.iter().cloned()),
-        }
-    }
-}
+/// The service of SDD's menus that runs a module's routine, and the function
+/// of it that does.
+const ROUTINE_SERVICE: &str = "GA_MDXServices";
+const ROUTINE_FUNCTION: &str = "ControlRoutine";
 
-/// Which procedures of a run profile the configuration menu offers, and on
-/// which engines each.
+/// Which procedures of a run profile the configuration menu runs, and on
+/// which cars each.
 ///
-/// The menu is a flat list of items, each naming its parent, and a
-/// condition on a parent holds for everything under it: the engine is as
-/// often on the heading as on the item that runs the procedure.
+/// SDD puts an item on a car's menu when every condition of the item holds
+/// on that car, and hangs it under the item its `parentid` names. One id can
+/// stand several times, each time under conditions of its own: the heading
+/// of the diesel cars and the heading of the others. A procedure is
+/// therefore offered in as many ways as there are items that run it and
+/// chains of headings above them, and each way is the conditions of the item
+/// and of every heading of one chain, all of which must hold.
+///
+/// Until 2026-12-19 only the engine was read out of this, from the nearest
+/// heading that named one, and a condition turned round was read as it
+/// stood: the procedure of every engine but one was recorded as that one's.
 #[derive(Clone, Debug, Default)]
 pub struct ProcedureOffers {
-    offered: BTreeMap<String, Engines>,
+    offered: BTreeMap<String, Vec<BTreeSet<MenuCondition>>>,
 }
 
 impl ProcedureOffers {
@@ -104,87 +147,287 @@ impl ProcedureOffers {
             .descendants()
             .filter(|node| node.is_element() && node.tag_name().name() == "menuitem")
             .collect();
-        let by_id: BTreeMap<&str, Node<'_, '_>> = items
-            .iter()
-            .filter_map(|item| Some((item.attribute("id")?.trim(), *item)))
-            .collect();
-        let mut offered: BTreeMap<String, Engines> = BTreeMap::new();
+        let mut by_id: BTreeMap<&str, Vec<Node<'_, '_>>> = BTreeMap::new();
         for item in &items {
-            let targets: BTreeSet<&str> = item
-                .descendants()
-                .filter(|node| node.is_element() && node.tag_name().name() == "job")
-                .filter_map(|job| job.attribute("target"))
-                .map(str::trim)
-                .filter(|target| !target.is_empty())
-                .collect();
-            if targets.is_empty() {
+            by_id.entry(attribute(*item, "id")).or_default().push(*item);
+        }
+        let mut above = Above {
+            by_id: &by_id,
+            known: BTreeMap::new(),
+        };
+        let mut offered: BTreeMap<String, Vec<BTreeSet<MenuCondition>>> = BTreeMap::new();
+        for item in &items {
+            let routines = routines_of(*item);
+            if routines.is_empty() {
                 continue;
             }
-            let engines = engines_above(*item, &by_id);
-            for target in targets {
-                offered
-                    .entry(target.to_string())
-                    .and_modify(|known| known.join(&engines))
-                    .or_insert_with(|| {
-                        if engines.is_empty() {
-                            Engines::Every
-                        } else {
-                            Engines::Of(engines.clone())
-                        }
-                    });
+            let Some(own) = conditions_of(*item) else {
+                continue;
+            };
+            let mut path = BTreeSet::from([attribute(*item, "id")]);
+            let (headings, _) = above.of(attribute(*item, "parentid"), &mut path);
+            for higher in headings {
+                let Some(way) = together(higher.iter().chain(own.iter())) else {
+                    continue;
+                };
+                for routine in &routines {
+                    offered
+                        .entry(routine.to_string())
+                        .or_default()
+                        .push(way.clone());
+                }
             }
         }
-        Ok(Self { offered })
+        Ok(Self {
+            offered: offered
+                .into_iter()
+                .map(|(procedure, ways)| (procedure, widest(ways)))
+                .collect(),
+        })
+    }
+
+    /// The ways the menu offers a procedure, each a set of conditions that
+    /// must all hold; `None` where no item of the menu runs the procedure on
+    /// any car of the programme-year.
+    pub fn ways(&self, procedure: &str) -> Option<&[BTreeSet<MenuCondition>]> {
+        self.offered.get(procedure).map(Vec::as_slice)
     }
 
     /// The engines the menu offers a procedure on; `None` where it offers it
-    /// on no car of this programme-year.
-    pub fn engines(&self, procedure: &str) -> Option<&Engines> {
-        self.offered.get(procedure)
+    /// on no car. A way that names no engine, or only the engine it is not
+    /// for, is a way of every engine: which one it leaves out is in its
+    /// conditions.
+    pub fn engines(&self, procedure: &str) -> Option<Engines> {
+        let mut engines = BTreeSet::new();
+        for way in self.offered.get(procedure)? {
+            let named: Vec<&MenuCondition> = way
+                .iter()
+                .filter(|condition| {
+                    !condition.negated && condition.qualifier.eq_ignore_ascii_case(ENGINE_QUALIFIER)
+                })
+                .collect();
+            if named.is_empty() {
+                return Some(Engines::Every);
+            }
+            engines.extend(named.into_iter().map(|condition| condition.value.clone()));
+        }
+        Some(Engines::Of(engines))
     }
 
-    pub fn procedures(&self) -> impl Iterator<Item = (&str, &Engines)> {
-        self.offered
-            .iter()
-            .map(|(procedure, engines)| (procedure.as_str(), engines))
+    /// The conditions as a record carries them: the ways parted by `|`, the
+    /// conditions of one by `&`, each `QUALIFIER=VALUE` or
+    /// `QUALIFIER!=VALUE`. `None` for a procedure offered on every car, and
+    /// for one offered on none.
+    pub fn when(&self, procedure: &str) -> Option<String> {
+        let ways = self.offered.get(procedure)?;
+        if ways.iter().any(BTreeSet::is_empty) {
+            return None;
+        }
+        Some(
+            ways.iter()
+                .map(|way| {
+                    way.iter()
+                        .map(|condition| {
+                            format!(
+                                "{}{}{}",
+                                plain(&condition.qualifier),
+                                if condition.negated { "!=" } else { "=" },
+                                plain(&condition.value)
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("&")
+                })
+                .collect::<Vec<_>>()
+                .join("|"),
+        )
+    }
+
+    pub fn procedures(&self) -> impl Iterator<Item = &str> {
+        self.offered.keys().map(String::as_str)
+    }
+
+    /// Whether the menu offers a procedure to a car by these values alone:
+    /// a qualifier's name, as SDD's tables keep it, and the car's value. A
+    /// way counts where every condition of it is among them and holds.
+    ///
+    /// What SDD's list of cars states of one variant is such a set, and this
+    /// is how a document of routines is told to serve that variant's engine:
+    /// the menu runs one of its routines on that car and says so in the
+    /// list's own terms - the diesel controller's on the hybrid, which the
+    /// menu asks for by its powertrain. A condition on anything else - what
+    /// the car's configuration would say - is not taken for granted here:
+    /// a petrol engine of the diesel's capacity is not a diesel for want of
+    /// knowing its filter. And a way that asks nothing says nothing of
+    /// which car the document is for.
+    pub fn offered_to(&self, procedure: &str, known: &BTreeMap<String, String>) -> bool {
+        let held = |qualifier: &str| {
+            known
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(qualifier))
+                .map(|(_, value)| value.as_str())
+        };
+        self.offered.get(procedure).is_some_and(|ways| {
+            ways.iter().any(|way| {
+                !way.is_empty()
+                    && way.iter().all(|condition| {
+                        held(&condition.qualifier).is_some_and(|value| {
+                            value.eq_ignore_ascii_case(&condition.value) != condition.negated
+                        })
+                    })
+            })
+        })
     }
 }
 
-/// The engines an item is offered on: those its own condition names, or
-/// those of the nearest heading above it that names any. Empty for an item
-/// under no engine condition at all.
-fn engines_above(item: Node<'_, '_>, by_id: &BTreeMap<&str, Node<'_, '_>>) -> BTreeSet<String> {
-    let mut seen = BTreeSet::new();
-    let mut at = Some(item);
-    while let Some(node) = at {
-        let engines: BTreeSet<String> = node
-            .children()
-            .filter(|child| child.is_element() && child.tag_name().name() == "qualifier")
-            .flat_map(|qualifier| qualifier.children())
-            .filter(|child| child.is_element() && child.tag_name().name() == "qual")
-            .filter(|qual| {
-                qual.attribute("type").is_some_and(|kind| {
-                    ENGINE_QUALIFIERS
-                        .iter()
-                        .any(|name| kind.trim().eq_ignore_ascii_case(name))
-                })
-            })
-            .filter_map(|qual| qual.attribute("value"))
-            .map(str::trim)
-            .filter(|value| !value.is_empty())
-            .map(str::to_string)
-            .collect();
-        if !engines.is_empty() {
-            return engines;
+/// A word of a condition with the separators of the encoding taken out of
+/// it. None of SDD's has one; a document that grew one must not split a
+/// field.
+fn plain(word: &str) -> String {
+    word.replace([';', '|', '&', '=', '!'], "_")
+}
+
+fn attribute<'a>(item: Node<'a, '_>, name: &str) -> &'a str {
+    item.attribute(name).unwrap_or_default().trim()
+}
+
+/// The procedures an item runs: the targets of its routine jobs.
+fn routines_of<'a>(item: Node<'a, '_>) -> BTreeSet<&'a str> {
+    item.descendants()
+        .filter(|node| node.is_element() && node.tag_name().name() == "job")
+        .filter(|job| {
+            attribute(*job, "type").starts_with(ROUTINE_SERVICE)
+                && attribute(*job, "funcName") == ROUTINE_FUNCTION
+        })
+        .map(|job| attribute(job, "target"))
+        .filter(|target| !target.is_empty())
+        .collect()
+}
+
+/// The conditions of one item; `None` for an item no car can meet. SDD
+/// finds no value for a qualifier of no name, so such a test fails, and
+/// turned round it holds on every car.
+fn conditions_of(item: Node<'_, '_>) -> Option<Vec<MenuCondition>> {
+    let mut found = Vec::new();
+    for qual in item.descendants().filter(|node| {
+        node.is_element()
+            && node.tag_name().name() == "qual"
+            && node
+                .ancestors()
+                .take_while(|above| *above != item)
+                .any(|above| above.tag_name().name() == "qualifier")
+    }) {
+        let negated = attribute(qual, "operator").eq_ignore_ascii_case("NOT");
+        let qualifier = qualifier_name(attribute(qual, "type"));
+        if qualifier.is_empty() {
+            if negated {
+                continue;
+            }
+            return None;
         }
-        let parent = node.attribute("parentid").map(str::trim).unwrap_or("");
-        // A list that names its parents can name them in a ring.
-        if !seen.insert(parent.to_string()) {
-            break;
-        }
-        at = by_id.get(parent).copied();
+        found.push(MenuCondition {
+            qualifier,
+            value: attribute(qual, "value").to_string(),
+            negated,
+        });
     }
-    BTreeSet::new()
+    Some(found)
+}
+
+/// The conditions of one way with what follows from the others left out;
+/// `None` where they cannot hold together. SDD compares a value without
+/// regard to the case it is written in.
+fn together<'a>(
+    conditions: impl IntoIterator<Item = &'a MenuCondition>,
+) -> Option<BTreeSet<MenuCondition>> {
+    type Sides<'a> = (
+        BTreeMap<String, &'a MenuCondition>,
+        BTreeMap<String, &'a MenuCondition>,
+    );
+    let mut by_qualifier: BTreeMap<String, Sides<'a>> = BTreeMap::new();
+    for condition in conditions {
+        let (wanted, refused) = by_qualifier
+            .entry(condition.qualifier.to_ascii_uppercase())
+            .or_default();
+        let side = if condition.negated { refused } else { wanted };
+        side.entry(condition.value.to_ascii_uppercase())
+            .or_insert(condition);
+    }
+    let mut kept = BTreeSet::new();
+    for (wanted, refused) in by_qualifier.into_values() {
+        if wanted.len() > 1 || wanted.keys().any(|value| refused.contains_key(value)) {
+            return None;
+        }
+        // The one value wanted says all the others are not.
+        let said = if wanted.is_empty() { refused } else { wanted };
+        kept.extend(said.into_values().cloned());
+    }
+    Some(kept)
+}
+
+/// The ways with every one left out that asks for more than another: on the
+/// car that meets the longer one the shorter holds already.
+fn widest(mut ways: Vec<BTreeSet<MenuCondition>>) -> Vec<BTreeSet<MenuCondition>> {
+    ways.sort_by(|left, right| left.len().cmp(&right.len()).then_with(|| left.cmp(right)));
+    ways.dedup();
+    let mut kept: Vec<BTreeSet<MenuCondition>> = Vec::new();
+    for way in ways {
+        if !kept.iter().any(|narrower| narrower.is_subset(&way)) {
+            kept.push(way);
+        }
+    }
+    kept
+}
+
+/// The ways the headings above an item are on a screen.
+struct Above<'a, 'input> {
+    by_id: &'a BTreeMap<&'a str, Vec<Node<'a, 'input>>>,
+    known: BTreeMap<&'a str, Vec<BTreeSet<MenuCondition>>>,
+}
+
+impl<'a> Above<'a, '_> {
+    /// The ways the heading of this id is on a screen, with every heading
+    /// above it, and whether the walk met a ring. An item at the top hangs
+    /// under `0`. A heading that is not in the list is on no screen, and so
+    /// is whatever hangs under it; a list can also name its parents in a
+    /// ring, which leads to the top by no way.
+    fn of(
+        &mut self,
+        parent: &'a str,
+        path: &mut BTreeSet<&'a str>,
+    ) -> (Vec<BTreeSet<MenuCondition>>, bool) {
+        if parent.is_empty() || parent == "0" {
+            return (vec![BTreeSet::new()], false);
+        }
+        if let Some(known) = self.known.get(parent) {
+            return (known.clone(), false);
+        }
+        let Some(headings) = self.by_id.get(parent) else {
+            return (Vec::new(), false);
+        };
+        if !path.insert(parent) {
+            return (Vec::new(), true);
+        }
+        let mut found = Vec::new();
+        let mut ringed = false;
+        for heading in headings {
+            let Some(own) = conditions_of(*heading) else {
+                continue;
+            };
+            let (higher, met) = self.of(attribute(*heading, "parentid"), path);
+            ringed |= met;
+            for way in higher {
+                found.extend(together(way.iter().chain(own.iter())));
+            }
+        }
+        path.remove(parent);
+        let found = widest(found);
+        // What was found past a ring is true of this walk alone.
+        if !ringed {
+            self.known.insert(parent, found.clone());
+        }
+        (found, ringed)
+    }
 }
 
 /// One programme-year's run profile.
@@ -199,7 +442,9 @@ pub struct RoutineProfileAdapter {
     program: String,
     marker: String,
     timeline: Option<ModelYearTimeline>,
-    offers: ProcedureOffers,
+    /// What the programme-year's menu offers; `None` where no menu was read,
+    /// and then no record says whether its procedure is offered.
+    offers: Option<ProcedureOffers>,
     /// The engines each module document serves, for a procedure the menu
     /// names no engine for: the diesel controller's document is a diesel's.
     definition_engines: BTreeMap<String, BTreeSet<String>>,
@@ -224,7 +469,7 @@ impl RoutineProfileAdapter {
             program,
             marker,
             timeline: None,
-            offers: ProcedureOffers::default(),
+            offers: None,
             definition_engines: BTreeMap::new(),
         })
     }
@@ -234,8 +479,10 @@ impl RoutineProfileAdapter {
         self
     }
 
+    /// The programme-year's menu, read: from here on every record says
+    /// whether an item of it runs its procedure.
     pub fn with_offers(mut self, offers: ProcedureOffers) -> Self {
-        self.offers = offers;
+        self.offers = Some(offers);
         self
     }
 
@@ -278,8 +525,12 @@ impl RoutineProfileAdapter {
     /// The engines one procedure is for: the menu's, where it names any;
     /// otherwise those of the document that defines the routine.
     fn engines_of(&self, procedure: &str, definition: &str) -> Option<BTreeSet<String>> {
-        match self.offers.engines(procedure) {
-            Some(Engines::Of(engines)) => Some(engines.clone()),
+        match self
+            .offers
+            .as_ref()
+            .and_then(|offers| offers.engines(procedure))
+        {
+            Some(Engines::Of(engines)) => Some(engines),
             _ => self.definition_engines.get(definition).cloned(),
         }
     }
@@ -332,7 +583,15 @@ impl IngestionAdapter for RoutineProfileAdapter {
                 .unwrap_or_default()
                 .trim_end_matches(".xml")
                 .to_string();
-            let encoding = encoding(name, procedure, setup, self.offers.engines(name).is_some());
+            let encoding = encoding(
+                name,
+                procedure,
+                setup,
+                self.offers
+                    .as_ref()
+                    .map(|offers| offers.ways(name).is_some()),
+                self.offers.as_ref().and_then(|offers| offers.when(name)),
+            );
             let engines = self.engines_of(name, &definition);
             let identifier_text = format!("0x{identifier:04X}");
             let record_id = format!(
@@ -428,13 +687,30 @@ fn module_of(name: &str) -> Option<String> {
 
 /// What one procedure says of its run, in the fields of
 /// [`ROUTINE_RUN_NAMESPACE`].
-fn encoding(name: &str, procedure: Node<'_, '_>, setup: Node<'_, '_>, offered: bool) -> String {
+fn encoding(
+    name: &str,
+    procedure: Node<'_, '_>,
+    setup: Node<'_, '_>,
+    offered: Option<bool>,
+    when: Option<String>,
+) -> String {
     let mut fields: Vec<(&str, String)> = vec![("procedure", name.replace([';', '='], "_"))];
     let session = child_text(setup, "session").unwrap_or_default();
     let yes = |said: bool| if said { "yes" } else { "" }.to_string();
+    // Said both ways where a menu was read, with the mark that its
+    // conditions were read too; and not at all where none was.
+    let conditions = if offered.is_some() { "read" } else { "" }.to_string();
+    let offered = match offered {
+        Some(true) => "yes",
+        Some(false) => "no",
+        None => "",
+    }
+    .to_string();
     if session.contains("UNLOCKED") || child_element(setup, "sec_level").is_some() {
         fields.push(("access", "protected".into()));
-        fields.push(("offered", yes(offered)));
+        fields.push(("offered", offered));
+        fields.push(("conditions", conditions));
+        fields.push(("when", when.unwrap_or_default()));
         return join(&fields);
     }
     fields.push(("access", "open".into()));
@@ -469,7 +745,9 @@ fn encoding(name: &str, procedure: Node<'_, '_>, setup: Node<'_, '_>, offered: b
             judged(child_text(procedure, "specification")).into(),
         ));
     }
-    fields.push(("offered", yes(offered)));
+    fields.push(("offered", offered));
+    fields.push(("conditions", conditions));
+    fields.push(("when", when.unwrap_or_default()));
     join(&fields)
 }
 

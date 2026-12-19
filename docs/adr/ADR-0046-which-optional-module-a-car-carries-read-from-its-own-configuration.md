@@ -119,3 +119,28 @@ AHCM, DABM, DACMC, SPRM - all silent in his session; seven selected - AAM,
 ACM, APIM, FEM, HCMB, IPMB, RDCM - all answered; nine undetermined, seven
 of them answered, FCDIM and VIM silent. A replay is not a car: no session
 has run this build.
+
+## Amendment, 2026-12-19: a condition SDD turns round
+
+Found while the menus were read for the resets (`ADR-0036`, the second
+amendment of this day). A condition of a menu item may be turned round: the
+item is on the car's menu where the car's value is any other than the one
+named. The reader of the module items took such a condition as it stood, so a
+module SDD fits on every car but one kind was held to be fitted on that kind
+alone, and ruled out on the rest. 95 conditions on the module items of the 45
+menus are turned round.
+
+The record now writes such a condition as `QUALIFIER!=VALUE`, and the verdict
+takes for it every other value the car's configuration can set for that
+qualifier; a qualifier the configuration cannot set leaves the module
+undetermined, as before.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: a synthetic menu item with a turned-round
+condition, in the reader's test and in the verdict's.
+
+The first tester's configuration of 2026-11-15, replayed offline against the
+library exported this day: ten modules ruled out - the nine of 2026-12-06 and
+the FCDIM, whose item SDD's menu sets on every audio system but the one his
+car has. The FCDIM was silent in every session of his, and until now it was
+undetermined. Seven selected, the same seven; eight undetermined, the VIM the
+only silent one among them. A replay is not a car.

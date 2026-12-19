@@ -29,6 +29,7 @@ mod platform;
 mod presence;
 mod routine_profile;
 mod text;
+mod variant;
 mod vin;
 mod xml;
 
@@ -83,13 +84,16 @@ pub use presence::{
     DEFINITION_CONDITION_CLAIM, MENU_CONDITION_CLAIM, MODULE_DEFINITION_PARSER_ID,
 };
 pub use routine_profile::{
-    Engines, ProcedureOffers, RoutineProfileAdapter, ROUTINE_PROFILE_PARSER_ID,
-    ROUTINE_RUN_NAMESPACE,
+    qualifier_name, Engines, MenuCondition, ProcedureOffers, RoutineProfileAdapter,
+    ENGINE_QUALIFIER, ENGINE_SUB_TYPE_QUALIFIER, ROUTINE_PROFILE_PARSER_ID, ROUTINE_RUN_NAMESPACE,
 };
 pub use text::{
     is_failure_type_id, is_module_description_id, is_text_item_id, ModuleTextAdapter,
     FAILURE_TYPE_NAME_CLAIM_PREFIX, LEGACY_MODULE_NAME_CLAIM_PREFIX, MODULE_NAME_CLAIM_PREFIX,
     MODULE_TEXT_PARSER_ID,
+};
+pub use variant::{
+    VariantQualifiersAdapter, VARIANT_QUALIFIERS_CLAIM, VARIANT_QUALIFIERS_PARSER_ID,
 };
 pub use vin::{VinDecodeAdapter, VIN_ATTRIBUTE_CLAIM_PREFIX, VIN_DECODE_PARSER_ID, VIN_RULE_CLAIM};
 pub(crate) use xml::{child_element, child_text, require_attribute};

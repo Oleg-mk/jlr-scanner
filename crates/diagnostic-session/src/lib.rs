@@ -11,6 +11,7 @@
 //! repository are built in.
 
 pub mod ccf;
+pub mod conditions;
 pub mod decode;
 pub mod dtc_text;
 pub mod engine_suggestion;
@@ -116,6 +117,16 @@ const DEFINITION_CONDITION_CLAIM: &str = "sdd_definition_condition";
 /// amendment of 2026-12-19): the method's name, as the `ds2` crate knows it.
 const DS2_FAULT_MEMORY_METHOD_CLAIM: &str = "ds2_fault_memory_method";
 const MENU_CONDITION_CLAIM: &str = "sdd_menu_condition";
+/// What SDD's own list of cars states of one variant, in the words its menus
+/// ask a car by (`sdd-ingest`'s `VARIANT_QUALIFIERS_CLAIM`; ADR-0036,
+/// amendment of 2026-12-19, the second).
+const VARIANT_QUALIFIERS_CLAIM: &str = "sdd_variant_qualifiers";
+
+/// How a car's configuration is read (`sdd-ingest`'s `CCF_SCHEME_CLAIM`,
+/// `ADR-0028`), and the value for one SDD keeps in pages, which this product
+/// does not read.
+const CCF_SCHEME_CLAIM: &str = "sdd_ccf_scheme";
+pub const CCF_SCHEME_PAGED: &str = "vdf";
 
 /// Manifests that ship with the application: the documented adapter route
 /// bindings (ADR-0013), the X250 CCP connector route, the routes of the
@@ -1280,10 +1291,21 @@ impl KnowledgeLibrary {
     /// tells whoever runs it. This product lists them and runs none: every
     /// one carries `SERVICE_ROUTINE`, which is what keeps it out of stage 1.
     pub fn self_tests(&self, context: &VehicleContext, ecu_family: &str) -> Vec<SelfTestSummary> {
+        self.self_tests_of_car(context, ecu_family, &self.car_qualifiers(context, None))
+    }
+
+    /// The same, with what is known of the car beyond its description: its
+    /// configuration, once read ([`Self::car_qualifiers`]).
+    pub fn self_tests_of_car(
+        &self,
+        context: &VehicleContext,
+        ecu_family: &str,
+        car: &conditions::CarQualifiers,
+    ) -> Vec<SelfTestSummary> {
         let screens = self_test_screens(&self.store, context);
         let tests = self_tests_of(&self.store, context, ecu_family, &screens);
-        let (accepted, ways) = accepted_operations_for(&self.store, context, ecu_family);
-        let mut tests = settle_the_self_test(tests, &accepted, &ways);
+        let (accepted, ways) = accepted_operations_for(&self.store, context, ecu_family, car);
+        let mut tests = settle_the_self_test(tests, &accepted, &ways, car, self.is_older());
         self.say_what_the_copy_is_too_old_for(tests.iter_mut().map(|test| &mut test.withheld));
         tests
     }
@@ -1330,9 +1352,41 @@ impl KnowledgeLibrary {
         context: &VehicleContext,
         ecu_family: &str,
     ) -> Vec<AcceptedOperationSummary> {
-        let mut accepted = accepted_operations_for(&self.store, context, ecu_family).0;
+        self.accepted_operations_of_car(context, ecu_family, &self.car_qualifiers(context, None))
+    }
+
+    /// The same, with what is known of the car beyond its description: its
+    /// configuration, once read ([`Self::car_qualifiers`]).
+    pub fn accepted_operations_of_car(
+        &self,
+        context: &VehicleContext,
+        ecu_family: &str,
+        car: &conditions::CarQualifiers,
+    ) -> Vec<AcceptedOperationSummary> {
+        let mut accepted = accepted_operations_for(&self.store, context, ecu_family, car).0;
         self.say_what_the_copy_is_too_old_for(accepted.iter_mut().map(|row| &mut row.withheld));
         accepted
+    }
+
+    /// What is known of this car in the words SDD's menus ask by
+    /// (`conditions`): what its description says, what SDD's own list of
+    /// cars states of the variants the description may be, what its
+    /// configuration can say and, once it was read, says. `configuration`
+    /// is the option each parameter holds, by SDD's names, as a read of the
+    /// car's configuration found them.
+    pub fn car_qualifiers(
+        &self,
+        context: &VehicleContext,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> conditions::CarQualifiers {
+        car_qualifiers(&self.store, context, configuration)
+    }
+
+    /// This copy was issued before a copy held how SDD runs a routine.
+    fn is_older(&self) -> bool {
+        self.snapshot.issue.as_ref().is_some_and(|issue| {
+            !issue.issued_on.is_empty() && issue.issued_on.as_str() < RUN_PROFILES_ISSUED_SINCE
+        })
     }
 
     /// A copy issued before the library held how SDD runs a routine gives no
@@ -1342,10 +1396,7 @@ impl KnowledgeLibrary {
         &self,
         reasons: impl Iterator<Item = &'a mut Option<RoutineWithheld>>,
     ) {
-        let older = self.snapshot.issue.as_ref().is_some_and(|issue| {
-            !issue.issued_on.is_empty() && issue.issued_on.as_str() < RUN_PROFILES_ISSUED_SINCE
-        });
-        if !older {
+        if !self.is_older() {
             return;
         }
         for reason in reasons {
@@ -1528,7 +1579,7 @@ impl KnowledgeLibrary {
     pub fn ccf_scheme(&self, context: &VehicleContext) -> Option<String> {
         self.programme_texts(context)
             .into_iter()
-            .find(|(name, _)| name == "sdd_ccf_scheme")
+            .find(|(name, _)| name == CCF_SCHEME_CLAIM)
             .map(|(_, value)| value)
     }
 
@@ -1748,11 +1799,27 @@ impl KnowledgeLibrary {
     /// What the loaded knowledge says a vehicle carries and how far each
     /// module can be reached over the adapter.
     pub fn survey(&self, input: &VehicleContextInput) -> VehicleSurveySnapshot {
+        self.survey_configured(input, None)
+    }
+
+    /// The survey of a car whose configuration was read in this session
+    /// (`ADR-0036`, amendment of 2026-12-19, the second): the same modules
+    /// and routes, and each routine settled with what the configuration
+    /// says of the car. `configuration` is the option each parameter holds,
+    /// by SDD's names; `None` is a car whose configuration was not read.
+    pub fn survey_configured(
+        &self,
+        input: &VehicleContextInput,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> VehicleSurveySnapshot {
+        let car = self.car_qualifiers(&vehicle_context(input), configuration);
         let mut survey = survey_by(
             &self.store,
             input,
             &|mnemonic| self.module_names(mnemonic),
             &|context, family, capability| self.route(context, family, capability),
+            &car,
+            self.is_older(),
         );
         self.say_what_the_copy_is_too_old_for(survey.modules.iter_mut().flat_map(|module| {
             let tests = module.self_tests.iter_mut().map(|test| &mut test.withheld);
@@ -2503,7 +2570,86 @@ pub fn survey_vehicle(
             DiagnosticEnvironmentResolver::resolve_ecu_family(store, context, family, capability)
                 .map(Arc::new)
         },
+        &car_qualifiers(store, &vehicle_context(input), None),
+        false,
     )
+}
+
+/// What is known of a car in the words SDD's menus ask by; see
+/// [`KnowledgeLibrary::car_qualifiers`].
+pub fn car_qualifiers(
+    store: &KnowledgeStore,
+    context: &VehicleContext,
+    configuration: Option<&BTreeMap<String, String>>,
+) -> conditions::CarQualifiers {
+    let mut car = conditions::CarQualifiers::default();
+    if let Some(programme) = &context.vehicle_program {
+        car.hold(conditions::MODEL_QUALIFIER, programme);
+    }
+    if let Some(marker) = context.other.get(SDD_YEAR_BREAKPOINT_DIMENSION) {
+        car.hold(conditions::YEAR_QUALIFIER, marker);
+    }
+    if let Some(engine) = &context.powertrain {
+        car.hold(conditions::ENGINE_QUALIFIER, engine);
+    }
+    if let Some(capacity) = &context.variant {
+        car.hold(conditions::ENGINE_SUB_TYPE_QUALIFIER, capacity);
+    }
+    if context.vehicle_program.is_none() {
+        return car;
+    }
+    // One walk over the car's records for both: what SDD's list of cars
+    // states of every variant this description may be - one where the
+    // engine and its capacity are stated, several where they are not - and
+    // the layout of the configuration, whose options say which qualifier
+    // each sets.
+    let result =
+        store.query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
+    for entry in &result.records {
+        if entry.applicability_resolution == ApplicabilityResolution::NotApplicable {
+            continue;
+        }
+        let KnowledgeValue::Text { value } = &entry.record.value else {
+            continue;
+        };
+        match (&entry.record.key, entry.record.entity.kind) {
+            (ClaimKey::Custom { name }, _) if name == VARIANT_QUALIFIERS_CLAIM => {
+                for (qualifier, value) in presence::parse_condition(value) {
+                    car.hold_of_a_variant(&qualifier, &value);
+                }
+            }
+            // The configuration of this very car is kept in pages: nothing
+            // here reads it, and a reset that waits for it says so.
+            (ClaimKey::Custom { name }, _)
+                if name == CCF_SCHEME_CLAIM
+                    && value == CCF_SCHEME_PAGED
+                    && entry.applicability_resolution == ApplicabilityResolution::Applicable =>
+            {
+                car.configuration_is_paged();
+            }
+            (_, EntityKind::ConfigurationParameter)
+                if entry.applicability_resolution == ApplicabilityResolution::Applicable =>
+            {
+                let Some(parameter) = ccf::parse_parameter(&entry.record.entity.id, value) else {
+                    continue;
+                };
+                let held = configuration.and_then(|options| options.get(&parameter.name));
+                for option in &parameter.options {
+                    for (qualifier, value) in &option.qualifiers {
+                        car.configuration_can_set(qualifier);
+                        if held == Some(&option.name) {
+                            car.hold(qualifier, value);
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    if configuration.is_some() {
+        car.configuration_was_read();
+    }
+    car
 }
 
 /// The survey, its routes worked out by whoever asks for it: a library keeps
@@ -2513,6 +2659,8 @@ fn survey_by(
     input: &VehicleContextInput,
     module_names: &dyn Fn(&str) -> BTreeMap<String, String>,
     route: &dyn Fn(&VehicleContext, &str, &str) -> Route,
+    car: &conditions::CarQualifiers,
+    older: bool,
 ) -> VehicleSurveySnapshot {
     let context = vehicle_context(input);
     if context.vehicle_program.is_none() {
@@ -2627,11 +2775,13 @@ fn survey_by(
                 }
             }
         }
-        let (accepted, ways) = accepted_operations_for(store, &context, family);
+        let (accepted, ways) = accepted_operations_for(store, &context, family, car);
         entry.self_tests = settle_the_self_test(
             self_tests_of(store, &context, family, &screens),
             &accepted,
             &ways,
+            car,
+            older,
         );
         entry.accepted_operations = accepted;
         entry.readable_identifiers =
@@ -2699,6 +2849,7 @@ fn accepted_operations_for(
     store: &KnowledgeStore,
     context: &VehicleContext,
     ecu_family: &str,
+    car: &conditions::CarQualifiers,
 ) -> (Vec<AcceptedOperationSummary>, RoutineWays) {
     let mut context = context.clone();
     context.ecu_family = Some(ecu_family.to_string());
@@ -2713,7 +2864,7 @@ fn accepted_operations_for(
             .with_ecu_family(ecu_family)
             .include_indeterminate(true),
     );
-    let ways = routine_ways(&result, engine_stated);
+    let ways = routine_ways(&result, engine_stated, car);
     let mut found: Vec<AcceptedOperationSummary> = Vec::new();
     for entry in &result.records {
         if entry.applicability_resolution == ApplicabilityResolution::NotApplicable {
@@ -2760,7 +2911,12 @@ fn accepted_operations_for(
                 return Err(RoutineWithheld::EngineNotStated);
             }
             let ways = ways.get(&line.identifier).map(Vec::as_slice);
-            routine_runs::plan(ways.unwrap_or_default(), line.options)
+            routine_runs::plan(
+                ways.unwrap_or_default(),
+                line.options,
+                routine_runs::Gate::Menu,
+                car,
+            )
         });
         let run = settled.clone().and_then(Result::ok);
         found.push(AcceptedOperationSummary {
@@ -2826,6 +2982,8 @@ fn settle_the_self_test(
     tests: Vec<SelfTest>,
     accepted: &[AcceptedOperationSummary],
     ways: &RoutineWays,
+    car: &conditions::CarQualifiers,
+    older: bool,
 ) -> Vec<SelfTestSummary> {
     let number = uds_execution::SELF_TEST_ROUTINE;
     let declared = accepted.iter().any(|row| {
@@ -2845,11 +3003,17 @@ fn settle_the_self_test(
             let settled = match (ways.get(&number), summary.time_ms, summary.timeout_ms) {
                 _ if test.engine_open => Err(RoutineWithheld::EngineNotStated),
                 (Some(ways), time_ms, _) => {
-                    routine_runs::plan(ways, line.options).map(|plan| RoutineRunPlan {
-                        time_ms: plan.time_ms.max(time_ms.unwrap_or_default()),
-                        ..plan
-                    })
+                    routine_runs::plan(ways, line.options, routine_runs::Gate::Module, car).map(
+                        |plan| RoutineRunPlan {
+                            time_ms: plan.time_ms.max(time_ms.unwrap_or_default()),
+                            ..plan
+                        },
+                    )
                 }
+                // A copy from before the run profiles has a procedure for
+                // no module: that is the copy's age, and the way of the
+                // index and the screen is not taken for SDD's own.
+                (None, ..) if older => Err(RoutineWithheld::LibraryOlder),
                 (None, Some(time_ms), Some(_)) => Ok(RoutineRunPlan {
                     session: "03".into(),
                     time_ms,

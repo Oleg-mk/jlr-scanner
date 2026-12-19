@@ -38,7 +38,7 @@ use mongoose_jlr::{
 };
 use sdd_ingest::{
     BatteryFormatting, CcfAdapter, ConverterCatalogue, DidFormattingAdapter, ModelYearTimeline,
-    ModuleAccessAdapter, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter,
+    ModuleAccessAdapter, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
     RoutineProfileAdapter, VinDecodeAdapter,
 };
 use std::collections::BTreeSet;
@@ -111,8 +111,34 @@ fn library_run_by(profile: &str) -> KnowledgeLibrary {
     library_of(PLATFORM, profile)
 }
 
-/// The car of a platform document, its routines run as `profile` says.
+/// The car of a platform document, its routines run as `profile` says and
+/// offered by its menu on every car.
 fn library_of(platform_text: &str, profile: &str) -> KnowledgeLibrary {
+    library_offered(platform_text, profile, "")
+}
+
+/// A menu in SDD's shape with one item for every procedure of a profile,
+/// each under the conditions given (`<qual .../>` elements, or nothing).
+fn menu_offering(profile: &str, quals: &str) -> String {
+    let items: String = profile
+        .split("<run_routine id=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .enumerate()
+        .map(|(at, name)| {
+            format!(
+                "<menuitem id=\"{}\" parentid=\"0\"><qualifier>{quals}</qualifier><job_list>\
+                 <job id=\"J_10\" target=\"{name}\" type=\"GA_MDXServices_01\" \
+                 funcName=\"ControlRoutine\"/></job_list></menuitem>",
+                100 + at
+            )
+        })
+        .collect();
+    format!("<configmenu>{items}</configmenu>")
+}
+
+/// The same car, its menu offering every procedure under `quals`.
+fn library_offered(platform_text: &str, profile: &str, quals: &str) -> KnowledgeLibrary {
     let mut timeline = ModelYearTimeline::new();
     for marker in ["MY08", "MY10", "MY12"] {
         timeline.observe("SYNTHA", marker).unwrap();
@@ -183,6 +209,7 @@ fn library_of(platform_text: &str, profile: &str) -> KnowledgeLibrary {
     let runs_batch =
         RoutineProfileAdapter::new(synthetic_source("bench-runs", profile), "SYNTHA", "MY10")
             .unwrap()
+            .with_offers(ProcedureOffers::read(&menu_offering(profile, quals)).unwrap())
             .parse(profile)
             .unwrap();
     let odst_batch = OdstInfoAdapter::new(synthetic_source("bench-odst", ODST))
@@ -1582,6 +1609,11 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         ccf.record(due.index, result, None);
         ccf.mark_synthetic();
     }
+    // The end of a read has a second part, the session's: what the
+    // configuration changes in the survey (ADR-0036). This test is of the
+    // read alone, so that part is closed with nothing to show.
+    assert_eq!(ccf.snapshot().state, CcfReadState::Running);
+    ccf.set_routines(None);
     let configured = ccf.snapshot();
     assert_eq!(configured.state, CcfReadState::Finished);
     assert_eq!(configured.answered, 2, "{:?}", configured.reads);
@@ -3130,4 +3162,133 @@ fn a_run_behind_a_gateway_ends_where_it_cannot_be_sure() {
         let rest = service.rest_left().as_secs_f64();
         assert!((rests_s - 1.0..=rests_s).contains(&rest), "{rest} s");
     }
+}
+
+/// SDD offers a reset by what the car's configuration says of the car
+/// (ADR-0036, amendment of 2026-12-19, the second). Before the configuration
+/// is read the reset waits for it; the read's end settles it, in the survey
+/// the session holds - which is what a run is prepared from - and in what
+/// the read's snapshot carries for the screen. Twice: under a condition, and
+/// under the same condition turned round, so that whatever the bench's car
+/// holds, one of the two is offered and the other is not.
+#[test]
+fn a_configuration_read_settles_the_resets_sdd_offers_by_the_configuration() {
+    let reset = |survey: &app_contracts::VehicleSurveySnapshot| {
+        survey
+            .modules
+            .iter()
+            .find(|module| module.ecu_family == "SYNTHMOD")
+            .expect("SYNTHMOD is surveyed")
+            .accepted_operations
+            .iter()
+            .find(|operation| operation.identifier == "0x0406")
+            .cloned()
+            .expect("the reset is listed")
+    };
+    let mut outcomes = Vec::new();
+    for (quals, turned) in [
+        (
+            "<qual type=\"CM_QUAL_SYNTH_HEATER\" value=\"VAL_SYNTH_HEATER\"/>",
+            false,
+        ),
+        (
+            "<qual type=\"CM_QUAL_SYNTH_HEATER\" value=\"VAL_SYNTH_HEATER\" operator=\"NOT\"/>",
+            true,
+        ),
+    ] {
+        let bench = share_bus(Box::new(EmptyBench));
+        let mut adapter = AdapterService::new(SystemAdapterBackend::new(bench.clone()));
+        let connected = adapter.connect_bench(bench_vehicle::SCENARIO_DEFAULT);
+        assert_eq!(connected.state, AdapterState::Connected);
+        let info = adapter.connected_adapter().expect("the bench is connected");
+        let session = Mutex::new(SessionService::with_library(library_offered(
+            PLATFORM,
+            RUN_PROFILE,
+            quals,
+        )));
+        let survey = session.lock().unwrap().survey(&vehicle());
+        let _ = refresh_bench(
+            &bench,
+            &BenchBuild(Mutex::new(None)),
+            &session.lock().unwrap(),
+            bench_vehicle::SCENARIO_DEFAULT,
+        );
+        let waiting = reset(&survey);
+        assert_eq!(waiting.runnable, None);
+        assert_eq!(
+            waiting.withheld,
+            Some(app_contracts::RoutineWithheld::ConfigurationNotRead)
+        );
+
+        let ccf = Mutex::new(CcfService::new());
+        let started =
+            ccf.lock()
+                .unwrap()
+                .start(session.lock().unwrap().library(), Some(&info), &vehicle());
+        assert_eq!(started.state, CcfReadState::Running, "{started:?}");
+        assert_eq!(started.routines, None);
+        loop {
+            let due = ccf.lock().unwrap().next_due();
+            let Some(due) = due else {
+                break;
+            };
+            let result = adapter
+                .execute_uds_read(&due.transaction, CCF_READ_TIMEOUT)
+                .expect("the bench is connected")
+                .map_err(map_live_error);
+            ccf.lock().unwrap().record(due.index, result, None);
+        }
+        // Every answer is in and the resets are not worked out yet: whoever
+        // asks now is told the read still runs, and no rows.
+        let between = ccf.lock().unwrap().snapshot();
+        assert_eq!(between.state, CcfReadState::Running);
+        assert_eq!((between.asked, between.routines), (between.planned, None));
+        super::settle_routines_by_configuration(&session, &ccf);
+
+        let read = ccf.lock().unwrap().snapshot();
+        assert_eq!(read.state, CcfReadState::Finished);
+        let heated = read
+            .readings
+            .iter()
+            .find(|row| row.parameter == "PARAM_SYNTH_HEATED_SEATS")
+            .and_then(|row| row.option_name.clone())
+            .expect("the bench's configuration holds the parameter");
+        let offered = (heated == "TRUE") != turned;
+        let routines = read.routines.expect("the read changed the survey");
+        assert_eq!(routines.context, vehicle());
+        let settled = routines
+            .modules
+            .iter()
+            .find(|module| module.ecu_family == "SYNTHMOD")
+            .expect("its reset was settled")
+            .accepted_operations
+            .iter()
+            .find(|operation| operation.identifier == "0x0406")
+            .cloned()
+            .expect("the reset is listed");
+        if offered {
+            assert_eq!(settled.runnable.as_deref(), Some("LEARNED_VALUES"));
+            assert_eq!(settled.withheld, None);
+        } else {
+            assert_eq!(settled.runnable, None);
+            assert_eq!(
+                settled.withheld,
+                Some(app_contracts::RoutineWithheld::NotOffered)
+            );
+        }
+        // The survey the session holds says the same, and so does one made
+        // again for the same car: the configuration is the car's.
+        let kept = session.lock().unwrap().last_survey().expect("kept");
+        assert_eq!(reset(&kept), settled);
+        let again = session.lock().unwrap().survey(&vehicle());
+        assert_eq!(reset(&again), settled);
+        // Given once: nothing is left to settle.
+        assert!(ccf.lock().unwrap().configuration_to_settle().is_none());
+        outcomes.push(offered);
+    }
+    assert_eq!(
+        outcomes.iter().filter(|offered| **offered).count(),
+        1,
+        "one of a condition and its turning round is offered: {outcomes:?}"
+    );
 }

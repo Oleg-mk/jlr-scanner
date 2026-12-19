@@ -789,7 +789,16 @@ fn runnable(
                 "this routine is run one way on one engine and another on another, and this car's engine is not stated"
             }
             Some(RoutineWithheld::LibraryOlder) => {
-                "this copy of the library was issued before a copy held how SDD runs its routines"
+                "this copy of the library is older than what this routine needs of it: it does not hold how SDD runs the routine, or whether SDD's menu offers it"
+            }
+            Some(RoutineWithheld::NotOffered) => {
+                "SDD has this routine and does not offer it on this car: no item of the car's menu runs it, or those that do ask for another engine or configuration"
+            }
+            Some(RoutineWithheld::ConfigurationNotRead) => {
+                "whether SDD offers this routine on this car is said by the car's configuration, and the configuration has not been read in this session"
+            }
+            Some(RoutineWithheld::ConfigurationNotReadable) => {
+                "whether SDD offers this routine on this car is said by the car's configuration, which SDD keeps in pages on this car and this version does not read"
             }
             Some(RoutineWithheld::NoProcedure) | None => {
                 "the loaded data does not say how SDD runs this routine on this module"

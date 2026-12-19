@@ -4,10 +4,11 @@
 //! tested without Tauri; this file only holds the state between commands.
 
 use app_contracts::{
-    LibrarySnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
-    VinDecodeSnapshot,
+    ConfiguredModuleRoutines, ConfiguredRoutines, LibrarySnapshot, VehicleCatalogueSnapshot,
+    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use diagnostic_session::KnowledgeLibrary;
+use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -38,10 +39,20 @@ impl Deref for KeptSurvey {
     }
 }
 
+/// The configuration read out of the car of this session: the option each
+/// parameter holds, by SDD's names (ADR-0036, amendment of 2026-12-19, the
+/// second). It is the car's and not a description's: stating another engine
+/// leaves it as it is, another programme is another car.
+struct ReadConfiguration {
+    programme: String,
+    options: BTreeMap<String, String>,
+}
+
 pub struct SessionService {
     library: KnowledgeLibrary,
     last_survey: Option<Arc<KeptSurvey>>,
     last_context: Option<VehicleContextInput>,
+    configuration: Option<ReadConfiguration>,
 }
 
 impl SessionService {
@@ -56,6 +67,7 @@ impl SessionService {
             library,
             last_survey: None,
             last_context: None,
+            configuration: None,
         }
     }
 
@@ -109,6 +121,7 @@ impl SessionService {
         self.library = KnowledgeLibrary::built_in();
         self.last_survey = None;
         self.last_context = None;
+        self.configuration = None;
         // The application's loader: a folder loads only under a valid,
         // signed, unexpired issue stamp (ADR-0019).
         self.library = KnowledgeLibrary::load_issued_directory(Path::new(directory.trim()));
@@ -118,8 +131,17 @@ impl SessionService {
         self.library_snapshot()
     }
 
+    /// The survey of the car described, its routines settled with the
+    /// configuration read out of it in this session, if one was.
     pub fn survey(&mut self, context: &VehicleContextInput) -> VehicleSurveySnapshot {
-        let survey = self.library_for(context).survey(context);
+        self.library.ensure_programme(&context.vehicle_program);
+        let programme = context.vehicle_program.trim();
+        let configuration = self
+            .configuration
+            .as_ref()
+            .filter(|read| read.programme == programme)
+            .map(|read| &read.options);
+        let survey = self.library.survey_configured(context, configuration);
         self.last_survey = Some(Arc::new(KeptSurvey {
             survey: survey.clone(),
             json: OnceLock::new(),
@@ -128,10 +150,55 @@ impl SessionService {
         survey
     }
 
+    /// The configuration was read out of the car `context` describes. It is
+    /// kept for every survey of that car from here on, and the survey this
+    /// session holds is made again with it: what the configuration changed
+    /// in the routines of each module is returned, for the screen that
+    /// shows the survey it already has. `None` where no survey of that car
+    /// was made yet; the next one will have the configuration in it.
+    pub fn settle_by_configuration(
+        &mut self,
+        context: &VehicleContextInput,
+        options: BTreeMap<String, String>,
+    ) -> Option<ConfiguredRoutines> {
+        let programme = context.vehicle_program.trim().to_string();
+        self.configuration = Some(ReadConfiguration {
+            programme: programme.clone(),
+            options,
+        });
+        let surveyed = self
+            .last_context
+            .clone()
+            .filter(|last| last.vehicle_program.trim() == programme)?;
+        let before = self.last_survey.clone()?;
+        let after = self.survey(&surveyed);
+        let modules = after
+            .modules
+            .into_iter()
+            .filter(|module| {
+                !before.modules.iter().any(|old| {
+                    old.ecu_family == module.ecu_family
+                        && old.self_tests == module.self_tests
+                        && old.accepted_operations == module.accepted_operations
+                })
+            })
+            .map(|module| ConfiguredModuleRoutines {
+                ecu_family: module.ecu_family,
+                self_tests: module.self_tests,
+                accepted_operations: module.accepted_operations,
+            })
+            .collect();
+        Some(ConfiguredRoutines {
+            context: surveyed,
+            modules,
+        })
+    }
+
     /// Forget the survey of a session that ended; the library stays.
     pub fn clear_session(&mut self) {
         self.last_survey = None;
         self.last_context = None;
+        self.configuration = None;
     }
 
     /// The survey the session report bundles: the last one answered by the

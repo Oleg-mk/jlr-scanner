@@ -1,7 +1,11 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- Synthetic configuration menu in SDD's shape, for the procedures of
      f9_routine_profile.xml: one offered on every car, one under an engine of
-     its own, one under the engine of the heading above it. -->
+     its own, one under the engine of the heading above it. Then SDD's own
+     rule in full: one id written twice, each time under its own conditions,
+     a condition turned round, an old name of a qualifier, an item whose
+     conditions cannot hold with its heading's, a job that runs no routine,
+     and an item under a heading the list does not have. -->
 <configmenu>
 	<menuitem id="100" parentid="0">
 		<tm id="@SYNTH_ENGINE_HEADING"/>
@@ -40,5 +44,44 @@
 	</menuitem>
 	<menuitem id="901" parentid="900">
 		<tm id="@SYNTH_RING"/>
+	</menuitem>
+	<menuitem id="300" parentid="0">
+		<tm id="@SYNTH_BY_ENGINE"/>
+		<qualifier>
+			<qual type="Type" value="V6SYNTH"/>
+		</qualifier>
+	</menuitem>
+	<menuitem id="300" parentid="0">
+		<tm id="@SYNTH_BY_ENGINE"/>
+		<qualifier>
+			<qual type="type" value="V6SYNTH" operator="NOT"/>
+			<qual type="CM_QUAL_SYNTH_SEATS" value="VAL_SYNTH_MEMORY"/>
+		</qualifier>
+	</menuitem>
+	<menuitem id="310" parentid="300">
+		<tm id="@SYNTH_SEAT_RESET"/>
+		<qualifier>
+			<qual type="SubType" value="3L"/>
+		</qualifier>
+		<job_list>
+			<job id="J_10" target="SYNTHMOD_0440" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+			<job id="J_20" target="SYNTHMOD_0450" type="GA_MDXServices_01" operation_type="0" funcName="Identifier"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="320" parentid="300">
+		<tm id="@SYNTH_NEVER"/>
+		<qualifier>
+			<qual type="type" value="V8SYNTH"/>
+			<qual type="CM_QUAL_SYNTH_SEATS" value="VAL_SYNTH_PLAIN"/>
+		</qualifier>
+		<job_list>
+			<job id="J_10" target="SYNTHMOD_0460" type="GA_MDXServices_02" operation_type="0" funcName="ControlRoutine"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="330" parentid="777">
+		<tm id="@SYNTH_ORPHAN"/>
+		<job_list>
+			<job id="J_10" target="SYNTHMOD_0470" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+		</job_list>
 	</menuitem>
 </configmenu>

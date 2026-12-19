@@ -21,7 +21,7 @@ Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row 
 | `not found in the data` | not found in SDD 169's data; may still exist in its runtime |
 | `—` | not applicable, or already answered by the column before |
 
-**Counts.** 99 rows. SDD does 63 of them. ProwlOne today: 47 built, 1 partly, none open inside stage 1 — the graphs and gauges of F15 were built on 2026-09-17, and on 2026-09-18 stage 2 began with the clear of the codes and the extended session around it. The roadmap: 18 in stage 2, 8 in stage 3. The ceiling: 41 already reached, 46 possible, 3 need other hardware, 8 excluded for good, 1 no. 10 rows are things SDD does not do and ProwlOne already does; 8 rows are things SDD does that ProwlOne will never do.
+**Counts.** 99 rows. SDD does 63 of them. ProwlOne today: 48 built, 5 partly, none open inside stage 1 — the graphs and gauges of F15 were built on 2026-09-17, on 2026-09-18 stage 2 began with the clear of the codes and the extended session around it, and since 2026-12-19 the self test and the reviewed resets are run where SDD's own menu offers them and as its data runs them. The roadmap: 18 in stage 2, 8 in stage 3. The ceiling: 42 already reached, 45 possible, 3 need other hardware, 8 excluded for good, 1 no. 10 rows are things SDD does not do and ProwlOne already does; 8 rows are things SDD does that ProwlOne will never do.
 
 ## Vehicle, modules, network
 
@@ -40,7 +40,7 @@ Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row 
 | Mileage from every module in one click, differences, event stamps | **no** — one module at a time; and it can write one | **built** — 92 module families declare 0xDD01 | **—** | **possible** — + compared with earlier sessions | ADR-0024; SA_OdoWrite, F2_CAL_ODO on SDD's side |
 | K-line and DS2: the early Range Rover, ABS/VIM on the Defender L316 | **yes** | **built** — ADR-0029, both slices: the buses, the protocols, the adapter's own K-line words confirmed on the bench, and the read in the module panel; no K-line module has answered yet | **—** | **built** | ADR-0029; CURRENT_JLR_KCODEC_RUNTIME; PLATFORM networks KW2000/DS2/ISO |
 | SCP (J1850 PWM) and NVJCOM (JAGCAN) of the older Jaguars | **yes** | **no** — modules shown with the reason | **no** — not in the plan | **possible** — the adapter has the hardware; protocol stacks needed | PLATFORM_X100..X404 networks; F9 2026-09-07 |
-| Modules behind a gateway (MOST, SUB_CAN1, NGI) | **yes** | **built** — fault codes and part number, one module at a time through the gateway, in the service mode (`ADR-0036`, 2026-12-17); no car yet. NGI and the 29-bit layout: no | **stage 2** | **built** | PLATFORM gateway access_method; ADR-0036, amendment of 2026-12-17 |
+| Modules behind a gateway (MOST, SUB_CAN1, NGI) | **yes** | **built** — fault codes and part number, one module at a time through the gateway, in the service mode (`ADR-0036`, 2026-12-17); no car yet. The modules on NGI of 2016 and later are opened as SDD opens them, and the MOST modules read by their own address (`ADR-0039`, amended 2026-12-19). The 29-bit layout of the older L319, L320 and L322: no | **stage 2** | **built** | PLATFORM gateway access_method; ADR-0036, amendment of 2026-12-17; ADR-0039 |
 | Battery state during the session | **yes** | **built** — a card in the session column with the state of charge, voltage, current and temperature; the rest — parked drain, ageing, history, traction battery — in the battery panel (ADR-0030) | **—** | **possible** — the same card refreshed at a cadence, as live reading does | ADR-0030; PLATFORM NET sets, DID formatting; SDD keeps no state of health |
 
 ## Fault codes
@@ -81,7 +81,7 @@ Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row 
 | Symptom-driven tree without a code, pinpoint tests | **yes** — RULES: 56 documents, 78 MB | **no** | **—** — needs its own ADR | **possible** | COMMON_SDD_DATA_RULES |
 | Symptom help pages | **yes** — 15 pages | **no** | **—** | **possible** | COMMON_SDD_DATA_SYMPTOM_HELP |
 | Code leads to a parameter ('watch this signal') | **partly** — named in the prose | **no** — 223 codes name an identifier | **—** | **possible** | F9 2026-09-10 |
-| What tests and routines a module declares | **yes** | **built** — listed per module with SDD's name, timings and words; none run | **—** | **built** | ADR-0032; COMMON_SDD_DATA_ODST (93 modules, 123 tests) |
+| What tests and routines a module declares | **yes** | **built** — listed per module with SDD's name, timings and words, each with whether it is run from here and, where not, why (the rows of *Actuators and self tests* and the counted block below) | **—** | **built** | ADR-0032; COMMON_SDD_DATA_ODST (93 modules, 123 tests) |
 | Bulletins, campaigns, recalls | **JLR online services** — TOPIx | **no** | **no** | **possible** — from open sources only | — |
 | Wiring diagrams | **JLR online services** — TOPIx | **no** | **no** | **possible** — from open sources only | — |
 | Reference documents (heated seats, oscilloscope…) | **yes** — 13 PDFs | **no** | **—** | **possible** — the product's own texts | COMMON_SDD_DATA_PDF |
@@ -91,11 +91,11 @@ Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row 
 
 | Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
-| Service interval reset | **yes** | **no** | **stage 2** | **possible** | SA_ServiceInt, FT_OILRESET |
+| Service interval reset | **yes** | **partly** — the oil-service reset the engine controller declares (`0x4024`), in the service mode, where SDD's menu runs it without opening the module's security: 35 of its 165 rows in the counted block below. SDD's own service-interval programs: no | **stage 2** | **possible** | SA_ServiceInt, FT_OILRESET; ADR-0036 |
 | Brake bleed (ABS) | **yes** | **no** | **stage 2** | **possible** | CFG_BRAKEBLEED, SA_ArcAutoBleed, ABSBrakeBleedBridge |
 | EPB service mode and release | **yes** | **no** | **stage 2** | **possible** | CFG_EPBRELEASE, SA_ParkBrkRelease, CFG_EPB_CLCHCAL |
 | DPF regeneration, replacement, counters | **yes** | **no** | **stage 2** | **possible** | SA_DieselRegeneration, SA_DieselReplaceDPF, SF_DPFRESET, SA_DieselCounterReset |
-| Adaptation resets: fuel trims, transmission | **yes** | **no** | **stage 2** | **possible** | SA_FuelAdapt*, ZF_TCM_ADAPTION_LEARN, SA_GM5ECUResetAdaptions |
+| Adaptation resets: fuel trims, transmission | **yes** | **partly** — the clears of learned values of the reviewed table, in the service mode, where SDD's menu runs them without security: the gearbox's (`0x4013`, 105 of 183 rows), the seats' and others' (`0x0406`), the fuel mass observer's (`0x402C`). SDD's own adaption programs: no | **stage 2** | **possible** | SA_FuelAdapt*, ZF_TCM_ADAPTION_LEARN, SA_GM5ECUResetAdaptions; ADR-0036 |
 | Air suspension and ride-height calibration | **yes** | **no** | **stage 2** | **possible** | SA_AirCal, AIR_SETUP, SA_L405_AirCal, SA_SuspCalib |
 | Steering angle and DSC sensor calibration | **yes** | **no** | **stage 2** | **possible** | SA_SteerColCalib, SA_ABSSASSENSORCALIB, SA_DSCYawSensorCalib |
 | Seat, door-glass, headlamp sensor calibration | **yes** | **no** | **stage 2** | **possible** | SA_DriverSeatCalibration, SA_DrvDoorGlassCalib, SA_HeadlampAxleSensorCal |
@@ -103,7 +103,7 @@ Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row 
 | Idle speed, purge valve, fuel-pump inhibit tests | **yes** | **no** | **stage 2** | **possible** | CFG_IDLESPEED, CFG_PURGEVALVE, CFG_FUELPUMPINHIBIT |
 | Fuel and EVAP leak checks | **yes** | **no** | **stage 2** | **possible** | LEAKCHECK, SA_FuelLeakCheck, DW_ECM_P0442..P0456 |
 | ARC hydraulics, active exhaust, active driveline tests | **yes** | **no** | **stage 2** | **possible** | SA_Arc*, SA_ActiveExhaustValve, SA_ActiveDriveline |
-| Stop-start diagnostic, battery check and registration | **yes** | **no** | **stage 2** | **possible** | SA_StopStartDiagnostic, BATTERYCHECK |
+| Stop-start diagnostic, battery check and registration | **yes** | **partly** — the reset of the battery monitor's data (`0x201A`), in the service mode, on the two programme-years where SDD's menu runs it without security. On sixteen more SDD's item for a replaced battery runs another routine, `0x040E` of the gateway, which the reviewed table has no line for. The stop-start diagnostic and SDD's battery check: no | **stage 2** | **possible** | SA_StopStartDiagnostic, BATTERYCHECK; ADR-0036 |
 | Injector coding and grading | **yes** | **no** | **stage 3** | **possible** | CFG_INJDISPLAY, DDE4InjectorGraderBridge |
 | Settings: Terrain optimisation, Servotronic curves, disc-wear level | **yes** | **no** | **stage 3** | **possible** | SA_TerrainOptimisation, SA_ServotronicCurves, SA_DiscWearProtectionLevel |
 | Flight recorder: read, capture, clear | **yes** | **partly** — event reads with mileage in F16 | **stage 2** — capture and clear | **possible** | SA_FlightRec*, CFG_FLIGHTREC |
@@ -113,11 +113,93 @@ Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row 
 
 | Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
-| On-demand self test (ODST, routine 0x0202) | **yes** — 123 tests, 93 modules | **no** — listed with SDD's own words, run by nothing | **stage 2** | **possible** | ADR-0032; COMMON_SDD_DATA_ODST; MDX ROUTINE_IDENTIFIERS |
+| On-demand self test (ODST, routine 0x0202) | **yes** — 123 tests, 93 modules | **built** — run in the service mode as SDD's own data runs it on that car: the session, the time, whether the results are asked for and how they are judged (`ADR-0036`, 2026-12-19). 3,215 of 3,472 rows; the rest SDD opens the module's security for. `FIXTURE_TESTED`, no car yet | **stage 2** | **built** | ADR-0032; COMMON_SDD_DATA_ODST; MDX ROUTINE_IDENTIFIERS |
 | Actuator control (0x2F) | **yes** — ≈120 controllable identifiers in the data | **no** | **stage 2** | **possible** | MDX_*.xml CONTROLLABLE |
-| Routines (0x31): calibrations, resets, checks | **yes** | **no** | **stage 2** | **possible** | MDX_*.xml ROUTINE; UMF scripts |
+| Routines (0x31): calibrations, resets, checks | **yes** | **partly** — the self test and the 23 resets of the reviewed table, each only where SDD's menu offers it and as SDD's data runs it; calibrations and checks: no. The counted block below says what else SDD's menus run | **stage 2** | **possible** | MDX_*.xml ROUTINE; UMF scripts; ADR-0036 |
 | Extended diagnostic session (0x10 03) | **yes** | **built** — opened for a service operation where the module asks for it, and left after it (2026-09-18); every read stays in the default session | **—** | **built** | ADR-0036 decision 4 |
 | Security access (0x27, seed/key) | **yes** — AlgData.dll | **no** | **no** — not in the plan | **possible** — only with the algorithms, which are JLR's; without them, unavailable | MDX SECURITY_REFS; CURRENT_JLR_ALGDATA_RUNTIME |
+
+## Routines: SDD's menus against this product, counted
+
+The rows above are words. This block is numbers, and it is the answer to
+"is everything of SDD's read?": what the items of SDD's own menus do, on how
+many cars this product runs each routine it has reviewed and why not on the
+rest, and what the menus run that this product has no line for yet.
+
+<!-- counted:begin -->
+Counted on 2026-12-19 over SDD's 55 menus (13317 items) and the answers of this product's own core for 55 programme-years, every engine of each stated in turn. The block is written by a script and never by hand; a number here that disagrees with the text above it is the text's fault.
+
+**What the items of SDD's menus do**
+
+| kind of job | jobs | items | programme-years |
+| --- | ---: | ---: | ---: |
+| runs a module's routine | 16,288 | 5,733 | 48 |
+| reads a value of a module | 24,983 | 4,074 | 46 |
+| sends a module a message | 4,138 | 1,611 | 45 |
+| reads and clears fault codes | 10,944 | 9,368 | 50 |
+| downloads software into a module | 10,312 | 3,992 | 46 |
+| car configuration | 4,110 | 1,032 | 45 |
+| keys, immobiliser, security | 6,040 | 1,252 | 39 |
+| other programs of SDD's own | 5,431 | 4,019 | 53 |
+| screens, checks and flow | 148,515 | 11,324 | 53 |
+
+The menus name 424 programs of SDD's own. This product runs none of them: what one of them does is built here only as a reviewed operation of its own.
+
+**The 23 resets of the reviewed table and the self test** - rows are a module of a programme-year with one engine
+
+| routine | rows | run | wait for the configuration to be read | wait for a configuration not read here | wait for the engine's variant | not on SDD's menu | behind security | no procedure |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| `0x0402` | 253 | 2 | 48 | 0 | 0 | 14 | 189 | 0 |
+| `0x0403` | 139 | 0 | 0 | 0 | 0 | 0 | 85 | 54 |
+| `0x0406` | 442 | 86 | 106 | 111 | 0 | 12 | 125 | 2 |
+| `0x0413` | 24 | 2 | 1 | 0 | 0 | 0 | 0 | 21 |
+| `0x201A` | 143 | 5 | 0 | 0 | 0 | 63 | 69 | 6 |
+| `0x205E` | 64 | 64 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `0x304C` | 4 | 0 | 2 | 2 | 0 | 0 | 0 | 0 |
+| `0x400D` | 11 | 4 | 0 | 0 | 0 | 6 | 0 | 1 |
+| `0x400E` | 13 | 1 | 0 | 0 | 0 | 11 | 0 | 1 |
+| `0x400F` | 8 | 1 | 0 | 0 | 0 | 6 | 0 | 1 |
+| `0x4013` | 183 | 105 | 26 | 16 | 0 | 0 | 21 | 15 |
+| `0x4024` | 165 | 35 | 1 | 4 | 7 | 21 | 93 | 4 |
+| `0x4026` | 30 | 0 | 0 | 4 | 4 | 0 | 22 | 0 |
+| `0x402C` | 37 | 30 | 1 | 0 | 4 | 0 | 0 | 2 |
+| `0x4060` | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 |
+| `0x4064` | 45 | 35 | 1 | 0 | 7 | 0 | 0 | 2 |
+| `0x40BA` | 3 | 0 | 0 | 0 | 0 | 0 | 3 | 0 |
+| `0x900F` | 51 | 0 | 0 | 0 | 0 | 0 | 51 | 0 |
+| `0xDC02` | 35 | 0 | 0 | 0 | 0 | 0 | 21 | 14 |
+| `0xF002` | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 |
+| `0xF003` | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 |
+| `0xF011` | 3 | 0 | 3 | 0 | 0 | 0 | 0 | 0 |
+| `0xF026` | 3 | 0 | 0 | 0 | 0 | 0 | 3 | 0 |
+| **all resets** | **1,662** | **370** | **195** | **137** | **22** | **133** | **682** | **123** |
+| the self test `0x0202` | 3,472 | 3,215 | 0 | 0 | 0 | 0 | 257 | 0 |
+
+**What SDD's menus run and the reviewed table has no line for.** The menus run 738 procedures by name. Beside the table's own, they are 164 routine numbers on 287 pairs of module and number; 174 of the pairs SDD runs without opening the module's security on at least one car. None is run by this product, and none is run until it has its line. The twenty that stand in the most menus, by the names SDD's data gives their procedures - the modules of the keys and the immobiliser are counted above and not listed:
+
+| routine | module | menus | procedures |
+| --- | --- | ---: | --- |
+| `0x4027` | PCM | 36 | `4027_FUEL_LIFT_PUMP_RESET`, `4027_FUEL_LIFT_PUMP_RESET_16MY`, `4027_FUEL_LIFT_PUMP_RESET_3LT` and 7 more |
+| `0x0407` | PCM | 35 | `0407_PCMP_FUEL_PRIME`, `0407_PCMP_FUEL_PRIME_13MY`, `0407_PCMP_FUEL_PRIME_14MY` and 7 more |
+| `0x0404` | ABS | 34 | `ABS_0404` |
+| `0x0404` | DDM | 34 | `DDM_0404` |
+| `0x0404` | DSM | 34 | `DSM_0404` |
+| `0x0404` | OCS | 34 | `OCS_0404` |
+| `0x0404` | PCM | 34 | `PCMD_0404`, `PCMD_0404_16MY`, `PCMD_0404_AJ200` and 5 more |
+| `0x0404` | PDM | 34 | `PDM_0404` |
+| `0x4030` | PCM | 34 | `PCMD_4030`, `PCMD_4030_16MY`, `PCMD_4030_3LT` and 12 more |
+| `0x4035` | PCM | 32 | `PCMD_4035`, `PCMD_4035_16MY`, `PCMD_4035_3LT` and 3 more |
+| `0x0404` | GSM | 31 | `GSM_0404`, `GSM_0404_17MY` |
+| `0x0404` | HVAC | 31 | `HVAC_0404` |
+| `0x4050` | PCM | 31 | `PCMD_4050`, `PCMD_4050_16MY`, `PCMD_4050_3LT` and 13 more |
+| `0x4051` | PCM | 31 | `PCMD_4051_01`, `PCMD_4051_01_16MY`, `PCMD_4051_01_3LT` and 15 more |
+| `0x2036` | BCM | 29 | `BCM_2036_UPDATE` |
+| `0x0404` | HCM | 28 | `HCM_0404` |
+| `0x0404` | PAM | 28 | `PAM_0404` |
+| `0x0404` | SODL | 28 | `SODL_0404` |
+| `0x0404` | SODR | 28 | `SODR_0404` |
+| `0x0404` | TCM | 28 | `TCM_0404` |
+<!-- counted:end -->
 
 ## Vehicle configuration
 

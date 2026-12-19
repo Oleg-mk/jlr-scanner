@@ -25,8 +25,8 @@ use sdd_ingest::{
     DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, IvsLineageAdapter,
     ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleLayouts,
     ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers, RoutineProfileAdapter,
-    TextLookup, VinDecodeAdapter, CLUSTER_ODOMETER, DTC_HELP_LANGUAGE_RUSSIAN,
-    PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
+    TextLookup, VariantQualifiersAdapter, VinDecodeAdapter, CLUSTER_ODOMETER,
+    DTC_HELP_LANGUAGE_RUSSIAN, PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -354,6 +354,10 @@ struct Pairing {
     by_folder: BTreeMap<String, BTreeMap<String, String>>,
     /// The programme and the marker of the cars each folder serves.
     cars: BTreeMap<String, (String, String)>,
+    /// The variants SDD's list names for each folder, each by what the list
+    /// states of it in the words its menus ask by: the engine, its
+    /// capacity, and the values it maps.
+    variants: BTreeMap<String, Vec<BTreeMap<String, String>>>,
 }
 
 impl Pairing {
@@ -396,6 +400,7 @@ impl Pairing {
         // differ where a name is older than the car - the Discovery 3 of
         // `MY05` reads `L319_200400`, the XK of `MY06_5` reads `X150_200650`.
         let mut cars: BTreeMap<String, BTreeSet<(String, String)>> = BTreeMap::new();
+        let mut variants: BTreeMap<String, Vec<BTreeMap<String, String>>> = BTreeMap::new();
         for variant in document
             .descendants()
             .filter(|node| node.has_tag_name("variant"))
@@ -405,6 +410,30 @@ impl Pairing {
             else {
                 continue;
             };
+            if let Some(folder) = manifest.attribute("id").and_then(|id| folder_of.get(id)) {
+                let mut stated: BTreeMap<String, String> = qualifier
+                    .children()
+                    .filter(|node| node.has_tag_name("qual"))
+                    .filter_map(|qual| {
+                        Some((
+                            sdd_ingest::qualifier_name(qual.attribute("type")?),
+                            qual.attribute("value")?.trim().to_string(),
+                        ))
+                    })
+                    .collect();
+                stated.extend(
+                    variant
+                        .children()
+                        .filter(|node| node.has_tag_name("qualifier_map"))
+                        .filter_map(|map| {
+                            Some((
+                                map.attribute("id")?.trim().to_string(),
+                                map.attribute("id_value")?.trim().to_string(),
+                            ))
+                        }),
+                );
+                variants.entry(folder.clone()).or_default().push(stated);
+            }
             if let (Some(model), Some(year), Some(folder)) = (
                 qualifier.attribute("model"),
                 qualifier.attribute("year"),
@@ -417,6 +446,7 @@ impl Pairing {
         }
         Ok(Self {
             by_folder,
+            variants,
             // A folder two cars share is of neither alone.
             cars: cars
                 .into_iter()
@@ -449,10 +479,32 @@ impl Pairing {
             None => paired_document(parent, prefix, folder),
         }
     }
+
+    /// The menu of a programme-year's folder. SDD keeps the menus of its
+    /// older cars in another folder of its data than the cars' own, so one
+    /// its list names and the cars' folder does not hold is looked for by
+    /// that name among every menu found. Until 2026-12-19 it was looked for
+    /// beside the cars only, and five older cars had no menu at all.
+    fn menu(&self, directory: &Path, menus: &[Found]) -> Option<PathBuf> {
+        if let Some(path) = self.document(directory, "CONFIG_MENU") {
+            return Some(path);
+        }
+        let folder = directory.file_name()?.to_str()?;
+        let name = self.by_folder.get(folder)?.get("CONFIG_MENU")?;
+        menus
+            .iter()
+            .map(|found| &found.path)
+            .find(|path| {
+                path.file_name()
+                    .and_then(|value| value.to_str())
+                    .is_some_and(|file| file.eq_ignore_ascii_case(name))
+            })
+            .cloned()
+    }
 }
 
 impl PcmEngines {
-    fn read(directory: &Path, pairing: &Pairing) -> Self {
+    fn read(directory: &Path, pairing: &Pairing, menus: &[Found]) -> Self {
         let mut found = Self::default();
         if let Ok(text) = std::fs::read_to_string(directory.join("PCM.xml")) {
             if let Ok(document) = roxmltree::Document::parse(&text) {
@@ -477,7 +529,7 @@ impl PcmEngines {
         }
         let (Some(profile), Some(menu)) = (
             pairing.document(directory, "MDX_PROFILE"),
-            pairing.document(directory, "CONFIG_MENU"),
+            pairing.menu(directory, menus),
         ) else {
             return found;
         };
@@ -487,13 +539,25 @@ impl PcmEngines {
         ) else {
             return found;
         };
-        let (Ok(profile), Ok(menu)) = (
+        let (Ok(profile), Ok(offers)) = (
             roxmltree::Document::parse(&profile),
-            roxmltree::Document::parse(&menu),
+            ProcedureOffers::read(&menu),
         ) else {
             return found;
         };
-        let mut documents: BTreeMap<String, String> = BTreeMap::new();
+        // The variants SDD's list of cars names for this folder: an engine a
+        // document serves is the engine of a variant the menu offers one of
+        // the document's routines to, by SDD's own rule for a menu item -
+        // the conditions of its headings with its own, one turned round
+        // where the menu turns it. Until 2026-12-19 only the engine an item
+        // itself named was taken, as it stood: the hybrid, which the menu
+        // asks for by its powertrain and not by its engine, got none of the
+        // diesel controller's routines.
+        let folder = directory
+            .file_name()
+            .and_then(|value| value.to_str())
+            .unwrap_or_default();
+        let variants = pairing.variants.get(folder).cloned().unwrap_or_default();
         for routine in profile
             .descendants()
             .filter(|node| node.has_tag_name("run_routine"))
@@ -503,46 +567,19 @@ impl PcmEngines {
                 .find(|node| node.has_tag_name("definition"))
                 .and_then(|node| node.text())
                 .map(|text| text.trim().trim_end_matches(".xml").to_string());
-            if let (Some(id), Some(definition)) = (routine.attribute("id"), definition) {
-                documents.insert(id.to_string(), definition);
-            }
-        }
-        for item in menu
-            .descendants()
-            .filter(|node| node.has_tag_name("menuitem"))
-        {
-            let engines: Vec<String> = item
-                .children()
-                .filter(|node| node.has_tag_name("qualifier"))
-                .flat_map(|qualifier| {
-                    qualifier
-                        .children()
-                        .filter(|node| node.has_tag_name("qual"))
-                })
-                .filter(|qual| {
-                    qual.attribute("type")
-                        .is_some_and(|kind| kind.eq_ignore_ascii_case("type"))
-                })
-                .filter_map(|qual| {
-                    qual.attribute("value")
-                        .map(str::trim)
-                        .filter(|v| !v.is_empty())
-                })
-                .map(str::to_string)
-                .collect();
-            if engines.is_empty() {
+            let (Some(id), Some(definition)) = (routine.attribute("id"), definition) else {
                 continue;
-            }
-            for job in item.descendants().filter(|node| node.has_tag_name("job")) {
-                if let Some(document) = job
-                    .attribute("target")
-                    .and_then(|target| documents.get(target))
-                {
+            };
+            for variant in &variants {
+                let Some(engine) = variant.get(sdd_ingest::ENGINE_QUALIFIER) else {
+                    continue;
+                };
+                if offers.offered_to(id.trim(), variant) {
                     found
                         .by_document
-                        .entry(document.clone())
+                        .entry(definition.clone())
                         .or_default()
-                        .extend(engines.iter().cloned());
+                        .insert(engine.clone());
                 }
             }
         }
@@ -1140,7 +1177,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         if let Some(kind) = pcm_fuel(&stem) {
             let engines = engines_cache
                 .entry(directory.clone())
-                .or_insert_with(|| PcmEngines::read(&directory, &pairing));
+                .or_insert_with(|| PcmEngines::read(&directory, &pairing, &corpus.menus));
             let served = engines.served(kind, &stem);
             if !served.is_empty() {
                 by_engine += 1;
@@ -1190,10 +1227,18 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             without_profile.push(folder.to_string());
             continue;
         };
-        let offers = match pairing.document(directory, "CONFIG_MENU") {
-            Some(menu) => ProcedureOffers::read(&std::fs::read_to_string(menu)?)?,
-            None => ProcedureOffers::default(),
+        // Whether SDD offers a procedure is the menu's to say, and a
+        // profile with no menu would say of every procedure that it is
+        // offered nowhere. That is not a default to fall into: the export
+        // stops and names the car.
+        let Some(menu) = pairing.menu(directory, &corpus.menus) else {
+            return Err(format!(
+                "{folder} has a run profile and no menu among the folders given: \
+                 what SDD offers on that car cannot be said"
+            )
+            .into());
         };
+        let offers = ProcedureOffers::read(&std::fs::read_to_string(menu)?)?;
         let text = read(found)?;
         let mut source = source(found, &text)?;
         source.id = SourceId::new(format!("sdd-169-{}-runs", slug(folder)))?;
@@ -1221,6 +1266,23 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "  no run profile for {}: their routines stay declarations",
             without_profile.join(", ")
         );
+    }
+    // What SDD's list of cars states of each variant beside its engine: the
+    // values its menus ask a car for that no configuration file holds
+    // (ADR-0036, amendment of 2026-12-19, the second). Filed with the runs,
+    // which are what is offered by them.
+    if let Some(found) = &corpus.vehicle_manifest {
+        let text = read(found)?;
+        let adapter =
+            VariantQualifiersAdapter::new(source(found, &text)?)?.with_timeline(timeline.clone());
+        export(
+            &mut store,
+            &mut bundle,
+            &adapter,
+            &text,
+            "variant qualifiers",
+            &mut rejections,
+        )?;
     }
     summary.push(bundle.finish()?);
 

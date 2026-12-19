@@ -5,8 +5,9 @@
   child per way SDD names the module it serves - by its title, by its software
   download, by its job list (two modules at once), by the fault codes it clears
   last; one child under a qualifier with two tests; one with no qualifier; one
-  naming no module; and an item of another parent under a qualifier, which is
-  not a configure-module procedure.
+  naming no module; an item of another parent under a qualifier, which is
+  not a configure-module procedure; and one under a test turned round, the
+  item of every car but one.
 -->
 <configmenu>
 	<menuitem id="40000" parentid="0">
@@ -52,6 +53,15 @@
 	</menuitem>
 	<menuitem id="42200" parentid="40000">
 		<tm id="@SYNTH_NOTHING" />
+	</menuitem>
+	<menuitem id="41900" parentid="40000">
+		<tm id="@J_14229_M_DESC_SYNTHARM" />
+		<qualifier>
+			<qual type="CM_QUAL_SYNTH_ARMOUR" value="VAL_SYNTH_ARMOUR" operator="NOT" />
+		</qualifier>
+		<job_list>
+			<job id="J_00" target="80" type="PC_BATTERY_CHECK" operation_type="1" />
+		</job_list>
 	</menuitem>
 	<menuitem id="77040" parentid="77000">
 		<tm id="@J_14229_M_DESC_SYNTHTV" />

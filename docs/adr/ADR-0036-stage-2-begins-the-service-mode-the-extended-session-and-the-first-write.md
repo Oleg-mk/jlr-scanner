@@ -1024,3 +1024,146 @@ not read to the end. None of these is in the numbers above.
 the closed type by their tests, the run on the bench from end to end: a test
 that is busy when first asked, a module that is silent, a reset with its byte.
 No car yet.
+
+## Amendment, 2026-12-19, the second: a reset is offered where SDD's menu offers it
+
+On the owner's word of the same day, after an inspection of the day's work:
+every point of it in turn, and the three faults it found in the offer of a
+routine mended as one change - the conditions of SDD's menus, whether SDD
+offers a procedure at all, and what an older copy of the library does.
+
+**What was wrong.** The first amendment of this day ran a reset wherever SDD's
+data holds a procedure for it. A procedure in the data is not an item on a
+car's screen. SDD's menu of the programme-year says which procedures are run on
+which car, by conditions on the car: its engine and the engine's capacity, what
+its configuration says, what SDD's own list of cars states of the variant. Of
+those conditions the reader took one - the engine an item itself names - and
+took it as it stood, a condition the menu turns round included. And the
+procedure of a module with no item at all was run like any other. Counted on
+the 55 programme-years of the library, every engine of each stated in turn, of
+the 829 resets build 1.2.22 runs (825 on the 45 programme-years of the first
+amendment, and four of the X-Type's):
+
+- 133 no item of the car's menu runs, or the items that do ask for another
+  engine. The battery monitor's reset is 63 of them, on sixteen programme-years:
+  the module's index declares it and the data holds its procedure, and SDD's
+  item for a replaced battery runs another routine there, `0x040E` of the
+  gateway, for which the reviewed table has no line.
+- 299 SDD offers under a condition the car's configuration settles - memory
+  seats, a rear seat module, the gearbox, a particulate filter. This product
+  offered them on every car.
+- 22 hang on the capacity of the engine, which the description may state and
+  the reader did not ask for.
+- 12 the menu runs only in a way that opens the module's security: the open
+  way that was run is one no item uses.
+
+**The rule, continued.**
+
+9. **A reset is run where an item of SDD's menu for the car runs its
+   procedure, and nowhere else.** An item is on a car's menu where every
+   condition of it holds together with those of every heading above it; a
+   condition may be turned round, and then holds for every value but the one
+   named; values are compared without regard to the case they are written
+   in; an item or a heading may stand several times, each under conditions
+   of its own, and one that holds is enough. The library says of every
+   procedure whether a menu runs it and under what, both ways: `offered=yes`
+   with the conditions, or `offered=no`, and with either the mark that the
+   menu's conditions were read (`conditions=read`). A reset whose procedure
+   no item runs on this car is listed with that reason, `NOT_OFFERED`.
+10. **What is known of the car** when a condition is asked: the programme,
+    the year, the engine and its capacity, from the vehicle's description;
+    what SDD's own list of cars states of the variant the description names -
+    the powertrain of a hybrid, the fuel, the supercharger; and, once the
+    car's configuration has been read in the session, what the configuration
+    sets. A condition then holds, fails, or is open.
+11. **A way whose condition fails is not this car's.** Of the ways left,
+    where all send the same and one holds for certain, the reset runs. Where
+    none holds for certain, or they send different bytes, it waits for what
+    would settle it and says which: the engine or its variant
+    (`ENGINE_NOT_STATED`); the configuration, where the car's configuration
+    can say and has not been read (`CONFIGURATION_NOT_READ`). When a read of
+    the configuration ends, the resets are worked out anew with it, the
+    session prepares a run from that, and the screen follows; the read is not
+    said to be over until that is done, because the screen stops asking at
+    the word. On a car whose
+    configuration this product does not read - SDD keeps it in pages there,
+    `ADR-0028` - the reason is that one (`CONFIGURATION_NOT_READABLE`):
+    "read it first" is not advice that can be followed. A condition neither
+    the description nor the configuration can say does not hold a reset back
+    where the bytes are the same: SDD itself asks the person at the car then,
+    and it is that person who asked for the reset.
+12. **The self test is not the menu's.** SDD runs the self test of a module
+    from its list of the car's modules, and no item has to name it. The
+    conditions only choose between two ways where there are two.
+13. **A copy of the library says of itself what it does not hold.** A copy
+    issued before the run procedures came runs no self test by the index and
+    the screen any more - that is SDD's way for some modules and not for
+    others - and says that the copy is older. The copies made for build
+    1.2.22 hold the procedures, and say of one that an item names it without
+    saying under which conditions: a record is taken for an offer, or for
+    none, only where it carries the mark that the conditions were read. So
+    such a copy says of every reset that the copy is older, and runs the self
+    tests. In neither case is the reason given as SDD's: `NOT_OFFERED` is
+    said only of a procedure a marked record gives as `offered=no`.
+14. **Which engines a document of routines serves.** The engines SDD names as
+    of that fuel, as before, and the engine of every variant of SDD's list of
+    cars to which the menu offers one of the document's routines by what the
+    list states of that variant alone. So the hybrid of the L405 and the L494
+    has the diesel controller's routines: the menu asks for it by its
+    powertrain, not by a name. A condition the list does not state - a
+    filter, a market - is not taken for granted there: read the other way, a
+    petrol engine of the diesel's capacity had three of the diesel's routines.
+15. **The menus of the older Jaguars.** SDD keeps the menus of ten older
+    programmes apart from the cars' own documents; five of those programmes
+    have run procedures, and their menus are read from there. Read beside the
+    cars only, the X-Type's two gearbox resets had no item and would have been
+    withheld as SDD's own choice. A programme-year with run procedures and no
+    menu now stops the export of the library and names the car: "offered
+    nowhere" is not a default to fall into.
+
+**What it comes to**, on the 55 programme-years, every engine of each stated
+in turn, the capacity not stated and no configuration read: of 1,662 resets
+370 run; 195 wait for the configuration to be read; 137 wait for a
+configuration this product does not read; 22 wait for the engine's variant;
+133 are not on SDD's menu; 682 are behind the module's security; 123 have no
+procedure. Were every configuration read and every condition met, 692 would
+run and the 32 of the seats would be told apart by it. With no engine stated:
+66 run, 64 wait for the configuration, 199 for the engine, 25 are not on the
+menu, 111 are behind security, 36 have no procedure. The self tests are as
+they were: 3,215 of 3,472 run, 257 are behind security. Of the faults the
+first amendment named as ours: the two hybrids of 2016 run their two resets,
+and the 32 of the seats are settled by the configuration where it is read.
+
+The numbers are not written by hand. A script counts them from SDD's menus and
+from the answers of this product's own core, and writes them into
+`CAPABILITY_MATRIX.md`, with what the menus run that the reviewed table has no
+line for: 164 routine numbers on 287 pairs of module and number.
+
+**The guard** is as it was: no operation is added, none is sent that was not
+sent before, and the closed table is untouched. The change takes resets away.
+
+**What it does not decide.**
+
+- Reading the configuration SDD keeps in pages - seventeen programme-years,
+  most of those from 2014 on. Until it is read, the 137 resets above stay
+  without a way to settle them, and so do the optional modules of those cars
+  (`ADR-0046`).
+- What SDD runs from programs of its own and not from an item's procedure.
+  The library does not hold it, and a reset SDD reaches only that way is
+  listed as not on the menu. The gearbox's adaptions of the L319, L320 and
+  L322 of before 2010 are one: SDD clears them with `0x4013`, and the
+  gearbox's index of those cars does not declare that routine, so running it
+  would be the first operation sent to a module that does not declare it. It
+  is the owner's separate decision and is not built.
+- The values SDD derives from the VIN alone.
+
+**Validation: `IMPLEMENTED` / `FIXTURE_TESTED`** - the menu's rule, the
+conditions, the three states of the offer and the copies by their tests on
+invented data; the bench from end to end for a reset that waits for the
+configuration and follows it once read, in a test and in the built
+application, where the walk found two faults the tests had not (the journal
+of this day). The first tester's two cars, their own configurations replayed
+through the core: on the Discovery 4 the seat's and the gearbox's resets run
+once the configuration is read; on the F-Type the seats' and the gearbox's
+run at once, and the disc wear's once it is read. A replay is not a car, and
+no car has answered any of it.

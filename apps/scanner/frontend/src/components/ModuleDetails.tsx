@@ -101,9 +101,15 @@ function withheldSentence(reason: RoutineWithheld): string {
     case "SEVERAL_WAYS":
       return t("SDD runs this in more than one way, and the loaded data does not say which one applies.");
     case "ENGINE_NOT_STATED":
-      return t("How SDD runs this depends on the engine. Choose the engine in the vehicle description.");
+      return t("How SDD runs this depends on the engine. Choose the engine, and its variant where the list has one, in the vehicle description.");
     case "LIBRARY_OLDER":
-      return t("Your copy of the library is older and does not hold how SDD runs this. Ask for a new copy.");
+      return t("Your copy of the library is older and does not hold SDD's data for this. Ask for a new copy.");
+    case "NOT_OFFERED":
+      return t("SDD's own menu does not offer this, so it is not run from here.");
+    case "CONFIGURATION_NOT_READ":
+      return t("Whether SDD offers this depends on the car's configuration. Read the configuration first.");
+    case "CONFIGURATION_NOT_READABLE":
+      return t("Whether SDD offers this depends on the car's configuration, which this version does not read yet.");
   }
 }
 

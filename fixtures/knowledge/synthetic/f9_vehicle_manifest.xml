@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Synthetic list of cars in the shape of SDD's VEHICLE_MANIFEST.xml. It
+  reproduces the element shape only: a variant of an engine with the values
+  SDD states for it; one of an engine and its capacity, its value written
+  with spaces round it; one that states nothing; and one that names no car.
+-->
+<vehicle_master>
+	<vehicle_range brand="synth">
+		<vehicle>
+			<variant id="SYNTHA_MY10_V6SYNTH">
+				<qualifier model="SYNTHA" year="MY10">
+					<qual type="Type" value="V6SYNTH"/>
+				</qualifier>
+				<qualifier_map id="CM_QUAL_SYNTH_POWERTRAIN" id_value="VAL_SYNTH_STANDARD"/>
+				<qualifier_map id="CM_QUAL_SYNTH_FUEL" id_value="VAL_SYNTH_DIESEL"/>
+				<file_manifest id="SYNTHA_201000"/>
+			</variant>
+			<variant id="SYNTHA_MY10_HYSYNTH_3L">
+				<qualifier model="SYNTHA" year="MY10">
+					<qual type="Type" value="HYSYNTH"/>
+					<qual type="SubType" value="3L"/>
+				</qualifier>
+				<qualifier_map id="CM_QUAL_SYNTH_POWERTRAIN" id_value=" VAL_SYNTH_HYBRID "/>
+				<file_manifest id="SYNTHA_201000"/>
+			</variant>
+			<variant id="SYNTHA_MY10_V8SYNTH">
+				<qualifier model="SYNTHA" year="MY10">
+					<qual type="Type" value="V8SYNTH"/>
+				</qualifier>
+				<file_manifest id="SYNTHA_201000"/>
+			</variant>
+			<variant id="SYNTH_NO_CAR">
+				<qualifier_map id="CM_QUAL_SYNTH_POWERTRAIN" id_value="VAL_SYNTH_STANDARD"/>
+			</variant>
+		</vehicle>
+	</vehicle_range>
+</vehicle_master>

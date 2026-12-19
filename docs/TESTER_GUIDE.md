@@ -399,7 +399,13 @@ In the mode:
   question says what will be forgotten before anything is sent, and it cannot
   be undone. Since 1.2.22 a reset has its key only where SDD's own data says
   how it is run on your car and runs it without opening the module's
-  security; every other one is listed with the reason.
+  security; every other one is listed with the reason. Since 1.2.23 it has
+  its key only where SDD's own menu offers it as well. A reset SDD offers
+  only with certain equipment waits until the car's configuration has been
+  read: the check of all modules reads it first, and so does **Read the
+  configuration (CCF)**. On the cars whose configuration this version does
+  not read yet - most programmes from 2014 on - such a reset says so and
+  stays without a key.
 - **Read these modules**, on the line of a sub-network behind a gateway. The
   gateway is told to pass the requests on to one module, that module's part
   number and fault codes are read, and the gateway is told to stop; then the
@@ -420,10 +426,12 @@ car did that you did not expect.
 
 ## If it says that your copy of the library is older
 
-Since 1.2.22 a reset runs only as SDD itself runs it on that car, and the copies
-of the library issued before 19 December 2026 do not hold that yet. Everything
-else works with such a copy as before. Ask for a new one; it keeps the same end
-date.
+Since 1.2.22 a reset runs only as SDD itself runs it on that car, and since
+1.2.23 only where SDD's own menu offers it. A copy of the library made for
+1.2.22 or earlier does not hold what the menu offers, so with it the resets say
+that the copy is older and are not run; a copy issued before 19 December 2026
+says the same of the self tests. Everything else works with such a copy as
+before. Ask for a new one; it keeps the same end date.
 
 ## The K-line modules of the older cars
 

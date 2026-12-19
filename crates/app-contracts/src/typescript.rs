@@ -183,6 +183,8 @@ fn contracts() -> Vec<Declared> {
         ConfigurationPresenceStatement,
         ConfigurationPresenceCause,
         ConfigurationPresence,
+        ConfiguredModuleRoutines,
+        ConfiguredRoutines,
         CcfReadSnapshot,
         MileageSurveyRequest,
         MileageReading,

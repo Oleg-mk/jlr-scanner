@@ -59,6 +59,7 @@ import { missingDetail } from "./missingDetail";
 import { checkableModules, configurationWord, lanes } from "./networkMap";
 import { startNewSession } from "./newSession";
 import { useSame } from "./steady";
+import { asConfigured } from "./configured";
 import type { SessionReportClient } from "./sessionReport";
 import type { SessionStep } from "./sessionReport";
 import { defaultSessionReportClient, sessionSteps } from "./sessionReport";
@@ -537,7 +538,15 @@ export function App({
     const image = vehicleImageUrl(programme, library.vehicle.modelYear, body);
     return { title: model ? `${model} · ${programme}` : programme, details, body, image };
   })());
-  const selected = surveyModules.find((module) => module.ecuFamily === selectedModule) ?? null;
+  // With its tests and resets as the car's configuration settled them, once
+  // it was read (ADR-0036, 2026-12-19).
+  const selected = useSame(
+    asConfigured(
+      surveyModules.find((module) => module.ecuFamily === selectedModule) ?? null,
+      library.survey,
+      ccf.snapshot.routines,
+    ),
+  );
   const checkable = useMemo(
     () =>
       checkableModules(

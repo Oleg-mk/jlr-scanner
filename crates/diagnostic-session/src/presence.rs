@@ -158,22 +158,28 @@ struct Ruling {
 /// rules the module out. `None` when an alternative asks for nothing the
 /// configuration speaks of — a definition for every car.
 fn rulings(alternatives: &[Alternative], reachable: &Setters) -> Option<Vec<Ruling>> {
-    let conditions: Vec<Vec<&(String, String)>> = alternatives
+    // (qualifier, value, turned round): a menu item can ask for every car
+    // but one, and such a test keeps a `!` after its name.
+    let conditions: Vec<Vec<(&str, &str, bool)>> = alternatives
         .iter()
         .map(|alternative| {
             alternative
                 .conditions
                 .iter()
                 .filter(|(qualifier, _)| qualifier.starts_with("CM_"))
+                .map(|(qualifier, value)| match qualifier.strip_suffix('!') {
+                    Some(name) => (name, value.as_str(), true),
+                    None => (qualifier.as_str(), value.as_str(), false),
+                })
                 .collect()
         })
         .collect();
     if conditions.is_empty() || conditions.iter().any(Vec::is_empty) {
         return None;
     }
-    let mut common: BTreeSet<&str> = conditions[0].iter().map(|(q, _)| q.as_str()).collect();
+    let mut common: BTreeSet<&str> = conditions[0].iter().map(|(q, ..)| *q).collect();
     for alternative in &conditions[1..] {
-        let these: BTreeSet<&str> = alternative.iter().map(|(q, _)| q.as_str()).collect();
+        let these: BTreeSet<&str> = alternative.iter().map(|(q, ..)| *q).collect();
         common = common.intersection(&these).copied().collect();
     }
     let mut found = Vec::new();
@@ -181,22 +187,36 @@ fn rulings(alternatives: &[Alternative], reachable: &Setters) -> Option<Vec<Ruli
         if selects_a_variant(qualifier) {
             continue;
         }
-        let accepted: BTreeSet<String> = conditions
-            .iter()
-            .flatten()
-            .filter(|(q, _)| q == qualifier)
-            .map(|(_, value)| value.clone())
+        let Some(values) = reachable.get(qualifier) else {
+            continue;
+        };
+        // What each alternative accepts: the values it asks for or, where
+        // it only turns some away, every other value the car can hold.
+        let mut accepted: BTreeSet<String> = BTreeSet::new();
+        for alternative in &conditions {
+            let of = |turned: bool| {
+                alternative
+                    .iter()
+                    .filter(move |(q, _, is)| *q == qualifier && *is == turned)
+                    .map(|(_, value, _)| *value)
+            };
+            if of(false).next().is_some() {
+                accepted.extend(of(false).map(str::to_string));
+            } else {
+                let refused: BTreeSet<&str> = of(true).collect();
+                accepted.extend(
+                    values
+                        .keys()
+                        .filter(|value| !refused.contains(value.as_str()))
+                        .cloned(),
+                );
+            }
+        }
+        let excluded: BTreeSet<String> = values
+            .keys()
+            .filter(|value| !accepted.contains(*value))
+            .cloned()
             .collect();
-        let excluded: BTreeSet<String> = reachable
-            .get(qualifier)
-            .map(|values| {
-                values
-                    .keys()
-                    .filter(|value| !accepted.contains(*value))
-                    .cloned()
-                    .collect()
-            })
-            .unwrap_or_default();
         if !excluded.is_empty() {
             found.push(Ruling {
                 qualifier: qualifier.to_string(),
@@ -318,7 +338,8 @@ pub fn evaluate(
         .collect()
 }
 
-/// `ID=VALUE&ID=VALUE`, as the ingest encodes a condition.
+/// `ID=VALUE&ID=VALUE`, as the ingest encodes a condition. A test a menu
+/// item turns round is `ID!=VALUE`, and keeps the `!` after its name here.
 pub fn parse_condition(text: &str) -> Vec<(String, String)> {
     text.split('&')
         .filter_map(|part| {
@@ -662,5 +683,52 @@ mod tests {
             ]
         );
         assert!(parse_condition("").is_empty());
+    }
+
+    /// SDD's menu can offer a module's procedure on every car but one
+    /// (`operator="NOT"`). Until 2026-12-19 the test was read as it stood,
+    /// and the module was ruled out on every car but that one.
+    #[test]
+    fn a_procedure_of_every_car_but_one_rules_the_module_out_on_that_one_alone() {
+        let mut rules = PresenceRules::default();
+        rules.families.insert(
+            "SYNTHAUX".to_string(),
+            FamilyStatements {
+                definitions: Vec::new(),
+                procedures: vec![alternative(
+                    "41900",
+                    &[("CM_QUAL_SYNTH_HEATER!", "VAL_HEATER")],
+                )],
+            },
+        );
+        let verdict = |heater: &str| {
+            let found = evaluate(&rules, &layout(), &car(&[("PARAM_SYNTH_HEATER", heater)]));
+            (
+                found[0].verdict,
+                found[0].statement,
+                found[0].causes.clone(),
+            )
+        };
+        assert_eq!(
+            verdict("TRUE"),
+            (
+                Verdict::NotFitted,
+                Some(Statement::ConfigurationMenu),
+                vec![cause(
+                    "PARAM_SYNTH_HEATER",
+                    "TRUE",
+                    "CM_QUAL_SYNTH_HEATER",
+                    "VAL_HEATER"
+                )]
+            )
+        );
+        assert_eq!(verdict("FALSE").0, Verdict::Undetermined);
+        assert_eq!(
+            parse_condition("CM_QUAL_SYNTH_HEATER!=VAL_HEATER"),
+            vec![(
+                "CM_QUAL_SYNTH_HEATER!".to_string(),
+                "VAL_HEATER".to_string()
+            )]
+        );
     }
 }

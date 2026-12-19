@@ -1696,14 +1696,33 @@ fn start_ccf_read_now(
     )
 }
 
+/// A configuration read that ended is the car's own word on what SDD
+/// offers it (ADR-0036, amendment of 2026-12-19, the second): the session
+/// keeps it, makes its survey of the car again with it, and the read's
+/// snapshot carries what that changed. One lock at a time, in the order the
+/// start of a read takes them.
+fn settle_routines_by_configuration(
+    session_state: &SharedSessionService,
+    ccf_state: &SharedCcfService,
+) {
+    let read = { lock_ccf(ccf_state).configuration_to_settle() };
+    let Some((context, options)) = read else {
+        return;
+    };
+    let routines = { lock_session(session_state).settle_by_configuration(&context, options) };
+    lock_ccf(ccf_state).set_routines(routines);
+}
+
 fn ccf_read_step_now(
     adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
     ccf_state: &SharedCcfService,
     report_state: &SharedSessionReportService,
 ) -> CcfReadSnapshot {
     let due = { lock_ccf(ccf_state).next_due() };
     let Some(due) = due else {
         let bench = lock_service(adapter_state).is_bench();
+        settle_routines_by_configuration(session_state, ccf_state);
         record_ccf_read(ccf_state, report_state, bench);
         return lock_ccf(ccf_state).snapshot();
     };
@@ -1732,6 +1751,7 @@ fn ccf_read_step_now(
             ccf.finish();
         }
     }
+    settle_routines_by_configuration(session_state, ccf_state);
     record_ccf_read(ccf_state, report_state, bench);
     lock_ccf(ccf_state).snapshot()
 }
@@ -2554,7 +2574,13 @@ impl AppCore {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::Ccf, LIST_READ_STEP_EVERY, move || {
-                    ccf_read_step_now(&core.adapter, &core.ccf, &core.session_report).state
+                    ccf_read_step_now(
+                        &core.adapter,
+                        &core.session,
+                        &core.ccf,
+                        &core.session_report,
+                    )
+                    .state
                         == CcfReadState::Running
                 });
         }
@@ -2568,6 +2594,7 @@ impl AppCore {
 
         let bench = lock_service(adapter_state).is_bench();
         lock_ccf(ccf_state).finish();
+        settle_routines_by_configuration(&self.session, ccf_state);
         record_ccf_read(ccf_state, report_state, bench);
         Ok(lock_ccf(ccf_state).snapshot())
     }

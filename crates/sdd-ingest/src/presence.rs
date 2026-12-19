@@ -18,6 +18,9 @@
 //!   recorded as its own claim so nothing downstream mistakes one for the
 //!   other.
 //!
+//! A menu item's condition can be turned round (`operator="NOT"`); it is
+//! recorded so, `ID!=VALUE`.
+//!
 //! Both are recorded as SDD states them, conditions and all; what a
 //! condition means for one car is decided where the car's configuration is
 //! known (`diagnostic-session`'s `presence`). The engine (`type`, `subtype`)
@@ -260,7 +263,7 @@ impl IngestionAdapter for ConfigurationMenuAdapter {
             }
             let id = item.attribute("id").unwrap_or_default().trim();
             let quals = child_element(item, "qualifier")
-                .map(quals)
+                .map(menu_quals)
                 .unwrap_or_default();
             let condition = encode_condition(&quals);
             // One procedure can configure two modules at once — SDD writes
@@ -382,6 +385,35 @@ fn quals(qualifier: Node<'_, '_>) -> Vec<(String, String)> {
                 .trim();
             let value = qual.attribute("value")?.trim();
             (!kind.is_empty() && !value.is_empty()).then(|| (kind.to_string(), value.to_string()))
+        })
+        .collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// The tests of a menu item's qualifier. A menu can turn one round with
+/// `operator="NOT"` - the item of every car but the armoured one - and a
+/// test turned round is written with `!` after its name, so that the
+/// condition reads `CM_QUAL_ARMOUR!=VAL_B6_ARMOUR`. Until 2026-12-19 the
+/// operator was not read, and such an item was recorded as the armoured
+/// car's own.
+fn menu_quals(qualifier: Node<'_, '_>) -> Vec<(String, String)> {
+    let mut found: Vec<(String, String)> = qualifier
+        .children()
+        .filter(|node| node.is_element() && node.tag_name().name() == "qual")
+        .filter_map(|qual| {
+            let kind = qual.attribute("type")?.trim();
+            let value = qual.attribute("value")?.trim();
+            let turned = qual
+                .attribute("operator")
+                .is_some_and(|operator| operator.trim().eq_ignore_ascii_case("NOT"));
+            (!kind.is_empty() && !value.is_empty()).then(|| {
+                (
+                    format!("{kind}{}", if turned { "!" } else { "" }),
+                    value.to_string(),
+                )
+            })
         })
         .collect();
     found.sort();

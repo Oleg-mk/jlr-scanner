@@ -738,6 +738,41 @@ describe("the service mode (ADR-0036)", () => {
   });
 
   /**
+   * SDD offers a procedure by its own menu (ADR-0036, amendment of
+   * 2026-12-19, the second): a reset no item of the car's menu runs, and
+   * one whose offer the car's configuration decides, are listed with that
+   * as the reason and have no key.
+   */
+  it("says that SDD does not offer a reset here, and that another waits for the configuration", async () => {
+    const closed: ModuleSurveyEntry[] = [
+      {
+        ...surveyed[0],
+        acceptedOperations: (surveyed[0].acceptedOperations ?? []).map((operation) =>
+          operation.identifier === "0x0406"
+            ? { ...operation, runnable: null, run: null, withheld: "NOT_OFFERED" as const }
+            : operation.identifier === "0x0404"
+              ? { ...operation, runnable: null, run: null, withheld: "CONFIGURATION_NOT_READ" as const }
+              : operation,
+        ),
+      },
+    ];
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session);
+    renderApp(service, session, new TwoCodesClient(), undefined, closed, new RecordingRoutineClient());
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByText("What this module will accept"));
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    expect(await screen.findByText(/^SDD's own menu does not offer this/)).toBeVisible();
+    expect(screen.getByText(/^Whether SDD offers this depends on the car's configuration\. Read the configuration first\./)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Run the routine" })).toBeNull();
+  });
+
+  /**
    * A reset of the reviewed table (ADR-0036, amendment of 2026-11-28):
    * listed under what the module will accept as before while the mode is
    * off; in the mode, one key under the entry the survey marked runnable

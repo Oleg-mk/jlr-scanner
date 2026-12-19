@@ -26,7 +26,7 @@ use crate::read_record::{read_record, ReadIdentity, ReadOutcome};
 use app_contracts::{
     AdapterInfo, CcfBlockRead, CcfDifference, CcfReadSnapshot, CcfReadState, CcfReading,
     ConfigurationPresence, ConfigurationPresenceCause, ConfigurationPresenceStatement,
-    ConfigurationPresenceVerdict, DiagnosticError, DiagnosticErrorCategory,
+    ConfigurationPresenceVerdict, ConfiguredRoutines, DiagnosticError, DiagnosticErrorCategory,
     DiagnosticExecutionStage, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadState,
     VehicleContextInput,
 };
@@ -90,6 +90,15 @@ struct Run {
     answered: u32,
     synthetic: bool,
     error: Option<DiagnosticError>,
+    /// What this read changed in the survey of the car, once it ended
+    /// (ADR-0036, amendment of 2026-12-19, the second).
+    routines: Option<ConfiguredRoutines>,
+    /// The session was asked about this read's configuration.
+    told: bool,
+    /// What the read changes in the survey has been worked out, or there
+    /// was nothing to work out. Until then the read is not said to be over:
+    /// the screen stops asking at the word, and would never see the rows.
+    settled: bool,
 }
 
 #[derive(Default)]
@@ -143,7 +152,7 @@ impl CcfService {
         let mut entries: Vec<Entry> = Vec::new();
         let mut refused = Vec::new();
         let mut error = None;
-        if scheme.as_deref() == Some("vdf") {
+        if scheme.as_deref() == Some(diagnostic_session::CCF_SCHEME_PAGED) {
             error = Some(DiagnosticError {
                 category: DiagnosticErrorCategory::UnsupportedVehicleProfile,
                 message: "This vehicle's configuration is paged; this version does not read it"
@@ -236,6 +245,11 @@ impl CcfService {
             answered: 0,
             synthetic: false,
             error,
+            routines: None,
+            told: false,
+            // A read with nothing to ask is over at once, and has read
+            // nothing that could change the survey.
+            settled: !planned,
         });
         self.last_report = None;
         self.rebuild_report();
@@ -275,6 +289,36 @@ impl CcfService {
         }
         self.rebuild_report();
         self.snapshot()
+    }
+
+    /// The configuration of a read that ended, for the session to settle the
+    /// car's routines by: the car it was read from and the option each
+    /// parameter of the master's copy holds. Given once for a read, and not
+    /// for a read that gave no option.
+    pub fn configuration_to_settle(
+        &mut self,
+    ) -> Option<(VehicleContextInput, BTreeMap<String, String>)> {
+        let run = self.run.as_mut()?;
+        if run.told || !matches!(run.state, CcfReadState::Finished) {
+            return None;
+        }
+        run.told = true;
+        let options = options_of(&run.readings());
+        if options.is_empty() {
+            // Nothing was read that settles anything: over as it stands.
+            run.settled = true;
+            return None;
+        }
+        Some((run.context.clone(), options))
+    }
+
+    /// What the read changed in the survey, to be shown with it. From here
+    /// the read is said to be over.
+    pub fn set_routines(&mut self, routines: Option<ConfiguredRoutines>) {
+        if let Some(run) = self.run.as_mut() {
+            run.routines = routines;
+            run.settled = true;
+        }
     }
 
     /// Stop before the end; what was read stays.
@@ -527,14 +571,7 @@ impl Run {
     /// option the master holds in each parameter; none before the master's
     /// configuration is read.
     fn presence(&self, readings: &[CcfReading]) -> Vec<ConfigurationPresence> {
-        let options: BTreeMap<String, String> = readings
-            .iter()
-            .filter_map(|row| {
-                row.option_name
-                    .clone()
-                    .map(|option| (row.parameter.clone(), option))
-            })
-            .collect();
+        let options = options_of(readings);
         if options.is_empty() {
             return Vec::new();
         }
@@ -572,7 +609,15 @@ impl Run {
         let hidden = readings.iter().filter(|row| !row.display).count() as u32;
         let presence = self.presence(&readings);
         CcfReadSnapshot {
-            state: self.state,
+            // The last answer is in, and what it changes in the survey is
+            // still being worked out: not over yet for whoever watches. On
+            // 2026-12-19 the built window took the word a moment early,
+            // stopped asking, and showed the resets as they were before.
+            state: if matches!(self.state, CcfReadState::Finished) && !self.settled {
+                CcfReadState::Running
+            } else {
+                self.state
+            },
             scheme: self.scheme.clone(),
             master_module: self.master.clone(),
             reads: self
@@ -589,6 +634,7 @@ impl Run {
             readings,
             differences: self.differences(),
             presence,
+            routines: self.routines.clone(),
             planned: self.entries.len() as u32,
             asked: self.asked,
             answered: self.answered,
@@ -695,6 +741,18 @@ fn build_report(run: &Run) -> Value {
     })
 }
 
+/// The option each parameter holds, by SDD's names, among the readings.
+fn options_of(readings: &[CcfReading]) -> BTreeMap<String, String> {
+    readings
+        .iter()
+        .filter_map(|row| {
+            row.option_name
+                .clone()
+                .map(|option| (row.parameter.clone(), option))
+        })
+        .collect()
+}
+
 fn idle(report_available: bool) -> CcfReadSnapshot {
     CcfReadSnapshot {
         state: CcfReadState::Idle,
@@ -704,6 +762,7 @@ fn idle(report_available: bool) -> CcfReadSnapshot {
         readings: Vec::new(),
         differences: Vec::new(),
         presence: Vec::new(),
+        routines: None,
         planned: 0,
         asked: 0,
         answered: 0,

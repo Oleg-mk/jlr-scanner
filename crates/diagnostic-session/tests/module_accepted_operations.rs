@@ -13,7 +13,11 @@ use knowledge::{
     sha256_bytes, ContentFingerprint, IngestionAdapter, IngestionBatch, RedistributionStatus,
     SourceId, SourceRecord, SourceType,
 };
-use sdd_ingest::{ModuleAccessAdapter, OdstInfoAdapter, RoutineProfileAdapter};
+use sdd_ingest::{
+    CcfAdapter, ModelYearTimeline, ModuleAccessAdapter, OdstInfoAdapter, ProcedureOffers,
+    RoutineProfileAdapter, VariantQualifiersAdapter, YEAR_BREAKPOINT_DIMENSION,
+};
+use std::collections::BTreeMap;
 
 const MODULE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_mdx_module.xml");
 const PROFILE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_routine_profile.xml");
@@ -46,12 +50,39 @@ fn index(id: &str, text: &str, engines: &[&str]) -> IngestionBatch {
         .unwrap()
 }
 
-/// One run profile: how the routines of the car are run.
+/// One run profile: how the routines of the car are run, each offered by an
+/// item of the car's menu on every car.
 fn runs(text: &str) -> IngestionBatch {
+    runs_under(text, &menu_of(text, ""))
+}
+
+/// The same, under the menu given.
+fn runs_under(text: &str, menu: &str) -> IngestionBatch {
     RoutineProfileAdapter::new(source("mdx-runs", text), "SYNTHA", "MY10")
         .unwrap()
+        .with_offers(ProcedureOffers::read(menu).unwrap())
         .parse(text)
         .unwrap()
+}
+
+/// A menu in SDD's shape with one item for every procedure of a profile,
+/// each under the conditions given (`<qual .../>` elements, or nothing).
+fn menu_of(profile: &str, quals: &str) -> String {
+    let items: String = profile
+        .split("<run_routine id=\"")
+        .skip(1)
+        .filter_map(|rest| rest.split('"').next())
+        .enumerate()
+        .map(|(at, name)| {
+            format!(
+                "<menuitem id=\"{}\" parentid=\"0\"><qualifier>{quals}</qualifier><job_list>\
+                 <job id=\"J_10\" target=\"{name}\" type=\"GA_MDXServices_01\" \
+                 funcName=\"ControlRoutine\"/></job_list></menuitem>",
+                100 + at
+            )
+        })
+        .collect();
+    format!("<configmenu>{items}</configmenu>")
 }
 
 fn library_of(batches: &[IngestionBatch]) -> diagnostic_session::KnowledgeLibrary {
@@ -103,6 +134,14 @@ fn procedures(ways: &[(&str, Option<&str>)]) -> String {
         })
         .collect();
     format!("<mdx_profile>{each}</mdx_profile>")
+}
+
+/// The screens of the self tests, as the ODST pack gives them.
+fn screens() -> IngestionBatch {
+    OdstInfoAdapter::new(source("odst-test", ODST))
+        .unwrap()
+        .parse(ODST)
+        .unwrap()
 }
 
 fn context() -> diagnostic_session::VehicleContext {
@@ -365,7 +404,9 @@ fn a_copy_older_than_the_run_profiles_says_so_of_itself() {
         key_id, public_key_hex, sign, signing_key_from_hex, IssueFields, ISSUER_NAME,
     };
     let key = signing_key_from_hex(&"0102030405060708".repeat(4)).unwrap();
-    let bundle = serde_json::to_string(&vec![index("mdx-test", MODULE, &[])]).unwrap();
+    // The module's index and the screen of its self test: what a copy from
+    // before the run profiles holds of a routine.
+    let bundle = serde_json::to_string(&vec![index("mdx-test", MODULE, &[]), screens()]).unwrap();
     let issued_on = |day: &str| {
         let dir =
             std::env::temp_dir().join(format!("prowlone-older-copy-{day}-{}", std::process::id()));
@@ -405,10 +446,31 @@ fn a_copy_older_than_the_run_profiles_says_so_of_itself() {
                 }
             }
         }
-        row.withheld
+        let test = library
+            .self_tests(&context(), "SYNTHMOD")
+            .into_iter()
+            .find(|test| test.test_id == "202")
+            .expect("the screen of the self test");
+        (row.withheld, test.withheld, test.run.is_some())
     };
-    assert_eq!(issued_on("2026-12-15"), Some(RoutineWithheld::LibraryOlder));
-    assert_eq!(issued_on("2026-12-19"), Some(RoutineWithheld::NoProcedure));
+    // The older copy has a procedure for no routine, the self test's
+    // neither: it is not run the way of the index and the screen, which is
+    // SDD's way for some modules and not for others (amended the same day,
+    // the second amendment).
+    assert_eq!(
+        issued_on("2026-12-15"),
+        (
+            Some(RoutineWithheld::LibraryOlder),
+            Some(RoutineWithheld::LibraryOlder),
+            false
+        )
+    );
+    // A copy of the day the profiles came: a module SDD's profile does not
+    // have is run by its index and its screen, as before.
+    assert_eq!(
+        issued_on("2026-12-19"),
+        (Some(RoutineWithheld::NoProcedure), None, true)
+    );
 }
 
 /// A reviewed reset runs the way SDD's data runs it, or says why not
@@ -474,12 +536,6 @@ fn a_reset_is_run_as_sdd_runs_it_or_says_why_not() {
 /// where SDD opens the module's security for it.
 #[test]
 fn the_self_test_is_run_as_the_profile_says_or_as_the_index_and_the_screen_do() {
-    let screens = || {
-        OdstInfoAdapter::new(source("odst-test", ODST))
-            .unwrap()
-            .parse(ODST)
-            .unwrap()
-    };
     let test = |batches: &[IngestionBatch]| {
         library_of(batches)
             .self_tests(&context(), "SYNTHMOD")
@@ -559,4 +615,200 @@ fn a_self_test_sdd_gives_to_one_engine_waits_for_the_engine() {
     assert_eq!(given.withheld, None);
 
     assert!(test(Some("OTHERENGINE")).is_none());
+}
+
+const CCF: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_ccf_data.xml");
+const CARS: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_vehicle_manifest.xml");
+const MENU: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_routine_menu.xml");
+
+/// The reset of one module on one car, with what is known of that car.
+fn reset_of(
+    library: &diagnostic_session::KnowledgeLibrary,
+    context: &diagnostic_session::VehicleContext,
+    configuration: Option<&[(&str, &str)]>,
+) -> app_contracts::AcceptedOperationSummary {
+    let held: Option<BTreeMap<String, String>> = configuration.map(|pairs| {
+        pairs
+            .iter()
+            .map(|(parameter, option)| (parameter.to_string(), option.to_string()))
+            .collect()
+    });
+    let car = library.car_qualifiers(context, held.as_ref());
+    library
+        .accepted_operations_of_car(context, "SYNTHMOD", &car)
+        .into_iter()
+        .find(|row| row.identifier == "0x0406")
+        .expect("the number is listed")
+}
+
+/// A reset SDD has in its run profile and no item of its menu runs is one
+/// SDD does not run on the car, and neither does this product (ADR-0036,
+/// amendment of 2026-12-19, the second).
+#[test]
+fn a_reset_no_item_of_sdds_menu_runs_is_not_offered() {
+    let profile = one_procedure("DEFAULT", None);
+    let nowhere = library_of(&[
+        index("mdx-test", MODULE, &[]),
+        runs_under(&profile, "<configmenu/>"),
+    ]);
+    let row = reset_row(&nowhere, None);
+    assert_eq!(row.runnable, None);
+    assert_eq!(row.withheld, Some(RoutineWithheld::NotOffered));
+    // The same procedure with an item that runs it.
+    let somewhere = library_of(&[index("mdx-test", MODULE, &[]), runs(&profile)]);
+    assert_eq!(reset_row(&somewhere, None).withheld, None);
+}
+
+/// A copy of the library made after the run profiles came and before the
+/// menus were read holds how a reset is run and not whether SDD offers it.
+/// That is said of the copy - "not offered" would be said of SDD, and SDD
+/// may well offer it. The self test, which no menu gates, runs with it.
+#[test]
+fn a_copy_that_does_not_say_what_sdds_menu_offers_says_so_of_itself() {
+    let unsaid = RoutineProfileAdapter::new(source("mdx-runs", PROFILE), "SYNTHA", "MY10")
+        .unwrap()
+        .parse(PROFILE)
+        .unwrap();
+    let library = library_of(&[index("mdx-test", MODULE, &[]), unsaid, screens()]);
+    let row = reset_row(&library, None);
+    assert_eq!(row.runnable, None);
+    assert_eq!(row.withheld, Some(RoutineWithheld::LibraryOlder));
+    let test = library
+        .self_tests(&context(), "SYNTHMOD")
+        .into_iter()
+        .find(|test| test.test_id == "202")
+        .expect("the screen of the self test");
+    assert_eq!(test.withheld, None);
+    assert!(test.run.is_some());
+    // The same profile under its menu: the reset is one the menu runs on
+    // no car, and that is said of SDD.
+    let said = library_of(&[
+        index("mdx-test", MODULE, &[]),
+        runs_under(PROFILE, MENU),
+        screens(),
+    ]);
+    assert_eq!(
+        reset_row(&said, None).withheld,
+        Some(RoutineWithheld::NotOffered)
+    );
+}
+
+/// SDD offers a procedure under what the car's configuration says of the
+/// car. Until the configuration is read the reset waits for it; once read,
+/// the car either meets the condition or is not offered the reset.
+#[test]
+fn a_reset_offered_by_the_configuration_waits_for_it_and_then_follows_it() {
+    let profile = one_procedure("DEFAULT", None);
+    let menu = menu_of(
+        &profile,
+        "<qual type=\"CM_QUAL_SYNTH_HEATER\" value=\"VAL_SYNTH_HEATER\"/>",
+    );
+    let mut timeline = ModelYearTimeline::new();
+    for marker in ["MY08", "MY10", "MY12"] {
+        timeline.observe("SYNTHA", marker).unwrap();
+    }
+    let layout = CcfAdapter::new(source("ccf-test", CCF))
+        .unwrap()
+        .with_timeline(timeline)
+        .parse(CCF)
+        .unwrap();
+    let library = library_of(&[
+        index("mdx-test", MODULE, &[]),
+        runs_under(&profile, &menu),
+        layout,
+    ]);
+    let mut context = context();
+    context.model_year = Some(2010);
+    context
+        .other
+        .insert(YEAR_BREAKPOINT_DIMENSION.to_string(), "MY10".to_string());
+
+    let unread = reset_of(&library, &context, None);
+    assert_eq!(unread.runnable, None);
+    assert_eq!(unread.withheld, Some(RoutineWithheld::ConfigurationNotRead));
+
+    let heated = reset_of(
+        &library,
+        &context,
+        Some(&[("PARAM_SYNTH_HEATED_SEATS", "TRUE")]),
+    );
+    assert_eq!(heated.runnable.as_deref(), Some("LEARNED_VALUES"));
+    assert_eq!(heated.withheld, None);
+
+    let plain = reset_of(
+        &library,
+        &context,
+        Some(&[("PARAM_SYNTH_HEATED_SEATS", "FALSE")]),
+    );
+    assert_eq!(plain.runnable, None);
+    assert_eq!(plain.withheld, Some(RoutineWithheld::NotOffered));
+
+    // Read, and the parameter is not among what the car gave: nothing here
+    // can learn it, and the reset is not held back for it.
+    assert_eq!(reset_of(&library, &context, Some(&[])).withheld, None);
+}
+
+/// What SDD's own list of cars states of a variant settles a condition no
+/// configuration holds: the reset of the hybrid is the hybrid's.
+#[test]
+fn a_reset_offered_to_one_variant_of_sdds_list_of_cars_is_that_variants() {
+    let profile = one_procedure("DEFAULT", None);
+    let menu = menu_of(
+        &profile,
+        "<qual type=\"CM_QUAL_SYNTH_POWERTRAIN\" value=\"VAL_SYNTH_HYBRID\"/>",
+    );
+    let cars = VariantQualifiersAdapter::new(source("cars-test", CARS))
+        .unwrap()
+        .parse(CARS)
+        .unwrap();
+    let library = library_of(&[
+        index("mdx-test", MODULE, &[]),
+        runs_under(&profile, &menu),
+        cars,
+    ]);
+    let of = |engine: Option<&str>| {
+        let mut context = context();
+        context.powertrain = engine.map(str::to_string);
+        reset_of(&library, &context, None)
+    };
+    assert_eq!(of(Some("HYSYNTH")).withheld, None);
+    assert_eq!(
+        of(Some("V6SYNTH")).withheld,
+        Some(RoutineWithheld::NotOffered)
+    );
+    // Which variant the car is, is the engine's to say.
+    assert_eq!(of(None).withheld, Some(RoutineWithheld::EngineNotStated));
+    // An engine SDD's list states nothing of: nothing can say, and SDD
+    // itself would ask.
+    assert_eq!(of(Some("V8SYNTH")).withheld, None);
+}
+
+/// The session judges a condition by the names the ingest records it under.
+#[test]
+fn the_engine_and_its_capacity_are_named_as_the_ingest_records_them() {
+    assert_eq!(
+        diagnostic_session::conditions::ENGINE_QUALIFIER,
+        sdd_ingest::ENGINE_QUALIFIER
+    );
+    assert_eq!(
+        diagnostic_session::conditions::ENGINE_SUB_TYPE_QUALIFIER,
+        sdd_ingest::ENGINE_SUB_TYPE_QUALIFIER
+    );
+    assert_eq!(
+        sdd_ingest::qualifier_name("Type"),
+        diagnostic_session::conditions::ENGINE_QUALIFIER
+    );
+    assert_eq!(
+        sdd_ingest::qualifier_name(" subtype "),
+        diagnostic_session::conditions::ENGINE_SUB_TYPE_QUALIFIER
+    );
+    assert_eq!(
+        sdd_ingest::qualifier_name("Model"),
+        diagnostic_session::conditions::MODEL_QUALIFIER
+    );
+    assert_eq!(
+        sdd_ingest::qualifier_name("YEAR"),
+        diagnostic_session::conditions::YEAR_QUALIFIER
+    );
+    assert_eq!(sdd_ingest::qualifier_name("CM_QUAL_TV"), "CM_QUAL_TV");
 }

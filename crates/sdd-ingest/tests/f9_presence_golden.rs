@@ -139,6 +139,15 @@ fn every_configure_module_procedure_is_recorded_with_the_qualifier_it_is_offered
     assert_eq!(
         rows(&store),
         vec![
+            // Offered on every car but one: the test is turned round, and
+            // is recorded so.
+            row(
+                "SYNTHARM",
+                MENU_CONDITION_CLAIM,
+                "item=41900;when=CM_QUAL_SYNTH_ARMOUR!=VAL_SYNTH_ARMOUR",
+                "any",
+                "any"
+            ),
             // Named by the fault codes it clears last.
             row(
                 "SYNTHHTR",

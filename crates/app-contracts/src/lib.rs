@@ -691,8 +691,22 @@ pub enum RoutineWithheld {
     /// The ways differ by engine, and this car's engine is not stated.
     EngineNotStated,
     /// This copy of the library was issued before a copy held how SDD runs a
-    /// routine: it is the copy that does not say, and not SDD.
+    /// routine, or whether SDD's menu offers it: it is the copy that does
+    /// not say, and not SDD.
     LibraryOlder,
+    /// SDD has the procedure and does not offer it on this car: no item of
+    /// the car's menu runs it, or the items that do ask for another engine
+    /// or another configuration than this car's (amendment of 2026-12-19,
+    /// the second).
+    NotOffered,
+    /// Whether SDD offers it on this car, or which of its ways is this
+    /// car's, is said by the car's configuration, and the configuration has
+    /// not been read in this session.
+    ConfigurationNotRead,
+    /// The same, on a car whose configuration this product does not read:
+    /// SDD keeps it in pages there (`ADR-0028`). Reading it first is not
+    /// advice that can be followed, so it is not given.
+    ConfigurationNotReadable,
 }
 
 /// One operation a module declares it will accept (`ADR-0035`). It is
@@ -2213,6 +2227,33 @@ pub struct ConfigurationPresence {
     pub causes: Vec<ConfigurationPresenceCause>,
 }
 
+/// The routines of one module as the configuration read out of the car
+/// settles them (`ADR-0036`, amendment of 2026-12-19, the second): the rows
+/// that take the place of the survey's for that module.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ConfiguredModuleRoutines {
+    pub ecu_family: String,
+    pub self_tests: Vec<SelfTestSummary>,
+    pub accepted_operations: Vec<AcceptedOperationSummary>,
+}
+
+/// What the car's configuration changed in the survey of the car, once it
+/// was read: SDD offers a procedure by the configuration, and a survey made
+/// before the read could only say that it waits for it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ConfiguredRoutines {
+    /// The description the survey was made for. The rows are of that survey
+    /// and of no other: a car described otherwise since is surveyed anew,
+    /// with the configuration already in it.
+    pub context: VehicleContextInput,
+    /// The modules whose rows the configuration changed.
+    pub modules: Vec<ConfiguredModuleRoutines>,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
@@ -2235,6 +2276,11 @@ pub struct CcfReadSnapshot {
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<_>", optional))]
     pub presence: Vec<ConfigurationPresence>,
+    /// The routines the configuration settled, once it was read: absent
+    /// before the read, and where no survey of the car was made.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub routines: Option<ConfiguredRoutines>,
     pub planned: u32,
     pub asked: u32,
     pub answered: u32,
