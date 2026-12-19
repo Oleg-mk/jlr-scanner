@@ -22,13 +22,14 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 1.2.21 (2026-12-17), a pre-release on the Releases page —
+- **Released:** 1.2.22 (2026-12-19), a pre-release on the Releases page —
   unsigned installers for Windows x64, Windows x86 and macOS (universal).
   The data library is never with it; it is issued to each tester by name,
-  since 1.2.19 as one file read by the car (`ADR-0048`), to four testers on
-  2026-12-15. It carries what the F-Type's first session asked for: a faster
-  check whose file says where its time went, words for the codes that had
-  none, and the modules behind a gateway (2026-12-17).
+  since 1.2.19 as one file read by the car (`ADR-0048`): to four testers on
+  2026-12-15, and made anew for them on 2026-12-19, because the resets of this
+  build need it. It carries SDD's own way of running self tests and resets, of
+  reading the older cars' serial lines and the modules on NGI, the odometer the
+  cluster keeps, and the second names of modules.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
