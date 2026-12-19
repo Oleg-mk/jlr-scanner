@@ -293,7 +293,7 @@ Nothing is written — a part number is read, never set.
 
 ## The car's configuration (CCF)
 
-Beside the passport button there is **Read the configuration (CCF)**. Every
+Beside the passport button there is **Configuration (CCF)**. Every
 SDD-era car carries a *car configuration file*: what it is fitted with and
 how it is set — brand, market, engine, gearbox, driven axle, tyre size,
 every optional system and its settings. One module keeps the master copy
@@ -402,8 +402,8 @@ In the mode:
   security; every other one is listed with the reason. Since 1.2.23 it has
   its key only where SDD's own menu offers it as well. A reset SDD offers
   only with certain equipment waits until the car's configuration has been
-  read: the check of all modules reads it first, and so does **Read the
-  configuration (CCF)**. On the cars whose configuration this version does
+  read: the check of all modules reads it first, and so does **Configuration
+  (CCF)**. On the cars whose configuration this version does
   not read yet - most programmes from 2014 on - such a reset says so and
   stays without a key.
 - **Read these modules**, on the line of a sub-network behind a gateway. The
