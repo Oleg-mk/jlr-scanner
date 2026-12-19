@@ -27,14 +27,15 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 1.2.24 (2026-12-19), a pre-release on the Releases page —
+- **Released:** 1.2.25 (2026-12-19), a pre-release on the Releases page —
   unsigned installers for Windows x64, Windows x86 and macOS (universal): the
-  first build of the line of stages in `ROADMAP.md`. The data library is never
-  with it; it is issued to each tester by name, since 1.2.19 as one file read
-  by the car (`ADR-0048`): made anew for the owner and four testers on
-  2026-12-19 for this build, whose resets ask it for the steps SDD has around
-  them and whose configuration read asks it where a block of the newer cars
-  stands. Builds 1.2.22 and 1.2.23 of the same day were published and sent to
+  mendings of a third tester's findings over 1.2.24, the first build of the line
+  of stages in `ROADMAP.md`. The data library is never with it; it is issued to
+  each tester by name, since 1.2.19 as one file read by the car (`ADR-0048`):
+  made anew for the owner and four testers on 2026-12-19 for 1.2.24, whose
+  resets ask it for the steps SDD has around them and whose configuration read
+  asks it where a block of the newer cars stands; the same copies serve 1.2.25.
+  Builds 1.2.22, 1.2.23 and 1.2.24 of the same day were published and sent to
   nobody: each took the place of the one before it before the letters went.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
@@ -153,7 +154,7 @@ one engine controller asked for them left unanswered.
    and the requests marked so above; and of the functions that go by a way
    already proved, the passports and the battery's own values.
 6. **The third tester's findings of 2026-12-19:** the five faults and a sixth
-   found on the way are mended and go with 1.2.25; his wishes of comfort - a menu, short pages, the VIN filled
+   found on the way are mended in 1.2.25; his wishes of comfort - a menu, short pages, the VIN filled
    in by itself, a history - are ProwlOne DX's (the owner, the same day).
 
 ## Where to read more
