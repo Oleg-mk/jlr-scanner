@@ -1,3 +1,9 @@
+# The fixtures are the same bytes on every checkout. A test that looks for two
+# lines of one was green here and red on the build's own checkout, where the
+# lines ended differently (2026-12-19). The rules below are for single files and
+# win over this one.
+fixtures/** text eol=lf
+
 # Evidence snapshots are fingerprinted byte-for-byte and must not be rewritten
 # by platform checkout line-ending conversion.
 fixtures/knowledge/captured/*.txt -text
