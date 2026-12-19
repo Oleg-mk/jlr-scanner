@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   LanguageContext,
   WordsContext,
@@ -404,7 +404,9 @@ export function App({
     showPanel(heading);
   }, []);
   const surveyed = useRef(library.survey);
-  useEffect(() => {
+  // With the drawing and not after it: a check begun the moment its button
+  // appeared would take the car for another one at its end (2026-12-19).
+  useLayoutEffect(() => {
     surveyed.current = library.survey;
   }, [library.survey]);
   const runCcfToEnd = ccf.runToEnd;

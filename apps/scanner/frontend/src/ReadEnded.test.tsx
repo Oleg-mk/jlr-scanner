@@ -252,6 +252,28 @@ describe("a read of the whole car that has ended", () => {
     expect(within(window).getByRole("button", { name: "Show the codes" })).toBeInTheDocument();
   });
 
+  /**
+   * The button pressed the moment it is drawn, before React has run what it
+   * runs after drawing. The car was remembered there, so the check took it for
+   * another one and said nothing at its end - once in some hundred runs of the
+   * test above, and always here (2026-12-19).
+   */
+  it("says so also when the check was begun the moment its button appeared", async () => {
+    const pressed = new Promise<void>((done) => {
+      const look = new MutationObserver(() => {
+        const key = screen.queryByRole("button", { name: "Check all modules (3)" });
+        if (key === null || (key as HTMLButtonElement).disabled) return;
+        look.disconnect();
+        key.click();
+        done();
+      });
+      look.observe(document.body, { childList: true, subtree: true, attributes: true, characterData: true });
+    });
+    await open({ reads: car({ ABS: ["C0035"] }), ccf: configurationRead(ccfRun()) });
+    await pressed;
+    expect(await screen.findByRole("dialog", { name: "The check is complete" })).toBeInTheDocument();
+  });
+
   it("is no news to the person who stopped the check", async () => {
     const reads = car({ ABS: ["C0035"] });
     reads.hold = true;
