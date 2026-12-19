@@ -51,6 +51,11 @@
    a switch on the report does it before the document is printed or saved,
    showing the last four characters only. The bundle is untouched: masking
    is a property of this document, not of the evidence.
+   *Since 2026-12-19 in one pass over every line of the document.* Until then
+   the mask was laid on the serial number's own row and nowhere else, and a
+   tester's masked report showed his whole VIN among the rows of the car's
+   configuration. A VIN is told by its shape, as letters or as the bytes a
+   read of one identifier prints, so that no new section can let it through.
 
 5. **Printing is the platform's.** The application calls the webview's own
    print. On Windows that is WebView2's print dialog, where "Microsoft Print

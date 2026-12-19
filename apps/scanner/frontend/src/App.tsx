@@ -171,6 +171,15 @@ function useNow(): number {
   return now;
 }
 
+/**
+ * A read as the session holds it: the read itself once it has ended, nothing
+ * before the first one and nothing while it runs, so that the session is
+ * counted once for a read and not at its every step.
+ */
+function recorded<T extends { state: string }>(snapshot: T): T | null {
+  return snapshot.state === "IDLE" || snapshot.state === "RUNNING" ? null : snapshot;
+}
+
 function jumpTo(sectionId: string) {
   const element = document.getElementById(`section-${sectionId}`);
   if (element && typeof element.scrollIntoView === "function") {
@@ -467,11 +476,32 @@ export function App({
     setSelectedModule((current) => (current !== null && families.has(current) ? current : null));
   }, [forgetBehindGateway, forgetClear, forgetRun, forgetSilentBuses, library.survey]);
 
+  // Every recorded capture or read changes what the session report holds, its
+  // own copy on the disk with it. A read of many steps is recorded when it
+  // ends, so it is counted then. Until 2026-12-19 only the first three were
+  // counted: after a battery read alone the report said that nothing had been
+  // read, and offered neither its file nor its document.
   const refreshSession = session.refresh;
+  const obdOver = standardObd.busy ? null : recorded(standardObd.snapshot);
+  const liveOver = recorded(liveRead.snapshot);
+  const mileageOver = recorded(mileage.snapshot);
+  const passportOver = recorded(passport.snapshot);
+  const ccfOver = recorded(ccf.snapshot);
+  const batteryOver = recorded(battery.snapshot);
   useEffect(() => {
-    // Every recorded capture or read changes what the session report holds.
     void refreshSession();
-  }, [refreshSession, capture.snapshot, results, diagnostic.snapshot]);
+  }, [
+    refreshSession,
+    capture.snapshot,
+    results,
+    diagnostic.snapshot,
+    obdOver,
+    liveOver,
+    mileageOver,
+    passportOver,
+    ccfOver,
+    batteryOver,
+  ]);
 
   const steps = useSame(sessionSteps({
     adapterReady,
@@ -650,6 +680,7 @@ export function App({
             onStop={() => void battery.stop()}
             disabledReason={batteryDisabledReason}
             volts={voltage}
+            offScale={connectorVoltage.offScale}
           />
           {adapterPill}
           {libraryPill}

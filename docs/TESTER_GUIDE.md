@@ -321,6 +321,10 @@ In the session column, under the steps, there is a **battery card**. Press
 The card then shows the state of charge as a bar, with the voltage, the
 current and the battery temperature beside it.
 
+While an adapter is connected the key in the header shows the voltage it
+measures at the connector. `— V` there means that your adapter does not
+measure it: it answers with the end of its scale. Nothing else depends on it.
+
 Everything else the car's battery monitor holds is in the **battery panel**,
 in the working area beside the module passport: what the car draws while it
 is parked, the estimated cold cranking voltage, how long the battery has
@@ -531,7 +535,9 @@ convention kept almost everywhere, 0x7E1 is usually the transmission, and the
 other six are free and silent on most cars. Something answers at them on
 hybrids, on diesels with AdBlue, sometimes on engines with two controllers.
 Reading an empty address is a module saying nothing, not a fault in the
-application. A parameter
+application. The engine controller too may leave a request unanswered, every
+time, while it answers others: it does not have what is asked, and the panel
+says **No answer**. A parameter
 whose layout we do not carry is shown as raw bytes and labelled so — we do
 not invent values. All of it works on the bench too, marked synthetic.
 
@@ -598,8 +604,10 @@ read, and every read of the session in tables.
 - **Save as a web page** writes one file that carries its own styles. Any
   browser opens it and prints it; nothing else is needed to read it.
 - **Mask the VIN and the adapter's serial** hides all but the last four
-  characters in the document. The bundle keeps them: the mask is a property
-  of what you hand over, not of the evidence.
+  characters, wherever in the document they stand. The bundle keeps them: the
+  mask is a property of what you hand over, not of the evidence. Up to 1.2.24
+  it left the VIN readable among the rows of the car's configuration: do not
+  post in public a masked report made by an older version.
 
 After saving, the application says where the file went and offers to show
 it in the folder, so you can attach it to a message. It never sends

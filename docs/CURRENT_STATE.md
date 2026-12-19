@@ -84,7 +84,7 @@ one engine controller asked for them left unanswered.
 | CAN channels on both pairs: open, pins, receive entries, transmit, close (`ADR-0042`, `ADR-0043`) | `VEHICLE_CONFIRMED` | L319 MY10 and X152 MY14 (2026-12-16), HS-CAN and MS-CAN, 11-bit identifiers. Of the amendment of 2026-11-30: decisions 10, 11, 13, 14 confirmed on the car (2026-12-01); decision 12, the recovery, `FIXTURE_TESTED`; decision 15 `FIXTURE_TESTED` — its line is in the silent modules' records of the session of 2026-12-03, and no entry has promoted it; decision 16 (2026-12-15), a read asked once more after its answer broke off, and decision 17 (1.2.20), a cable moved or pulled out taken up again by itself, `FIXTURE_TESTED`. 29-bit identifiers not exercised. |
 | MOST modules by their own address (`ADR-0039`) | `VEHICLE_CONFIRMED` | Four MOST modules of the L319 MY10 answered by it; five were silent there. The way is SDD's own for the L319, L320 and L322 alike (2026-12-19). |
 | The modules on NGI of 2016 and later (`ADR-0039`, amended) | `IMPLEMENTED` / `FIXTURE_TESTED` | Twelve modules of seven programme-years, opened as SDD opens them: one read of `0xD100`, a second's pause, ordinary reads (2026-12-19). No car of those years has been read. |
-| Voltage at the connector, read from the adapter (`ADR-0030`) | `VEHICLE_CONFIRMED` | 11.7 V against 11.8 V on the tester's meter, 14.78 V with the engine running (2026-11-30). A third tester's adapter does not measure it: 36,264 mV, the top of the scale, every time (2026-12-17), and the window shows that as the battery; to be mended. |
+| Voltage at the connector, read from the adapter (`ADR-0030`) | `VEHICLE_CONFIRMED` | 11.7 V against 11.8 V on the tester's meter, 14.78 V with the engine running (2026-11-30). A third tester's adapter does not measure it: 36,264 mV, the last step of its scale, every time (2026-12-17). Since 2026-12-19 that step is no voltage, on any adapter (`OFF_SCALE`), and the key says `— V`: `FIXTURE_TESTED`. |
 | Listen-only capture of a bus | captured on a car | Both pairs of the L319 MY10, 2026-11-14: evidence of bus activity, no identifier attributed to a module. |
 | K-line: DS2 and KWP2000 (`ADR-0029`) | `IMPLEMENTED` / `FIXTURE_TESTED` | The adapter's own K-line words answered on the owner's bare adapter; no K-line module has answered. Since 2026-12-19 DS2 runs on pin 8 unless the data says 7, and the fault memory is read in SDD's twelve ways, one to a module; the ABS of the L316 is read by its two blocks of faults, as SDD reads it. Needs an early L322 or an L316. |
 
@@ -101,8 +101,8 @@ one engine controller asked for them left unanswered.
 | Mileage from every module (`ADR-0024`) | `FIXTURE_TESTED` | Read from the tester's car once (2026-11-15): 20 running totals, eighteen modules on the same count. Not promoted — his own odometer was not recorded beside it. Since 2026-12-05 the survey sets its readings against the car's own counts (decision 10), tested on that survey's numbers; no session has run it. Since 2026-12-19 the odometer the cluster itself keeps is asked on every car whose cluster declares it, 41 programme-years instead of 23, and an empty store is not taken for a mileage. |
 | Module passport (`ADR-0027`, `ADR-0033`) | `FIXTURE_TESTED` | Bench only. |
 | Battery read (`ADR-0030`) | `FIXTURE_TESTED` | Asked on a car once (2026-12-18): nineteen values of the BCM, all silent, the state of the ignition not recorded. Since 2026-12-15 400 more values have their bytes described, from the modules' own indexes (in the libraries issued that day). The connector voltage above is a separate source. |
-| Legislated OBD-II (J1979) | `VEHICLE_CONFIRMED` for the current data | Mode 01 of the engine controller of a Discovery 4 diesel: what it supports and the values behind it (2026-12-17). Modes 06 and 09 were left unanswered by the same controller, every time; the window calls that a failure, and is to say it as it is. |
-| Session report: saved, printed, kept by the shell as the session goes | `FIXTURE_TESTED` | Every car session arrived as this report. The autosave of 1.2.15 has not yet come back in a tester's file. Since 1.2.20 it is written every ten seconds during a check and at its end. Since 2026-12-15 it also holds the service mode and what was refused. |
+| Legislated OBD-II (J1979) | `VEHICLE_CONFIRMED` for the current data | Mode 01 of the engine controller of a Discovery 4 diesel: what it supports and the values behind it (2026-12-17). Modes 06 and 09 were left unanswered by the same controller, every time; since 2026-12-19 the window says that the module did not answer, and no longer that the read failed. |
+| Session report: saved, printed, kept by the shell as the session goes | `FIXTURE_TESTED` | Every car session arrived as this report. The autosave of 1.2.15 has not yet come back in a tester's file. Since 1.2.20 it is written every ten seconds during a check and at its end. Since 2026-12-15 it also holds the service mode and what was refused. Since 2026-12-19 the document hides the VIN and the serial wherever they stand, tried on 25 recorded sessions, the first print and the first save have the document in them, and the session is counted, and its copy written, after every kind of read. |
 | Report intake (`ADR-0016`) | `FIXTURE_TESTED` | Run on the session of 2026-11-14; the capture manifest of that day was copied into the libraries re-issued on 2026-11-23. |
 
 ### Service functions — stage 2 (`ADR-0036`)
@@ -152,9 +152,9 @@ one engine controller asked for them left unanswered.
 5. **Not yet seen on a car, one look each, on any car that has it:** the ways
    and the requests marked so above; and of the functions that go by a way
    already proved, the passports and the battery's own values.
-6. **The third tester's findings of 2026-12-19** (the journal of that day): the
-   VIN that stays readable in a masked report, the cable that does not measure,
-   the dark lists, the first print that is empty, and the rest; the next build.
+6. **The third tester's findings of 2026-12-19:** the five faults and a sixth
+   found on the way are mended and go with 1.2.25; his wishes of comfort - a menu, short pages, the VIN filled
+   in by itself, a history - are ProwlOne DX's (the owner, the same day).
 
 ## Where to read more
 

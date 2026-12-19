@@ -241,6 +241,92 @@ describe("the readable report", () => {
     expect(maskTail("ABC")).toBe("ABC");
   });
 
+  it("masks the VIN wherever a module wrote it, as letters and as bytes", () => {
+    // 2026-12-19: a tester's masked report showed his whole VIN among the rows
+    // of the car's configuration. A passport and a read of the identifier hold
+    // it too, and on a Mac the adapter's serial is part of its port's name.
+    const vin = "SALVA2BG9FH123456";
+    const bytes = [...vin].map((letter) => letter.charCodeAt(0).toString(16).toUpperCase()).join(" ");
+    const source = bundle({
+      adapter: {
+        adapter: {
+          name: "MongoosePro JLR",
+          port: "/dev/cu.usbmodemMJ1234567890",
+          serialNumber: "MJ1234567890",
+          backend: "mongoose-jlr",
+        },
+      },
+      module_reads: [
+        {
+          ecuFamily: "PCM",
+          operation: "Read identifier 0xF190",
+          decodedResult: `identifier 0xF190: ${bytes} (17 bytes)`,
+        },
+        {
+          ecuFamily: "PCM",
+          operation: "Read identifier 0xF188",
+          decodedResult: "identifier 0xF188: 39 58 32 33 2D 31 34 43 32 30 34 2D 41 42 00 00 00 00 (18 bytes)",
+        },
+        { ecuFamily: "ABS", operation: "Identification", decodedResult: `identification: "${vin}" (17 bytes)` },
+      ],
+      module_passports: [
+        {
+          readings: [
+            { ecuFamily: "IPC", identifier: "0xF190", parameter: "Vehicle Identification Number", value: vin },
+            { ecuFamily: "IPC", identifier: "0xF188", parameter: "Software number", value: "9X23-14C204-AB" },
+          ],
+        },
+      ],
+      ccf_reads: [
+        {
+          readings: [
+            {
+              ecuFamily: "BCM",
+              parameter: "PARAM_CCF_VIN",
+              groupTitleEn: "Vehicle identification number",
+              titleEn: "",
+              valueEn: vin,
+              display: true,
+            },
+            {
+              ecuFamily: "BCM",
+              parameter: "PARAM_GEARBOX",
+              groupTitleEn: "Transmission",
+              titleEn: "Gearbox",
+              valueEn: "AUTOMATICGEARBOXX",
+              display: true,
+            },
+          ],
+        },
+      ],
+    });
+    const open = JSON.stringify(buildReport(source, t, false));
+    expect(open).toContain(vin);
+    expect(open).toContain(bytes);
+    expect(open).toContain("/dev/cu.usbmodemMJ1234567890");
+
+    const masked = buildReport(source, t, true);
+    const said = JSON.stringify(masked);
+    expect(said).not.toContain(vin);
+    expect(said).not.toContain(bytes);
+    expect(said).not.toContain(bytes.slice(0, 20));
+    expect(said).not.toContain("MJ1234567890");
+    // The last four stay, in either writing, as the panel promises.
+    const rows = masked.sections.flatMap((section) => section.rows);
+    expect(rows).toContainEqual([
+      "Vehicle identification number",
+      "PARAM_CCF_VIN",
+      "•••••••••••••3456",
+      "BCM",
+    ]);
+    expect(said).toContain(`identifier 0xF190: ${"•• ".repeat(13)}33 34 35 36 (17 bytes)`);
+    expect(masked.adapter[1][1]).toBe("/dev/cu.usbmodem••••••••7890");
+    // What is no VIN stays as it was read: a part number in either writing, a word.
+    expect(said).toContain("9X23-14C204-AB");
+    expect(said).toContain("39 58 32 33 2D 31 34 43 32 30 34 2D 41 42 00 00 00 00");
+    expect(said).toContain("AUTOMATICGEARBOXX");
+  });
+
   it("draws no conclusion of its own", () => {
     render(<PrintableReport report={buildReport(bundle(), t, false)} />);
     const document = screen.getByRole("article");

@@ -20,7 +20,9 @@ export interface ConnectorVoltageReading {
  * without asking while an operation holds the adapter. A refusal or a
  * silence leaves the last good reading with its age; once the firmware says
  * the value is not supported nothing more is asked on this connection; a
- * disconnect forgets the reading.
+ * disconnect forgets the reading. An adapter that answers the end of its
+ * scale has measured nothing (amended 2026-12-19): no reading is made of it,
+ * and `offScale` says so.
  */
 export function useConnectorVoltage(
   client: AdapterClient,
@@ -79,5 +81,5 @@ export function useConnectorVoltage(
     };
   }, [active, client, intervalMs, activity]);
 
-  return { reading, last, unsupported };
+  return { reading, last, unsupported, offScale: last?.state === "OFF_SCALE" };
 }

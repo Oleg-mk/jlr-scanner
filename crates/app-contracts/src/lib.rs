@@ -2073,6 +2073,10 @@ pub enum AdapterVoltageState {
     Busy,
     /// The adapter gave a value.
     Measured,
+    /// The adapter answered with the end of its scale, which is no
+    /// measurement (ADR-0030, amended 2026-12-19): no value is carried, and
+    /// the message says what the adapter answered.
+    OffScale,
     /// The firmware refused the read with another status, in its words.
     Refused,
     /// The firmware said the value is not supported; not asked again this

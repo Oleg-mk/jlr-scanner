@@ -1,6 +1,8 @@
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { DiagnosticPanel } from "./components/DiagnosticPanel";
 import { StandardObdPanel } from "./components/StandardObdPanel";
+import { createDiagnosticSnapshot, type DiagnosticErrorCategory } from "./diagnostic";
 import { LANGUAGE_STORAGE_KEY, setCurrentLanguage } from "./i18n";
 import { createVehicleDescription } from "./library";
 import {
@@ -124,6 +126,22 @@ const idleHandlers = {
   onReadVehicleInformation: () => {},
   onClear: () => {},
 };
+
+/** The panel with the adapter ready and nothing gathered yet. */
+const panel = (snapshot: StandardObdSnapshot) => (
+  <StandardObdPanel
+    vehicle={createVehicleDescription()}
+    snapshot={snapshot}
+    values={[]}
+    frameValues={[]}
+    monitors={[]}
+    information={[]}
+    busy={false}
+    adapterReady
+    responder={0}
+    {...idleHandlers}
+  />
+);
 
 describe("standard OBD-II", () => {
   afterEach(() => {
@@ -303,6 +321,72 @@ describe("standard OBD-II", () => {
     expect(screen.getByText("0x31")).toBeInTheDocument();
     expect(screen.getByText(/запит поза діапазоном/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Стоп-кадр 0" })).toBeInTheDocument();
+  });
+
+  it("says that a module gave no answer, and does not call it a failure of the cable", () => {
+    // A tester's engine controller gave its current data and never answered
+    // two other services; the window said "Failed" each time (2026-12-17).
+    const silence = {
+      category: "NO_RESPONSE_FROM_ECU" as const,
+      message: "No response from ECU",
+      technicalDetails: "no response from ECU before timeout",
+      stage: "RESPONSE_RECEPTION" as const,
+    };
+    const { unmount } = render(
+      panel({
+        ...createStandardObdSnapshot(),
+        state: "FAILED",
+        kind: "MONITOR_RESULTS",
+        error: silence,
+      }),
+    );
+    expect(screen.getByText("No answer")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(/did not answer this request.*stays silent/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText("Failed")).toBeNull();
+    unmount();
+
+    // What did fail is still said to have failed.
+    render(
+      panel({
+        ...createStandardObdSnapshot(),
+        state: "FAILED",
+        kind: "MONITOR_RESULTS",
+        error: {
+          ...silence,
+          category: "ADAPTER_COMMUNICATION_FAILED",
+          message: "Adapter communication failed",
+        },
+      }),
+    );
+    expect(screen.getByText("Failed")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent("Adapter communication failed");
+  });
+
+  it("says the same of the engine calibration identifier", () => {
+    const read = (category: DiagnosticErrorCategory, message: string) => (
+      <DiagnosticPanel
+        snapshot={{
+          ...createDiagnosticSnapshot(),
+          state: "FAILED",
+          error: { category, message, technicalDetails: "details", stage: "RESPONSE_RECEPTION" },
+          reportAvailable: true,
+        }}
+        adapterReady
+        saving={false}
+        onRead={() => {}}
+        onSaveReport={() => {}}
+      />
+    );
+    const { rerender } = render(read("NO_RESPONSE_FROM_ECU", "No response from ECU"));
+    expect(screen.getByText("No answer")).toBeVisible();
+    expect(screen.getByRole("status")).toHaveTextContent(/not a fault of the car or of the cable/);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByText(/Review the adapter connection/)).toBeNull();
+
+    rerender(read("CAN_CONNECTION_FAILED", "CAN connection failed"));
+    expect(screen.getByText("Failed")).toBeVisible();
+    expect(screen.getByRole("alert")).toHaveTextContent(/CAN connection failed.*Review the adapter connection/);
   });
 
   it("says when a list is empty and when the adapter is not there", () => {

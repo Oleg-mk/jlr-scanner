@@ -1,5 +1,6 @@
 import { useHelpLanguage } from "../helpLanguage";
 import { codeText, t, useLanguage } from "../i18n";
+import { wentUnanswered } from "../diagnostic";
 import { DtcHelp } from "./DtcHelp";
 import type { VehicleDescription } from "../library";
 import type {
@@ -10,6 +11,7 @@ import type {
   StandardObdValue,
 } from "../standardObd";
 import { StatusBadge } from "./StatusBadge";
+import { Unanswered } from "./Unanswered";
 
 interface StandardObdPanelProps {
   /** The car as described: it chooses a code's help. */
@@ -81,7 +83,11 @@ function badge(snapshot: StandardObdSnapshot, busy: boolean, bench: boolean) {
     case "SUCCEEDED":
       return <StatusBadge tone="positive">{t("Answered")}</StatusBadge>;
     case "FAILED":
-      return <StatusBadge tone="negative">{t("Failed")}</StatusBadge>;
+      return wentUnanswered(snapshot.error) ? (
+        <StatusBadge tone="neutral">{t("No answer")}</StatusBadge>
+      ) : (
+        <StatusBadge tone="negative">{t("Failed")}</StatusBadge>
+      );
     default:
       return <StatusBadge tone="neutral">{t("Not read yet")}</StatusBadge>;
   }
@@ -238,7 +244,9 @@ export function StandardObdPanel({
           {snapshot.responder !== "" ? <span className="module-validation"> {snapshot.responder}</span> : null}
         </p>
       ) : null}
-      {snapshot.error !== null ? (
+      {wentUnanswered(snapshot.error) ? (
+        <Unanswered details={snapshot.error?.technicalDetails ?? null} />
+      ) : snapshot.error !== null ? (
         <div className="error-banner" role="alert">
           <h3>{t(snapshot.error.message)}</h3>
           {snapshot.error.technicalDetails !== null ? <code>{snapshot.error.technicalDetails}</code> : null}

@@ -195,7 +195,8 @@ describe("ProwlOne application shell", () => {
     expect(
       screen.getByRole("button", { name: "Detect adapter" }),
     ).toBeEnabled();
-    expect(screen.getByText(/Jaguar XF \/ X250, 2010, 5\.0L Supercharged/)).toBeVisible();
+    // No car is named where none was described, the calibration read's among them.
+    expect(screen.queryByText(/Jaguar XF/)).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Read Calibration ID" })).toBeDisabled();
     expect(
       screen.getByText(

@@ -32,6 +32,27 @@ interface ReportPanelProps {
   onRevealAutosaved?: () => void;
 }
 
+/**
+ * The kinds of read the first sentence does not count, each once it has
+ * happened and by the name its part of the document carries: after a battery
+ * read alone that sentence is five noughts.
+ */
+function alsoRecorded(snapshot: SessionReportSnapshot): string {
+  const kinds: Array<[string, number]> = [
+    [t("Battery"), snapshot.batteryReads],
+    [t("Mileage"), snapshot.mileageSurveys],
+    [t("Module passport"), snapshot.modulePassports],
+    [t("Configuration (CCF)"), snapshot.ccfReads],
+    [t("Service operations"), snapshot.dtcClears],
+    [t("Self tests run"), snapshot.routineRuns],
+    [t("Modules read through a gateway"), snapshot.subNetworkReads],
+  ];
+  return kinds
+    .filter(([, count]) => count > 0)
+    .map(([name, count]) => `${name} — ${count}`)
+    .join(", ");
+}
+
 /** What the session has recorded so far, and the one file it becomes. */
 export function ReportPanel({
   snapshot,
@@ -55,6 +76,7 @@ export function ReportPanel({
   onRevealAutosaved,
 }: ReportPanelProps) {
   useLanguage();
+  const also = alsoRecorded(snapshot);
   return (
     <div className="report-panel">
       <p className="session-recorded">
@@ -68,6 +90,7 @@ export function ReportPanel({
             live: snapshot.liveReadRuns,
           },
         )}
+        {also === "" ? null : ` ${t("And also: {kinds}.", { kinds: also })}`}
       </p>
       <p className="operation-copy">
         {bench

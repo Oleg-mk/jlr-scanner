@@ -226,6 +226,7 @@ const uk: Record<string, string> = {
   Next: "Далі",
   "To do": "Попереду",
   optional: "необовʼязково",
+  "And also: {kinds}.": "І ще: {kinds}.",
   "Recorded in this session: {captures} capture(s), {reads} module read(s), {calibrations} calibration read(s), {standard} standard OBD-II read(s), {live} live read run(s).":
     "Записано в цій сесії: захоплень — {captures}, читань модулів — {reads}, читань калібрування — {calibrations}, стандартних читань OBD-II — {standard}, живих читань — {live}.",
   "Connect the adapter": "Підключити адаптер",
@@ -754,6 +755,10 @@ const uk: Record<string, string> = {
   "Your limits, kept on this machine. SDD records no normal range.":
     "Ваші межі, зберігаються на цій машині. Норми SDD не тримає.",
   "measured by the adapter at the connector": "виміряно адаптером на роз'ємі",
+  "Voltage unknown: the adapter answers with the end of its scale, which is not a measurement.":
+    "Напруга невідома: адаптер віддає край своєї шкали, а це не вимір.",
+  "The module did not answer this request. When a module does not have what is asked, it stays silent, so this alone is not a fault of the car or of the cable. If other requests go unanswered too, check that the ignition is on.":
+    "Модуль не відповів на цей запит. Коли модуль не має того, що в нього питають, він мовчить, тож саме по собі це не несправність ні авто, ні кабелю. Якщо немає відповіді й на інші запити, перевірте, чи ввімкнене запалювання.",
   Quantities: "Величини",
   Everything: "Усе",
   "Qualified to": "За SDD — для",
@@ -1611,8 +1616,6 @@ const uk: Record<string, string> = {
   "Engine calibration identifier": "Ідентифікатор калібрування двигуна",
   "Asks the engine module for its calibration identifier with a standard OBD-II request (mode 09) on hs-can, the same on every car with CAN diagnostics. Nothing is transmitted until you press the button.":
     "Запитує в блока керування двигуном ідентифікатор калібрування стандартним запитом OBD-II (режим 09) по hs-can, однаковим для всіх авто з CAN-діагностикою. Нічого не передається, доки ви не натиснете кнопку.",
-  "Evidence-backed so far on {vehicle} only; on other cars the answer follows the standard and is not yet confirmed.":
-    "Доказова база поки лише для {vehicle}; на інших авто відповідь очікується за стандартом і ще не підтверджена.",
   "Save Diagnostic Report": "Зберегти діагностичний звіт",
   "Connect and verify MongoosePro JLR to enable the read.":
     "Підключіть і перевірте MongoosePro JLR, щоб читання стало доступним.",
@@ -1739,6 +1742,7 @@ const ru: Record<string, string> = {
   Next: "Далее",
   "To do": "Впереди",
   optional: "необязательно",
+  "And also: {kinds}.": "И ещё: {kinds}.",
   "Recorded in this session: {captures} capture(s), {reads} module read(s), {calibrations} calibration read(s), {standard} standard OBD-II read(s), {live} live read run(s).":
     "Записано в этом сеансе: захватов — {captures}, чтений модулей — {reads}, чтений калибровки — {calibrations}, стандартных чтений OBD-II — {standard}, живых чтений — {live}.",
   "Connect the adapter": "Подключить адаптер",
@@ -2267,6 +2271,10 @@ const ru: Record<string, string> = {
   "Your limits, kept on this machine. SDD records no normal range.":
     "Ваши пределы, хранятся на этой машине. Нормы SDD не хранит.",
   "measured by the adapter at the connector": "измерено адаптером на разъёме",
+  "Voltage unknown: the adapter answers with the end of its scale, which is not a measurement.":
+    "Напряжение неизвестно: адаптер отдаёт край своей шкалы, а это не измерение.",
+  "The module did not answer this request. When a module does not have what is asked, it stays silent, so this alone is not a fault of the car or of the cable. If other requests go unanswered too, check that the ignition is on.":
+    "Модуль не ответил на этот запрос. Когда у модуля нет того, о чём спрашивают, он молчит, поэтому само по себе это не неисправность ни автомобиля, ни кабеля. Если нет ответа и на другие запросы, проверьте, включено ли зажигание.",
   Quantities: "Величины",
   Everything: "Всё",
   "Qualified to": "По SDD — для",
@@ -3125,8 +3133,6 @@ const ru: Record<string, string> = {
   "Engine calibration identifier": "Идентификатор калибровки двигателя",
   "Asks the engine module for its calibration identifier with a standard OBD-II request (mode 09) on hs-can, the same on every car with CAN diagnostics. Nothing is transmitted until you press the button.":
     "Запрашивает у блока управления двигателем идентификатор калибровки стандартным запросом OBD-II (режим 09) по hs-can, одинаковым для всех авто с CAN-диагностикой. Ничего не передаётся, пока вы не нажмёте кнопку.",
-  "Evidence-backed so far on {vehicle} only; on other cars the answer follows the standard and is not yet confirmed.":
-    "Доказательная база пока только для {vehicle}; на других авто ответ ожидается по стандарту и ещё не подтверждён.",
   "Save Diagnostic Report": "Сохранить диагностический отчёт",
   "Connect and verify MongoosePro JLR to enable the read.":
     "Подключите и проверьте MongoosePro JLR, чтобы чтение стало доступным.",

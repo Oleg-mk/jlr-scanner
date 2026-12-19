@@ -667,3 +667,33 @@ description and as 195 by the per cent. A battery read that holds `0x401C`,
 
 `IMPLEMENTED` / `FIXTURE_TESTED`. No car's value has been set against a meter
 or another tool with it.
+
+## Amendment, 2026-12-19: the end of the adapter's scale is not a voltage
+
+Status: accepted on the owner's word («Так, робимо», 2026-12-19), with the
+five faults a third tester had found.
+
+That tester's adapter answered the connector voltage 777 times in five
+sessions, 36,264 mV every time, status `eSuccess`, while the car's own modules
+said 13.5 to 13.9 V. The window showed it as the battery.
+
+The 75 other different values that two other adapters have given, in every
+session at hand, are whole steps of 35.4487 mV, none further than 0.026 of a
+step from one: the adapter counts in ten bits. 36,264 is the 1,023rd step, the
+last there is. An adapter that answers it has said that its scale ended, not
+what stands at the connector. Why this one's does is `UNKNOWN`.
+
+1. **The last step, or anything above it, is not a measurement**, on any
+   adapter. The answer has a state of its own, `OFF_SCALE`, beside `REFUSED`
+   and `UNSUPPORTED`, and carries no number: a reader of the snapshot that
+   does not look at the state finds none to take for the battery's. What the
+   adapter answered is in the message, and in the session's record.
+2. **It is asked again as before**, every few seconds: one command, and the
+   first measurement that comes is taken.
+3. **The key on the plate says `— V`** while no read has brought a voltage, and
+   its tooltip why. A voltage from the battery read, the legislated OBD read or
+   a live read stands there as it always did.
+
+The rule is in the core, so both applications have it (`ADR-0047`).
+`IMPLEMENTED` / `FIXTURE_TESTED`: the bench answers with the last step and
+with the one before it. The answer itself is a car's, of 2026-12-17.

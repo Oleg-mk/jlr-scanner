@@ -123,6 +123,25 @@ describe("the voltage at the connector", () => {
     expect(result.current.reading).toBeNull();
   });
 
+  it("makes no voltage of the end of the adapter's scale, says so, and takes the first measurement that comes", async () => {
+    // ADR-0030, amended 2026-12-19: one adapter answered 36,264 mV every time.
+    vi.useFakeTimers();
+    const client = new VoltageClient();
+    client.answers = [answer("OFF_SCALE", null, 1_000), answer("MEASURED", 12_600, 2_000)];
+    const { result } = renderHook(() => useConnectorVoltage(client, true, false, 0, 1_000));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(result.current.reading).toBeNull();
+    expect(result.current.offScale).toBe(true);
+    await act(async () => {
+      vi.advanceTimersByTime(1_000);
+      await Promise.resolve();
+    });
+    expect(result.current.offScale).toBe(false);
+    expect(result.current.reading).toEqual({ millivolts: 12_600, atMs: 2_000, synthetic: false });
+  });
+
   it("stops asking once the firmware says the value is not supported, and keeps the last good reading on a refusal", async () => {
     vi.useFakeTimers();
     const client = new VoltageClient();

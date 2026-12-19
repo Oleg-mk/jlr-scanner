@@ -16,7 +16,7 @@ import { BatteryPrecondition } from "./components/BatteryPrecondition";
 import { batteryPreconditionText } from "./batteryFormat";
 import { createLiveReadSnapshot } from "./liveRead";
 import type { StandardObdValue } from "./standardObd";
-import { latestVoltage, type VoltageInputs } from "./voltage";
+import { latestVoltage, type VoltageInputs, type VoltageReading } from "./voltage";
 
 /**
  * The battery (ADR-0030): the level a person reads at a glance, the three
@@ -189,6 +189,32 @@ describe("battery", () => {
     expect(cell.parentElement?.textContent ?? "").not.toMatch(
       /good|bad|poor|healthy|weak|replace|failing|warning|critical/i,
     );
+  });
+
+  it("says that the voltage is not known when the adapter does not measure it, until a read brings one", () => {
+    const card = (volts: VoltageReading | null) => (
+      <BatteryCard
+        snapshot={snapshot({ readings: [] })}
+        busy={false}
+        running={false}
+        onRead={() => {}}
+        onStop={() => {}}
+        disabledReason={null}
+        offScale
+        volts={volts}
+      />
+    );
+    const { rerender } = render(card(null));
+    expect(screen.getByText("— V")).toBeVisible();
+    expect(screen.getByRole("button")).toHaveAttribute(
+      "title",
+      "Voltage unknown: the adapter answers with the end of its scale, which is not a measurement.",
+    );
+    rerender(
+      card({ volts: 13.8, text: "13.8", source: "obd", module: null, atMs: 1, synthetic: false }),
+    );
+    expect(screen.getByText("13.8 V")).toBeVisible();
+    expect(screen.getByRole("button")).toHaveAttribute("title", "from the OBD read");
   });
 
   it("says when the reading was taken and that a bench value is a bench value", () => {

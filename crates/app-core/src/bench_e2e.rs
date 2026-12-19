@@ -486,6 +486,51 @@ fn the_voltage_at_the_connector_is_read_between_operations_and_never_waits() {
     assert!(!report.snapshot().report_available);
 }
 
+/// A cable whose voltage stands at the end of its scale, whatever the car's is.
+struct EndOfScale;
+
+impl BenchBus for EndOfScale {
+    fn on_frame(&mut self, _route: BenchRoute, _frame: &CanFrame) -> Vec<CanFrame> {
+        Vec::new()
+    }
+
+    fn connector_millivolts(&self) -> Option<u32> {
+        Some(36_264)
+    }
+
+    fn describe(&self) -> String {
+        "SYNTHETIC: a cable that does not measure its voltage".into()
+    }
+}
+
+/// ADR-0030, amended 2026-12-19: a cable that answers the end of its scale has
+/// measured nothing. No number is handed on, so that nobody takes it for the
+/// battery's; the record says what the cable answered.
+#[test]
+fn a_cable_at_the_end_of_its_scale_hands_on_no_voltage() {
+    let adapter = Mutex::new(AdapterService::new(SystemAdapterBackend::new(share_bus(
+        Box::new(EndOfScale),
+    ))));
+    let connected = adapter
+        .lock()
+        .unwrap()
+        .connect_bench(bench_vehicle::SCENARIO_DEFAULT);
+    assert_eq!(connected.state, AdapterState::Connected, "{connected:?}");
+
+    let answer = super::read_adapter_voltage_now(&adapter);
+    assert_eq!(answer.state, app_contracts::AdapterVoltageState::OffScale);
+    assert_eq!(answer.millivolts, None);
+    assert_eq!(answer.status_name.as_deref(), Some("eSuccess"));
+    assert_eq!(
+        answer.message.as_deref(),
+        Some("36264 mV, the end of the adapter's scale: not a measurement")
+    );
+    assert!(answer.read_unix_ms > 0);
+    assert!(serde_json::to_string(&answer)
+        .unwrap()
+        .contains("\"state\":\"OFF_SCALE\",\"millivolts\":null"));
+}
+
 /// ADR-0043, amendment of 2026-11-30, decision 12, through the whole stack:
 /// the bench does not answer a close, nor the stale close before the next
 /// open; the service says the adapter stopped answering, reconnects once,

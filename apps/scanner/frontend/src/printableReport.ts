@@ -274,6 +274,57 @@ export function maskTail(value: string): string {
 }
 
 /**
+ * A VIN as a line of the document may hold it: seventeen characters of the
+ * VIN's own alphabet, which has no I, O and Q, at least one of them a digit.
+ * Any token of that shape is taken for one: a line hidden for nothing costs
+ * less than a VIN left to read.
+ */
+const VIN_TEXT = /\b(?=[A-Z]*[0-9])[A-HJ-NPR-Z0-9]{17}\b/g;
+
+/** Seventeen bytes or more on end, as a read of one identifier prints them. */
+const BYTE_RUN = /\b[0-9A-F]{2}(?: [0-9A-F]{2}){16,}\b/g;
+
+/** Where a VIN stands among the bytes of one run, its bytes but the last four hidden. */
+function withoutVinBytes(run: string): string {
+  const bytes = run.split(" ");
+  const letters = bytes.map((byte) => String.fromCharCode(Number.parseInt(byte, 16))).join("");
+  for (const found of letters.matchAll(/(?=([A-HJ-NPR-Z0-9]{17}))/g)) {
+    for (let at = found.index; at < found.index + 13; at += 1) bytes[at] = "••";
+  }
+  return bytes.join(" ");
+}
+
+/**
+ * The document with the VIN and the adapter's serial hidden wherever they
+ * stand (ADR-0031, decision 4). One pass over every line of it, rather than a
+ * mask at each place known to hold one: on 2026-12-19 a tester's masked report
+ * showed the whole VIN among the rows of the car's configuration, and a module
+ * passport or a read of one identifier would have shown it too.
+ */
+function maskReport(report: PrintableReport, serial: string | null): PrintableReport {
+  const line = (text: string): string => {
+    const known = serial === null ? text : text.split(serial).join(maskTail(serial));
+    return known.replace(VIN_TEXT, maskTail).replace(BYTE_RUN, withoutVinBytes);
+  };
+  const facts = (rows: Array<[string, string]>) =>
+    rows.map(([label, value]): [string, string] => [label, line(value)]);
+  const section = (part: ReportSection): ReportSection => ({
+    ...part,
+    worth: line(part.worth),
+    rows: part.rows.map((row) => row.map(line)),
+    ...(part.note === undefined ? {} : { note: line(part.note) }),
+  });
+  return {
+    ...report,
+    vehicle: facts(report.vehicle),
+    library: facts(report.library),
+    adapter: facts(report.adapter),
+    survey: report.survey === null ? null : section(report.survey),
+    sections: report.sections.map(section),
+  };
+}
+
+/**
  * One comparison in a printed row (ADR-0033). Four states and no verdict,
  * the same four the panel shows.
  */
@@ -347,7 +398,7 @@ export function buildReport(
     [t("Adapter"), text(info?.name)],
     [t("Port"), text(info?.port)],
     [t("Driver"), driverWords(info?.driver ?? null, info?.port ?? null, t)],
-    [t("Serial number"), serial === "—" ? "—" : mask ? maskTail(serial) : serial],
+    [t("Serial number"), serial],
     [t("Backend"), text(info?.backend)],
   ];
 
@@ -650,7 +701,7 @@ export function buildReport(
     });
   }
 
-  return {
+  const report: PrintableReport = {
     bench,
     benchScenario: bundle.bench_scenario ?? null,
     applicationVersion: text(bundle.application_version),
@@ -663,6 +714,7 @@ export function buildReport(
     sections,
     empty: sections.length === 0 && survey === null,
   };
+  return mask ? maskReport(report, serial === "—" ? null : serial) : report;
 }
 
 function statusWithReason(

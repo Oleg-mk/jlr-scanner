@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { saveTextFile } from "./files";
 import { browserDemoEnabled } from "./adapter";
 import type {
+  DiagnosticError,
   DiagnosticSnapshot,
   DiagnosticState,
   SupportedVehicleProfile,
@@ -15,6 +16,16 @@ export type {
   DiagnosticState,
   SupportedVehicleProfile,
 } from "./contracts.generated";
+
+/**
+ * The module was asked and said nothing. Not a failure of the read: a module
+ * that does not have what is asked stays silent, and an engine controller that
+ * answers one request of the standard may leave the next unanswered, every
+ * time (a tester's Discovery 4, 2026-12-17).
+ */
+export function wentUnanswered(error: DiagnosticError | null): boolean {
+  return error?.category === "NO_RESPONSE_FROM_ECU";
+}
 
 export interface DiagnosticClient {
   getState(): Promise<DiagnosticSnapshot>;

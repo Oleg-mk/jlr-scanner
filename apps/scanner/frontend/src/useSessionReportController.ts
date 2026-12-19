@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { t } from "./i18n";
 import {
   REPORT_STYLES,
@@ -127,7 +128,10 @@ export function useSessionReportController(client: SessionReportClient, checking
   /**
    * The readable report (ADR-0031): the same session as a document. Built
    * on demand from the bundle, in the interface's language, with the VIN
-   * and the adapter's serial masked when the tester asks.
+   * and the adapter's serial masked when the tester asks. It is in the page
+   * when this resolves: printing and saving take it from there, and before
+   * 2026-12-19 both looked before it was drawn, so that the first print was
+   * an empty page and the first save wrote nothing.
    */
   const buildDocument = useCallback(
     async (masked: boolean): Promise<PrintableReport | null> => {
@@ -135,7 +139,7 @@ export function useSessionReportController(client: SessionReportClient, checking
       try {
         const bundle = JSON.parse(await client.getReportJson()) as SessionBundle;
         const built = buildReport(bundle, t, masked);
-        setDocument(built);
+        flushSync(() => setDocument(built));
         return built;
       } catch (caught) {
         setError(caught instanceof Error ? caught.message : String(caught));
@@ -159,16 +163,20 @@ export function useSessionReportController(client: SessionReportClient, checking
     [buildDocument, document],
   );
 
-  /** Print through the platform's own dialog, where a PDF writer is a printer. */
+  /**
+   * Print through the platform's own dialog, where a PDF writer is a printer.
+   * The session as it is now: a document shown before the last reads is
+   * built anew.
+   */
   const print = useCallback(async () => {
-    if (document === null && (await buildDocument(mask)) === null) return;
+    if ((await buildDocument(mask)) === null) return;
     // The document is in the page; the print stylesheet hides everything else.
     window.print();
-  }, [buildDocument, document, mask]);
+  }, [buildDocument, mask]);
 
   /** Save the document as one web page, styles and all. */
   const saveDocument = useCallback(async () => {
-    if (document === null && (await buildDocument(mask)) === null) return;
+    if ((await buildDocument(mask)) === null) return;
     const node = window.document.getElementById("printable-report");
     if (node === null) return;
     const page = [
@@ -187,7 +195,7 @@ export function useSessionReportController(client: SessionReportClient, checking
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught));
     }
-  }, [buildDocument, document, mask]);
+  }, [buildDocument, mask]);
 
   const reveal = useCallback(async () => {
     if (savedPath === null) return;

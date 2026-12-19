@@ -868,6 +868,29 @@ mod tests {
         );
     }
 
+    /// ADR-0030, amended 2026-12-19: an adapter that answers the last step of
+    /// its scale has measured nothing; what it answered stays on the record,
+    /// and the step before it is a voltage like any other.
+    #[test]
+    fn the_end_of_the_scale_is_an_answer_and_not_a_measurement() {
+        let read = |millivolts: u32| {
+            MongooseJlrDevice::open(BenchTransport::new(share_bus(Box::new(Rail(Some(
+                millivolts,
+            ))))))
+            .read_connector_voltage()
+            .unwrap()
+        };
+        let end = read(36_264);
+        assert!(end.off_scale());
+        assert!(!end.measured());
+        assert_eq!(end.millivolts, Some(36_264));
+        assert_eq!(end.status_name, Some("eSuccess"));
+
+        let before_it = read(36_228);
+        assert!(before_it.measured());
+        assert!(!before_it.off_scale());
+    }
+
     /// A refusal is said in the firmware's words, and no reading is made of
     /// it; a channel held open refuses the read before anything is sent.
     #[test]

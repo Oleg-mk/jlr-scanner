@@ -18,6 +18,12 @@ interface BatteryCardProps {
    * on the cell once there is one; where it came from is on the tooltip.
    */
   volts?: VoltageReading | null;
+  /**
+   * The adapter answers the voltage with the end of its scale (ADR-0030,
+   * amended 2026-12-19). While no read has brought a voltage the key says
+   * that it is not known, rather than nothing.
+   */
+  offScale?: boolean;
 }
 
 /**
@@ -38,11 +44,13 @@ export function BatteryCard({
   onStop,
   disabledReason,
   volts = null,
+  offScale = false,
 }: BatteryCardProps) {
   useLanguage();
   const charge = stateOfCharge(snapshot);
   const blocked = !running && (busy || disabledReason !== null);
   const word = running ? t("Stop") : t("Read");
+  const voltage = volts === null ? (offScale ? "—" : null) : volts.text;
   return (
     <div className="battery-key">
       <button
@@ -53,7 +61,11 @@ export function BatteryCard({
         title={
           disabledReason ??
           snapshot.error?.message ??
-          (volts === null ? undefined : voltageSourceText(volts))
+          (volts !== null
+            ? voltageSourceText(volts)
+            : offScale
+              ? t("Voltage unknown: the adapter answers with the end of its scale, which is not a measurement.")
+              : undefined)
         }
         aria-label={
           charge === null
@@ -70,12 +82,12 @@ export function BatteryCard({
           −
         </span>
         <span className="battery-key__word">
-          {volts === null || running ? (
+          {voltage === null || running ? (
             <span className="battery-key__say">{word}</span>
           ) : (
             <>
               <span className="battery-key__volts" aria-live="polite">
-                {volts.text} V
+                {voltage} V
               </span>
               <span className="battery-key__say battery-key__say--under">{word}</span>
             </>

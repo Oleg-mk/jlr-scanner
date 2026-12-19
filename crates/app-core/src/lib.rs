@@ -1791,7 +1791,10 @@ fn read_adapter_voltage_now(adapter: &SharedAdapterService) -> AdapterVoltageSna
         },
         Some(Some(Ok(voltage))) => {
             let (status, status_name) = words(voltage.status);
-            let state = if voltage.measured() {
+            let off_scale = voltage.millivolts.filter(|_| voltage.off_scale());
+            let state = if off_scale.is_some() {
+                AdapterVoltageState::OffScale
+            } else if voltage.measured() {
                 AdapterVoltageState::Measured
             } else if voltage.status == CONNECTOR_VOLTAGE_UNSUPPORTED {
                 AdapterVoltageState::Unsupported
@@ -1800,10 +1803,17 @@ fn read_adapter_voltage_now(adapter: &SharedAdapterService) -> AdapterVoltageSna
             };
             AdapterVoltageSnapshot {
                 state,
-                millivolts: voltage.millivolts,
+                // The end of the scale is said in words only: whoever takes
+                // the number without its state must not take that one.
+                millivolts: voltage.millivolts.filter(|_| off_scale.is_none()),
                 status: Some(status),
                 status_name,
-                message: (!voltage.message.is_empty()).then_some(voltage.message),
+                message: match off_scale {
+                    Some(value) => Some(format!(
+                        "{value} mV, the end of the adapter's scale: not a measurement"
+                    )),
+                    None => (!voltage.message.is_empty()).then_some(voltage.message),
+                },
                 word: voltage.word.map(|word| format!("0x{word:08X}")),
                 read_unix_ms,
                 synthetic,
@@ -2616,6 +2626,7 @@ impl AppCore {
         if matches!(
             snapshot.state,
             AdapterVoltageState::Measured
+                | AdapterVoltageState::OffScale
                 | AdapterVoltageState::Refused
                 | AdapterVoltageState::Unsupported
                 | AdapterVoltageState::Failed

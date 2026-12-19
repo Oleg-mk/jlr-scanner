@@ -1,6 +1,7 @@
 import { t, useLanguage } from "../i18n";
-import type { DiagnosticSnapshot, SupportedVehicleProfile } from "../diagnostic";
+import { wentUnanswered, type DiagnosticSnapshot } from "../diagnostic";
 import { StatusBadge } from "./StatusBadge";
+import { Unanswered } from "./Unanswered";
 
 interface DiagnosticPanelProps {
   snapshot: DiagnosticSnapshot;
@@ -21,14 +22,14 @@ function badge(snapshot: DiagnosticSnapshot) {
     case "SUCCEEDED":
       return <StatusBadge tone="positive">{t("Complete")}</StatusBadge>;
     case "FAILED":
-      return <StatusBadge tone="negative">{t("Failed")}</StatusBadge>;
+      return wentUnanswered(snapshot.error) ? (
+        <StatusBadge tone="neutral">{t("No answer")}</StatusBadge>
+      ) : (
+        <StatusBadge tone="negative">{t("Failed")}</StatusBadge>
+      );
     default:
       return <StatusBadge tone="neutral">{t("Adapter required")}</StatusBadge>;
   }
-}
-
-function evidenceVehicle(profile: SupportedVehicleProfile) {
-  return `${profile.make} ${profile.model} / ${profile.vehicleProgram}, ${profile.modelYear}, ${profile.powertrain}`;
 }
 
 export function DiagnosticPanel({
@@ -41,7 +42,6 @@ export function DiagnosticPanel({
 }: DiagnosticPanelProps) {
   useLanguage();
   const running = snapshot.state === "RUNNING";
-  const evidence = evidenceVehicle(snapshot.profile);
   return (
     <section className="diagnostic-panel" aria-labelledby="diagnostic-title">
       <div className="section-heading section-heading--action">
@@ -57,14 +57,10 @@ export function DiagnosticPanel({
           "Asks the engine module for its calibration identifier with a standard OBD-II request (mode 09) on hs-can, the same on every car with CAN diagnostics. Nothing is transmitted until you press the button.",
         )}
       </p>
-      <p className="validation-note">
-        {t(
-          "Evidence-backed so far on {vehicle} only; on other cars the answer follows the standard and is not yet confirmed.",
-          { vehicle: evidence },
-        )}
-      </p>
 
-      {snapshot.error !== null ? (
+      {wentUnanswered(snapshot.error) ? (
+        <Unanswered details={snapshot.error?.technicalDetails ?? null} />
+      ) : snapshot.error !== null ? (
         <div className="error-banner diagnostic-error" role="alert">
           <h3>{snapshot.error.message}</h3>
           <p>{t("Review the adapter connection and save the report for support.")}</p>

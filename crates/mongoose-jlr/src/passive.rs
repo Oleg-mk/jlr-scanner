@@ -56,6 +56,14 @@ pub(crate) const GET_VALUE_RESPONSE: u16 = 0x800C;
 /// (`docs/evidence/MONGOOSE_VBATT_2026-11-15.md`): value id 3, answered in
 /// millivolts. Value id 2, the programming voltage, is never asked for.
 const CONNECTOR_VOLTAGE_VALUE_ID: u32 = 3;
+/// The last step of the adapter's converter, in millivolts. The adapter
+/// counts the voltage in ten bits: every value two adapters gave in every
+/// recorded session, 75 different ones, is a whole number of steps of
+/// 35.4487 mV, and this is the 1,023rd. An adapter that answers it is at the
+/// end of its scale and has measured nothing: a third one answered it 777
+/// times of 777 beside a car whose own modules said 13.5 to 13.9 V (ADR-0030,
+/// amended 2026-12-19).
+pub(crate) const CONNECTOR_VOLTAGE_SCALE_END_MV: u32 = 36_264;
 /// The filter table's PASS subtype and rule, as the vendor library's own
 /// PASS/BLOCK path writes them and the bare adapter accepted them on
 /// 2026-11-14 (`docs/evidence/mongoose-probe-2026-11-14/`).

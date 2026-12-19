@@ -414,9 +414,20 @@ pub struct ConnectorVoltage {
 }
 
 impl ConnectorVoltage {
-    /// Whether the firmware gave a value.
+    /// Whether the adapter measured a voltage: the firmware gave a value, and
+    /// the value is not the end of its scale.
     pub fn measured(&self) -> bool {
-        self.status == 0 && self.millivolts.is_some()
+        self.status == 0 && self.millivolts.is_some() && !self.off_scale()
+    }
+
+    /// The firmware gave the last step of its scale: whatever stands at the
+    /// connector, the adapter has not measured it (ADR-0030, amended
+    /// 2026-12-19).
+    pub fn off_scale(&self) -> bool {
+        self.status == 0
+            && self
+                .millivolts
+                .is_some_and(|value| value >= passive::CONNECTOR_VOLTAGE_SCALE_END_MV)
     }
 }
 
