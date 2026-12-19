@@ -356,6 +356,61 @@ fn a_reason_of_sdds_own_comes_before_a_second_name() {
     }
 }
 
+/// A copy of the library issued before it held how SDD runs a routine says
+/// that of itself, and not that SDD has no procedure (ADR-0036, amended
+/// 2026-12-19). The day the first copy with them was issued is the line.
+#[test]
+fn a_copy_older_than_the_run_profiles_says_so_of_itself() {
+    use diagnostic_session::issue::{
+        key_id, public_key_hex, sign, signing_key_from_hex, IssueFields, ISSUER_NAME,
+    };
+    let key = signing_key_from_hex(&"0102030405060708".repeat(4)).unwrap();
+    let bundle = serde_json::to_string(&vec![index("mdx-test", MODULE, &[])]).unwrap();
+    let issued_on = |day: &str| {
+        let dir =
+            std::env::temp_dir().join(format!("prowlone-older-copy-{day}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let fields = IssueFields {
+            issued_to: "A tester".into(),
+            issued_on: day.into(),
+            valid_until: "2027-01-31".into(),
+            issue_code: "AB12-CD34".into(),
+            issuer: ISSUER_NAME.into(),
+            bundles: [(
+                "module_access.json".to_string(),
+                sha256_bytes(bundle.as_bytes()),
+            )]
+            .into(),
+        };
+        let stamp = fields.to_stamp(&key_id(&public_key_hex(&key)), &sign(&fields, &key));
+        std::fs::write(dir.join("module_access.json"), &bundle).unwrap();
+        std::fs::write(dir.join("issued_to.json"), stamp.to_string()).unwrap();
+        let library = diagnostic_session::KnowledgeLibrary::load_directory_with(
+            &dir,
+            "2026-12-20",
+            &[public_key_hex(&key).as_str()],
+            true,
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
+        let surveyed = library.survey(&app_contracts::VehicleContextInput {
+            vehicle_program: "SYNTHA".into(),
+            ..Default::default()
+        });
+        let row = reset_row(&library, None);
+        assert_eq!(row.runnable, None);
+        for module in &surveyed.modules {
+            for other in &module.accepted_operations {
+                if other.identifier == row.identifier {
+                    assert_eq!(other.withheld, row.withheld, "the survey says the same");
+                }
+            }
+        }
+        row.withheld
+    };
+    assert_eq!(issued_on("2026-12-15"), Some(RoutineWithheld::LibraryOlder));
+    assert_eq!(issued_on("2026-12-19"), Some(RoutineWithheld::NoProcedure));
+}
+
 /// A reviewed reset runs the way SDD's data runs it, or says why not
 /// (ADR-0036, amended 2026-12-19).
 #[test]

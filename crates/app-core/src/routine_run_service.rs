@@ -788,6 +788,9 @@ fn runnable(
             Some(RoutineWithheld::EngineNotStated) => {
                 "this routine is run one way on one engine and another on another, and this car's engine is not stated"
             }
+            Some(RoutineWithheld::LibraryOlder) => {
+                "this copy of the library was issued before a copy held how SDD runs its routines"
+            }
             Some(RoutineWithheld::NoProcedure) | None => {
                 "the loaded data does not say how SDD runs this routine on this module"
             }

@@ -1283,7 +1283,9 @@ impl KnowledgeLibrary {
         let screens = self_test_screens(&self.store, context);
         let tests = self_tests_of(&self.store, context, ecu_family, &screens);
         let (accepted, ways) = accepted_operations_for(&self.store, context, ecu_family);
-        settle_the_self_test(tests, &accepted, &ways)
+        let mut tests = settle_the_self_test(tests, &accepted, &ways);
+        self.say_what_the_copy_is_too_old_for(tests.iter_mut().map(|test| &mut test.withheld));
+        tests
     }
 
     /// By which of SDD's methods a DS2 module of this car gives its fault
@@ -1328,7 +1330,29 @@ impl KnowledgeLibrary {
         context: &VehicleContext,
         ecu_family: &str,
     ) -> Vec<AcceptedOperationSummary> {
-        accepted_operations_for(&self.store, context, ecu_family).0
+        let mut accepted = accepted_operations_for(&self.store, context, ecu_family).0;
+        self.say_what_the_copy_is_too_old_for(accepted.iter_mut().map(|row| &mut row.withheld));
+        accepted
+    }
+
+    /// A copy issued before the library held how SDD runs a routine gives no
+    /// procedure for any. That is the copy's age and not SDD's silence, and it
+    /// is said so: the next copy has them.
+    fn say_what_the_copy_is_too_old_for<'a>(
+        &self,
+        reasons: impl Iterator<Item = &'a mut Option<RoutineWithheld>>,
+    ) {
+        let older = self.snapshot.issue.as_ref().is_some_and(|issue| {
+            !issue.issued_on.is_empty() && issue.issued_on.as_str() < RUN_PROFILES_ISSUED_SINCE
+        });
+        if !older {
+            return;
+        }
+        for reason in reasons {
+            if *reason == Some(RoutineWithheld::NoProcedure) {
+                *reason = Some(RoutineWithheld::LibraryOlder);
+            }
+        }
     }
 
     /// The battery parameters the loaded data declares for this module
@@ -1724,12 +1748,21 @@ impl KnowledgeLibrary {
     /// What the loaded knowledge says a vehicle carries and how far each
     /// module can be reached over the adapter.
     pub fn survey(&self, input: &VehicleContextInput) -> VehicleSurveySnapshot {
-        let survey = survey_by(
+        let mut survey = survey_by(
             &self.store,
             input,
             &|mnemonic| self.module_names(mnemonic),
             &|context, family, capability| self.route(context, family, capability),
         );
+        self.say_what_the_copy_is_too_old_for(survey.modules.iter_mut().flat_map(|module| {
+            let tests = module.self_tests.iter_mut().map(|test| &mut test.withheld);
+            tests.chain(
+                module
+                    .accepted_operations
+                    .iter_mut()
+                    .map(|row| &mut row.withheld),
+            )
+        }));
         // A read asks first whether the module is on a K-line. It is asked
         // here of every module a read may be made of, so that a check finds
         // each route worked out already.
@@ -3366,6 +3399,10 @@ fn parse_fields(text: &str) -> BTreeMap<String, String> {
         .map(|(key, value)| (unescape(key.trim()), unescape(value.trim())))
         .collect()
 }
+
+/// The first day a copy of the library was issued with how SDD runs a
+/// module's routines in it (`ADR-0036`, amendment of 2026-12-19).
+const RUN_PROFILES_ISSUED_SINCE: &str = "2026-12-19";
 
 /// Why a DS2 module's fault memory is not asked for (ADR-0029, amendment of
 /// 2026-12-19): each lays it out in a way of its own, and SDD has none for

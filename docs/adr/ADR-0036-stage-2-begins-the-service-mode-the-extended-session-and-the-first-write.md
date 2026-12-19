@@ -936,7 +936,9 @@ library. Decision 7 stands - this product opens no module's security.
    session named, with the byte named, for the time named. It is listed with
    the reason otherwise: behind the module's security; no procedure in the
    data; several procedures that differ in what they send and nothing in the
-   car's description to tell them apart; an engine not stated.
+   car's description to tell them apart; an engine not stated. A copy of the
+   library issued before this day holds no procedure at all, and that is said of
+   the copy and not of SDD.
 2. **The byte is the table's to allow.** Each line of the reviewed table says
    what may follow its number - nothing, or one byte - because SDD tells the
    functions of one number apart by it: `0x0406` with `0x00` is every
@@ -1010,10 +1012,13 @@ The other 161:
 **What it does not decide.** The routines behind the module's security; the
 choice by the model year; whether the module's index and a procedure that
 disagree on the session are to be reconciled - the procedure wins. And SDD also
-resets by programs of its own, outside the documents read here: the engine's and
-the gearbox's adaptions of the L319, L320, L322 and X150 of before 2010, the
-suspension's of the L405 and L494, the service message of the cars of 2016 and
-later. They are not in the numbers above and are not offered.
+resets by programs of its own, beside the documents read here. The gearbox's
+adaptions of the L319, L320 and L322 of before 2010 it clears with the same
+`0x4013`, in the default session and with no security: this product does not
+offer it there yet, and can. The engine's adaptions of those cars and of the
+X150, the suspension's of the L405 and L494 and the petrol engines' flight
+recorder are behind the security; the headlamps' of the X150 are not, and are
+not read to the end. None of these is in the numbers above.
 
 **Validation: `IMPLEMENTED` / `FIXTURE_TESTED`** - the reader, the choice and
 the closed type by their tests, the run on the bench from end to end: a test

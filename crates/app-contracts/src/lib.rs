@@ -690,6 +690,9 @@ pub enum RoutineWithheld {
     SeveralWays,
     /// The ways differ by engine, and this car's engine is not stated.
     EngineNotStated,
+    /// This copy of the library was issued before a copy held how SDD runs a
+    /// routine: it is the copy that does not say, and not SDD.
+    LibraryOlder,
 }
 
 /// One operation a module declares it will accept (`ADR-0035`). It is

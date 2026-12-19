@@ -102,6 +102,8 @@ function withheldSentence(reason: RoutineWithheld): string {
       return t("SDD runs this in more than one way, and the loaded data does not say which one applies.");
     case "ENGINE_NOT_STATED":
       return t("How SDD runs this depends on the engine. Choose the engine in the vehicle description.");
+    case "LIBRARY_OLDER":
+      return t("Your copy of the library is older and does not hold how SDD runs this. Ask for a new copy.");
   }
 }
 

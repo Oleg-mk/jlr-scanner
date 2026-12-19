@@ -322,7 +322,7 @@ results?: string | null, };
  * amendment of 2026-12-19). Each is SDD's own data speaking, and the
  * interface says it in words.
  */
-export type RoutineWithheld = "PROTECTED_ACCESS" | "NO_PROCEDURE" | "SEVERAL_WAYS" | "ENGINE_NOT_STATED";
+export type RoutineWithheld = "PROTECTED_ACCESS" | "NO_PROCEDURE" | "SEVERAL_WAYS" | "ENGINE_NOT_STATED" | "LIBRARY_OLDER";
 
 /**
  * The gateway in front of a sub-network, as the platform document states

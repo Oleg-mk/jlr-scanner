@@ -712,7 +712,9 @@ describe("the service mode (ADR-0036)", () => {
         acceptedOperations: (surveyed[0].acceptedOperations ?? []).map((operation) =>
           operation.identifier === "0x0406"
             ? { ...operation, runnable: null, run: null, withheld: "NO_PROCEDURE" as const }
-            : operation,
+            : operation.identifier === "0x0404"
+              ? { ...operation, withheld: "LIBRARY_OLDER" as const }
+              : operation,
         ),
       },
     ];
@@ -730,6 +732,7 @@ describe("the service mode (ADR-0036)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
     expect(await screen.findByText(/^SDD opens the module's security before it runs this\./)).toBeVisible();
     expect(screen.getByText(/^SDD names this and does not say how to run it/)).toBeVisible();
+    expect(screen.getByText(/^Your copy of the library is older/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Run the test" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Run the routine" })).toBeNull();
   });

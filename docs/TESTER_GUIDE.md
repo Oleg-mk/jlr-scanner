@@ -418,6 +418,13 @@ the first time; they were tried end to end on the bench. If you use one,
 say so in your message: which module, what it answered, and anything the
 car did that you did not expect.
 
+## If it says that your copy of the library is older
+
+Since 1.2.22 a reset runs only as SDD itself runs it on that car, and the copies
+of the library issued before 19 December 2026 do not hold that yet. Everything
+else works with such a copy as before. Ask for a new one; it keeps the same end
+date.
+
 ## The K-line modules of the older cars
 
 A Range Rover L322 of 2006–2007 keeps its body electronics — light control,
