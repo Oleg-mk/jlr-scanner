@@ -9,7 +9,7 @@ apt-get update -qq >/dev/null
 apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
   librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libudev-dev pkg-config >/dev/null
 
-cd /w
+. /w/scripts/preflight-tree.sh
 export CARGO_TARGET_DIR=/w/target/linux-shell
 
 echo "--- cargo clippy -D warnings (the shell and the application core) ---"

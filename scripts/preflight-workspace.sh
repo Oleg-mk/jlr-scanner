@@ -2,7 +2,7 @@
 # Rust container; see scripts/preflight.ps1. Fails on the first refusal, so
 # the exit code is the answer.
 set -e
-cd /w
+. /w/scripts/preflight-tree.sh
 export CARGO_TARGET_DIR=/w/target/linux
 
 echo "--- cargo fmt --check (the whole workspace, shell crate included) ---"

@@ -61,6 +61,13 @@ checks being whatever anyone remembered to type. Add a step to CI, add it
 here. `-SkipShell` leaves out the slow Tauri crate; use it only for a change
 that cannot reach the shell.
 
+The Rust steps check a fresh clone of the commit, its lines ended as a
+Windows checkout ends them, and not the working folder: on 2026-12-19 a
+release tag went red on a test that read a fixture line by line and was
+green in the folder. So commit first. `-WorkingTree` checks the folder as it
+stands, for a look before committing, and writes no mark; neither does a
+run made while the folder holds changes the commit has not got.
+
 The push itself waits for it. A full run that passes writes the commit it
 passed on to `.git/prowlone-preflight-ok`, and the pre-push hook refuses a
 push of any other commit — installed once per clone with
