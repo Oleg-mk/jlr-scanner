@@ -8,7 +8,7 @@
 //! this build, and the row carries its own so the boundary is readable
 //! beside the thing it stops.
 
-use app_contracts::RoutineWithheld;
+use app_contracts::{RoutineOccasion, RoutineStep, RoutineWithheld};
 use knowledge::{
     sha256_bytes, ContentFingerprint, IngestionAdapter, IngestionBatch, RedistributionStatus,
     SourceId, SourceRecord, SourceType,
@@ -657,6 +657,51 @@ fn a_reset_no_item_of_sdds_menu_runs_is_not_offered() {
     // The same procedure with an item that runs it.
     let somewhere = library_of(&[index("mdx-test", MODULE, &[]), runs(&profile)]);
     assert_eq!(reset_row(&somewhere, None).withheld, None);
+}
+
+/// SDD's item for a seat resets it and calibrates it. The reset alone is in
+/// no item, and this product does not run it alone either; where an item
+/// runs the reset and nothing else, the reset is offered with the steps and
+/// the occasion that item gives.
+#[test]
+fn a_reset_is_offered_by_an_item_of_its_own_with_the_steps_around_it() {
+    let profile = one_procedure("DEFAULT", None);
+    let item = |jobs: &str| {
+        format!(
+            "<configmenu><menuitem id=\"100\" parentid=\"0\"><job_list>{jobs}</job_list>\
+             </menuitem></configmenu>"
+        )
+    };
+    let run = "<job id=\"J_30\" target=\"RESET_0\" type=\"GA_MDXServices_01\" \
+               funcName=\"ControlRoutine\"/>";
+    let row = |menu: &str| {
+        reset_row(
+            &library_of(&[index("mdx-test", MODULE, &[]), runs_under(&profile, menu)]),
+            None,
+        )
+    };
+    let calibrated = row(&item(&format!(
+        "{run}<job id=\"J_40\" target=\"SEAT_CALIBRATE\" type=\"GA_MDXServices_01\" \
+         funcName=\"ControlRoutine\"/>"
+    )));
+    assert_eq!(calibrated.runnable, None);
+    assert_eq!(calibrated.withheld, Some(RoutineWithheld::PartOfProcedure));
+
+    let alone = row(&item(&format!(
+        "<job id=\"J_10\" target=\"BatteryReplacement.xml\" type=\"GA_GUIServices_01\"/>\
+         <job id=\"J_20\" target=\"STATE_VALUE_IGNITION_ON\" type=\"GA_StateModelServices_01\"/>\
+         {run}\
+         <job id=\"J_40\" target=\"STATE_VALUE_IGNITION_OFF\" type=\"GA_StateModelServices_01\"/>\
+         <job id=\"J_50\" target=\"\" type=\"SA_DTCClearRead_04\" module_type=\"SYNTHMOD\"/>"
+    )));
+    assert_eq!(alone.withheld, None);
+    let plan = alone.run.expect("the reset's own item");
+    assert_eq!(plan.before, [RoutineStep::IgnitionOn]);
+    assert_eq!(
+        plan.after,
+        [RoutineStep::IgnitionOff, RoutineStep::ClearCodes]
+    );
+    assert_eq!(plan.occasions, [RoutineOccasion::BatteryReplaced]);
 }
 
 /// A copy of the library made after the run profiles came and before the

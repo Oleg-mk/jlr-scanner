@@ -19,8 +19,16 @@
 //! settles waits for the configuration to be read. The self test is the one
 //! routine SDD runs from its own list of modules, whatever its menu says of
 //! it, so the menu's conditions only choose between its ways.
+//!
+//! Since the third amendment of that day the item must be the reset's own:
+//! one that runs it and does nothing else to the car. Where SDD runs the
+//! reset only as a step of something larger - the seat's, and the
+//! calibration after it - running it alone is not what SDD does, and it
+//! waits for the whole. And a reset that is run says what SDD asks for
+//! before it and after it, and when it is needed (`routine_steps`).
 
 use crate::conditions::{self, CarQualifiers, Offer};
+use crate::routine_steps::{self, Around};
 use app_contracts::{RoutineRunPlan, RoutineWithheld};
 use knowledge::{
     ApplicabilityResolution, ClaimKey, DimensionConstraint, KnowledgeQueryResult, KnowledgeValue,
@@ -53,13 +61,21 @@ pub(crate) struct RoutineWay {
     offered: Option<bool>,
     /// Whether the conditions it is offered under hold on this car.
     offer: Offer,
+    /// Whether an item of the menu runs the procedure and does nothing else
+    /// to the car; `None` where the copy of the library does not say.
+    own: Option<bool>,
+    /// Whether the conditions of such an item hold on this car.
+    own_offer: Offer,
+    /// What such an item asks for around the procedure.
+    around: Around,
 }
 
 /// What decides that a way SDD states is this car's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Gate {
     /// A reset: SDD runs it from an item of the car's menu and from nowhere
-    /// else, so it is run only where the menu offers it on this car.
+    /// else, so it is run only where the menu offers it on this car by an
+    /// item of its own.
     Menu,
     /// The self test: SDD runs it on any module of the car, and the menu's
     /// conditions only say which of two ways is this car's.
@@ -117,7 +133,13 @@ pub(crate) fn routine_number(identifier: &str) -> Option<u16> {
 fn way(encoding: &str, engine_open: bool, car: &CarQualifiers) -> RoutineWay {
     let fields = crate::parse_encoding(encoding);
     let field = |name: &str| fields.get(name).map(String::as_str).unwrap_or_default();
-    let when = field("when");
+    // A record that names conditions and none of them can be read is a way
+    // nothing can say holds.
+    let offer = |when: &str| match conditions::parse_ways(when) {
+        ways if ways.is_empty() && !when.is_empty() => Offer::Fails,
+        ways => car.offer(&ways),
+    };
+    let around = routine_steps::around(field("before"), field("after"), field("screens"));
     RoutineWay {
         // Taken for an offer, or for none, only where the record says the
         // menu's conditions were read with it. A copy made before says
@@ -128,12 +150,16 @@ fn way(encoding: &str, engine_open: bool, car: &CarQualifiers) -> RoutineWay {
             ("read", "no") => Some(false),
             _ => None,
         },
-        // A record that names conditions and none of them can be read is a
-        // way nothing can say holds.
-        offer: match conditions::parse_ways(when) {
-            ways if ways.is_empty() && !when.is_empty() => Offer::Fails,
-            ways => car.offer(&ways),
+        offer: offer(field("when")),
+        // An item that asks for something this product has no sentence for
+        // is not one it can walk the person through: the reset is not run.
+        own: match field("own") {
+            "yes" => Some(around.is_some()),
+            "no" => Some(false),
+            _ => None,
         },
+        own_offer: offer(field("own_when")),
+        around: around.unwrap_or_default(),
         protected: field("access") != "open",
         session: match field("session") {
             "01" => Some(RoutineSession::Default),
@@ -173,36 +199,53 @@ pub(crate) fn plan(
             RoutineWithheld::NoProcedure
         });
     }
-    // Which of them SDD offers on this car.
+    // Which of them SDD offers on this car, and by what item.
     let mine = |way: &RoutineWay| way.offer != Offer::Fails;
+    let offered = |way: &RoutineWay| way.offered == Some(true) && mine(way);
+    let condition = |way: &RoutineWay| match gate {
+        Gate::Menu => way.own_offer.clone(),
+        Gate::Module => way.offer.clone(),
+    };
     let ours: Vec<(&RoutineWay, RoutineSession, Option<u8>)> = match gate {
         Gate::Menu => {
             // A copy made before the menus were read says of no procedure
-            // whether SDD offers it. That is the copy's age and not SDD's
-            // silence: the reset is not run, and the reason is the copy.
-            if open.iter().any(|(way, ..)| way.offered.is_none()) {
+            // whether SDD offers it, and one made before their items were
+            // read whole does not say by what item. That is the copy's age
+            // and not SDD's silence: the reset is not run, and the reason
+            // is the copy.
+            if open
+                .iter()
+                .any(|(way, ..)| way.offered.is_none() || way.own.is_none())
+            {
                 return Err(RoutineWithheld::LibraryOlder);
             }
-            let offered: Vec<_> = open
+            let own: Vec<_> = open
                 .iter()
                 .copied()
-                .filter(|(way, ..)| way.offered == Some(true) && mine(way))
+                .filter(|(way, ..)| way.own == Some(true) && way.own_offer != Offer::Fails)
                 .collect();
-            if offered.is_empty() {
-                // What SDD does offer on this car it unlocks the module
-                // for; or it offers none of it here.
+            if own.is_empty() {
+                // SDD has an item for it on this car and unlocks the module
+                // in it; or runs it here only as a step of something larger,
+                // unlocked or not; or offers none of it here.
+                let unlocked = |way: &&RoutineWay| way.protected;
                 return Err(
                     if ways
                         .iter()
-                        .any(|way| way.protected && way.offered == Some(true) && mine(way))
+                        .filter(unlocked)
+                        .any(|way| way.own == Some(true) && way.own_offer != Offer::Fails)
                     {
+                        RoutineWithheld::ProtectedAccess
+                    } else if open.iter().any(|(way, ..)| offered(way)) {
+                        RoutineWithheld::PartOfProcedure
+                    } else if ways.iter().filter(unlocked).any(offered) {
                         RoutineWithheld::ProtectedAccess
                     } else {
                         RoutineWithheld::NotOffered
                     },
                 );
             }
-            offered
+            own
         }
         Gate::Module => {
             let chosen: Vec<_> = open.iter().copied().filter(|(way, ..)| mine(way)).collect();
@@ -221,8 +264,8 @@ pub(crate) fn plan(
     // What the ways that are not certain hang on.
     let hangs_on: BTreeSet<String> = ours
         .iter()
-        .filter_map(|(way, ..)| match &way.offer {
-            Offer::Open(qualifiers) => Some(qualifiers.iter().cloned()),
+        .filter_map(|(way, ..)| match condition(way) {
+            Offer::Open(qualifiers) => Some(qualifiers),
             _ => None,
         })
         .flatten()
@@ -231,12 +274,7 @@ pub(crate) fn plan(
         if ours.iter().any(|(way, ..)| way.engine_open) || car.waits_for_the_engine(&hangs_on) {
             Some(RoutineWithheld::EngineNotStated)
         } else if car.waits_for_configuration(&hangs_on) {
-            // "Read the configuration first" is said only where it can be.
-            Some(if car.configuration_is_out_of_reach() {
-                RoutineWithheld::ConfigurationNotReadable
-            } else {
-                RoutineWithheld::ConfigurationNotRead
-            })
+            Some(RoutineWithheld::ConfigurationNotRead)
         } else {
             None
         }
@@ -250,7 +288,7 @@ pub(crate) fn plan(
     // for them. A condition nothing here can learn does not hold a reset
     // back: SDD itself asks the technician then, and it is the technician
     // who asked for the reset.
-    if gate == Gate::Menu && !ours.iter().any(|(way, ..)| way.offer == Offer::Holds) {
+    if gate == Gate::Menu && !ours.iter().any(|(way, ..)| condition(way) == Offer::Holds) {
         if let Some(reason) = undecided() {
             return Err(reason);
         }
@@ -270,6 +308,13 @@ pub(crate) fn plan(
             .filter(|(_, theirs, _)| *theirs == session)
             .map(|(way, ..)| way)
     };
+    // The self test has a screen of its own, and its steps are there.
+    let mut around = Around::default();
+    if gate == Gate::Menu {
+        for way in chosen() {
+            around.join(&way.around);
+        }
+    }
     Ok(RoutineRunPlan {
         session: match session {
             RoutineSession::Default => "01",
@@ -283,6 +328,9 @@ pub(crate) fn plan(
             .flatten()
             .map(|option| format!("{option:02X}")),
         results: chosen().find_map(|way| way.results.clone()),
+        before: around.before,
+        after: around.after,
+        occasions: around.occasions,
     })
 }
 
@@ -305,11 +353,21 @@ pub fn routine_run(plan: &RoutineRunPlan) -> Option<RoutineRun> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use app_contracts::{RoutineOccasion, RoutineStep};
 
-    /// A procedure an item of the menu runs, on a car nothing is known of.
+    /// What a record says of a procedure an item of the menu runs, and runs
+    /// alone, on every car or under these conditions.
+    fn offered(when: &str) -> String {
+        match when {
+            "" => "offered=yes;conditions=read;own=yes".into(),
+            when => format!("offered=yes;conditions=read;when={when};own=yes;own_when={when}"),
+        }
+    }
+
+    /// Such a procedure, on a car nothing is known of.
     fn open(encoding: &str) -> RoutineWay {
         way(
-            &format!("access=open;offered=yes;conditions=read;{encoding}"),
+            &format!("access=open;{};{encoding}", offered("")),
             false,
             &CarQualifiers::default(),
         )
@@ -317,7 +375,7 @@ mod tests {
 
     fn one_engines(encoding: &str) -> RoutineWay {
         way(
-            &format!("access=open;offered=yes;conditions=read;{encoding}"),
+            &format!("access=open;{};{encoding}", offered("")),
             true,
             &CarQualifiers::default(),
         )
@@ -358,6 +416,21 @@ mod tests {
         encodings
             .iter()
             .map(|encoding| way(&format!("access=open;{encoding}"), false, car))
+            .collect()
+    }
+
+    /// The same, each under the conditions written after its `@`.
+    fn under(car: &CarQualifiers, encodings: &[&str]) -> Vec<RoutineWay> {
+        encodings
+            .iter()
+            .map(|written| {
+                let (encoding, when) = written.split_once('@').unwrap_or((written, ""));
+                way(
+                    &format!("access=open;{encoding};{}", offered(when)),
+                    false,
+                    car,
+                )
+            })
             .collect()
     }
 
@@ -464,7 +537,7 @@ mod tests {
         // this programme-year.
         let ways = on(
             &nobody,
-            &["session=03;time_ms=1000;offered=no;conditions=read"],
+            &["session=03;time_ms=1000;offered=no;conditions=read;own=no"],
         );
         assert_eq!(
             plan(&ways, PLAIN, Gate::Menu, &nobody),
@@ -485,6 +558,16 @@ mod tests {
             plan(&unread, PLAIN, Gate::Menu, &nobody),
             Err(RoutineWithheld::LibraryOlder)
         );
+        // Nor do those made for 1.2.23, which do not say whether the item
+        // does anything beside the reset.
+        let unasked = on(
+            &nobody,
+            &["session=03;time_ms=1000;offered=yes;conditions=read"],
+        );
+        assert_eq!(
+            plan(&unasked, PLAIN, Gate::Menu, &nobody),
+            Err(RoutineWithheld::LibraryOlder)
+        );
         // Beside one it does offer, and unlocks the module for.
         let mut ways = ways;
         ways.push(protected());
@@ -498,73 +581,137 @@ mod tests {
         assert!(plan(&ways, PLAIN, Gate::Module, &nobody).is_ok());
     }
 
+    /// SDD resets the seat and then calibrates it, in one item. The reset
+    /// without the calibration leaves the seat worse than it was found, and
+    /// SDD does it nowhere.
+    #[test]
+    fn a_reset_sdd_runs_only_inside_a_larger_procedure_waits_for_the_whole() {
+        let nobody = CarQualifiers::default();
+        let part = "session=03;time_ms=1000;offered=yes;conditions=read;own=no";
+        let ways = on(&nobody, &[part]);
+        assert_eq!(
+            plan(&ways, PLAIN, Gate::Menu, &nobody),
+            Err(RoutineWithheld::PartOfProcedure)
+        );
+        // The self test is the same routine wherever it stands.
+        assert!(plan(&ways, PLAIN, Gate::Module, &nobody).is_ok());
+        // Beside it, an item of the reset's own that unlocks the module:
+        // "only as a step" would not be true of SDD.
+        let mut unlocked = on(&nobody, &[part]);
+        unlocked.push(way(
+            "access=protected;offered=yes;conditions=read;own=yes",
+            false,
+            &nobody,
+        ));
+        assert_eq!(
+            plan(&unlocked, PLAIN, Gate::Menu, &nobody),
+            Err(RoutineWithheld::ProtectedAccess)
+        );
+        // An item of its own on another car is no item of its own on this.
+        let mut other = CarQualifiers::default();
+        other.hold("CM_MODEL", "SYNTHA");
+        let elsewhere =
+            "session=03;time_ms=1000;offered=yes;conditions=read;own=yes;own_when=CM_MODEL=SYNTHB";
+        assert_eq!(
+            plan(&on(&other, &[elsewhere]), PLAIN, Gate::Menu, &other),
+            Err(RoutineWithheld::PartOfProcedure)
+        );
+        // Neither here nor there: the larger procedure is not for this car.
+        let nowhere =
+            "session=03;time_ms=1000;offered=yes;conditions=read;when=CM_MODEL=SYNTHB;own=no";
+        assert_eq!(
+            plan(&on(&other, &[nowhere]), PLAIN, Gate::Menu, &other),
+            Err(RoutineWithheld::NotOffered)
+        );
+        // A step this product has no sentence for: the item cannot be
+        // walked, and the reset is not run with that step left out.
+        let unsaid =
+            "session=03;time_ms=1000;offered=yes;conditions=read;own=yes;before=engine_run";
+        assert_eq!(
+            plan(&on(&nobody, &[unsaid]), PLAIN, Gate::Menu, &nobody),
+            Err(RoutineWithheld::PartOfProcedure)
+        );
+    }
+
+    #[test]
+    fn a_reset_says_what_sdd_asks_for_around_it_and_the_self_test_does_not() {
+        let nobody = CarQualifiers::default();
+        let ways = under(
+            &nobody,
+            &["session=03;time_ms=1000;before=gear_park,ignition_on;after=ignition_off,clear_codes;screens=MakeSure,DPFCounterReset"],
+        );
+        let reset = plan(&ways, PLAIN, Gate::Menu, &nobody).unwrap();
+        assert_eq!(
+            reset.before,
+            [RoutineStep::GearPark, RoutineStep::IgnitionOn]
+        );
+        assert_eq!(
+            reset.after,
+            [RoutineStep::IgnitionOff, RoutineStep::ClearCodes]
+        );
+        assert_eq!(reset.occasions, [RoutineOccasion::OilChanged]);
+        let test = plan(&ways, PLAIN, Gate::Module, &nobody).unwrap();
+        assert!(test.before.is_empty() && test.after.is_empty() && test.occasions.is_empty());
+    }
+
     #[test]
     fn a_reset_offered_under_a_condition_waits_for_the_configuration_that_settles_it() {
-        let way = "session=03;time_ms=1000;offered=yes;conditions=read;when=CM_QUAL_SYNTH_FILTER=VAL_SYNTH_FITTED";
+        let way = "session=03;time_ms=1000@CM_QUAL_SYNTH_FILTER=VAL_SYNTH_FITTED";
         // Not read yet, and the configuration would say.
         let unread = car(None);
         assert_eq!(
-            plan(&on(&unread, &[way]), PLAIN, Gate::Menu, &unread),
+            plan(&under(&unread, &[way]), PLAIN, Gate::Menu, &unread),
             Err(RoutineWithheld::ConfigurationNotRead)
-        );
-        // On a car whose configuration SDD keeps in pages nothing here reads
-        // it: the reset waits all the same, and is not told to read first.
-        let mut paged = car(None);
-        paged.configuration_is_paged();
-        assert_eq!(
-            plan(&on(&paged, &[way]), PLAIN, Gate::Menu, &paged),
-            Err(RoutineWithheld::ConfigurationNotReadable)
         );
         // Read: the car has the filter, and SDD offers the reset on it.
         let fitted = car(Some(&[("CM_QUAL_SYNTH_FILTER", "VAL_SYNTH_FITTED")]));
-        assert!(plan(&on(&fitted, &[way]), PLAIN, Gate::Menu, &fitted).is_ok());
+        assert!(plan(&under(&fitted, &[way]), PLAIN, Gate::Menu, &fitted).is_ok());
         // Read: the car has none, and SDD does not offer it.
         let bare = car(Some(&[("CM_QUAL_SYNTH_FILTER", "VAL_SYNTH_NONE")]));
         assert_eq!(
-            plan(&on(&bare, &[way]), PLAIN, Gate::Menu, &bare),
+            plan(&under(&bare, &[way]), PLAIN, Gate::Menu, &bare),
             Err(RoutineWithheld::NotOffered)
         );
         // Read, and this car's configuration does not say: nothing here can
         // learn it, and the reset is not held back for it.
         let silent = car(Some(&[]));
-        assert!(plan(&on(&silent, &[way]), PLAIN, Gate::Menu, &silent).is_ok());
+        assert!(plan(&under(&silent, &[way]), PLAIN, Gate::Menu, &silent).is_ok());
         // Nor on a car whose configuration has no word for it at all.
         let nobody = CarQualifiers::default();
-        assert!(plan(&on(&nobody, &[way]), PLAIN, Gate::Menu, &nobody).is_ok());
+        assert!(plan(&under(&nobody, &[way]), PLAIN, Gate::Menu, &nobody).is_ok());
     }
 
     #[test]
     fn two_ways_told_apart_by_the_configuration_are_one_way_once_it_is_read() {
         let ways = [
-            "session=03;time_ms=1000;offered=yes;conditions=read;when=CM_QUAL_SYNTH_YEAR=VAL_SYNTH_2012",
-            "session=03;time_ms=2000;start=00;offered=yes;conditions=read;when=CM_QUAL_SYNTH_YEAR=VAL_SYNTH_2013",
+            "session=03;time_ms=1000@CM_QUAL_SYNTH_YEAR=VAL_SYNTH_2012",
+            "session=03;time_ms=2000;start=00@CM_QUAL_SYNTH_YEAR=VAL_SYNTH_2013",
         ];
         let unread = car(None);
         assert_eq!(
-            plan(&on(&unread, &ways), PLAIN_OR_ZERO, Gate::Menu, &unread),
+            plan(&under(&unread, &ways), PLAIN_OR_ZERO, Gate::Menu, &unread),
             Err(RoutineWithheld::ConfigurationNotRead)
         );
         let later = car(Some(&[("CM_QUAL_SYNTH_YEAR", "VAL_SYNTH_2013")]));
-        let plan = plan(&on(&later, &ways), PLAIN_OR_ZERO, Gate::Menu, &later).unwrap();
+        let plan = plan(&under(&later, &ways), PLAIN_OR_ZERO, Gate::Menu, &later).unwrap();
         assert_eq!(plan.start_option.as_deref(), Some("00"));
         assert_eq!(plan.time_ms, 2000);
         // Read, and still not said: two ways, and nothing tells them apart.
         let silent = car(Some(&[]));
         assert_eq!(
-            super::plan(&on(&silent, &ways), PLAIN_OR_ZERO, Gate::Menu, &silent),
+            super::plan(&under(&silent, &ways), PLAIN_OR_ZERO, Gate::Menu, &silent),
             Err(RoutineWithheld::SeveralWays)
         );
     }
 
     #[test]
     fn a_way_of_another_engine_or_capacity_is_not_this_cars() {
-        let way =
-            "session=01;time_ms=5000;offered=yes;conditions=read;when=CM_ENGINE_TYPE=V6SYNTH&CM_ENGINE_SUB_TYPE=3L";
+        let way = "session=01;time_ms=5000@CM_ENGINE_TYPE=V6SYNTH&CM_ENGINE_SUB_TYPE=3L";
         // The engine stated is another one.
         let mut other = CarQualifiers::default();
         other.hold(conditions::ENGINE_QUALIFIER, "V8SYNTH");
         assert_eq!(
-            plan(&on(&other, &[way]), PLAIN, Gate::Menu, &other),
+            plan(&under(&other, &[way]), PLAIN, Gate::Menu, &other),
             Err(RoutineWithheld::NotOffered)
         );
         // The engine is the one, and which capacity of the two is not said.
@@ -573,26 +720,26 @@ mod tests {
         either.hold(conditions::ENGINE_SUB_TYPE_QUALIFIER, "2.7L");
         either.hold(conditions::ENGINE_SUB_TYPE_QUALIFIER, "3L");
         assert_eq!(
-            plan(&on(&either, &[way]), PLAIN, Gate::Menu, &either),
+            plan(&under(&either, &[way]), PLAIN, Gate::Menu, &either),
             Err(RoutineWithheld::EngineNotStated)
         );
         let mut this = CarQualifiers::default();
         this.hold(conditions::ENGINE_QUALIFIER, "V6SYNTH");
         this.hold(conditions::ENGINE_SUB_TYPE_QUALIFIER, "3L");
-        assert!(plan(&on(&this, &[way]), PLAIN, Gate::Menu, &this).is_ok());
+        assert!(plan(&under(&this, &[way]), PLAIN, Gate::Menu, &this).is_ok());
     }
 
     #[test]
     fn for_the_self_test_the_conditions_only_choose_between_its_ways() {
         let ways = [
-            "session=01;time_ms=5000;offered=yes;conditions=read;when=CM_QUAL_SYNTH_YEAR=VAL_SYNTH_2012",
-            "session=03;time_ms=9000;offered=yes;conditions=read;when=CM_QUAL_SYNTH_YEAR=VAL_SYNTH_2013",
+            "session=01;time_ms=5000@CM_QUAL_SYNTH_YEAR=VAL_SYNTH_2012",
+            "session=03;time_ms=9000@CM_QUAL_SYNTH_YEAR=VAL_SYNTH_2013",
         ];
         let later = car(Some(&[("CM_QUAL_SYNTH_YEAR", "VAL_SYNTH_2013")]));
-        let chosen = plan(&on(&later, &ways), PLAIN, Gate::Module, &later).unwrap();
+        let chosen = plan(&under(&later, &ways), PLAIN, Gate::Module, &later).unwrap();
         assert_eq!((chosen.session.as_str(), chosen.time_ms), ("03", 9000));
         // A year neither names: SDD still runs the self test of the module.
         let other = car(Some(&[("CM_QUAL_SYNTH_YEAR", "VAL_SYNTH_2014")]));
-        assert!(plan(&on(&other, &ways), PLAIN, Gate::Module, &other).is_ok());
+        assert!(plan(&under(&other, &ways), PLAIN, Gate::Module, &other).is_ok());
     }
 }

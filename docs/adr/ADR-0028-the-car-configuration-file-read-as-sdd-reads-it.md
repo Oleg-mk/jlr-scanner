@@ -145,7 +145,8 @@ recorded and not read.
   **In part decided 2026-12-06** (`ADR-0046`): which optional module the
   car carries is read from its configuration through these maps; filling
   the picker stays deferred.
-- The VDF read scheme of the 2014-and-later gateway cars.
+- ~~The VDF read scheme of the 2014-and-later gateway cars.~~ **Decided
+  2026-12-19**, in the amendment below.
 - ~~The product's own words for the configuration texts.~~ **Decided by
   the owner later the same day:** the texts are this project's own in both
   languages, Ukrainian and Russian, made the way the parameter names and
@@ -221,3 +222,76 @@ recorded and not read.
   value, the rows SDD hides behind one switch that says how many — and a
   button beside the passport's. Three interface tests (88 in all).
 - **Registry.** `ccf_reads` in `SAFETY_BOUNDARIES.md`, class `READ_ONLY`.
+
+## Amendment, 2026-12-19: the configuration of the cars of 2014 and later
+
+On the owner's word of the same day, as part of the line of stages he accepted
+(`ROADMAP.md`).
+
+**What was wrong.** This decision called the second scheme a paged mechanism
+whose request sequence was not established, recorded it and refused the read:
+seventeen programme-years, most of those from 2014 on. There is no sequence.
+SDD asks one identifier once, as it does on the older cars. What differs is
+the answer.
+
+**What SDD does on these cars**, the same on all seventeen:
+
+- The gateway module keeps the master copy and answers `0xEE00`; the body
+  module holds a copy and answers `0xDE00`. Either answer is the whole
+  configuration, 1,124 bytes.
+- The answer opens with a list of its blocks. Bytes 2 and 3 are the length of
+  the whole, 6 and 7 the room kept for it in units of 64 bytes; from byte 8
+  stands an entry of four bytes for each block, its kind and the place it
+  begins at, up to the place the first of them begins at. SDD checks the
+  list before it uses one: the whole fits its room, there are one to
+  twenty-five blocks, and none is empty.
+- The `CCF` block, kind `0x0101`, stands from byte 20 in 112 rows of eight
+  bytes: the row's number, `0x01` to `0x70`, and seven bytes of the block. Put
+  together by their numbers they are the 784 bytes the layout of this decision
+  already describes. `ITP`, kind `0x1101`, is the 112 bytes from 916 on and
+  `VEH_BUILD`, kind `0x1201`, the 96 from 1,028 on, as they stand.
+
+**Decided, continuing the list above.**
+
+8. **The read is the same operation**: `CCF_READ`, `READ_ONLY`, one
+   `ReadDataByIdentifier` to a module, the keeper first and the copy after it.
+   Nothing new is sent. The library records of such a block the place it has
+   in the answer, its kind and, where it stands in rows, their first and last
+   number: `ccf=CCF;offset=20;length=896;kind=0x0101;rows=1-112`. The scheme
+   keeps the word `vdf`, by which a version that does not read it refuses.
+9. **What the answer says of itself is believed before what the data says of
+   it.** Where the list holds together by SDD's own checks, a block is taken
+   from the place the list gives it; a kind the list does not name is not
+   there. Where it does not, the block is taken from the place SDD's data
+   gives, which is how SDD reads these cars. So a module whose software keeps a
+   longer block than the data describes is read rightly.
+10. **A block in rows is put together by the numbers of its rows**, in
+    whatever order they stand, and one with a row missing, or there twice, is
+    not read: every value after the gap would be another's. The other blocks
+    of the answer stand.
+11. **The X351 of 2016** is a car whose data contradicts itself: it counts the
+    rows to `0x74`, describes the bytes of that many, and leaves the block the
+    length of `0x70`. It is recorded as it is written. On the car the list
+    settles it; without one its block has rows missing and is not read.
+12. **A copy of the library made before this** says only that the car is of
+    this scheme. The read then says that the copy is older, and is not planned.
+13. **The bench's car is equipped as its own configuration says**, continuing
+    decision 7. Its modules run the routines of a car so equipped, so a reset
+    that waits for the configuration is run there once it is read; before
+    this the module of the bench refused it. And its gearbox is the
+    automatic, whose module the bench answers for: SDD's list has a manual
+    one on every car, and picked from it like any other setting a Discovery 4
+    with the V8 came out with one nobody built.
+
+**What it opens.** The optional modules of those cars (`ADR-0046`) and the
+resets SDD offers by the configuration (`ADR-0036`) are settled by the same
+read as on the older cars; nothing of either had to change. The reason
+"depends on a configuration this version does not read" is gone, because there
+is no such car left.
+
+**Validation: `IMPLEMENTED` / `FIXTURE_TESTED`.** On invented data: the list
+and the rows by their tests, a list that does not hold together, a row missing
+and a row twice; from end to end on the bench, which now answers as such a car
+does, over its CAN in a hundred and fifty frames. The way itself, one
+identifier of a module read over ISO-TP, has answered on both of the first
+tester's cars; what no car has shown yet is an answer with a list in front.

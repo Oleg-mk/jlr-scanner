@@ -21,6 +21,7 @@
 //! the level and the bytes of it are left in the document, because this
 //! product does not open a module's security and has no use for them.
 
+use crate::menu_item::{alone, attribute, routines_of, Around};
 use crate::platform::{parse_hex, slug};
 use crate::{
     child_element, child_text, evidence_class_for, qualified_applicability, validation_state_for,
@@ -64,7 +65,17 @@ const PARSER_VERSION: &str = "1.0.0";
 /// - `when` — the conditions it is offered under, absent where it is
 ///   offered on every car: the ways parted by `|`, the conditions of one
 ///   way, all of which must hold, by `&`, each `QUALIFIER=VALUE` or
-///   `QUALIFIER!=VALUE` (ADR-0036, amendment of 2026-12-19, the second).
+///   `QUALIFIER!=VALUE` (ADR-0036, amendment of 2026-12-19, the second);
+/// - `own` — `yes` where an item of that menu runs the procedure and does
+///   nothing else to the car, `no` where every item that runs it is a
+///   larger procedure of which it is one step. A record without it is of a
+///   copy made before anybody asked (the third amendment of 2026-12-19);
+/// - `own_when` — the conditions of those items, written as `when` is;
+/// - `before`, `after` — what SDD asks for before the routine and after it,
+///   in its order, parted by `,`: `ignition_on`, `gear_park`, `wait_10s`,
+///   `ignition_off`, `clear_codes`, `read_codes`, as `menu_item` reads them;
+/// - `screens` — the screens such an item shows before the routine, by
+///   their names: the one that says when the reset is needed is among them.
 pub const ROUTINE_RUN_NAMESPACE: &str = "sdd_module_routine_run";
 
 /// The qualifier of the engine, and of its capacity, as SDD's own tables
@@ -108,11 +119,6 @@ pub enum Engines {
     Of(BTreeSet<String>),
 }
 
-/// The service of SDD's menus that runs a module's routine, and the function
-/// of it that does.
-const ROUTINE_SERVICE: &str = "GA_MDXServices";
-const ROUTINE_FUNCTION: &str = "ControlRoutine";
-
 /// Which procedures of a run profile the configuration menu runs, and on
 /// which cars each.
 ///
@@ -127,9 +133,32 @@ const ROUTINE_FUNCTION: &str = "ControlRoutine";
 /// Until 2026-12-19 only the engine was read out of this, from the nearest
 /// heading that named one, and a condition turned round was read as it
 /// stood: the procedure of every engine but one was recorded as that one's.
+///
+/// Beside the ways of every item that runs a procedure stand those of the
+/// items that run it and nothing else, with what such an item asks for
+/// around it (`menu_item`).
 #[derive(Clone, Debug, Default)]
 pub struct ProcedureOffers {
     offered: BTreeMap<String, Vec<BTreeSet<MenuCondition>>>,
+    own: BTreeMap<String, OwnItem>,
+}
+
+/// The items of the menu that run one procedure and do nothing else to the
+/// car: on which cars, and what they ask for around it.
+#[derive(Clone, Debug, Default)]
+pub struct OwnItem {
+    ways: Vec<BTreeSet<MenuCondition>>,
+    around: Around,
+}
+
+impl OwnItem {
+    pub fn ways(&self) -> &[BTreeSet<MenuCondition>] {
+        &self.ways
+    }
+
+    pub fn around(&self) -> &Around {
+        &self.around
+    }
 }
 
 impl ProcedureOffers {
@@ -156,6 +185,7 @@ impl ProcedureOffers {
             known: BTreeMap::new(),
         };
         let mut offered: BTreeMap<String, Vec<BTreeSet<MenuCondition>>> = BTreeMap::new();
+        let mut owned: BTreeMap<String, OwnItem> = BTreeMap::new();
         for item in &items {
             let routines = routines_of(*item);
             if routines.is_empty() {
@@ -166,15 +196,24 @@ impl ProcedureOffers {
             };
             let mut path = BTreeSet::from([attribute(*item, "id")]);
             let (headings, _) = above.of(attribute(*item, "parentid"), &mut path);
-            for higher in headings {
-                let Some(way) = together(higher.iter().chain(own.iter())) else {
-                    continue;
-                };
-                for routine in &routines {
-                    offered
-                        .entry(routine.to_string())
-                        .or_default()
-                        .push(way.clone());
+            let ways: Vec<BTreeSet<MenuCondition>> = headings
+                .iter()
+                .filter_map(|higher| together(higher.iter().chain(own.iter())))
+                .collect();
+            if ways.is_empty() {
+                continue;
+            }
+            for routine in &routines {
+                offered
+                    .entry(routine.to_string())
+                    .or_default()
+                    .extend(ways.iter().cloned());
+            }
+            if let Some((procedures, around)) = alone(*item) {
+                for procedure in procedures {
+                    let item = owned.entry(procedure.to_string()).or_default();
+                    item.ways.extend(ways.iter().cloned());
+                    item.around.join(around.clone());
                 }
             }
         }
@@ -182,6 +221,13 @@ impl ProcedureOffers {
             offered: offered
                 .into_iter()
                 .map(|(procedure, ways)| (procedure, widest(ways)))
+                .collect(),
+            own: owned
+                .into_iter()
+                .map(|(procedure, item)| {
+                    let ways = widest(item.ways);
+                    (procedure, OwnItem { ways, ..item })
+                })
                 .collect(),
         })
     }
@@ -214,33 +260,16 @@ impl ProcedureOffers {
         Some(Engines::Of(engines))
     }
 
-    /// The conditions as a record carries them: the ways parted by `|`, the
-    /// conditions of one by `&`, each `QUALIFIER=VALUE` or
-    /// `QUALIFIER!=VALUE`. `None` for a procedure offered on every car, and
-    /// for one offered on none.
+    /// The conditions as a record carries them. `None` for a procedure
+    /// offered on every car, and for one offered on none.
     pub fn when(&self, procedure: &str) -> Option<String> {
-        let ways = self.offered.get(procedure)?;
-        if ways.iter().any(BTreeSet::is_empty) {
-            return None;
-        }
-        Some(
-            ways.iter()
-                .map(|way| {
-                    way.iter()
-                        .map(|condition| {
-                            format!(
-                                "{}{}{}",
-                                plain(&condition.qualifier),
-                                if condition.negated { "!=" } else { "=" },
-                                plain(&condition.value)
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("&")
-                })
-                .collect::<Vec<_>>()
-                .join("|"),
-        )
+        written(self.offered.get(procedure)?)
+    }
+
+    /// The items that run this procedure and do nothing else to the car;
+    /// `None` where every item that runs it does more, and where none does.
+    pub fn own(&self, procedure: &str) -> Option<&OwnItem> {
+        self.own.get(procedure)
     }
 
     pub fn procedures(&self) -> impl Iterator<Item = &str> {
@@ -280,28 +309,33 @@ impl ProcedureOffers {
     }
 }
 
-/// A word of a condition with the separators of the encoding taken out of
-/// it. None of SDD's has one; a document that grew one must not split a
-/// field.
+/// Conditions as a record carries them: the ways parted by `|`, the
+/// conditions of one by `&`, each `QUALIFIER=VALUE` or `QUALIFIER!=VALUE`.
+/// `None` where one of the ways asks nothing, which is every car.
+fn written(ways: &[BTreeSet<MenuCondition>]) -> Option<String> {
+    if ways.iter().any(BTreeSet::is_empty) {
+        return None;
+    }
+    let way = |way: &BTreeSet<MenuCondition>| {
+        way.iter()
+            .map(|condition| {
+                format!(
+                    "{}{}{}",
+                    plain(&condition.qualifier),
+                    if condition.negated { "!=" } else { "=" },
+                    plain(&condition.value)
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("&")
+    };
+    Some(ways.iter().map(way).collect::<Vec<_>>().join("|"))
+}
+
+/// A word with the separators of the encoding taken out of it. None of
+/// SDD's has one; a document that grew one must not split a field.
 fn plain(word: &str) -> String {
-    word.replace([';', '|', '&', '=', '!'], "_")
-}
-
-fn attribute<'a>(item: Node<'a, '_>, name: &str) -> &'a str {
-    item.attribute(name).unwrap_or_default().trim()
-}
-
-/// The procedures an item runs: the targets of its routine jobs.
-fn routines_of<'a>(item: Node<'a, '_>) -> BTreeSet<&'a str> {
-    item.descendants()
-        .filter(|node| node.is_element() && node.tag_name().name() == "job")
-        .filter(|job| {
-            attribute(*job, "type").starts_with(ROUTINE_SERVICE)
-                && attribute(*job, "funcName") == ROUTINE_FUNCTION
-        })
-        .map(|job| attribute(job, "target"))
-        .filter(|target| !target.is_empty())
-        .collect()
+    word.replace([';', '|', '&', '=', '!', ','], "_")
 }
 
 /// The conditions of one item; `None` for an item no car can meet. SDD
@@ -583,15 +617,7 @@ impl IngestionAdapter for RoutineProfileAdapter {
                 .unwrap_or_default()
                 .trim_end_matches(".xml")
                 .to_string();
-            let encoding = encoding(
-                name,
-                procedure,
-                setup,
-                self.offers
-                    .as_ref()
-                    .map(|offers| offers.ways(name).is_some()),
-                self.offers.as_ref().and_then(|offers| offers.when(name)),
-            );
+            let encoding = encoding(name, procedure, setup, self.offers.as_ref());
             let engines = self.engines_of(name, &definition);
             let identifier_text = format!("0x{identifier:04X}");
             let record_id = format!(
@@ -691,26 +717,14 @@ fn encoding(
     name: &str,
     procedure: Node<'_, '_>,
     setup: Node<'_, '_>,
-    offered: Option<bool>,
-    when: Option<String>,
+    menu: Option<&ProcedureOffers>,
 ) -> String {
     let mut fields: Vec<(&str, String)> = vec![("procedure", name.replace([';', '='], "_"))];
     let session = child_text(setup, "session").unwrap_or_default();
     let yes = |said: bool| if said { "yes" } else { "" }.to_string();
-    // Said both ways where a menu was read, with the mark that its
-    // conditions were read too; and not at all where none was.
-    let conditions = if offered.is_some() { "read" } else { "" }.to_string();
-    let offered = match offered {
-        Some(true) => "yes",
-        Some(false) => "no",
-        None => "",
-    }
-    .to_string();
     if session.contains("UNLOCKED") || child_element(setup, "sec_level").is_some() {
         fields.push(("access", "protected".into()));
-        fields.push(("offered", offered));
-        fields.push(("conditions", conditions));
-        fields.push(("when", when.unwrap_or_default()));
+        fields.extend(menu.map(|menu| said_of(menu, name)).unwrap_or_default());
         return join(&fields);
     }
     fields.push(("access", "open".into()));
@@ -745,10 +759,39 @@ fn encoding(
             judged(child_text(procedure, "specification")).into(),
         ));
     }
-    fields.push(("offered", offered));
-    fields.push(("conditions", conditions));
-    fields.push(("when", when.unwrap_or_default()));
+    if let Some(menu) = menu {
+        fields.extend(said_of(menu, name));
+        fields.extend(menu.own(name).map(asked_around).unwrap_or_default());
+    }
     join(&fields)
+}
+
+/// What the menu that was read says of a procedure: whether an item runs it,
+/// said both ways, with the mark that the conditions were read too; and
+/// whether an item runs it and nothing else, said both ways as well.
+fn said_of(menu: &ProcedureOffers, name: &str) -> Vec<(&'static str, String)> {
+    let yes = |said: bool| if said { "yes" } else { "no" }.to_string();
+    let own = menu.own(name);
+    vec![
+        ("offered", yes(menu.ways(name).is_some())),
+        ("conditions", "read".into()),
+        ("when", menu.when(name).unwrap_or_default()),
+        ("own", yes(own.is_some())),
+        (
+            "own_when",
+            own.and_then(|item| written(&item.ways)).unwrap_or_default(),
+        ),
+    ]
+}
+
+/// What an item of the procedure's own asks for around it.
+fn asked_around(item: &OwnItem) -> Vec<(&'static str, String)> {
+    let list = |words: &[String]| words.iter().map(|word| plain(word)).collect::<Vec<_>>();
+    vec![
+        ("before", list(&item.around.before).join(",")),
+        ("after", list(&item.around.after).join(",")),
+        ("screens", list(&item.around.screens).join(",")),
+    ]
 }
 
 /// How the first byte of a results answer is judged, by the specification a

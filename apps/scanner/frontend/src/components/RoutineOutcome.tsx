@@ -1,9 +1,12 @@
 import { useHelpLanguage } from "../helpLanguage";
 import { codeText, t, useLanguage } from "../i18n";
-import type { RoutineRunSnapshot } from "../routineRun";
+import type { RoutineRunPlan, RoutineRunSnapshot } from "../routineRun";
+import { StepsAfter } from "./RoutineSteps";
 
 interface RoutineOutcomeProps {
   run: RoutineRunSnapshot;
+  /** How SDD runs a reset, with what it has done after it; none for a test. */
+  plan?: RoutineRunPlan | null;
   onStop?: () => void;
 }
 
@@ -31,9 +34,10 @@ function ending(run: RoutineRunSnapshot): string {
  * - or its refusal by name, or the stop, or the time that ran out. Every
  * exchange of the run is behind a spoiler, as a read's is. Once the run has
  * ended the shell reads the module's codes again; the codes that were not
- * there before are what the test found, listed under the answer.
+ * there before are what the test found, listed under the answer. A reset that
+ * is done says what SDD has done after it, which is the person's to do.
  */
-export function RoutineOutcome({ run, onStop }: RoutineOutcomeProps) {
+export function RoutineOutcome({ run, plan = null, onStop }: RoutineOutcomeProps) {
   const language = useLanguage();
   const [helpLanguage] = useHelpLanguage(language);
   const seconds = (ms: number) => Math.round(ms / 1000);
@@ -148,6 +152,7 @@ export function RoutineOutcome({ run, onStop }: RoutineOutcomeProps) {
               })}
         </p>
       ) : null}
+      {run.state === "COMPLETED" && plan !== null ? <StepsAfter title={t("What to do now")} run={plan} /> : null}
       {run.exchanges.length > 0 ? (
         <details className="technical-details">
           <summary>{t("Exchange as it happened")}</summary>

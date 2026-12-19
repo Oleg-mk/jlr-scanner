@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
-  Synthetic car configuration description of the paged kind (ADR-0028): the
-  CCF block is addressed through VDF blocks, a mechanism this product does
-  not read. The scheme and the layout are recorded; no identifier is.
+  Synthetic car configuration description of the paged kind (ADR-0028): one
+  answer holds both blocks behind a list of them, each under a kind of its
+  own, the first in numbered rows of eight bytes. The numbers are those SDD
+  gives such cars; the parameters are invented.
 -->
 <configuration_data type="CCF">
 	<version>
@@ -29,6 +30,19 @@
 						<tm id="@SYNTH_ALPHA"/>
 					</option>
 				</select>
+			</parameter>
+		</group>
+	</block>
+	<block id="2" name="ITP" serviceIdRd="0x22" serviceIdWr="0x2E" dl_exclude="false">
+		<address module="GATEMOD" t_ccf="" parameterId="0xEE00" parameterIdOffset="0x394" vdf_type="0x1101" vdf_offset="0x394" start_address="0x00008394" stop_address="0x00008403" merge="false" dynamic_block_in_use="false">
+			<qualifier model="SYNTHA" year="MY12"/>
+		</address>
+		<group start="0" stop="1" name="GROUP_SYNTH_PLANT">
+			<title>
+				<tm id="@SYNTH_CODE"/>
+			</title>
+			<parameter id="000_001_000_015" name="PARAM_SYNTH_PLANT" mask="0xFF" type="BIN">
+				<category display="true" edit="false" scope="base"/>
 			</parameter>
 		</group>
 	</block>

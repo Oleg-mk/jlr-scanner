@@ -160,7 +160,15 @@ const DEMO_ACCEPTED_OPERATIONS: Record<string, AcceptedOperationSummary[]> = {
       restartWhileRunning: "no",
       safetyClass: "SERVICE_ROUTINE",
       runnable: "LEARNED_VALUES",
-      run: { session: "03", timeMs: 1000, startOption: "00", results: null },
+      run: {
+        session: "03",
+        timeMs: 1000,
+        startOption: "00",
+        results: null,
+        before: ["IGNITION_ON"],
+        after: ["IGNITION_OFF", "CLEAR_CODES"],
+        occasions: ["INJECTION_PARTS_REPLACED"],
+      },
     },
     {
       // A reset SDD runs only behind the module's security (ADR-0036,

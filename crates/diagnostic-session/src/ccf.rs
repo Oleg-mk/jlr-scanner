@@ -51,11 +51,117 @@ pub struct CcfParameter {
 }
 
 /// One block a module answers inside one identifier's payload.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct CcfBlockRef {
     pub block: String,
     pub offset: usize,
     pub length: usize,
+    /// What the block is called in the list an answer of several blocks
+    /// opens with; `None` for an answer that has no such list.
+    pub kind: Option<u16>,
+    /// The numbers of the block's first and last row, where it stands in
+    /// rows of eight bytes: the row's number, then seven bytes of the block.
+    pub rows: Option<(u8, u8)>,
+}
+
+/// The bytes of a row, and how many of them are the block's.
+pub const ROW_LENGTH: usize = 8;
+const ROW_DATA: usize = ROW_LENGTH - 1;
+/// The list of an answer's blocks: what stands before its first entry, the
+/// length of an entry, and the most entries SDD takes one to have.
+pub const LIST_HEADER: usize = 8;
+pub const LIST_ENTRY: usize = 4;
+const LIST_MOST: usize = 25;
+/// The room for the answer is written in units of this many bytes.
+pub const LIST_ROOM_UNIT: usize = 64;
+
+/// The list of its blocks a newer car's answer opens with: by the kind of
+/// each, where it begins and how long it is.
+///
+/// Bytes 2 and 3 are the length of all of it, 6 and 7 the room kept for it in
+/// units of 64; from byte 8 stands an entry of four bytes for each block, its
+/// kind and the place it begins at, up to where the first of them begins.
+/// `None` where the numbers do not hold together, by the checks SDD makes
+/// itself: the whole fits its room, there are one to twenty-five blocks, and
+/// each begins after the one before it.
+fn blocks_listed(answer: &[u8]) -> Option<Vec<(u16, std::ops::Range<usize>)>> {
+    let word = |at: usize| {
+        let pair = answer.get(at..at + 2)?;
+        Some(u16::from_be_bytes([pair[0], pair[1]]))
+    };
+    let whole = usize::from(word(2)?);
+    let room = usize::from(word(6)?) * LIST_ROOM_UNIT;
+    let first = usize::from(word(LIST_HEADER + 2)?);
+    let entries = first.checked_sub(LIST_HEADER)?;
+    let count = entries / LIST_ENTRY;
+    if whole > room || entries % LIST_ENTRY != 0 || !(1..=LIST_MOST).contains(&count) {
+        return None;
+    }
+    let mut begins = Vec::with_capacity(count);
+    for at in (LIST_HEADER..first).step_by(LIST_ENTRY) {
+        begins.push((word(at)?, usize::from(word(at + 2)?)));
+    }
+    let ends = begins
+        .iter()
+        .skip(1)
+        .map(|(_, at)| *at)
+        .chain(std::iter::once(whole));
+    begins
+        .iter()
+        .zip(ends)
+        .map(|((kind, at), end)| (*at < end).then_some((*kind, *at..end)))
+        .collect()
+}
+
+/// The bytes of one block, out of the answer it came in, or why they are not
+/// there.
+///
+/// An answer of several blocks is believed in what it says of itself: a
+/// module whose software keeps a longer block than SDD's data describes says
+/// so in its list. Where the list does not hold together the block is taken
+/// from the place the data gives it, as SDD does. A block in rows is put
+/// together by the numbers of its rows, and one with a row missing, or there
+/// twice, is not read: every value after it would be another's.
+pub fn block_bytes(answer: &[u8], block: &CcfBlockRef) -> Result<Vec<u8>, String> {
+    let stated = block.offset..block.offset + block.length;
+    let range = match block.kind.and_then(|_| blocks_listed(answer)) {
+        None => stated,
+        Some(listed) => listed
+            .into_iter()
+            .find(|(kind, _)| Some(*kind) == block.kind)
+            .map(|(_, range)| range)
+            .ok_or_else(|| {
+                format!(
+                    "{} is not among the blocks the answer lists of itself",
+                    block.block
+                )
+            })?,
+    };
+    let bytes = answer.get(range.clone()).ok_or_else(|| {
+        format!(
+            "{} needs {} byte(s) at offset {}",
+            block.block,
+            range.len(),
+            range.start
+        )
+    })?;
+    let Some((first, last)) = block.rows else {
+        return Ok(bytes.to_vec());
+    };
+    let mut whole = Vec::with_capacity(usize::from(last - first + 1) * ROW_DATA);
+    for number in first..=last {
+        let mut rows = bytes
+            .chunks_exact(ROW_LENGTH)
+            .filter(|row| row[0] == number);
+        match (rows.next(), rows.next()) {
+            (Some(row), None) => whole.extend_from_slice(&row[1..]),
+            (None, _) => return Err(format!("{} has no row 0x{number:02X}", block.block)),
+            (Some(_), Some(_)) => {
+                return Err(format!("{} has row 0x{number:02X} twice", block.block))
+            }
+        }
+    }
+    Ok(whole)
 }
 
 /// What a block holds for one parameter.
@@ -75,11 +181,14 @@ pub struct CcfValue {
 }
 
 /// The block reference an identifier's parameter encodes:
-/// `ccf=<BLOCK>;offset=<n>;length=<n>`.
+/// `ccf=<BLOCK>;offset=<n>;length=<n>`, and for a block of an answer that
+/// lists several `;kind=0x<n>` and, where it stands in rows, `;rows=<n>-<n>`.
 pub fn parse_block_encoding(encoding: &str) -> Option<CcfBlockRef> {
     let mut block = None;
     let mut offset = None;
     let mut length = None;
+    let mut kind = None;
+    let mut rows = None;
     for part in encoding.split(';') {
         let Some((key, value)) = part.split_once('=') else {
             continue;
@@ -88,6 +197,11 @@ pub fn parse_block_encoding(encoding: &str) -> Option<CcfBlockRef> {
             "ccf" => block = Some(value.trim().to_string()),
             "offset" => offset = value.trim().parse().ok(),
             "length" => length = value.trim().parse().ok(),
+            // A block whose kind or rows cannot be read is none this product
+            // can take out of an answer: taken for a plain one, its bytes
+            // would be another's.
+            "kind" => kind = Some(parse_hex(value).and_then(|kind| u16::try_from(kind).ok())?),
+            "rows" => rows = Some(row_numbers(value)?),
             _ => {}
         }
     }
@@ -95,6 +209,8 @@ pub fn parse_block_encoding(encoding: &str) -> Option<CcfBlockRef> {
         block: block.filter(|block| !block.is_empty())?,
         offset: offset?,
         length: length?,
+        kind,
+        rows,
     })
 }
 
@@ -319,6 +435,12 @@ fn is_padding(byte: u8) -> bool {
     byte == 0x00 || byte == 0xFF || byte == b' '
 }
 
+fn row_numbers(text: &str) -> Option<(u8, u8)> {
+    let (first, last) = text.split_once('-')?;
+    let rows = (first.trim().parse().ok()?, last.trim().parse().ok()?);
+    (rows.0 <= rows.1).then_some(rows)
+}
+
 fn range(text: &str) -> Option<(u64, u64)> {
     let (from, to) = text.split_once("..")?;
     Some((from.trim().parse().ok()?, to.trim().parse().ok()?))
@@ -376,6 +498,108 @@ fn hex(bytes: &[u8]) -> String {
 mod tests {
     use super::*;
 
+    /// An answer of a newer car with two blocks: the first in three rows,
+    /// the second four plain bytes.
+    fn answer(first: &[[u8; 8]]) -> Vec<u8> {
+        let second = 16 + first.len() as u16 * 8;
+        let whole = second + 4;
+        let mut answer = vec![0x00, 0x01];
+        for word in [whole, 0x0002, 0x0001, 0x0101, 16, 0x1101, second] {
+            answer.extend_from_slice(&word.to_be_bytes());
+        }
+        answer.extend(first.iter().flatten());
+        answer.extend_from_slice(&[0xA1, 0xA2, 0xA3, 0xA4]);
+        answer
+    }
+
+    fn row(number: u8) -> [u8; 8] {
+        let mut row = [number * 16; 8];
+        row[0] = number;
+        row
+    }
+
+    fn paged(encoding: &str) -> CcfBlockRef {
+        parse_block_encoding(encoding).unwrap()
+    }
+
+    #[test]
+    fn a_block_in_rows_is_put_together_by_their_numbers() {
+        let block = paged("ccf=CCF;offset=16;length=24;kind=0x0101;rows=1-3");
+        let expected: Vec<u8> = [[0x10; 7], [0x20; 7], [0x30; 7]].concat();
+        // The order they stand in is the module's affair.
+        for order in [[1, 2, 3], [3, 1, 2]] {
+            assert_eq!(
+                block_bytes(&answer(&order.map(row)), &block).as_deref(),
+                Ok(expected.as_slice())
+            );
+        }
+        assert_eq!(
+            block_bytes(&answer(&[row(1), row(3), row(4)]), &block),
+            Err("CCF has no row 0x02".into())
+        );
+        assert_eq!(
+            block_bytes(&answer(&[row(1), row(2), row(2), row(3)]), &block),
+            Err("CCF has row 0x02 twice".into())
+        );
+    }
+
+    /// SDD's data gives the first block three rows and the second the place
+    /// after them; this module keeps four rows, and says so in its list.
+    #[test]
+    fn what_the_answer_says_of_itself_comes_before_what_the_data_says_of_it() {
+        let longer = answer(&[row(1), row(2), row(3), row(4)]);
+        let second = paged("ccf=ITP;offset=40;length=4;kind=0x1101");
+        assert_eq!(
+            block_bytes(&longer, &second),
+            Ok(vec![0xA1, 0xA2, 0xA3, 0xA4])
+        );
+        let first = paged("ccf=CCF;offset=16;length=24;kind=0x0101;rows=1-4");
+        assert_eq!(block_bytes(&longer, &first).unwrap().len(), 28);
+        // A block the list does not name is not taken from where another is.
+        assert_eq!(
+            block_bytes(
+                &longer,
+                &paged("ccf=VEH_BUILD;offset=40;length=4;kind=0x1201")
+            ),
+            Err("VEH_BUILD is not among the blocks the answer lists of itself".into())
+        );
+    }
+
+    #[test]
+    fn a_list_that_does_not_hold_together_leaves_the_place_the_data_gives() {
+        let block = paged("ccf=ITP;offset=40;length=4;kind=0x1101");
+        let sound = answer(&[row(1), row(2), row(3)]);
+        for (at, byte) in [
+            (7, 0x00), // no room for anything
+            (11, 17),  // a list of no whole number of entries
+            (11, 8),   // a list of nothing
+            (15, 9),   // the second block before the first
+        ] {
+            let mut broken = sound.clone();
+            broken[at] = byte;
+            assert_eq!(
+                block_bytes(&broken, &block),
+                Ok(vec![0xA1, 0xA2, 0xA3, 0xA4]),
+                "byte {at}"
+            );
+        }
+        // Cut short, there or by its own list.
+        assert_eq!(
+            block_bytes(&sound[..42], &block),
+            Err("ITP needs 4 byte(s) at offset 40".into())
+        );
+    }
+
+    #[test]
+    fn a_block_of_the_plain_kind_is_the_bytes_at_its_place() {
+        let block = paged("ccf=RES;offset=1;length=2");
+        assert_eq!(block_bytes(&[1, 2, 3], &block), Ok(vec![2, 3]));
+        assert_eq!(
+            block_bytes(&[1, 2], &block),
+            Err("RES needs 2 byte(s) at offset 1".into())
+        );
+    }
+
     const BRAND: &str = "block=CCF;bytes=0..0;bits=0..7;mask=0xFF;type=ENUM;display=true;edit=false;scope=base;group=GROUP_SYNTH_BRAND;group_title=Brand;group_title_ru=Марка;title=;title_ru=;options=0x00=UNDEF==Undefined=Не определено|0x01=ALPHA=VS_A=Alpha%3B edition%3D1%7Cfirst=Альфа|0x02=BETA===";
 
     #[test]
@@ -386,10 +610,28 @@ mod tests {
             CcfBlockRef {
                 block: "RES".into(),
                 offset: 4,
-                length: 2
+                length: 2,
+                ..CcfBlockRef::default()
             }
         );
         assert_eq!(parse_block_encoding("bytes=0..1;scale=0.25"), None);
+        let paged =
+            parse_block_encoding("ccf=CCF;offset=20;length=896;kind=0x0101;rows=1-112").unwrap();
+        assert_eq!((paged.kind, paged.rows), (Some(0x0101), Some((1, 112))));
+        assert_eq!(
+            parse_block_encoding("ccf=ITP;offset=916;length=112;kind=0x1101")
+                .unwrap()
+                .rows,
+            None
+        );
+        // Rows that cannot be read are not left out in silence.
+        for broken in ["rows=", "rows=9-1", "rows=1-999", "kind=?"] {
+            assert_eq!(
+                parse_block_encoding(&format!("ccf=CCF;offset=20;length=896;{broken}")),
+                None,
+                "{broken}"
+            );
+        }
 
         let brand = parse_parameter("CCF-CCF-PARAM_SYNTH_BRAND", BRAND).unwrap();
         assert_eq!(brand.name, "PARAM_SYNTH_BRAND");

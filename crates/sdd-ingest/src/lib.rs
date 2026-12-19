@@ -23,6 +23,7 @@ mod dtc_index;
 mod ivs;
 mod layouts;
 mod mdx;
+mod menu_item;
 mod model_year;
 mod odst;
 mod platform;
@@ -59,6 +60,7 @@ pub use mdx::{
     ModuleAccessAdapter, CLUSTER_ODOMETER, MODULE_ACCESS_PARSER_ID, MODULE_CONTROL_NAMESPACE,
     MODULE_ROUTINE_NAMESPACE, MODULE_WRITE_NAMESPACE,
 };
+pub use menu_item::Around;
 pub use model_year::{
     parse_marker, parse_relative_marker, ModelYearPoint, ModelYearTimeline, RelativeMarker,
     BASE_MARKER, FIRST_MODEL_YEAR, LAST_MODEL_YEAR,
@@ -84,7 +86,7 @@ pub use presence::{
     DEFINITION_CONDITION_CLAIM, MENU_CONDITION_CLAIM, MODULE_DEFINITION_PARSER_ID,
 };
 pub use routine_profile::{
-    qualifier_name, Engines, MenuCondition, ProcedureOffers, RoutineProfileAdapter,
+    qualifier_name, Engines, MenuCondition, OwnItem, ProcedureOffers, RoutineProfileAdapter,
     ENGINE_QUALIFIER, ENGINE_SUB_TYPE_QUALIFIER, ROUTINE_PROFILE_PARSER_ID, ROUTINE_RUN_NAMESPACE,
 };
 pub use text::{

@@ -2,7 +2,8 @@
 //!
 //! The load-bearing tests: the write service SDD names beside every block
 //! never enters the knowledge base, a source that is not a module yields no
-//! identifier, a paged (VDF) document yields no identifier at all, and the
+//! identifier, a block of a paged (VDF) document is recorded with where it
+//! stands in the one answer and by which numbers its rows are told, and the
 //! layout is recorded as a layout — never as a value.
 
 use knowledge::{
@@ -326,16 +327,35 @@ fn the_layout_is_recorded_as_a_layout_with_texts_and_nothing_is_decoded() {
     }
 }
 
+/// The cars of 2014 on: one identifier, one answer, and every block of it
+/// with its kind, its place and the numbers of its rows.
 #[test]
-fn a_paged_document_records_its_scheme_and_layout_and_no_identifier() {
+fn a_paged_document_says_where_each_block_stands_in_the_one_answer() {
     let adapter = CcfAdapter::new(source("f9-ccf-vdf", VDF)).unwrap();
     let mut store = KnowledgeStore::new();
     store.ingest(&adapter, VDF).unwrap();
+    let blocks: Vec<(String, String, String)> = identifier_rows(&store)
+        .into_iter()
+        .map(|(module, identifier, encoding, _, _)| (module, identifier, encoding))
+        .collect();
+    let row = |encoding: &str| {
+        (
+            "GATEMOD".to_string(),
+            "0xEE00".to_string(),
+            encoding.to_string(),
+        )
+    };
+    assert_eq!(
+        blocks,
+        [
+            // The address runs from the list of blocks on; the block from
+            // where its own place begins: 112 rows of eight bytes.
+            row("ccf=CCF;offset=20;length=896;kind=0x0101;rows=1-112"),
+            row("ccf=ITP;offset=916;length=112;kind=0x1101"),
+        ]
+    );
     let all = store.query(&KnowledgeQuery::default().include_indeterminate(true));
-    assert!(all
-        .records
-        .iter()
-        .all(|resolved| resolved.record.entity.kind != EntityKind::IdentifierParameter));
+    // The scheme keeps the word a version that cannot read it refuses by.
     assert!(all.records.iter().any(|resolved| {
         resolved.record.key
             == ClaimKey::Custom {
@@ -351,11 +371,35 @@ fn a_paged_document_records_its_scheme_and_layout_and_no_identifier() {
         .iter()
         .filter(|resolved| resolved.record.entity.kind == EntityKind::ConfigurationParameter)
         .collect();
-    assert_eq!(layout.len(), 1);
+    assert_eq!(layout.len(), 2);
     // Without a text lookup every text is empty and the names speak.
-    if let KnowledgeValue::Text { value } = &layout[0].record.value {
+    let brand = layout
+        .iter()
+        .find(|resolved| resolved.record.entity.id == "CCF-CCF-PARAM_SYNTH_BRAND")
+        .expect("the block's one parameter");
+    if let KnowledgeValue::Text { value } = &brand.record.value {
         assert!(value.contains("group_title=;group_title_ru=;"), "{value}");
         assert!(value.ends_with("options=0x01=ALPHA==="), "{value}");
+    }
+}
+
+/// A place outside the range it is given in, rows that do not count up, rows
+/// that do not fill the block: the document contradicts itself, and nothing
+/// of it is taken.
+#[test]
+fn a_paged_document_whose_numbers_contradict_each_other_is_rejected_whole() {
+    for (stated, broken) in [
+        ("vdf_offset=\"0x14\"", "vdf_offset=\"0x400\""),
+        ("stop_vdf_block=\"0x70\"", "stop_vdf_block=\"0x00\""),
+        ("stop_address=\"0x00008393\"", "stop_address=\"0x00008392\""),
+    ] {
+        let text = VDF.replace(stated, broken);
+        assert_ne!(text, VDF);
+        let adapter = CcfAdapter::new(source("f9-ccf-vdf", &text)).unwrap();
+        assert!(
+            KnowledgeStore::new().ingest(&adapter, &text).is_err(),
+            "{broken}"
+        );
     }
 }
 

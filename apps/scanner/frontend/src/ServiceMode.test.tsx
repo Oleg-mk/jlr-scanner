@@ -136,7 +136,15 @@ const surveyed: ModuleSurveyEntry[] = [
         restartWhileRunning: "no",
         safetyClass: "SERVICE_ROUTINE",
         runnable: "LEARNED_VALUES",
-        run: { session: "03", timeMs: 5000, startOption: "00", results: null },
+        run: {
+          session: "03",
+          timeMs: 5000,
+          startOption: "00",
+          results: null,
+          before: ["IGNITION_ON"],
+          after: ["IGNITION_OFF", "CLEAR_CODES"],
+          occasions: ["INJECTION_PARTS_REPLACED"],
+        },
       },
       {
         kind: "ROUTINE",
@@ -738,6 +746,37 @@ describe("the service mode (ADR-0036)", () => {
   });
 
   /**
+   * A reset SDD runs only as one step of something larger (the third
+   * amendment of that day): a seat reset and not calibrated after it is
+   * left worse than it was found, so the row says why and has no key.
+   */
+  it("says that SDD resets this only inside a larger procedure", async () => {
+    const part: ModuleSurveyEntry[] = [
+      {
+        ...surveyed[0],
+        acceptedOperations: (surveyed[0].acceptedOperations ?? []).map((operation) =>
+          operation.identifier === "0x0406"
+            ? { ...operation, runnable: null, run: null, withheld: "PART_OF_PROCEDURE" as const }
+            : operation,
+        ),
+      },
+    ];
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session);
+    renderApp(service, session, new TwoCodesClient(), undefined, part, new RecordingRoutineClient());
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByText("What this module will accept"));
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    expect(await screen.findByText(/^SDD runs this only as one step of a larger procedure/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Run the routine" })).toBeNull();
+  });
+
+  /**
    * SDD offers a procedure by its own menu (ADR-0036, amendment of
    * 2026-12-19, the second): a reset no item of the car's menu runs, and
    * one whose offer the car's configuration decides, are listed with that
@@ -807,14 +846,35 @@ describe("the service mode (ADR-0036)", () => {
         "The module forgets what it has learned and learns it again as the car is driven; until then it may behave differently.",
       ),
     ).toBeVisible();
+    // When SDD says it is needed, and what its menu has done around it.
+    expect(
+      within(question).getByText("When the air mass meter or another part of the fuel injection has been replaced."),
+    ).toBeVisible();
+    expect(within(question).getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+      "Switch the ignition on, the engine not running.",
+      "Switch the ignition off.",
+      "Switch the ignition on again and clear the fault codes of this module.",
+    ]);
     expect(within(question).getByText(/SERVICE_ROUTINE/)).toBeVisible();
     fireEvent.click(within(question).getByRole("button", { name: "Run Clear adaption values on PCM" }));
 
     await waitFor(() => expect(routine.starts).toHaveLength(1));
     expect(routine.starts[0]).toMatchObject({ ecuFamily: "PCM", testId: "", routine: "0x0406" });
     expect(await screen.findByText("Done: the module accepted it.")).toBeVisible();
+    // What is left is the person's to do, and it is said once it is done.
+    expect(screen.getByText("What to do now")).toBeVisible();
+    expect(
+      screen.getByText("Switch the ignition on again and clear the fault codes of this module."),
+    ).toBeVisible();
     expect(screen.getByText(/^The module answered: 00/)).toBeVisible();
     expect(screen.getByText("No new code after the routine; the module holds 0 code(s).")).toBeVisible();
+
+    // Another car is looked at: the same module of it says nothing of a reset
+    // that was run on the one before.
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L319" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    await waitFor(() => expect(screen.queryByText("Done: the module accepted it.")).toBeNull());
+    expect(screen.queryByText("What to do now")).toBeNull();
   });
 
   /**

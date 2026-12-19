@@ -82,9 +82,6 @@ pub struct CarQualifiers {
     /// The qualifiers this car's configuration can set, read or not.
     by_configuration: BTreeSet<String>,
     configuration_read: bool,
-    /// SDD keeps this car's configuration in pages, which this product does
-    /// not read (`ADR-0028`): what it would say is not to be learned here.
-    configuration_paged: bool,
     /// The qualifiers SDD's list of cars states for a variant: one value to
     /// a variant, so more than one held is a description that may be
     /// several variants - an engine, or its capacity, not stated.
@@ -119,17 +116,6 @@ impl CarQualifiers {
 
     pub fn is_configuration_read(&self) -> bool {
         self.configuration_read
-    }
-
-    /// The loaded data says this car's configuration is kept in pages.
-    pub fn configuration_is_paged(&mut self) {
-        self.configuration_paged = true;
-    }
-
-    /// The configuration has not been read and this product cannot read it
-    /// out of this car.
-    pub fn configuration_is_out_of_reach(&self) -> bool {
-        self.configuration_paged && !self.configuration_read
     }
 
     /// The values held for a qualifier; empty where nothing is known.

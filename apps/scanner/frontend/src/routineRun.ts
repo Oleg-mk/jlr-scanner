@@ -12,10 +12,12 @@ import type { RoutineRunRequest, RoutineRunSnapshot } from "./contracts.generate
 
 // The core's own types, generated from its contract crate: not written here.
 export type {
+  RoutineOccasion,
   RoutineRunPlan,
   RoutineRunRequest,
   RoutineRunSnapshot,
   RoutineRunState,
+  RoutineStep,
   RoutineVerdict,
   RoutineWithheld,
 } from "./contracts.generated";

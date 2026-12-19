@@ -309,9 +309,8 @@ differs from the master copy, both values are shown side by side.
 
 **The application does not judge a configuration.** It does not say a
 value is wrong, a copy corrupt, or an option missing; it shows what the
-modules hold. Cars from 2014 on with a gateway module keep the file in a
-paged form this version does not read, and the screen says so instead of
-guessing.
+modules hold. Since 1.2.24 the file is read on the cars of 2014 and later
+too, where the gateway module gives all of it in one long answer.
 
 Nothing is written — the configuration is read, never set.
 
@@ -403,9 +402,13 @@ In the mode:
   its key only where SDD's own menu offers it as well. A reset SDD offers
   only with certain equipment waits until the car's configuration has been
   read: the check of all modules reads it first, and so does **Configuration
-  (CCF)**. On the cars whose configuration this version does
-  not read yet - most programmes from 2014 on - such a reset says so and
-  stays without a key.
+  (CCF)**. Since 1.2.24 the question also says when SDD considers the
+  reset needed and what it has done around it: the ignition switched on
+  before it, the selector in Park for a gearbox; then the ignition off and
+  the codes of that module cleared. Those steps are yours; once the reset
+  is done the application lists what is left. A reset SDD runs only as one
+  step of a larger procedure - the seat's, which it always follows with the
+  seat's calibration - is listed with that reason and has no key.
 - **Read these modules**, on the line of a sub-network behind a gateway. The
   gateway is told to pass the requests on to one module, that module's part
   number and fault codes are read, and the gateway is told to stop; then the

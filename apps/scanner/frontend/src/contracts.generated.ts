@@ -315,14 +315,37 @@ startOption?: string | null,
  * or `any` - where SDD asks for results. Absent where it asks for none:
  * the module's answer to the start is all there is.
  */
-results?: string | null, };
+results?: string | null, 
+/**
+ * What SDD asks for before a reset and after it, in its own order (the
+ * third amendment of 2026-12-19). The person at the car does it: the
+ * product says it, and does not claim to have seen it done. Empty for
+ * the self test, which has a screen of its own.
+ */
+before?: Array<RoutineStep>, after?: Array<RoutineStep>, 
+/**
+ * When SDD says this reset is needed. Empty where its data does not say.
+ */
+occasions?: Array<RoutineOccasion>, };
+
+/**
+ * One thing SDD has done before a reset or after it (`ADR-0036`, the third
+ * amendment of 2026-12-19).
+ */
+export type RoutineStep = "IGNITION_ON" | "IGNITION_OFF" | "GEAR_PARK" | "WAIT_TEN_SECONDS" | "CLEAR_CODES" | "READ_CODES";
+
+/**
+ * When SDD says a reset is needed, in the screen it shows before it
+ * (`ADR-0036`, the third amendment of 2026-12-19).
+ */
+export type RoutineOccasion = "OIL_CHANGED" | "GEARBOX_OIL_CHANGED" | "PARTICULATE_FILTER_REPLACED" | "FILTER_PRESSURE_SENSOR_REPLACED" | "INJECTION_PARTS_REPLACED" | "WATER_DRAINED" | "SHORT_CIRCUIT_MENDED" | "HEADLAMP_WARNING_LIT" | "BRAKE_DISCS_REPLACED" | "BATTERY_REPLACED" | "REFRIGERANT_CIRCUIT_OPENED" | "AIR_CONDITIONING_SERVICED" | "HIGH_PRESSURE_PUMP_REPLACED";
 
 /**
  * Why a routine this product knows is not run on this module (`ADR-0036`,
  * amendment of 2026-12-19). Each is SDD's own data speaking, and the
  * interface says it in words.
  */
-export type RoutineWithheld = "PROTECTED_ACCESS" | "NO_PROCEDURE" | "SEVERAL_WAYS" | "ENGINE_NOT_STATED" | "LIBRARY_OLDER" | "NOT_OFFERED" | "CONFIGURATION_NOT_READ" | "CONFIGURATION_NOT_READABLE";
+export type RoutineWithheld = "PROTECTED_ACCESS" | "NO_PROCEDURE" | "SEVERAL_WAYS" | "ENGINE_NOT_STATED" | "LIBRARY_OLDER" | "NOT_OFFERED" | "PART_OF_PROCEDURE" | "CONFIGURATION_NOT_READ";
 
 /**
  * The gateway in front of a sub-network, as the platform document states
@@ -1433,7 +1456,7 @@ modules: Array<ConfiguredModuleRoutines>, };
 export type CcfReadSnapshot = { state: CcfReadState, 
 /**
  * `did` when the car's configuration is read block by block; `vdf` when
- * it is paged and this product does not read it; absent when the data
+ * one answer holds all of it behind a list of its blocks; absent when the data
  * says nothing.
  */
 scheme: string | null, 

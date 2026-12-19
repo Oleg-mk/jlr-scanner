@@ -670,6 +670,68 @@ pub struct RoutineRunPlan {
     #[serde(default)]
     #[cfg_attr(test, ts(optional = nullable))]
     pub results: Option<String>,
+    /// What SDD asks for before a reset and after it, in its own order (the
+    /// third amendment of 2026-12-19). The person at the car does it: the
+    /// product says it, and does not claim to have seen it done. Empty for
+    /// the self test, which has a screen of its own.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
+    pub before: Vec<RoutineStep>,
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
+    pub after: Vec<RoutineStep>,
+    /// When SDD says this reset is needed. Empty where its data does not say.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
+    pub occasions: Vec<RoutineOccasion>,
+}
+
+/// One thing SDD has done before a reset or after it (`ADR-0036`, the third
+/// amendment of 2026-12-19).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RoutineStep {
+    /// The ignition on, the engine not running.
+    IgnitionOn,
+    IgnitionOff,
+    GearPark,
+    /// Ten seconds for the module to start.
+    WaitTenSeconds,
+    /// This module's fault codes cleared.
+    ClearCodes,
+    /// This module's fault codes read, to see what came back.
+    ReadCodes,
+}
+
+/// When SDD says a reset is needed, in the screen it shows before it
+/// (`ADR-0036`, the third amendment of 2026-12-19).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum RoutineOccasion {
+    /// The engine oil was changed.
+    OilChanged,
+    /// The gearbox oil was changed, or the gearbox was replaced and its
+    /// module kept.
+    GearboxOilChanged,
+    ParticulateFilterReplaced,
+    FilterPressureSensorReplaced,
+    /// The hot film air mass meter or another part of the injection.
+    InjectionPartsReplaced,
+    /// The water was drained from the fuel system by hand.
+    WaterDrained,
+    /// The short circuit the module's code tells of was found and mended.
+    ShortCircuitMended,
+    /// The adaptive headlamps' warning lamp is lit.
+    HeadlampWarningLit,
+    /// All of them.
+    BrakeDiscsReplaced,
+    BatteryReplaced,
+    RefrigerantCircuitOpened,
+    /// The air conditioning unit was replaced, or the system recharged.
+    AirConditioningServiced,
+    HighPressurePumpReplaced,
 }
 
 /// Why a routine this product knows is not run on this module (`ADR-0036`,
@@ -699,14 +761,14 @@ pub enum RoutineWithheld {
     /// or another configuration than this car's (amendment of 2026-12-19,
     /// the second).
     NotOffered,
+    /// SDD runs it on this car only as one step of a larger procedure - the
+    /// seat's reset before its calibration - and this product does not run
+    /// that procedure yet (the third amendment of 2026-12-19).
+    PartOfProcedure,
     /// Whether SDD offers it on this car, or which of its ways is this
     /// car's, is said by the car's configuration, and the configuration has
     /// not been read in this session.
     ConfigurationNotRead,
-    /// The same, on a car whose configuration this product does not read:
-    /// SDD keeps it in pages there (`ADR-0028`). Reading it first is not
-    /// advice that can be followed, so it is not given.
-    ConfigurationNotReadable,
 }
 
 /// One operation a module declares it will accept (`ADR-0035`). It is
@@ -2260,7 +2322,7 @@ pub struct ConfiguredRoutines {
 pub struct CcfReadSnapshot {
     pub state: CcfReadState,
     /// `did` when the car's configuration is read block by block; `vdf` when
-    /// it is paged and this product does not read it; absent when the data
+    /// one answer holds all of it behind a list of its blocks; absent when the data
     /// says nothing.
     pub scheme: Option<String>,
     /// The module keeping the master copy, when the data names one.

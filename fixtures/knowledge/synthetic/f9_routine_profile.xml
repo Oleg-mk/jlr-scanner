@@ -102,6 +102,19 @@
 			</start_record>
 		</routine_start_parameters>
 	</run_routine>
+	<!-- A reset the menu has two items of, each asking something around it. -->
+	<run_routine id="SYNTHMOD_0480">
+		<specification>GGDS_003_00</specification>
+		<title><tm id="@SYNTH_RESET"/></title>
+		<routine_setup>
+			<module>SYNTHMOD</module>
+			<definition>MDX_SYNTHMOD</definition>
+			<routine>routine_0480</routine>
+			<time>1000</time>
+			<session>EXTENDED_LOCKED</session>
+		</routine_setup>
+		<routine_start_parameters/>
+	</run_routine>
 	<!-- The session left as it is, and a value computed by an earlier step. -->
 	<run_routine id="SYNTHMOD_0430">
 		<specification>GGDS_IGNORE</specification>

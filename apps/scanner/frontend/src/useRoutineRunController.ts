@@ -114,11 +114,17 @@ export function useRoutineRunController(
     }
   }, [clearTimer, client, onEnded]);
 
+  /** Another car: what a run came to on the last one is not about it. */
+  const forget = useCallback(() => {
+    setSnapshot((current) => (current.state === "RUNNING" ? current : createRoutineRunSnapshot()));
+  }, []);
+
   return {
     snapshot,
     running: snapshot.state === "RUNNING",
     busy,
     start,
     stop,
+    forget,
   };
 }

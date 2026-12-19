@@ -110,6 +110,8 @@ fn contracts() -> Vec<Declared> {
         ModuleSurveyEntry,
         WakeSummary,
         RoutineRunPlan,
+        RoutineStep,
+        RoutineOccasion,
         RoutineWithheld,
         GatewaySummary,
         AcceptedOperationSummary,

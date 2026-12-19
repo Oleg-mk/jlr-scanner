@@ -30,7 +30,7 @@ use app_contracts::{
     DiagnosticExecutionStage, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadState,
     VehicleContextInput,
 };
-use diagnostic_session::ccf::{decode, CcfBlockRef, CcfParameter, CcfValue};
+use diagnostic_session::ccf::{block_bytes, decode, CcfBlockRef, CcfParameter, CcfValue};
 use diagnostic_session::presence::{self, PresenceRules, Statement, Verdict};
 use diagnostic_session::{vehicle_context, KnowledgeLibrary};
 use mongoose_jlr::{ExchangeTrace, MongooseUdsReadResult};
@@ -40,8 +40,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use uds_execution::{decode_response, PreparedUdsTransaction, UdsReadOutcome};
 
-/// How long a module is given to answer a block; the largest is 784 bytes
-/// over many consecutive frames.
+/// How long a module is given to answer a block; the longest answer is the
+/// 1,124 bytes a newer car gives its whole configuration in, over a hundred
+/// and sixty consecutive frames.
 pub const CCF_READ_TIMEOUT: Duration = Duration::from_secs(5);
 pub const CCF_SCHEMA: &str = "prowlone.ccf-read";
 pub const CCF_OPERATION: &str = "CCF_READ";
@@ -131,8 +132,9 @@ impl CcfService {
 
     /// Plan the run: the keeper of the master copy first, then each module
     /// holding a copy; one read per module and identifier, however many
-    /// blocks the identifier carries. A paged (VDF) configuration is refused
-    /// with the reason; a car the data describes no configuration for, too.
+    /// blocks the identifier carries. A car the data describes no
+    /// configuration for is refused with the reason, and so is one whose
+    /// library is of before a copy held how a newer car's is read.
     pub fn start(
         &mut self,
         library: &KnowledgeLibrary,
@@ -152,13 +154,17 @@ impl CcfService {
         let mut entries: Vec<Entry> = Vec::new();
         let mut refused = Vec::new();
         let mut error = None;
-        if scheme.as_deref() == Some(diagnostic_session::CCF_SCHEME_PAGED) {
+        if scheme.as_deref() == Some(diagnostic_session::CCF_SCHEME_PAGED)
+            && sources
+                .iter()
+                .all(|(module, _)| library.ccf_blocks(&resolved, module).is_empty())
+        {
             error = Some(DiagnosticError {
                 category: DiagnosticErrorCategory::UnsupportedVehicleProfile,
-                message: "This vehicle's configuration is paged; this version does not read it"
+                message: "Your copy of the library is older and does not hold SDD's data for this. Ask for a new copy."
                     .into(),
                 technical_details: Some(
-                    "SDD addresses the CCF block of this car through VDF blocks (0xEE00 with vdf_type and vdf_offset); the request sequence is not established and the read is not attempted (ADR-0028)"
+                    "this copy says that one answer holds the whole configuration of this car and not which block stands where in it (ADR-0028, amended 2026-12-19)"
                         .into(),
                 ),
                 stage: DiagnosticExecutionStage::Preparation,
@@ -444,26 +450,19 @@ impl Run {
                     Ok(Some(UdsReadOutcome::DataByIdentifier { data, .. })) => {
                         row.state = ModuleReadState::Succeeded;
                         row.bytes = Some(data.len() as u32);
-                        let mut short = Vec::new();
+                        let mut missing = Vec::new();
                         for block in &entry.blocks {
-                            let end = block.offset + block.length;
-                            if data.len() >= end {
-                                sliced.push((
-                                    (entry.ecu_family.clone(), block.block.clone()),
-                                    data[block.offset..end].to_vec(),
-                                ));
-                            } else {
-                                short.push(format!(
-                                    "{} needs {} byte(s) at offset {}",
-                                    block.block, block.length, block.offset
-                                ));
+                            match block_bytes(&data, block) {
+                                Ok(bytes) => sliced
+                                    .push(((entry.ecu_family.clone(), block.block.clone()), bytes)),
+                                Err(reason) => missing.push(reason),
                             }
                         }
-                        if !short.is_empty() {
+                        if !missing.is_empty() {
                             row.reason = Some(format!(
                                 "the answer holds {} byte(s); {}",
                                 data.len(),
-                                short.join(", ")
+                                missing.join(", ")
                             ));
                         }
                         self.answered += 1;

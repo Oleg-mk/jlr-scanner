@@ -5,7 +5,10 @@
      rule in full: one id written twice, each time under its own conditions,
      a condition turned round, an old name of a qualifier, an item whose
      conditions cannot hold with its heading's, a job that runs no routine,
-     and an item under a heading the list does not have. -->
+     and an item under a heading the list does not have. Last, what an item
+     asks for around its procedure: two items of one reset, one that clears
+     the codes of every module, one that runs a routine under a question it
+     answers no to, and one that starts a program of SDD's own. -->
 <configmenu>
 	<menuitem id="100" parentid="0">
 		<tm id="@SYNTH_ENGINE_HEADING"/>
@@ -76,6 +79,72 @@
 		</qualifier>
 		<job_list>
 			<job id="J_10" target="SYNTHMOD_0460" type="GA_MDXServices_02" operation_type="0" funcName="ControlRoutine"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="400" parentid="0">
+		<tm id="@SYNTH_RESET"/>
+		<qualifier>
+			<qual type="CM_QUAL_SYNTH_GEARBOX" value="VAL_SYNTH_AUTO"/>
+		</qualifier>
+		<job_list>
+			<job id="J_05" target="50" type="PC_BATTERY_CHECK" operation_type="1"/>
+			<job id="J_10" target="SynthReplacedConfirmation.xml" type="GA_GUIServices_01" operation_type="0">
+				<branch result="NO" goto="END"/>
+				<branch result="YES" goto="J_15"/>
+			</job>
+			<job id="J_12" target="SynthNotOnTheWay.xml" type="GA_GUIServices_01" operation_type="0"/>
+			<job id="J_15" target="MakeSureParkSelected.xml" type="GA_GUIServices_01" operation_type="0"/>
+			<job id="J_20" target="12.5" type="GA_BatteryVoltageCheck_01" operation_type="3" module_type=""/>
+			<job id="J_30" target="STATE_VALUE_IGNITION_ON" type="GA_StateModelServices_01" funcName="NORMAL"/>
+			<job id="J_35" target="STATE_VALUE_GEAR_PARK" type="GA_StateModelServices_01" funcName="NORMAL"/>
+			<job id="J_40" target="SYNTHMOD_0480" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine">
+				<branch result="FAIL_XX" goto="J_80"/>
+			</job>
+			<job id="J_45" target="" type="EVALUATE_EXPRESSION"/>
+			<job id="J_50" target="STATE_VALUE_GEAR_PARK" type="GA_StateModelServices_01" funcName="NORMAL"/>
+			<job id="J_60" target="STATE_VALUE_IGNITION_OFF" type="GA_StateModelServices_01" funcName="NORMAL"/>
+			<job id="J_70" target="" type="SA_DTCClearRead_04" operation_type="0" module_type="SYNTHMOD">
+				<branch goto="END"/>
+			</job>
+			<job id="J_80" target="ProcedureFail.xml" type="GA_GUIServices_01"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="410" parentid="0">
+		<tm id="@SYNTH_RESET"/>
+		<qualifier>
+			<qual type="CM_QUAL_SYNTH_SEATS" value="VAL_SYNTH_MEMORY"/>
+		</qualifier>
+		<job_list>
+			<job id="J_10" target="SynthServicedConfirmation.xml" type="GA_GUIServices_01" operation_type="0"/>
+			<job id="J_20" target="StateIgnitionOn" type="GA_DisplayUserMessage_01"/>
+			<job id="J_30" target="SYNTHMOD_0480" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+			<job id="J_40" target="SYNTHMOD_DTC_CLEAR" type="GA_MDXServices_01" operation_type="0" funcName="Message"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="420" parentid="0">
+		<tm id="@SYNTH_RESET"/>
+		<job_list>
+			<job id="J_10" target="STATE_VALUE_IGNITION_ON" type="GA_StateModelServices_01" funcName="ENSURE"/>
+			<job id="J_20" target="TimedDelayModuleInitialisation10s.xml" type="GA_GUIServices_01"/>
+			<job id="J_30" target="SYNTHMOD_0490" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+			<job id="J_40" target="" type="SA_DTCClearRead_04" operation_type="0" module_type=""/>
+			<job id="J_50" target="" type="SA_DTCClearRead_04" operation_type="0" funcName="DetermineStoredDTCs" module_type="SYNTHMOD"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="430" parentid="0">
+		<tm id="@SYNTH_RESET"/>
+		<job_list>
+			<job id="J_10" target="SynthQuestion.xml" type="GA_GUIServices_01">
+				<branch result="YES" goto="END"/>
+				<branch result="NO" goto="J_20"/>
+			</job>
+			<job id="J_20" target="SYNTHMOD_04A0" type="GA_MDXServices_01" operation_type="0" funcName="ControlRoutine"/>
+		</job_list>
+	</menuitem>
+	<menuitem id="440" parentid="300">
+		<tm id="@SYNTH_SERVICE"/>
+		<job_list>
+			<job id="J_10" target="" type="SA_ServiceIntervalReset" operation_type="0"/>
 		</job_list>
 	</menuitem>
 	<menuitem id="330" parentid="777">

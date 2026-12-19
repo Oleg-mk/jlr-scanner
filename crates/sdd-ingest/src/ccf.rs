@@ -12,9 +12,16 @@
 //! so a configuration read is a module read the gate admits. And the layout,
 //! one record per parameter, as its own kind: a layout, never a value. The
 //! write service SDD names beside every block, the as-built VBF names and the
-//! memory-read sources are not recorded at all. A document that pages its
-//! configuration through VDF blocks records its scheme and its layout and no
-//! identifier, so the read is refused with the reason rather than attempted.
+//! memory-read sources are not recorded at all.
+//!
+//! The cars of 2014 on answer the whole configuration to one identifier, and
+//! that answer opens with a list of its blocks, each under a kind of its own.
+//! The largest block stands in it in rows of eight bytes, the row's number
+//! and seven of the block's. Such a block is recorded with the place it has
+//! in the answer, its kind (`;kind=0x0101`) and, where it stands in rows,
+//! their first and last number (`;rows=1-112`): enough to take it out of the
+//! answer again (ADR-0028, amended 2026-12-19). Until that day nothing of it
+//! was recorded but the scheme and the layout, and the read was refused.
 
 use crate::platform::{module_quals, parse_hex, qual_suffix, qual_text, qualified_by_module, slug};
 use crate::{
@@ -30,11 +37,12 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
 pub const CCF_PARSER_ID: &str = "sdd-ccf-data";
-const PARSER_VERSION: &str = "1.1.0";
+const PARSER_VERSION: &str = "1.2.0";
 
 /// Claim on the programme: how its configuration is read — `did` when every
-/// block is one identifier, an offset and a length; `vdf` when the document
-/// pages it through VDF blocks, which this product does not read.
+/// block is one identifier, an offset and a length; `vdf` when one answer
+/// holds all the blocks behind a list of them. The word stayed when the
+/// second became readable: a version that does not read it refuses by it.
 pub const CCF_SCHEME_CLAIM: &str = "sdd_ccf_scheme";
 /// Claim prefix on the programme, the module's name after the dot: `sync`
 /// for the module that keeps the master copy, `copy` for one that holds a
@@ -48,6 +56,8 @@ pub const CCF_PARAMETER_CLAIM: &str = "sdd_ccf_parameter";
 pub const CCF_BLOCK_ENCODING_PREFIX: &str = "ccf=";
 
 const READ_SERVICE: u32 = 0x22;
+/// One row of a block that stands in rows: its number and seven bytes.
+const ROW_LENGTH: u32 = 8;
 /// Names SDD lists as sources that are not modules: the factory file, the
 /// car as it is, a placeholder.
 const NOT_MODULES: [&str; 3] = ["AS_BUILT", "AS_IS", "OTHER"];
@@ -290,6 +300,15 @@ impl CcfAdapter {
             )));
         }
         let length = stop - start + 1;
+        let (offset, length, paging) = match Paging::of(address, offset, length) {
+            Some(paging) => {
+                let paging = paging.map_err(|reason| {
+                    KnowledgeError::Parse(format!("block '{block}' address for {module} {reason}"))
+                })?;
+                (paging.offset, paging.length, paging.encoded())
+            }
+            None => (offset, length, String::new()),
+        };
         let quals = module_quals(address);
         let mut applicability = qualified_by_module(&year_base, &quals)?;
         applicability.ecu_family = DimensionConstraint::one_of([module.clone()])?;
@@ -319,7 +338,7 @@ impl CcfAdapter {
             record_id,
             format!("configuration_data/block[@name='{block}']/address[@module='{module}']"),
             format!(
-                "{program} {marker} {block}: {module} {identifier} offset {offset} length {length} service 0x22{qualifier_note}"
+                "{program} {marker} {block}: {module} {identifier} offset {offset} length {length}{paging} service 0x22{qualifier_note}"
             ),
             KnowledgeEntity {
                 kind: EntityKind::IdentifierParameter,
@@ -331,7 +350,7 @@ impl CcfAdapter {
             KnowledgeValue::IdentifierDefinition {
                 identifier,
                 encoding: Some(format!(
-                    "{CCF_BLOCK_ENCODING_PREFIX}{block};offset={offset};length={length}"
+                    "{CCF_BLOCK_ENCODING_PREFIX}{block};offset={offset};length={length}{paging}"
                 )),
                 unit: None,
             },
@@ -561,6 +580,59 @@ fn ccf_qualification(root: roxmltree::Node<'_, '_>) -> Result<(String, String), 
     ))
 }
 
+/// Where a block stands in an answer that holds several behind a list of
+/// them, and by which numbers its rows are told.
+struct Paging {
+    offset: u32,
+    length: u32,
+    kind: u32,
+    rows: Option<(u32, u32)>,
+}
+
+impl Paging {
+    /// What an address says of it; `None` for an address of the plain kind.
+    ///
+    /// SDD gives the part of the answer the block is looked for in - which
+    /// for the first block begins with the list itself - and the place in
+    /// the answer the block begins at. The block runs from there to the end
+    /// of that part.
+    fn of(
+        address: roxmltree::Node<'_, '_>,
+        part: u32,
+        part_length: u32,
+    ) -> Option<Result<Self, String>> {
+        let number = |name: &str| address.attribute(name).and_then(parse_hex);
+        let kind = number("vdf_type")?;
+        let end = part + part_length;
+        let Some(offset) = number("vdf_offset").filter(|at| (part..end).contains(at)) else {
+            return Some(Err("states no place inside its own range".into()));
+        };
+        let rows = number("start_vdf_block").zip(number("stop_vdf_block"));
+        if rows.is_some_and(|(first, last)| last < first || last > 0xFF) {
+            return Some(Err("numbers its rows out of order".into()));
+        }
+        let length = end - offset;
+        if rows.is_some() && length % ROW_LENGTH != 0 {
+            return Some(Err("holds no whole number of rows".into()));
+        }
+        Some(Ok(Self {
+            offset,
+            length,
+            kind,
+            rows,
+        }))
+    }
+
+    /// As the encoding of a block carries it.
+    fn encoded(&self) -> String {
+        let rows = self
+            .rows
+            .map(|(first, last)| format!(";rows={first}-{last}"))
+            .unwrap_or_default();
+        format!(";kind=0x{:04X}{rows}", self.kind)
+    }
+}
+
 /// `SSS_EEE_bbb_BBB`: the start byte, the stop byte, the first and the last
 /// bit of the span.
 fn parse_span(id: &str) -> Option<(u32, u32, u32, u32)> {
@@ -674,7 +746,7 @@ impl IngestionAdapter for CcfAdapter {
         }
 
         // The scheme: one identifier, an offset and a length per block, or
-        // VDF paging this product does not read.
+        // one answer that holds them all behind a list of them.
         let vdf = root.descendants().any(|node| {
             node.is_element()
                 && node.tag_name().name() == "address"
@@ -733,21 +805,19 @@ impl IngestionAdapter for CcfAdapter {
                     "block '{name}' is declared twice"
                 )));
             }
-            if !vdf {
-                for address in block
-                    .children()
-                    .filter(|node| node.is_element() && node.tag_name().name() == "address")
-                {
-                    self.add_block_address(
-                        address,
-                        &name,
-                        &program,
-                        &marker,
-                        &base,
-                        &mut evidence,
-                        &mut records,
-                    )?;
-                }
+            for address in block
+                .children()
+                .filter(|node| node.is_element() && node.tag_name().name() == "address")
+            {
+                self.add_block_address(
+                    address,
+                    &name,
+                    &program,
+                    &marker,
+                    &base,
+                    &mut evidence,
+                    &mut records,
+                )?;
             }
             self.add_layout(
                 block,

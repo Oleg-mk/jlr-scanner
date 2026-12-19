@@ -64,6 +64,8 @@ const CONVERTER_KM: &str =
 const MODULE_TEXT: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_module_text.xml");
 const VIN_DECODE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_vin_decode.xml");
 const CCF: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_ccf_data.xml");
+const CCF_OF_A_NEWER_CAR: &str =
+    include_str!("../../../fixtures/knowledge/synthetic/f9_ccf_data_vdf.xml");
 /// The right half of a module index (`ADR-0035`): what SYNTHMOD declares it
 /// will accept. It is on the bench so that the list can be walked at the
 /// desk, and so that walking it proves what it is meant to prove — that
@@ -139,6 +141,16 @@ fn menu_offering(profile: &str, quals: &str) -> String {
 
 /// The same car, its menu offering every procedure under `quals`.
 fn library_offered(platform_text: &str, profile: &str, quals: &str) -> KnowledgeLibrary {
+    library_configured(platform_text, profile, quals, CCF)
+}
+
+/// The same car, its configuration described by `ccf`.
+fn library_configured(
+    platform_text: &str,
+    profile: &str,
+    quals: &str,
+    ccf: &str,
+) -> KnowledgeLibrary {
     let mut timeline = ModelYearTimeline::new();
     for marker in ["MY08", "MY10", "MY12"] {
         timeline.observe("SYNTHA", marker).unwrap();
@@ -169,7 +181,7 @@ fn library_offered(platform_text: &str, profile: &str, quals: &str) -> Knowledge
         .unwrap()
         .with_timeline(timeline.clone())
         .with_battery_formatting(std::sync::Arc::new(battery_formatting));
-    let ccf_adapter = CcfAdapter::new(synthetic_source("bench-ccf", CCF))
+    let ccf_adapter = CcfAdapter::new(synthetic_source("bench-ccf", ccf))
         .unwrap()
         .with_timeline(timeline.clone());
     let mut converters = ConverterCatalogue::new();
@@ -192,7 +204,7 @@ fn library_offered(platform_text: &str, profile: &str, quals: &str) -> Knowledge
     .unwrap()
     .parse(DIDS_RUS)
     .unwrap();
-    let ccf_batch = ccf_adapter.parse(CCF).unwrap();
+    let ccf_batch = ccf_adapter.parse(ccf).unwrap();
     let text_batch = ModuleTextAdapter::new(synthetic_source("bench-text", MODULE_TEXT))
         .unwrap()
         .parse(MODULE_TEXT)
@@ -805,6 +817,81 @@ fn a_self_test_sdd_runs_in_the_default_session_runs_there() {
     assert_eq!(done.verdict, None);
     assert_eq!(done.exchanges.len(), 2);
     assert!(!routine.session_to_leave());
+}
+
+/// A newer car gives its whole configuration in one answer, behind a list of
+/// its blocks and the largest of them in numbered rows (ADR-0028, amended
+/// 2026-12-19). It is planned as one read, comes over the bench's CAN in its
+/// hundred and fifty frames, and every parameter is read out of its block.
+#[test]
+fn a_newer_cars_configuration_comes_in_one_answer_and_is_read_out_of_it() {
+    let described = CCF_OF_A_NEWER_CAR
+        .replace("GATEMOD", "SYNTHMOD")
+        .replace("MY12", "MY10");
+    let bench = share_bus(Box::new(EmptyBench));
+    let mut adapter = AdapterService::new(SystemAdapterBackend::new(bench.clone()));
+    adapter.connect_bench(bench_vehicle::SCENARIO_DEFAULT);
+    let info = adapter.connected_adapter().expect("the bench is connected");
+    let mut session =
+        SessionService::with_library(library_configured(PLATFORM, RUN_PROFILE, "", &described));
+    session.survey(&vehicle());
+    let _ = refresh_bench(
+        &bench,
+        &BenchBuild(Mutex::new(None)),
+        &session,
+        bench_vehicle::SCENARIO_DEFAULT,
+    );
+
+    let mut ccf = CcfService::new();
+    let started = ccf.start(session.library(), Some(&info), &vehicle());
+    assert_eq!(started.state, CcfReadState::Running, "{started:?}");
+    assert_eq!(started.scheme.as_deref(), Some("vdf"));
+    assert_eq!(started.planned, 1, "one identifier holds both blocks");
+    let due = ccf.next_due().expect("the one read");
+    let result = adapter
+        .execute_uds_read(&due.transaction, CCF_READ_TIMEOUT)
+        .expect("the bench is connected")
+        .map_err(map_live_error);
+    let mut answer = result.clone();
+    ccf.record(due.index, result, None);
+    ccf.set_routines(None);
+    let read = ccf.snapshot();
+    assert_eq!(read.state, CcfReadState::Finished);
+    assert_eq!(read.reads[0].identifier, "0xEE00");
+    assert_eq!(read.reads[0].blocks, ["CCF", "ITP"]);
+    assert_eq!(read.reads[0].bytes, Some(1028));
+    assert_eq!(read.reads[0].reason, None, "{:?}", read.reads);
+    let row = |name: &str| {
+        read.readings
+            .iter()
+            .find(|row| row.parameter == name)
+            .unwrap_or_else(|| panic!("{name}: {:?}", read.readings))
+            .clone()
+    };
+    assert_eq!(
+        row("PARAM_SYNTH_BRAND").option_name.as_deref(),
+        Some("ALPHA")
+    );
+    assert!(row("PARAM_SYNTH_PLANT").raw.is_some());
+
+    // The same answer with one row of the block numbered as no row is: the
+    // block is not read, and the other one of the answer still is.
+    let raw = &mut answer.as_mut().unwrap().raw_diagnostic_response;
+    let first_row = 3 + 20;
+    assert_eq!(raw[first_row], 1, "62 EE 00, the list, the first row");
+    raw[first_row] = 0xFE;
+    let mut ccf = CcfService::new();
+    ccf.start(session.library(), Some(&info), &vehicle());
+    let due = ccf.next_due().expect("the one read");
+    ccf.record(due.index, answer, None);
+    ccf.set_routines(None);
+    let read = ccf.snapshot();
+    assert_eq!(
+        read.reads[0].reason.as_deref(),
+        Some("the answer holds 1028 byte(s); CCF has no row 0x01")
+    );
+    assert_eq!(read.readings.len(), 1, "{:?}", read.readings);
+    assert_eq!(read.readings[0].parameter, "PARAM_SYNTH_PLANT");
 }
 
 /// A module of a KWP2000 line gives its faults in two blocks, a bit to each,
@@ -3280,6 +3367,30 @@ fn a_configuration_read_settles_the_resets_sdd_offers_by_the_configuration() {
         // again for the same car: the configuration is the car's.
         let kept = session.lock().unwrap().last_survey().expect("kept");
         assert_eq!(reset(&kept), settled);
+        // The bench's module is of a car so equipped: it runs the reset that
+        // waited, where it is offered, and nothing is prepared where not.
+        let module = kept
+            .modules
+            .iter()
+            .find(|module| module.ecu_family == "SYNTHMOD")
+            .expect("kept with its reset");
+        let request = RoutineRunRequest {
+            ecu_family: "SYNTHMOD".into(),
+            test_id: String::new(),
+            routine: Some("0x0406".into()),
+            context: vehicle(),
+        };
+        let prepared =
+            RoutineRunService::prepare(session.lock().unwrap().library(), module, &request);
+        assert_eq!(prepared.is_ok(), offered);
+        if let Ok(prepared) = prepared {
+            let started = adapter
+                .execute_uds_service(&prepared.start, ROUTINE_STEP_TIMEOUT)
+                .expect("the bench is connected");
+            let mut routine = RoutineRunService::new();
+            let running = routine.start(&request, prepared, Some(&info), None, true, started);
+            assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
+        }
         let again = session.lock().unwrap().survey(&vehicle());
         assert_eq!(reset(&again), settled);
         // Given once: nothing is left to settle.

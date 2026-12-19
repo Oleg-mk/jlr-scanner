@@ -7,7 +7,7 @@ use knowledge::{
     KnowledgeStore, KnowledgeValue, RedistributionStatus, SourceId, SourceRecord, SourceType,
 };
 use sdd_ingest::{
-    Engines, MenuCondition, ProcedureOffers, RoutineProfileAdapter, ROUTINE_RUN_NAMESPACE,
+    Around, Engines, MenuCondition, ProcedureOffers, RoutineProfileAdapter, ROUTINE_RUN_NAMESPACE,
 };
 use std::collections::BTreeSet;
 
@@ -84,7 +84,7 @@ fn a_procedure_says_its_session_its_time_its_bytes_and_whether_its_results_are_a
     // the menu does not offer it, so nothing says it does.
     assert_eq!(
         encoding(&store, "f9-runs.run.synthmod.0406.synthmod_0406"),
-        "procedure=SYNTHMOD_0406;access=open;session=03;time_ms=1000;start=00;offered=no;conditions=read"
+        "procedure=SYNTHMOD_0406;access=open;session=03;time_ms=1000;start=00;offered=no;conditions=read;own=no"
     );
 }
 
@@ -92,7 +92,7 @@ fn a_procedure_says_its_session_its_time_its_bytes_and_whether_its_results_are_a
 fn a_name_written_twice_is_the_first_of_the_two() {
     assert_eq!(
         encoding(&read(), "f9-runs.run.synthmod.0202.synthmod_0202"),
-        "procedure=SYNTHMOD_0202;access=open;session=03;time_ms=2500;results=yes;stop=yes;answer=completion;offered=yes;conditions=read"
+        "procedure=SYNTHMOD_0202;access=open;session=03;time_ms=2500;results=yes;stop=yes;answer=completion;offered=yes;conditions=read;own=yes"
     );
 }
 
@@ -100,7 +100,7 @@ fn a_name_written_twice_is_the_first_of_the_two() {
 fn the_default_session_two_bytes_and_the_judged_half_byte_are_kept() {
     assert_eq!(
         encoding(&read(), "f9-runs.run.synthmod.0410.synthmod_0410_d"),
-        "procedure=SYNTHMOD_0410_D;access=open;session=01;time_ms=5000;start=0B01;results=yes;answer=state;offered=yes;conditions=read;when=CM_ENGINE_TYPE=V6SYNTH"
+        "procedure=SYNTHMOD_0410_D;access=open;session=01;time_ms=5000;start=0B01;results=yes;answer=state;offered=yes;conditions=read;when=CM_ENGINE_TYPE=V6SYNTH;own=yes;own_when=CM_ENGINE_TYPE=V6SYNTH"
     );
 }
 
@@ -112,7 +112,7 @@ fn a_procedure_behind_security_is_recorded_as_that_and_no_more() {
     let encoding = encoding(&store, "f9-runs.run.synthmod.0420.synthmod_0420");
     assert_eq!(
         encoding,
-        "procedure=SYNTHMOD_0420;access=protected;offered=yes;conditions=read;when=CM_ENGINE_TYPE=V8SYNTH&CM_QUAL_SYNTH_GEARBOX=VAL_SYNTH_AUTO"
+        "procedure=SYNTHMOD_0420;access=protected;offered=yes;conditions=read;when=CM_ENGINE_TYPE=V8SYNTH&CM_QUAL_SYNTH_GEARBOX=VAL_SYNTH_AUTO;own=no"
     );
 }
 
@@ -123,7 +123,7 @@ fn a_session_left_alone_and_a_computed_value_are_said_as_such() {
     // to the top of the menu by no way: it is on no car's screen.
     assert_eq!(
         encoding(&read(), "f9-runs.run.synthmod.0430.synthmod_0430"),
-        "procedure=SYNTHMOD_0430;access=open;time_ms=5000;start=stored;results=yes;answer=any;offered=no;conditions=read"
+        "procedure=SYNTHMOD_0430;access=open;time_ms=5000;start=stored;results=yes;answer=any;offered=no;conditions=read;own=no"
     );
 }
 
@@ -146,6 +146,7 @@ fn the_pattern_the_other_entries_are_written_from_is_no_module() {
             "f9-runs.run.synthmod.0410.synthmod_0410_d",
             "f9-runs.run.synthmod.0420.synthmod_0420",
             "f9-runs.run.synthmod.0430.synthmod_0430",
+            "f9-runs.run.synthmod.0480.synthmod_0480",
         ]
     );
 }
@@ -281,10 +282,16 @@ fn what_no_car_can_meet_and_what_runs_no_routine_is_not_an_offer() {
     assert_eq!(
         named,
         [
+            "IPC_4024",
+            "IPC_4024_3",
+            "PCM_4024",
             "SYNTHMOD_0202",
             "SYNTHMOD_0410_D",
             "SYNTHMOD_0420",
-            "SYNTHMOD_0440"
+            "SYNTHMOD_0440",
+            "SYNTHMOD_0480",
+            "SYNTHMOD_0490",
+            "SYNTHMOD_04A0"
         ]
     );
 }
@@ -328,4 +335,72 @@ fn a_procedure_is_offered_to_the_variant_its_way_asks_for() {
     assert!(offers.offered_to("SYNTHMOD_0420", &auto));
     assert!(!offers.offered_to("SYNTHMOD_0420", &plain));
     assert!(!offers.offered_to("SYNTHMOD_0406", &plain));
+}
+
+/// What SDD asks for around a reset, from the items that run it and nothing
+/// else: the steps of the one that asks for more, the screens of both, the
+/// conditions of each. A state the screen asks for and the list then checks
+/// is one thing to do; what stands off the way that succeeds is not read.
+#[test]
+fn a_resets_own_items_say_what_to_do_before_it_and_after_it() {
+    assert_eq!(
+        encoding(&read(), "f9-runs.run.synthmod.0480.synthmod_0480"),
+        "procedure=SYNTHMOD_0480;access=open;session=03;time_ms=1000;offered=yes;conditions=read;\
+         when=CM_QUAL_SYNTH_GEARBOX=VAL_SYNTH_AUTO|CM_QUAL_SYNTH_SEATS=VAL_SYNTH_MEMORY;own=yes;\
+         own_when=CM_QUAL_SYNTH_GEARBOX=VAL_SYNTH_AUTO|CM_QUAL_SYNTH_SEATS=VAL_SYNTH_MEMORY;\
+         before=gear_park,ignition_on;after=gear_park,ignition_off,clear_codes;\
+         screens=SynthReplacedConfirmation,SynthServicedConfirmation"
+    );
+}
+
+/// An item that does anything else to the car is not a reset's own: the
+/// reset is one step of it. Nor is one that does not come to its procedure
+/// when all goes well.
+#[test]
+fn a_procedure_that_is_one_step_of_an_item_is_no_item_of_its_own() {
+    let offers = ProcedureOffers::read(MENU).unwrap();
+    // Run beside another procedure, which SDD unlocks the module for.
+    assert!(offers.ways("SYNTHMOD_0420").is_some());
+    assert!(offers.own("SYNTHMOD_0420").is_none());
+    // Run before a value is asked for.
+    assert!(offers.ways("SYNTHMOD_0440").is_some());
+    assert!(offers.own("SYNTHMOD_0440").is_none());
+    // Run only where the question is answered no.
+    assert!(offers.ways("SYNTHMOD_04A0").is_some());
+    assert!(offers.own("SYNTHMOD_04A0").is_none());
+    // The self test has an item of its own beside the larger one.
+    let own = offers.own("SYNTHMOD_0202").expect("item 200");
+    assert_eq!(own.ways(), [BTreeSet::new()]);
+    assert_eq!(*own.around(), Around::default());
+}
+
+/// Whose codes an item clears after its routine is kept: one module's, or
+/// every module's. And a program that can clear them may be asked only to
+/// read them.
+#[test]
+fn the_codes_of_every_module_are_not_those_of_one() {
+    let offers = ProcedureOffers::read(MENU).unwrap();
+    let own = offers.own("SYNTHMOD_0490").expect("item 420");
+    assert_eq!(own.around().before, ["ignition_on", "wait_10s"]);
+    assert_eq!(own.around().after, ["clear_all_codes", "read_codes"]);
+}
+
+/// The service reset of the newer cars is a program of SDD's own, and it
+/// runs the module's procedure by the same service an item does: the item
+/// that starts it offers those procedures, under its conditions, and is an
+/// item of theirs, because it does nothing else.
+#[test]
+fn an_item_that_starts_sdds_service_reset_offers_the_procedures_it_runs() {
+    let offers = ProcedureOffers::read(MENU).unwrap();
+    for procedure in ["PCM_4024", "IPC_4024", "IPC_4024_3"] {
+        assert_eq!(
+            offers.when(procedure).as_deref(),
+            Some(
+                "CM_ENGINE_TYPE=V6SYNTH|\
+                 CM_ENGINE_TYPE!=V6SYNTH&CM_QUAL_SYNTH_SEATS=VAL_SYNTH_MEMORY"
+            ),
+            "{procedure}"
+        );
+        assert!(offers.own(procedure).is_some(), "{procedure}");
+    }
 }

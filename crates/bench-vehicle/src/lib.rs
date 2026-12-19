@@ -29,8 +29,11 @@
 
 use app_contracts::{ModuleSurveyEntry, RoutineRunPlan, VehicleContextInput};
 use diagnostic_environment::{DiagnosticEnvironmentResolver, ReadableParameter};
+use diagnostic_session::ccf::{
+    block_bytes, decode, CcfParameter, LIST_ENTRY, LIST_HEADER, LIST_ROOM_UNIT, ROW_LENGTH,
+};
 use diagnostic_session::decode::{is_text, parameters_span, parse_encoding, placed_span, Encoding};
-use diagnostic_session::{vehicle_context, KnowledgeLibrary};
+use diagnostic_session::{vehicle_context, KnowledgeLibrary, VehicleContext};
 use obd_j1979::bench::{
     current_data_response, cvn_response, dtc_list_response, ecu_name_response,
     freeze_frame_response, in_use_performance_response, monitor_result_response, negative_response,
@@ -280,7 +283,6 @@ impl BenchVehicle {
         vin: Option<&str>,
         scenario: u32,
     ) -> Self {
-        let survey = library.survey(input);
         let context = vehicle_context(input);
         let store = library.store();
         let layout = library.ccf_layout(&context);
@@ -288,6 +290,13 @@ impl BenchVehicle {
             .map(str::trim)
             .filter(|vin| vin.len() == 17)
             .unwrap_or(BENCH_VIN);
+        // The bench's car is equipped as its own configuration says, and its
+        // modules run the routines of a car so equipped: a reset that waits
+        // for the configuration finds the module ready for it once read.
+        let survey = library.survey_configured(
+            input,
+            own_configuration(library, &context, &layout, bench_vin).as_ref(),
+        );
         let responder = |entry: &ModuleSurveyEntry,
                          request: u32,
                          response: u32,
@@ -1262,7 +1271,9 @@ fn fault_bytes(code: &str, failure_type: u8) -> Option<[u8; 3]> {
 /// or a boolean, a small number for a binary field, the bench's VIN for a
 /// seventeen-character text, a bench-marked string for any other, digits for
 /// BCD, zero for the undefined — the same for the same module, so a copy
-/// read twice agrees with itself and a copy on another module differs.
+/// read twice agrees with itself and a copy on another module differs. The
+/// answer of a newer car opens with the list of its blocks, and a block in
+/// rows stands there in its numbered rows.
 fn synthetic_configuration(
     family: &str,
     blocks: &[diagnostic_session::ccf::CcfBlockRef],
@@ -1275,8 +1286,15 @@ fn synthetic_configuration(
         .max()
         .unwrap_or(0);
     let mut payload = vec![0u8; length];
+    write_list_of_blocks(&mut payload, blocks);
     for block in blocks {
-        let slice = &mut payload[block.offset..block.offset + block.length];
+        // The block as the layout describes it, put into the answer as the
+        // module writes it.
+        let plain = match block.rows {
+            Some((first, last)) => usize::from(last - first + 1) * (ROW_LENGTH - 1),
+            None => block.length,
+        };
+        let mut slice = vec![0u8; plain];
         for parameter in layout
             .iter()
             .filter(|parameter| parameter.block == block.block)
@@ -1288,7 +1306,11 @@ fn synthetic_configuration(
             let seed = fnv(&format!("{family}/{}/{}", parameter.block, parameter.name));
             match parameter.kind.as_str() {
                 "ENUM" | "BOOL" if !parameter.options.is_empty() => {
-                    let option = &parameter.options[(seed as usize) % parameter.options.len()];
+                    let option = parameter
+                        .options
+                        .iter()
+                        .find(|option| is_automatic_gearbox(option))
+                        .unwrap_or(&parameter.options[(seed as usize) % parameter.options.len()]);
                     write_number(span, parameter.mask, option.value);
                 }
                 "BIN" => write_number(span, parameter.mask, u64::from(seed % 200)),
@@ -1314,8 +1336,94 @@ fn synthetic_configuration(
                 _ => {}
             }
         }
+        let place = &mut payload[block.offset..block.offset + block.length];
+        match block.rows {
+            None => place.copy_from_slice(&slice),
+            Some((first, last)) => {
+                for ((number, row), data) in (first..=last)
+                    .zip(place.chunks_exact_mut(ROW_LENGTH))
+                    .zip(slice.chunks_exact(ROW_LENGTH - 1))
+                {
+                    row[0] = number;
+                    row[1..].copy_from_slice(data);
+                }
+            }
+        }
     }
     payload
+}
+
+/// What the configuration of the bench's car says: the option each parameter
+/// of the master copy holds. `None` for a car the data describes none for.
+fn own_configuration(
+    library: &KnowledgeLibrary,
+    context: &VehicleContext,
+    layout: &[CcfParameter],
+    vin: &str,
+) -> Option<BTreeMap<String, String>> {
+    let (master, _) = library
+        .ccf_sources(context)
+        .into_iter()
+        .find(|(_, role)| role == "sync")?;
+    let mut options = BTreeMap::new();
+    for (_, blocks) in library.ccf_blocks(context, &master) {
+        let payload = synthetic_configuration(&master, &blocks, layout, vin);
+        for block in &blocks {
+            let Ok(bytes) = block_bytes(&payload, block) else {
+                continue;
+            };
+            options.extend(
+                layout
+                    .iter()
+                    .filter(|parameter| parameter.block == block.block)
+                    .filter_map(|parameter| {
+                        Some((
+                            parameter.name.clone(),
+                            decode(parameter, &bytes).option_name?,
+                        ))
+                    }),
+            );
+        }
+    }
+    (!options.is_empty()).then_some(options)
+}
+
+/// The option that says the car has an automatic gearbox. The bench's car
+/// always has it: the bench answers for the gearbox's module, and a car with
+/// a manual one has no such module. SDD's list has both on every car, and
+/// picked from it like any other setting a Discovery 4 with the V8 came out
+/// with a manual gearbox, which nobody built (the owner, 2026-12-19).
+fn is_automatic_gearbox(option: &diagnostic_session::ccf::CcfOption) -> bool {
+    option
+        .qualifiers
+        .iter()
+        .any(|(qualifier, value)| qualifier == "CM_QUAL_TRANS_TYPE" && value == "VAL_AUTO")
+}
+
+/// The list of its blocks a newer car's answer opens with: the length of the
+/// whole, the room for it, and every block's kind and place. Nothing for an
+/// answer whose blocks have no kind.
+fn write_list_of_blocks(payload: &mut [u8], blocks: &[diagnostic_session::ccf::CcfBlockRef]) {
+    let kinds: Vec<(u16, usize)> = blocks
+        .iter()
+        .filter_map(|block| Some((block.kind?, block.offset)))
+        .collect();
+    let length = payload.len();
+    let mut write = |at: usize, word: usize| {
+        if let Some(place) = payload.get_mut(at..at + 2) {
+            place.copy_from_slice(&(word as u16).to_be_bytes());
+        }
+    };
+    if kinds.is_empty() {
+        return;
+    }
+    write(2, length);
+    write(6, length.div_ceil(LIST_ROOM_UNIT));
+    for (entry, (kind, offset)) in kinds.into_iter().enumerate() {
+        let at = LIST_HEADER + entry * LIST_ENTRY;
+        write(at, usize::from(kind));
+        write(at + 2, offset);
+    }
 }
 
 /// Write a number into a span the way the decoder reads it: one byte masked
@@ -1699,9 +1807,33 @@ mod tests {
         assert_eq!(fault_bytes("X0000", 0), None);
     }
 
+    /// SDD's list has a manual and an automatic gearbox on every car. The
+    /// bench's car has the automatic, whose module it answers for, whichever
+    /// module the configuration is read from.
+    #[test]
+    fn the_benchs_car_has_the_gearbox_whose_module_it_answers_for() {
+        use diagnostic_session::ccf::{decode, parse_parameter, CcfBlockRef};
+        let layout = [parse_parameter(
+            "CCF-CCF-GEARBOX",
+            "block=CCF;bytes=0..0;bits=0..7;mask=0xFF;type=ENUM;options=0x01=MANUAL===|0x02=AUTO===;\
+             qualifiers=0x01:CM_QUAL_TRANS_TYPE=VAL_MANUAL|0x02:CM_QUAL_TRANS_TYPE=VAL_AUTO",
+        )
+        .expect("the layout of one parameter")];
+        let blocks = [CcfBlockRef {
+            block: "CCF".into(),
+            length: 1,
+            ..CcfBlockRef::default()
+        }];
+        for family in ["BCM", "GWM", "IPC", "PCM", "RSJB", "TCM"] {
+            let payload = synthetic_configuration(family, &blocks, &layout, BENCH_VIN);
+            let gearbox = decode(&layout[0], &payload);
+            assert_eq!(gearbox.option_name.as_deref(), Some("AUTO"), "{family}");
+        }
+    }
+
     #[test]
     fn a_configuration_block_lands_every_parameter_on_a_listed_value() {
-        use diagnostic_session::ccf::{decode, CcfBlockRef, CcfOption, CcfParameter};
+        use diagnostic_session::ccf::{block_bytes, decode, CcfBlockRef, CcfOption, CcfParameter};
         let option = |value: u64, name: &str| CcfOption {
             value,
             name: name.into(),
@@ -1760,11 +1892,13 @@ mod tests {
                 block: "CCF".into(),
                 offset: 0,
                 length: 21,
+                ..CcfBlockRef::default()
             },
             CcfBlockRef {
                 block: "RES".into(),
                 offset: 21,
                 length: 2,
+                ..CcfBlockRef::default()
             },
         ];
         let payload = synthetic_configuration("PCM", &blocks, &layout, BENCH_VIN);
@@ -1786,6 +1920,32 @@ mod tests {
         assert_ne!(
             payload,
             synthetic_configuration("BCM", &blocks, &layout, BENCH_VIN)
+        );
+        // The same blocks as a newer car writes them: behind their list, the
+        // first in three rows of seven bytes. What comes out is the same.
+        let newer = vec![
+            CcfBlockRef {
+                block: "CCF".into(),
+                offset: 16,
+                length: 24,
+                kind: Some(0x0101),
+                rows: Some((1, 3)),
+            },
+            CcfBlockRef {
+                block: "RES".into(),
+                offset: 40,
+                length: 2,
+                kind: Some(0x1101),
+                rows: None,
+            },
+        ];
+        let paged = synthetic_configuration("PCM", &newer, &layout, BENCH_VIN);
+        assert_eq!(paged.len(), 42);
+        assert_eq!(paged[8..16], [0x01, 0x01, 0, 16, 0x11, 0x01, 0, 40]);
+        assert_eq!(block_bytes(&paged, &newer[0]).as_deref(), Ok(ccf));
+        assert_eq!(
+            block_bytes(&paged, &newer[1]).as_deref(),
+            Ok(&payload[21..23])
         );
     }
 

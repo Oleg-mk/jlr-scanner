@@ -1144,10 +1144,10 @@ sent before, and the closed table is untouched. The change takes resets away.
 
 **What it does not decide.**
 
-- Reading the configuration SDD keeps in pages - seventeen programme-years,
+- ~~Reading the configuration SDD keeps in pages - seventeen programme-years,
   most of those from 2014 on. Until it is read, the 137 resets above stay
   without a way to settle them, and so do the optional modules of those cars
-  (`ADR-0046`).
+  (`ADR-0046`).~~ Read since the same day (`ADR-0028`, amended).
 - What SDD runs from programs of its own and not from an item's procedure.
   The library does not hold it, and a reset SDD reaches only that way is
   listed as not on the menu. The gearbox's adaptions of the L319, L320 and
@@ -1167,3 +1167,94 @@ through the core: on the Discovery 4 the seat's and the gearbox's resets run
 once the configuration is read; on the F-Type the seats' and the gearbox's
 run at once, and the disc wear's once it is read. A replay is not a car, and
 no car has answered any of it.
+
+## Amendment, 2026-12-19, the third: a reset is run as an item of its own, with the steps SDD has around it
+
+On the owner's word of the same day, as the first build of the line of stages
+he accepted (`ROADMAP.md`): the resets of 1.2.23 read against SDD's menus once
+more, item by item, and three faults mended.
+
+**What was wrong.** The second amendment asked whether an item of SDD's menu
+runs the reset on this car. It did not ask what else that item does.
+
+- A reset in SDD is a list of steps and the routine is one of them. The screen
+  that says when the reset is needed stands before it; so do the ignition
+  switched on and, for a gearbox, the selector put in Park; after it the
+  ignition goes off and the codes of that module are cleared. This product
+  sent the routine and said nothing of the rest.
+- Some resets SDD runs only as a step of something larger. The seat's,
+  `0x0406`, is always followed by the seat's calibration; `0x0402` of the two
+  seat-belt pretensioners stands in the middle of the procedure for a newly
+  fitted one, for the case that it was set up for the other side. 1.2.23
+  offered the seat's alone on 84 of its 370 rows, and the pretensioners'
+  wherever the configuration would say the car has them.
+- "SDD's own menu does not offer this" was said of the engine's service reset
+  on 17 rows of the newer cars. SDD does offer it there, by a program of its
+  own that runs the same routine behind the module's security.
+
+**The rule, continued.**
+
+16. **A reset is run where an item of SDD's menu for the car runs its
+    procedure and does nothing else to the car.** Beside the routine such an
+    item has only screens, the ignition and the gear, the check of the
+    voltage, and the clearing or the reading of codes. An item with anything
+    more is a larger procedure. Where the car's items are all of that kind the
+    reset is listed with that reason, `PART_OF_PROCEDURE`, and waits for the
+    whole procedure. The library says of every procedure whether it has an
+    item of its own and under which conditions (`own`, `own_when`); the
+    conditions are weighed as decisions 10 and 11 have it, by the reset's own
+    item and no other.
+17. **What SDD has done around a reset is said before it and after it.** The
+    library keeps the steps of the way on which every question is answered yes
+    and every step succeeds, in SDD's order and one word each (`before`,
+    `after`). The question before the reset lists them; when the reset is done
+    the screen lists those that are left. The person does them: the product
+    does not switch an ignition, does not see that it was switched, and does
+    not say that it was. The clearing of the codes stays the operation of step
+    1, with its own button and its own question, and is not folded into the
+    reset. Where the step before it put the ignition off, "switch it on again"
+    is said with it, because SDD's own clearing does that by itself.
+18. **When the reset is needed is said too**, where SDD has a screen that says
+    it: after the oil was changed; only when the filter was replaced, because
+    the old one can overfill and be damaged; after the short circuit was
+    found. The library keeps the screen's name, and the product has a closed
+    list of the occasions with words of its own in three languages.
+19. **A step this product has no sentence for is not left out in silence.**
+    The reset that asks for it is not run.
+20. **SDD's service reset of the newer cars**, a program of its own, runs the
+    module's procedure by the service every item uses. An item that starts it
+    is an item of those procedures, and the reset there says what is true:
+    SDD opens the module's security first.
+21. **Every copy of the library made before this says nothing of it**, and its
+    resets are not run: the reason given is the age of the copy. The copies
+    made for 1.2.23 were not sent to anyone.
+
+**What it comes to**, on the 55 programme-years, every engine of each stated
+in turn, the capacity not stated and no configuration read: of 1,662 resets
+266 run; 57 wait for the configuration to be read; 19 wait for the
+engine's variant; 380 SDD runs only as a step of a larger procedure; 116 are
+not on its menu; 701 are behind the module's security; 123 have no
+procedure. The self tests are as they were. No configuration is out of reach
+any more (`ADR-0028`, amended the same day), and the reason that said so,
+`CONFIGURATION_NOT_READABLE`, is gone. Fewer resets run than in 1.2.23: those
+that went are the ones SDD does not do by themselves.
+
+The reading of the items was checked against a separate one, written apart
+from this product: 199 of the profiles' procedures for a reset of the table
+have an item of their own, the same 199 by both, with the same steps and the
+same screens.
+
+**The guard** is as it was: no operation is added, none is sent that was not
+sent before, and the closed table is untouched.
+
+**What it does not decide.**
+
+- Running SDD's larger procedures whole - the seat with its calibration, the
+  gearbox with its drive. That is a stage of its own: first shown step by
+  step, and run once a routine has answered on a car.
+- The routine the battery's item runs on the newer cars, `0x040E` of the
+  gateway, and the gearbox reset of the L319, L320 and L322 of before 2010.
+
+**Validation: `IMPLEMENTED` / `FIXTURE_TESTED`** - the reading of an item, the
+rule, the sentences and the question by their tests on invented data; the
+resets of the library counted through this product's own core.

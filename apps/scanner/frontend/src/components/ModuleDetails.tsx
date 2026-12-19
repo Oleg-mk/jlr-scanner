@@ -14,6 +14,7 @@ import {
 import type { DtcClearSnapshot } from "../serviceMode";
 import type { RoutineRunSnapshot, RoutineWithheld } from "../routineRun";
 import { RoutineOutcome } from "./RoutineOutcome";
+import { RoutineSteps } from "./RoutineSteps";
 import { moduleReasons, moduleRoute, nodeStatus, routeText, type ConfigurationWord } from "../networkMap";
 import { parameterName, parameterTexts, stateName } from "../parameterNames";
 import { mayBeTheGateways, readThroughGateway, type SubNetworkModuleRead } from "../subNetworkRead";
@@ -106,10 +107,10 @@ function withheldSentence(reason: RoutineWithheld): string {
       return t("Your copy of the library is older and does not hold SDD's data for this. Ask for a new copy.");
     case "NOT_OFFERED":
       return t("SDD's own menu does not offer this, so it is not run from here.");
+    case "PART_OF_PROCEDURE":
+      return t("SDD runs this only as one step of a larger procedure, so it is not run on its own from here.");
     case "CONFIGURATION_NOT_READ":
       return t("Whether SDD offers this depends on the car's configuration. Read the configuration first.");
-    case "CONFIGURATION_NOT_READABLE":
-      return t("Whether SDD offers this depends on the car's configuration, which this version does not read yet.");
   }
 }
 
@@ -827,7 +828,11 @@ export function ModuleDetails({
                     !routineRun.screen &&
                     routineRun.ecuFamily === module.ecuFamily &&
                     routineRun.routine === operation.identifier ? (
-                      <RoutineOutcome run={routineRun} onStop={onStopTest} />
+                      <RoutineOutcome
+                        run={routineRun}
+                        plan={operation.run}
+                        onStop={onStopTest}
+                      />
                     ) : null}
                     {confirmReset === operation.identifier ? (
                       <ConfirmDialog
@@ -854,6 +859,7 @@ export function ModuleDetails({
                           {` · ${operation.name ?? operation.identifier}`}
                         </p>
                         <p>{resetSentence(operation.runnable ?? "")}</p>
+                        {operation.run ? <RoutineSteps run={operation.run} /> : null}
                         <p>
                           {t("Operation: run the routine {routine} · class SERVICE_ROUTINE", {
                             routine: operation.identifier,

@@ -144,7 +144,14 @@ export function useServiceModeController(
     [client, onCleared, onModeChanged, serviceMode, vehicle],
   );
 
+  /** Another car: what was cleared on the last one is not about it. */
+  const forget = useCallback(() => {
+    setClear(createDtcClearSnapshot());
+    setSequence(null);
+  }, []);
+
   return {
+    forget,
     on: serviceMode,
     consentOpen,
     switching,

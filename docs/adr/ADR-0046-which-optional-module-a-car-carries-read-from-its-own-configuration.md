@@ -94,8 +94,10 @@ from the module's own answer (`MDX_PROFILE`, `cfg_set` after reading
 
 ## What this does not decide
 
-- The gateway cars of 2014 and later: their configuration is not read
-  (`ADR-0028`), so every verdict there is undetermined until it is.
+- ~~The gateway cars of 2014 and later: their configuration is not read
+  (`ADR-0028`), so every verdict there is undetermined until it is.~~ Read
+  since 2026-12-19 (`ADR-0028`, amended); the verdicts follow from it as on
+  any other car.
 - The Jaguars older than the configuration descriptions (only X206 and X356
   of those have one).
 - Which of two parameters SDD trusts when they set one qualifier two ways

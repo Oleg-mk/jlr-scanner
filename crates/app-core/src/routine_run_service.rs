@@ -794,11 +794,11 @@ fn runnable(
             Some(RoutineWithheld::NotOffered) => {
                 "SDD has this routine and does not offer it on this car: no item of the car's menu runs it, or those that do ask for another engine or configuration"
             }
+            Some(RoutineWithheld::PartOfProcedure) => {
+                "SDD runs this routine on this car only as one step of a larger procedure, and this version does not run that procedure"
+            }
             Some(RoutineWithheld::ConfigurationNotRead) => {
                 "whether SDD offers this routine on this car is said by the car's configuration, and the configuration has not been read in this session"
-            }
-            Some(RoutineWithheld::ConfigurationNotReadable) => {
-                "whether SDD offers this routine on this car is said by the car's configuration, which SDD keeps in pages on this car and this version does not read"
             }
             Some(RoutineWithheld::NoProcedure) | None => {
                 "the loaded data does not say how SDD runs this routine on this module"

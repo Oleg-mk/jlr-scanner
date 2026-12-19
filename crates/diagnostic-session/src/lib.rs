@@ -22,6 +22,7 @@ pub mod pack;
 pub mod parameter_text;
 pub mod presence;
 pub mod routine_runs;
+mod routine_steps;
 pub mod vin;
 
 pub use issue::ISSUE_STAMP_FILE;
@@ -123,8 +124,8 @@ const MENU_CONDITION_CLAIM: &str = "sdd_menu_condition";
 const VARIANT_QUALIFIERS_CLAIM: &str = "sdd_variant_qualifiers";
 
 /// How a car's configuration is read (`sdd-ingest`'s `CCF_SCHEME_CLAIM`,
-/// `ADR-0028`), and the value for one SDD keeps in pages, which this product
-/// does not read.
+/// `ADR-0028`), and the value for one that comes in a single answer, behind
+/// a list of its blocks.
 const CCF_SCHEME_CLAIM: &str = "sdd_ccf_scheme";
 pub const CCF_SCHEME_PAGED: &str = "vdf";
 
@@ -1574,8 +1575,8 @@ impl KnowledgeLibrary {
     }
 
     /// How this car's configuration is read, per the loaded data (ADR-0028):
-    /// `did` block by block, `vdf` paged and not read by this product; `None`
-    /// when the data describes no configuration for it.
+    /// `did` block by block, `vdf` in one answer that lists its blocks;
+    /// `None` when the data describes no configuration for it.
     pub fn ccf_scheme(&self, context: &VehicleContext) -> Option<String> {
         self.programme_texts(context)
             .into_iter()
@@ -2618,15 +2619,6 @@ pub fn car_qualifiers(
                     car.hold_of_a_variant(&qualifier, &value);
                 }
             }
-            // The configuration of this very car is kept in pages: nothing
-            // here reads it, and a reset that waits for it says so.
-            (ClaimKey::Custom { name }, _)
-                if name == CCF_SCHEME_CLAIM
-                    && value == CCF_SCHEME_PAGED
-                    && entry.applicability_resolution == ApplicabilityResolution::Applicable =>
-            {
-                car.configuration_is_paged();
-            }
             (_, EntityKind::ConfigurationParameter)
                 if entry.applicability_resolution == ApplicabilityResolution::Applicable =>
             {
@@ -3019,6 +3011,9 @@ fn settle_the_self_test(
                     time_ms,
                     start_option: None,
                     results: None,
+                    before: Vec::new(),
+                    after: Vec::new(),
+                    occasions: Vec::new(),
                 }),
                 (None, ..) => Err(RoutineWithheld::NoProcedure),
             };

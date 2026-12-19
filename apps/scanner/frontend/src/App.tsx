@@ -441,6 +441,8 @@ export function App({
   const setModuleReadTarget = moduleRead.setEcuFamily;
   const forgetSilentBuses = check.forget;
   const forgetBehindGateway = behindGateway.forget;
+  const forgetClear = service.forget;
+  const forgetRun = routine.forget;
   const selectModule = useCallback((ecuFamily: string) => {
     setSelectedModule(ecuFamily);
   }, []);
@@ -460,8 +462,10 @@ export function App({
     setResults({});
     forgetSilentBuses();
     forgetBehindGateway();
+    forgetClear();
+    forgetRun();
     setSelectedModule((current) => (current !== null && families.has(current) ? current : null));
-  }, [forgetBehindGateway, forgetSilentBuses, library.survey]);
+  }, [forgetBehindGateway, forgetClear, forgetRun, forgetSilentBuses, library.survey]);
 
   const refreshSession = session.refresh;
   useEffect(() => {

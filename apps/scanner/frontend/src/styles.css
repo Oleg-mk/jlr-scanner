@@ -5380,6 +5380,25 @@ table.live-read-identifiers label {
   margin: 0;
 }
 
+/* What SDD does around a reset: when it is needed, before it, after it
+   (2026-12-19). */
+.routine-steps p {
+  margin: 0;
+}
+
+.routine-steps ol {
+  margin: 0.2rem 0 0;
+  padding-left: 1.35rem;
+}
+
+.routine-steps li + li {
+  margin-top: 0.15rem;
+}
+
+.clear-outcome .routine-steps {
+  margin-top: 0.5rem;
+}
+
 /* Where the window that says a read has ended leads to. */
 .fault-summary,
 .mileage-panel,
