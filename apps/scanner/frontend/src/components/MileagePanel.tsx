@@ -166,6 +166,7 @@ export function MileagePanel({
         </p>
       ) : null}
 
+      <div className="rows">
       {open && current.length > 0 ? (
         <table className="module-table">
           <thead>
@@ -182,7 +183,7 @@ export function MileagePanel({
 
       {events.length > 0 ? (
         <>
-          <h3 className="mileage-subtitle">{t("Recorded at an event")}</h3>
+          <h3 className="mileage-subtitle rows__name">{t("Recorded at an event")}</h3>
           <p className="button-hint">
             {t(
               "These are not running totals: each is the odometer as it stood when the module recorded something. A reading above the highest total is an event the car has not driven to.",
@@ -201,6 +202,7 @@ export function MileagePanel({
           </table>
         </>
       ) : null}
+      </div>
 
       {open && snapshot.readings.length > 0 ? (
         <p className="button-hint mileage-caveat">

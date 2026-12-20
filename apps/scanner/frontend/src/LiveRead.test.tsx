@@ -309,12 +309,12 @@ describe("live reading", () => {
 
   /**
    * The two dials read by default (the owner, 2026-09-19): the speed and the
-   * engine speed join the set as soon as the survey names them, the caption
-   * under each dial takes it out or puts it back, their needles rest at zero
-   * while nothing is read, and the windows carry the odometer the mileage
+   * engine speed join the set as soon as the survey names them, the middle
+   * of each dial takes it out or puts it back, their needles rest at zero
+   * while nothing is read, and between them stand the mileage the mileage
    * read found and what the gearbox says.
    */
-  it("reads the two dials by default, switches each from its caption, and rests the needles at zero", () => {
+  it("reads the two dials by default, switches each from its middle, and rests the needles at zero", () => {
     const modules = [
       namedModule("ABS", [
         ["0xD9E0", "Vehicle speed from ABS"],
@@ -353,7 +353,7 @@ describe("live reading", () => {
     expect(onChoose).toHaveBeenCalledWith([speed, engine]);
     // In the set, before a run: the needles are there, at rest, and each dial
     // says its parameter waits in the set. The mileage read's highest total
-    // sits in the speedometer's window.
+    // stands between them.
     rerender(
       <LiveReadPanel
         snapshot={createLiveReadSnapshot()}
@@ -369,14 +369,15 @@ describe("live reading", () => {
         odometer={{ value: 123456, unit: "km" }}
       />,
     );
-    expect(document.querySelectorAll(".live-dash-needle")).toHaveLength(2);
+    const needles = [...document.querySelectorAll<HTMLElement>(".dial__needle")];
+    expect(needles.map((needle) => needle.style.transform)).toEqual(["rotate(-135.0deg)", "rotate(-135.0deg)"]);
     expect(screen.getAllByText("in the set")).toHaveLength(2);
     expect(screen.getByText(/^123.456 km$/)).toBeInTheDocument();
-    const caption = screen.getByRole("button", { name: "Vehicle speed" });
-    expect(caption).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(caption);
+    const middle = screen.getByRole("button", { name: "Vehicle speed" });
+    expect(middle).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(middle);
     expect(onToggle).toHaveBeenCalledWith(speed);
-    // A run that reads the gearbox puts what it says in the tachometer's window.
+    // A run that reads the gearbox puts what it says beside the mileage.
     rerender(
       <LiveReadPanel
         snapshot={{
@@ -411,7 +412,7 @@ describe("live reading", () => {
         onStop={onStop}
       />,
     );
-    expect(document.querySelector(".live-dash-window text")?.textContent).toBe("D3");
+    expect(document.querySelector(".cluster__under")?.textContent).toBe("GearboxD3");
     // During a run the switch still works: the run stops, to start again
     // with the set as it now is.
     fireEvent.click(screen.getByRole("button", { name: "Engine speed" }));
@@ -498,11 +499,11 @@ describe("live reading", () => {
     // In the set, no adapter yet: nothing starts and no panel shows.
     rerender(view([speed, engine], false));
     expect(onStart).not.toHaveBeenCalled();
-    expect(document.querySelector(".live-dash")).toBeNull();
+    expect(document.querySelector(".cluster")).toBeNull();
     // The adapter arrives: the run starts by itself, and the panel with it.
     rerender(view([speed, engine], true));
     expect(onStart).toHaveBeenCalledTimes(1);
-    expect(document.querySelector(".live-dash")).not.toBeNull();
+    expect(document.querySelector(".cluster")).not.toBeNull();
     // Once: a run the person stopped is not started again.
     rerender(view([speed, engine], true, true));
     rerender(view([speed, engine], true, false));
@@ -775,15 +776,15 @@ describe("live reading", () => {
         />,
       );
       // Off until asked.
-      expect(document.querySelector(".live-dash")).toBeNull();
+      expect(document.querySelector(".cluster")).toBeNull();
       const toggle = screen.getByRole("button", { name: "Instrument panel" });
       expect(toggle).toHaveAttribute("aria-pressed", "false");
       fireEvent.click(toggle);
       expect(toggle).toHaveAttribute("aria-pressed", "true");
       // Under the buttons, before the table.
-      const panel = document.querySelector(".live-dash");
+      const panel = document.querySelector(".cluster");
       expect(panel).not.toBeNull();
-      const actions = document.querySelector(".live-marks-actions");
+      const actions = toggle.closest(".key-row");
       const table = document.querySelector(".module-table");
       expect(actions!.compareDocumentPosition(panel!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
       expect(panel!.compareDocumentPosition(table!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -792,14 +793,14 @@ describe("live reading", () => {
       expect(screen.getByRole("img", { name: "Engine speed: 812 rpm" })).toBeInTheDocument();
       // The middle: the coolant crossed the person's alarm; the battery, within its limits, is not there.
       expect(screen.getByText("Out of limits")).toBeInTheDocument();
-      const cells = document.querySelectorAll(".live-dash-cell");
+      const cells = document.querySelectorAll(".cluster .stat");
       expect(cells).toHaveLength(1);
-      expect(cells[0].className).toContain("live-dash-cell--alarm");
+      expect(cells[0].className).toContain("stat--alarm");
       expect(cells[0].textContent).toContain("Engine coolant temperature");
       expect(cells[0].textContent).toContain("97.0 °C");
       // Off again on the same button.
       fireEvent.click(toggle);
-      expect(document.querySelector(".live-dash")).toBeNull();
+      expect(document.querySelector(".cluster")).toBeNull();
     } finally {
       window.localStorage.removeItem("prowlone.liveLimits");
       window.localStorage.removeItem("prowlone.liveDashboard");
@@ -860,9 +861,9 @@ describe("live reading", () => {
         />,
       );
       // Remembered from last time: on without a click.
-      expect(document.querySelector(".live-dash")).not.toBeNull();
+      expect(document.querySelector(".cluster")).not.toBeNull();
       expect(screen.getByText("Key readings")).toBeInTheDocument();
-      expect(document.querySelectorAll(".live-dash-cell")).toHaveLength(1);
+      expect(document.querySelectorAll(".cluster .stat")).toHaveLength(1);
       expect(screen.getByRole("img", { name: "Engine speed: 760 rpm" })).toBeInTheDocument();
       // No speed is being read: the speedometer says so instead of guessing.
       expect(screen.getByRole("img", { name: "Vehicle speed: —" })).toBeInTheDocument();

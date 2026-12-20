@@ -148,6 +148,7 @@ export function BatteryPanel({
         (the owner, 2026-09-19).
       */}
       {shown.length > 0 ? (
+            <div className="rows">
             <table className="module-table ccf-table">
               <thead>
                 <tr>
@@ -162,7 +163,7 @@ export function BatteryPanel({
         if (rows.length === 0) return null;
         return (
           <Fragment key={role}>
-                <tr className="ccf-group-row">
+                <tr className="ccf-group-row rows__group">
                   <th scope="rowgroup" colSpan={3}>
                     <h3 className="ccf-subtitle">{t(ROLE_TITLE[role])}</h3>
                   </th>
@@ -199,6 +200,7 @@ export function BatteryPanel({
       })}
               </tbody>
             </table>
+            </div>
       ) : null}
 
       {snapshot.refused.length > 0 ? (

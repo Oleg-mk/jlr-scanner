@@ -1,5 +1,6 @@
 import { t, useLanguage } from "../i18n";
 import { captureRoutes, type CaptureSnapshot } from "../capture";
+import { KeyRow } from "./KeyRow";
 import { StatusBadge } from "./StatusBadge";
 
 interface CapturePanelProps {
@@ -135,7 +136,7 @@ export function CapturePanel({
         </label>
       </div>
 
-      <div className="capture-actions">
+      <KeyRow>
         <button
           className="button button--primary"
           type="button"
@@ -152,7 +153,7 @@ export function CapturePanel({
         >
           {saving ? t("Saving…") : t("Save capture")}
         </button>
-      </div>
+      </KeyRow>
       {bench ? <p className="button-hint">{t("Bench: nothing is saved.")}</p> : null}
       {!adapterReady ? (
         <p className="button-hint">{t("Connect and verify MongoosePro JLR to enable listening.")}</p>

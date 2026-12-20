@@ -110,3 +110,85 @@ it, and a copy would have every finding on a car fixed twice.
   the public announcement now covers the family: one name carries all three.
 - Left for ProwlOne DX: its interface (the prototype is the reference),
   ProwlOne Cloud, and the reading on plug-in.
+
+## Amendment, 2026-12-20: one look for the three, kept in one file
+
+- Status: **Accepted, 2026-12-19**, the owner's own proposal: «привести всі
+  три застосунки до однієї лінійки ... проситься єдиний стиль в оформлені»;
+  its points settled with him at the screen on 2026-12-20.
+- Scope: the dress alone. No function, word of an answer, order of the page or
+  request to a car is touched; the printed and the saved report are as they were.
+
+1. **The look is `apps/look`**: in `look.css` the colours, five sizes of type and
+   two weights, corners, the keys, the badges, the fields, the tables, the
+   lettering of the name and the instruments; beside it the emblem and the
+   dials' art. Its values are those ProwlOne DX was drawn with, word
+   for word. Each application imports it and writes only its own layout.
+   `Look.test.ts` fails on a colour, a size, a weight, a face or a corner written
+   outside it, on a word fainter than 4.5 to 1 on any ground it stands on, and on
+   a name the look does not have.
+2. **Keys** (the forms of `ADR-0038` stay, their paint changes): what is pressed
+   is metal with volume, what is switched lies flat with a lamp in it. Gold is
+   for the one step a plate is for, dark metal for the rest; a key that changes a
+   car carries amber words, and the switch of the service mode is red while it
+   is on. The gold frame round what is in use is for the keyboard alone; after a
+   click a field shows itself by its own edge, lighter while its list is open or
+   one types in it (`apps/look/frame.ts`).
+3. **The name** is lettered as in ProwlOne DX, with the family's line under it
+   («Engineered to discover»), and says nothing of the state. The lamp that beat
+   in it since 2026-09-13 is withdrawn («прибираємо миготіння»).
+4. **The bench** (`ADR-0020`) is told in words on the plate over the work,
+   *Bench — not your car · scenario 1*, as DX tells its digital model, and by
+   its badge, in gold. The ground of its own colour is withdrawn.
+5. **A state is never told by a hue alone.** A mark, a word or the light - dim,
+   outlined, filled - says it beside the colour, so that it reaches an eye that
+   mixes red and green.
+6. **A window made small stays whole** down to the 640 points its frame now
+   allows (it allowed 320, where the keys lay over the name).
+7. **The frame is DX's too.** With the paint alone the two did not yet look like
+   one line («нема відчуття лінійки продуктів»). The column at the left, the
+   whole height, holds the name, the steps as a menu, the car and *New
+   session*; the bar over the work holds the session and its car, and at the
+   right its state, with the service mode in it; a section's steps stand over
+   its name and its state beside it. What the sections hold, and in what order,
+   is as it was.
+8. **The instrument panel is DX's drawing**: 280 km/h and 8 000 rpm, red from
+   7 000, as an instrument is marked and not as a threshold of ours. The
+   person's own limits, the mileage, the gearbox and the switch of each dial's
+   parameter - now the dial's middle - stay ProwlOne's.
+9. **One grid of four.** The plates of numbers, the keys and the tiles under the
+   instruments stand on quarters of the width, and on halves in a narrow plate.
+   Where there are more than a row holds, the rows are as even as they can be
+   and each fills the width («посади на сітку»); fewer keys than a row keep
+   their quarter. In a narrow window the bar's state takes a whole line of its
+   own.
+10. **The scroll is DX's** («скрол роби за логікою і оформленням дх»), in
+    `apps/look/glide.ts`: a push glides to rest, on the top of a plate where one
+    is near; a long reading fits the window as a plate, and its rows pass under
+    its title and the names of its columns, never cut, half a dozen of them at
+    the least; the wheel moves what is under the pointer, and a spin stays with
+    what it began on. The page stays one page, in its order. On a Mac the
+    computer's own scroll is left alone.
+11. **The engine beside the car.** Once the engine is chosen its picture - the
+    owner's own, from DX - stands in the column under the car's, and beside it
+    in a low window; both stay. Which engine a car had in which years is his own
+    table, the one DX uses. Where one word of SDD's stands for two sizes of those
+    years the chosen variant says which, or the VIN, and until then an outline
+    stands there, as it does for an engine the car did not have: a picture is
+    never a guess.
+12. **No manufacturer's sign.** Until a car is chosen the application's own
+   emblem stands where the car's picture will («щоб не було жодних питань»);
+   the mark that stood there is gone. The emblem carries an eye where DX's
+   carries its letters, and the application's icon is made from it: the whole
+   emblem from 64 points up, the eye alone below.
+13. **Night and day.** The night is the look the three were drawn in and what a
+    first start has; the day is for bright light, where a dark screen gives back
+    the sky and its small words go first (reckoned for a laptop in the shade:
+    1.7 to 1 by night, 2.5 to 1 by day; indoors both are read alike). It is the
+    same names with a second value each (`look.css`), one small switch by the
+    languages with a sun that is lit while the day lasts, a fade of a quarter of
+    a second, and the choice remembered (`apps/look/day.ts`). Two looks and no
+    more: not the computer's choice, not the clock's. The instruments and the
+    chart stay dark by day, as in a car; paper is as it was. `Look.test.ts` holds
+    the day to every rule of the night. ProwlOne has it since 1.2.26; DX takes it
+    with the shared look, as its page still writes its own colours.

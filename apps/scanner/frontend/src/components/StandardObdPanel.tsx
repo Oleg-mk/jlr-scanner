@@ -1,6 +1,7 @@
 import { useHelpLanguage } from "../helpLanguage";
 import { codeText, t, useLanguage } from "../i18n";
 import { wentUnanswered } from "../diagnostic";
+import { KeyRow } from "./KeyRow";
 import { DtcHelp } from "./DtcHelp";
 import type { VehicleDescription } from "../library";
 import type {
@@ -207,7 +208,7 @@ export function StandardObdPanel({
             ))}
           </select>
         </label>
-        <div className="standard-obd-buttons">
+        <KeyRow>
           <button className="button button--primary" type="button" disabled={disabled} onClick={onReadEverything}>
             {t("Read everything supported")}
           </button>
@@ -234,7 +235,7 @@ export function StandardObdPanel({
               {t("Clear the tables")}
             </button>
           ) : null}
-        </div>
+        </KeyRow>
       </div>
       {!adapterReady ? <p className="button-hint">{t("Connect and verify the adapter, or the bench, first.")}</p> : null}
 
@@ -258,16 +259,17 @@ export function StandardObdPanel({
         </p>
       ) : null}
 
+      <div className="rows">
       {values.length > 0 ? (
         <>
-          <h3 className="standard-obd-subtitle">{t("Current data")}</h3>
+          <h3 className="standard-obd-subtitle rows__name">{t("Current data")}</h3>
           {valuesTable(values)}
         </>
       ) : null}
 
       {frameValues.length > 0 ? (
         <>
-          <h3 className="standard-obd-subtitle">
+          <h3 className="standard-obd-subtitle rows__name">
             {t("Freeze frame 0")}
             {frameCode !== null && frameCode !== NO_CODE ? ` — ${t("at code")} ${frameCode}` : ""}
           </h3>
@@ -383,6 +385,7 @@ export function StandardObdPanel({
           </p>
         </details>
       ) : null}
+      </div>
     </section>
   );
 }

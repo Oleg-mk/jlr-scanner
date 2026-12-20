@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320">
+  <defs>
+    <radialGradient id="bezel" cx="50%" cy="50%" r="50%"><stop offset=".82" stop-color="#1e2021"/><stop offset=".96" stop-color="#2b2d2e"/><stop offset="1" stop-color="#141516"/></radialGradient>
+    <pattern id="weave" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="4" height="4" fill="#18191a"/><rect width="1.4" height="4" fill="#202122"/></pattern>
+    <radialGradient id="shade" cx="160" cy="160" r="100.57" gradientUnits="userSpaceOnUse"><stop offset=".82" stop-color="#000" stop-opacity="0"/><stop offset=".83" stop-color="#000" stop-opacity=".7"/><stop offset="1" stop-color="#000" stop-opacity="0"/></radialGradient>
+    <radialGradient id="middle" cx="50%" cy="42%" r="60%"><stop offset="0" stop-color="#17181a"/><stop offset="1" stop-color="#0e0f10"/></radialGradient>
+  </defs>
+  <circle cx="160" cy="160" r="159.5" fill="none" stroke="#b88645"/>
+  <circle cx="160" cy="160" r="157.71" fill="url(#bezel)"/>
+  <circle cx="160" cy="160" r="138.29" fill="url(#weave)" stroke="#0c0d0d" stroke-width="1.5"/>
+  <circle cx="160" cy="160" r="100.57" fill="url(#shade)"/>
+  <circle cx="160" cy="160" r="83.43" fill="url(#middle)"/>
+</svg>

@@ -64,6 +64,7 @@ import type { SessionReportClient } from "./sessionReport";
 import type { SessionStep } from "./sessionReport";
 import { defaultSessionReportClient, sessionSteps } from "./sessionReport";
 import { useAdapterController } from "./useAdapterController";
+import { engineImageUrl } from "./engineArt";
 import { bodyFor, vehicleImageUrl } from "./vehicleBody";
 import { useCaptureController } from "./useCaptureController";
 import { useDiagnosticController } from "./useDiagnosticController";
@@ -84,6 +85,7 @@ import { useModuleReadController } from "./useModuleReadController";
 import { useNetworkCheckController } from "./useNetworkCheckController";
 import { useSessionReportController } from "./useSessionReportController";
 import { ConfirmDialog } from "./components/ConfirmDialog";
+import { DaySwitch } from "./components/DaySwitch";
 import { FAULT_SUMMARY_HEADING, ReadEnded, type EndedRead } from "./components/ReadEnded";
 import { defaultServiceClient, type DtcClearSnapshot, type ServiceClient } from "./serviceMode";
 import { defaultRoutineRunClient, type RoutineRunClient } from "./routineRun";
@@ -91,8 +93,11 @@ import { useRoutineRunController } from "./useRoutineRunController";
 import { defaultSubNetworkClient, type SubNetworkClient } from "./subNetworkRead";
 import { useSubNetworkController } from "./useSubNetworkController";
 import { useServiceModeController } from "./useServiceModeController";
+import { useGlide } from "./useGlide";
 import { usePinnedFrame } from "./usePinnedFrame";
 import { useReadEnd } from "./useReadEnd";
+import emblem from "../../../look/brand/prowlone.png";
+import { startFrame } from "../../../look/frame";
 import "./styles.css";
 
 interface AppProps {
@@ -520,13 +525,6 @@ export function App({
     autosavedPath: session.autosavedPath,
   }));
   const demoPreview = browserDemoEnabled();
-  // The name in the corner is the instrument's own lamp (2026-09-13). Before
-  // there is a car on the other end of the lead it beats — Jaguar's own
-  // rhythm, one, a short pause, two, then the longer rest. Once the adapter
-  // is verified and the car is described, the beating stops and it settles
-  // to a quiet green: reading, and only reading. The third state is red and
-  // steady, for when something may be sent rather than asked: the service
-  // mode of ADR-0036, while it is on.
   // The rail's voltage, from whichever read last brought one (ADR-0030,
   // 2026-09-19): the key on the plate shows it, and the precondition line
   // stands on it.
@@ -544,11 +542,6 @@ export function App({
     battery.snapshot.sddLowVoltageMaxMv,
     Date.now(),
   );
-  const lamp: "waiting" | "live" | "sending" = service.on
-    ? "sending"
-    : adapterReady && library.vehicle.vehicleProgram.trim() !== ""
-      ? "live"
-      : "waiting";
   // The card is offered when there is something to read it with and a car
   // to read it from; the reason is said rather than the button hidden.
   const batteryDisabledReason = !adapterReady
@@ -566,11 +559,19 @@ export function App({
       : undefined;
     const details = [
       marker ? markerLabel(marker) : library.vehicle.modelYear !== null ? String(library.vehicle.modelYear) : null,
-      library.vehicle.powertrain,
     ].filter((detail): detail is string => detail !== null && detail !== undefined && detail !== "");
-    const body = bodyFor(programme, library.vinDecode?.valid ? library.vinDecode.attributes : []);
+    const decoded = library.vinDecode?.valid ? library.vinDecode.attributes : [];
+    const body = bodyFor(programme, decoded);
     const image = vehicleImageUrl(programme, library.vehicle.modelYear, body);
-    return { title: model ? `${model} · ${programme}` : programme, details, body, image };
+    const { powertrain, variant, yearBreakpoint } = library.vehicle;
+    const engine =
+      powertrain === null || powertrain.trim() === ""
+        ? null
+        : {
+            name: [powertrain, variant].filter(Boolean).join(" · "),
+            image: engineImageUrl(programme, yearBreakpoint, powertrain, variant, decoded),
+          };
+    return { title: model ? `${model} · ${programme}` : programme, details, body, image, engine };
   })());
   // With its tests and resets as the car's configuration settled them, once
   // it was read (ADR-0036, 2026-12-19).
@@ -608,8 +609,9 @@ export function App({
     check.current ?? behindGateway.snapshot.current ?? (moduleRead.busy ? selectedModule : null);
   const readThrough = selectedModule !== null ? behindGateway.rows[selectedModule] : undefined;
 
-  // The bench says itself on this badge - its own colour, the scenario in a
-  // circle - since the owner withdrew the bands (2026-09-18).
+  // The bench says itself on this badge, the scenario in a circle, and on the
+  // plate over the work: in words, as the digital model of DX does, and not by
+  // a ground of its own colour (the owner, 2026-12-20).
   const benchScenario = controller.snapshot.benchScenario ?? BENCH_SCENARIO_DEFAULT;
   const adapterPill = bench ? (
     <StatusBadge
@@ -653,39 +655,33 @@ export function App({
 
   const shellRef = useRef<HTMLDivElement>(null);
   usePinnedFrame(shellRef);
+  useGlide(shellRef);
+  useEffect(() => startFrame(), []);
 
   return (
     <LanguageContext.Provider value={language}>
     <WordsContext.Provider value={`${namesLoaded} ${helpLanguage}`}>
-    <div ref={shellRef} className={bench ? "app-shell app-shell--bench" : "app-shell"} lang={language}>
-      <header className="app-header">
+    <div ref={shellRef} className="app-shell" lang={language}>
+      {/* The frame of ProwlOne DX (ADR-0047, amended 2026-12-20): the column
+          with the name, the steps and the car, the bar with the session and
+          its state, what is said over the whole work, and the work itself. */}
+      <aside className="app-side">
         <div className="brand">
+          <img className="brand-emblem" src={emblem} width={52} height={52} alt="" />
           <div className="brand-name">
-            <h1 data-lamp={lamp}>ProwlOne</h1>
-            <p className="brand-tagline">{t("Multi-platform vehicle diagnostics")}</p>
+            {/* The name and the family's line (ADR-0047, 4) are lettered as in
+                the other two applications and say nothing of the state: the
+                blinking was taken out of them (the owner, 2026-12-20). */}
+            <h1>ProwlOne</h1>
+            <p className="brand-tagline">Engineered to discover</p>
           </div>
-          {demoPreview ? <span className="demo-badge">{t("Simulator UI preview")}</span> : null}
         </div>
-        <div className="header-status">
-          {/* Everything but the language switch wraps inside this group, so
-              the switch keeps its place at the right edge whatever the
-              language does to the labels (the owner, 2026-09-18). */}
-          <div className="header-controls">
-          <div className="header-pills">
-          <BatteryCard
-            snapshot={battery.snapshot}
-            busy={battery.busy}
-            running={battery.running}
-            onRead={() => void battery.start()}
-            onStop={() => void battery.stop()}
-            disabledReason={batteryDisabledReason}
-            volts={voltage}
-            offScale={connectorVoltage.offScale}
-          />
-          {adapterPill}
-          {libraryPill}
-          </div>
-          <div className="header-actions">
+        <SessionPanel
+          steps={steps}
+          onJump={(stepId) => jumpTo(sectionOf(stepId).id)}
+          vehicle={railVehicle}
+        />
+        <div className="side-foot">
           <button
             className="button button--secondary"
             type="button"
@@ -693,52 +689,104 @@ export function App({
           >
             {t("New session")}
           </button>
-          {/* The service mode (ADR-0036): one switch for the session, behind
-              one consent; while it is on the switch itself is red, and so is
-              the lamp - no bands (the owner, 2026-09-18). */}
-          <button
-            className={`button ${service.on ? "button--service" : "button--secondary"}`}
-            type="button"
-            aria-pressed={service.on}
-            disabled={service.switching}
-            onClick={() => {
-              if (service.on) void service.turnOff();
-              else service.askToTurnOn();
-            }}
-          >
-            {t("Service mode")}
-          </button>
+          <p className="side-print">
+            <span className="side-print__words">{t("Independent diagnostic interface")} · </span>
+            <span className="app-build" title={t("Build: quote it when you report")}>
+              {`${__APP_VERSION__} · ${__BUILD_SHA__}`}
+            </span>
+          </p>
+        </div>
+      </aside>
+      <header className="app-header">
+        <div className="app-bar">
+          <div className="session-title">
+            <p className="session-title__name">{t("Diagnostic session")}</p>
+            <p className="session-title__car">
+              {railVehicle === null
+                ? t("The car is not chosen yet")
+                : [railVehicle.title, ...railVehicle.details, railVehicle.engine?.name]
+                    .filter((part) => part !== undefined)
+                    .join(" · ")}
+            </p>
           </div>
-          {/* Three marks milled into one plate, and a disc of glass that
-              slides to the one in use — the operating system's own list has
-              no place on an instrument (2026-09-13). */}
-          </div>
-          <div
-            className="language-switch"
-            role="group"
-            aria-label={t("Language")}
-            data-language={language}
-          >
-            <span className="language-switch__puck" aria-hidden="true" />
-            {languages.map((entry) => (
-              <button
-                key={entry.id}
-                type="button"
-                className="language-switch__mark"
-                aria-pressed={language === entry.id}
-                aria-label={entry.label}
-                title={entry.label}
-                onClick={() => chooseLanguage(entry.id)}
+          {/* The state stands at the right edge, and what varies in length with
+              the language stands first: the keys after it keep their place
+              whatever is written before them (the owner, 2026-09-18). */}
+          <div className="session-state">
+            {adapterPill}
+            {libraryPill}
+            <BatteryCard
+              snapshot={battery.snapshot}
+              busy={battery.busy}
+              running={battery.running}
+              onRead={() => void battery.start()}
+              onStop={() => void battery.stop()}
+              disabledReason={batteryDisabledReason}
+              volts={voltage}
+              offScale={connectorVoltage.offScale}
+            />
+            {/* The service mode (ADR-0036): one switch for the session, behind
+                one consent; while it is on the switch itself is red - no bands
+                (the owner, 2026-09-18). */}
+            <button
+              className={`button ${service.on ? "button--service" : "button--secondary"}`}
+              type="button"
+              aria-pressed={service.on}
+              disabled={service.switching}
+              onClick={() => {
+                if (service.on) void service.turnOff();
+                else service.askToTurnOn();
+              }}
+            >
+              {t("Service mode")}
+            </button>
+            {/* Three marks milled into one plate, and a disc of glass that
+                slides to the one in use — the operating system's own list has
+                no place on an instrument (2026-09-13). */}
+            <div className="session-tools">
+              <DaySwitch />
+              <div
+                className="language-switch"
+                role="group"
+                aria-label={t("Language")}
+                data-language={language}
               >
-                {entry.short}
-              </button>
-            ))}
+                <span className="language-switch__puck" aria-hidden="true" />
+                {languages.map((entry) => (
+                  <button
+                    key={entry.id}
+                    type="button"
+                    className="language-switch__mark"
+                    aria-pressed={language === entry.id}
+                    aria-label={entry.label}
+                    title={entry.label}
+                    onClick={() => chooseLanguage(entry.id)}
+                  >
+                    {entry.short}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </div>
       </header>
-      {/* The session's precondition, when the last battery read is in
-          SDD's low band (ADR-0030, 2026-09-19). One sentence, no block. */}
-      <BatteryPrecondition reading={voltage} sddLowVoltageMaxMv={battery.snapshot.sddLowVoltageMaxMv} />
+      <div className="app-notes">
+        {demoPreview ? (
+          <p className="page-note" role="status">
+            <strong>{t("Simulator UI preview")}</strong>
+            {` — ${t("Development preview only — no Mongoose or vehicle communication.")}`}
+          </p>
+        ) : null}
+        {bench ? (
+          <p className="page-note">
+            <strong>{t("Bench")}</strong>
+            {t(" — not your car · scenario {scenario}", { scenario: benchScenario })}
+          </p>
+        ) : null}
+        {/* The session's precondition, when the last battery read is in
+            SDD's low band (ADR-0030, 2026-09-19). One sentence, no block. */}
+        <BatteryPrecondition reading={voltage} sddLowVoltageMaxMv={battery.snapshot.sddLowVoltageMaxMv} />
+      </div>
       {service.consentOpen ? (
         <ConfirmDialog
           title={t("Service mode")}
@@ -771,28 +819,17 @@ export function App({
       {ended !== null ? (
         <ReadEnded ended={ended} onShow={showEnded} onClose={() => setEnded(null)} />
       ) : null}
-      {demoPreview ? (
-        <div className="demo-banner" role="status">
-          {t("Development preview only — no Mongoose or vehicle communication.")}
-        </div>
-      ) : null}
-      <main className="flow">
-        <SessionPanel
-          steps={steps}
-          onJump={(stepId) => jumpTo(sectionOf(stepId).id)}
-          vehicle={railVehicle}
-        />
-        <div className="flow-body">
+      <main className="flow-body">
           {sections.map((section) => {
             const state = sectionState(steps, section.steps);
             const numbers = stepNumbers(steps, section.steps);
             const heading = (
               <header className="flow-section-heading">
-                <span className="flow-section-steps">
+                <p className="eyebrow">
                   {section.steps.length > 1
                     ? t("Steps {list}", { list: numbers })
                     : t("Step {list}", { list: numbers })}
-                </span>
+                </p>
                 <h2 id={`section-${section.id}-title`}>{t(section.title)}</h2>
                 <StatusBadge
                   tone={state === "done" ? "positive" : state === "next" ? "pending" : "neutral"}
@@ -1115,9 +1152,7 @@ export function App({
               </section>
             );
           })}
-        </div>
-      </main>
-      <footer className="app-footer">
+        <footer className="app-footer">
         <div className="app-footer__row">
         <span>
           {bench
@@ -1131,9 +1166,6 @@ export function App({
                 : t("Adapter not detected.")}
         </span>
         <span>{t("Live vehicle status: not yet externally validated.")}</span>
-        <span className="app-build" title={t("Build: quote it when you report")}>
-          {`${__APP_VERSION__} · ${__BUILD_SHA__}`}
-        </span>
         </div>
         {/* Cut into the foot of the plate, as such a line is on any
             instrument: who made it, under what licence, and whose marks are
@@ -1147,7 +1179,8 @@ export function App({
             )}
           </span>
         </div>
-      </footer>
+        </footer>
+      </main>
     </div>
     </WordsContext.Provider>
     </LanguageContext.Provider>

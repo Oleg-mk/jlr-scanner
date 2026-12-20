@@ -127,18 +127,21 @@ describe("the bench (ADR-0020)", () => {
     vi.restoreAllMocks();
   });
 
-  it("connects from the empty adapter panel and colours the whole screen", async () => {
+  it("connects from the empty adapter panel and says over the work that this is no car", async () => {
     const client = new BenchAdapterClient();
-    const { container } = render(<App client={client} pollIntervalMs={100_000} />);
+    render(<App client={client} pollIntervalMs={100_000} />);
+    expect(screen.queryByText(/not your car/)).toBeNull();
     fireEvent.click(
       await screen.findByRole("button", { name: "Connect the bench (virtual vehicle)" }),
     );
-    await waitFor(() => expect(container.querySelector(".app-shell--bench")).not.toBeNull());
+    // The plate over the work says it in words, with the scenario, because what
+    // the screen shows depends on it: not a ground of its own colour, which
+    // made the bench look like another application (2026-12-20).
+    const note = await screen.findByText(/not your car/);
+    expect(note).toHaveTextContent("Bench — not your car · scenario 1");
     expect(client.benchRequests).toBe(1);
-    // The badge in the header, in the bench's own colour, with the scenario
-    // in a circle on its right - the bands are gone (the owner, 2026-09-18);
-    // the panel; the whole screen tinted. The scenario is named, because
-    // what the screen shows depends on it.
+    // The badge in the header with the scenario in a circle on its right - the
+    // bands are gone (the owner, 2026-09-18) - and the panel.
     expect(client.scenario).toBe(1);
     expect(screen.queryByText(/BENCH ·/)).toBeNull();
     // One word and a colour: a badge names the thing and the dot carries the
@@ -152,7 +155,7 @@ describe("the bench (ADR-0020)", () => {
     ).toBeInTheDocument();
     // Leaving the bench returns to the ordinary adapter panel.
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
-    await waitFor(() => expect(container.querySelector(".app-shell--bench")).toBeNull());
+    await waitFor(() => expect(screen.queryByText(/not your car/)).toBeNull());
     expect(screen.getByText("Adapter not detected")).toBeInTheDocument();
   });
 

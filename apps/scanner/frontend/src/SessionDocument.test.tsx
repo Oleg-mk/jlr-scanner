@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ReportPanel } from "./components/ReportPanel";
 import {
@@ -87,7 +87,7 @@ describe("the document, printed and saved", () => {
     const Panel = session("U0121-00");
     render(<Panel />);
     await press("Print / save as PDF");
-    expect(printed).toHaveLength(1);
+    await waitFor(() => expect(printed).toHaveLength(1));
     expect(printed[0]).toContain("U0121-00");
   });
 
@@ -101,7 +101,9 @@ describe("the document, printed and saved", () => {
     const Panel = session("U0121-00");
     render(<Panel />);
     await press("Save as a web page");
-    expect(pages).toHaveLength(1);
+    // One press; the file is made when the window has said where it goes, and
+    // on a busy machine that is later than the press.
+    await waitFor(() => expect(pages).toHaveLength(1));
     expect(await screen.findByText(/Document written to prowlone-report-/)).toBeVisible();
   });
 
@@ -115,7 +117,7 @@ describe("the document, printed and saved", () => {
     await press("Prepare the document");
     expect(await screen.findByText("U0121-00")).toBeVisible();
     await press("Print / save as PDF");
-    expect(printed).toEqual([expect.stringContaining("no fault codes")]);
+    await waitFor(() => expect(printed).toEqual([expect.stringContaining("no fault codes")]));
     expect(printed[0]).not.toContain("U0121-00");
   });
 });

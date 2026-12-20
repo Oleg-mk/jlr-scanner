@@ -103,6 +103,8 @@ export interface NodeStatus {
   label: string;
   /** The reason or the answer, in a sentence. */
   detail: string;
+  /** It answered, and holds fault codes: the tile a person is looking for. */
+  codes?: boolean;
 }
 
 export function moduleReasons(module: ModuleSurveyEntry): string[] {
@@ -175,6 +177,7 @@ export function nodeStatus(
       label:
         faults === 0 ? t("Answered") : faults === 1 ? t("1 fault code") : t("{count} fault codes", { count: faults }),
       detail,
+      codes: faults > 0,
     };
   }
   if (outcome !== undefined && outcome.state === "FAILED") {

@@ -205,7 +205,7 @@ const checkAll = () => fireEvent.click(screen.getByRole("button", { name: "Check
 /** The stop among the buttons of the whole-car reads; the live reading has one of its own. */
 const stopKey = () =>
   waitFor(() =>
-    within(document.querySelector<HTMLElement>(".network-actions")!).getByRole("button", { name: "Stop" }),
+    within(document.querySelector<HTMLElement>(".network-map .key-row")!).getByRole("button", { name: "Stop" }),
   );
 const noWindow = () => expect(screen.queryByRole("dialog")).toBeNull();
 /** No window, also not a moment after the read is over. */

@@ -249,12 +249,13 @@ export function FaultSummary({
         </ConfirmDialog>
       ) : null}
 
+      <div className="rows">
       {codes > 0 && open
         ? withCodes.map((outcome) => {
             const name = nameOf(outcome.ecuFamily);
             const through = throughGateway?.[outcome.ecuFamily];
             return (
-              <div className="fault-summary-module" key={outcome.ecuFamily}>
+              <div className="fault-summary-module rows__item" key={outcome.ecuFamily}>
                 <div className="fault-summary-heading">
                   <button
                     className="button button--quiet"
@@ -264,7 +265,7 @@ export function FaultSummary({
                     {outcome.ecuFamily}
                   </button>
                   {name !== null ? <span className="module-validation">{name}</span> : null}
-                  <StatusBadge tone="negative">
+                  <StatusBadge tone="pending">
                     {t("{count} code(s)", { count: outcome.dtcs.length })}
                   </StatusBadge>
                 </div>
@@ -292,6 +293,7 @@ export function FaultSummary({
             );
           })
         : null}
+      </div>
     </section>
   );
 }

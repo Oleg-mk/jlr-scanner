@@ -7,6 +7,7 @@ import {
   type UserFacingError,
 } from "../adapter";
 import type { AdapterPending } from "../useAdapterController";
+import { KeyRow } from "./KeyRow";
 import { StatusBadge } from "./StatusBadge";
 
 interface AdapterPanelProps {
@@ -364,7 +365,7 @@ export function AdapterPanel({
             <div><dt>{t("Port")}</dt><dd>{detected.port}</dd></div>
             <div><dt>{t("Driver")}</dt><dd>{heldBy(detected)}</dd></div>
           </dl>
-          <div className="adapter-actions">
+          <KeyRow>
             <button
               className="button button--primary"
               type="button"
@@ -376,7 +377,7 @@ export function AdapterPanel({
             <button className="button button--quiet" type="button" onClick={onDetect}>
               {t("Detect again")}
             </button>
-          </div>
+          </KeyRow>
         </>
       ) : (
         <button className="button button--primary" type="button" onClick={onDetect}>

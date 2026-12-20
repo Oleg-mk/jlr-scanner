@@ -503,7 +503,7 @@ describe("the service mode (ADR-0036)", () => {
     expect(service.on).toBe(false);
 
     // Accepting turns it on: the shell is told, the switch itself goes red
-    // (pressed), the lamp is red; no band anywhere (the owner, 2026-09-18).
+    // (pressed); no band anywhere (the owner, 2026-09-18).
     fireEvent.click(toggle);
     fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
     await waitFor(() => expect(service.on).toBe(true));
@@ -515,10 +515,6 @@ describe("the service mode (ADR-0036)", () => {
     );
     expect(screen.getByRole("button", { name: "Service mode" }).className).toContain("button--service");
     expect(screen.queryByText(/SERVICE MODE/)).toBeNull();
-    expect(screen.getByRole("heading", { name: "ProwlOne" })).toHaveAttribute(
-      "data-lamp",
-      "sending",
-    );
 
     // The same button turns it off again, without a question.
     fireEvent.click(screen.getByRole("button", { name: "Service mode" }));

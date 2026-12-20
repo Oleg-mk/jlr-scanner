@@ -10,6 +10,7 @@ import {
   type SubNetworkModuleRead,
   type SubNetworkReadSnapshot,
 } from "../subNetworkRead";
+import { KeyRow } from "./KeyRow";
 import { GatewayReading } from "./GatewayReading";
 
 /**
@@ -315,7 +316,7 @@ export function NetworkMap({
           <h2 id="network-title">{t("Vehicle network")}</h2>
         </div>
       </div>
-      <div className="network-actions">
+      <KeyRow>
           {busy ? (
             <button className="button button--secondary" type="button" onClick={onCancelCheck}>
               {t("Stop after this module ({done}/{total})", { done: checking.done, total: checking.total })}
@@ -382,7 +383,7 @@ export function NetworkMap({
               {t("Configuration (CCF)")}
             </button>
           )}
-      </div>
+      </KeyRow>
       {!adapterReady ? (
         <p className="button-hint">
           {t("Connect the adapter first, in Preparation above: these buttons read the car through it.")}
@@ -455,7 +456,7 @@ export function NetworkMap({
                       <li key={module.ecuFamily}>
                         <button
                           type="button"
-                          className={`node node--${status.state}${isSelected ? " node--selected" : ""}`}
+                          className={`node node--${status.state}${status.codes ? " node--codes" : ""}${isSelected ? " node--selected" : ""}`}
                           aria-pressed={isSelected}
                           aria-label={`${module.ecuFamily}: ${status.label}`}
                           title={status.detail}

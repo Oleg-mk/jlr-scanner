@@ -1,3 +1,4 @@
+import { KeyRow } from "./KeyRow";
 import { SwapLabel } from "./StableLabel";
 import { useEffect, useRef, useState } from "react";
 import { dataText, decimalText, liveReadReason, parameterNote, t, useLanguage } from "../i18n";
@@ -588,7 +589,7 @@ export function LiveReadPanel({
         </div>
       )}
 
-      <div className="live-read-actions">
+      <KeyRow>
         <button
           className="button button--primary"
           type="button"
@@ -610,10 +611,10 @@ export function LiveReadPanel({
             {t("Save the series (CSV)")}
           </button>
         ) : null}
-        <span className="button-hint">
-          {t("{count} of {max} chosen", { count: set.length, max: LIVE_READ_MAX_ENTRIES })}
-        </span>
-      </div>
+      </KeyRow>
+      <p className="button-hint">
+        {t("{count} of {max} chosen", { count: set.length, max: LIVE_READ_MAX_ENTRIES })}
+      </p>
       {!adapterReady ? <p className="button-hint">{t("Connect and verify the adapter, or the bench, first.")}</p> : null}
       {saved?.path !== undefined ? (
         <p className="button-hint" role="status">
@@ -656,7 +657,7 @@ export function LiveReadPanel({
       ) : null}
 
       {snapshot.values.length > 0 ? (
-        <div className="live-marks-actions">
+        <KeyRow>
           <button
             className="button button--quiet"
             type="button"
@@ -695,7 +696,7 @@ export function LiveReadPanel({
           >
             {t("Instrument panel")}
           </button>
-        </div>
+        </KeyRow>
       ) : null}
 
       {dashboard && dialsHeld ? (

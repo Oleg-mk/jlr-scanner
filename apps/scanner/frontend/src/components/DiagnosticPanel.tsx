@@ -1,5 +1,6 @@
 import { t, useLanguage } from "../i18n";
 import { wentUnanswered, type DiagnosticSnapshot } from "../diagnostic";
+import { KeyRow } from "./KeyRow";
 import { StatusBadge } from "./StatusBadge";
 import { Unanswered } from "./Unanswered";
 
@@ -82,7 +83,7 @@ export function DiagnosticPanel({
         </strong>
       </div>
 
-      <div className="diagnostic-actions">
+      <KeyRow>
         <button
           className="button button--primary"
           type="button"
@@ -99,7 +100,7 @@ export function DiagnosticPanel({
         >
           {saving ? t("Saving…") : t("Save Diagnostic Report")}
         </button>
-      </div>
+      </KeyRow>
       {bench ? <p className="button-hint">{t("Bench: nothing is saved.")}</p> : null}
       {!adapterReady ? (
         <p className="button-hint">{t("Connect and verify MongoosePro JLR to enable the read.")}</p>

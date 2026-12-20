@@ -1,0 +1,1055 @@
+/* The one look of ProwlOne, ProwlOne DX Personal and ProwlOne DX Professional
+   (ADR-0047, amended 2026-12-20). Colours, sizes of type and the shapes every
+   screen is made of. An application brings its own layout and takes its paint
+   from here: no colour, size of type or corner is written anywhere else, and
+   `Look.test.ts` in each application's interface holds it to that. */
+
+:root {
+  /* five sizes of type and two weights */
+  --type-note: 12px;
+  --type-text: 14px;
+  --type-title: 16px;
+  --type-value: 20px;
+  --type-head: 28px;
+  --weight: 400;
+  --weight-strong: 600;
+  --face: "Segoe UI", -apple-system, BlinkMacSystemFont, "SF Pro Text", Arial, sans-serif;
+  --face-code: Consolas, "SF Mono", ui-monospace, monospace;
+
+  /* corners and the height of everything that is pressed or filled in */
+  --corner: 5px;
+  --corner-tile: 4px;
+  --corner-plate: 7px;
+  --corner-round: 999px;
+  --control: 36px;
+
+  /* the frame: the side column and the bar whose underlines run on one line */
+  --side-width: 288px;
+  --bar-height: 88px;
+
+  /* the instruments, which are the same by day and by night */
+  --dial-white: #ececec;
+  --dial-grey: #8f9293;
+  --dial-dim: #5b5e60;
+  --dial-red: #e0242a;
+  --dial-trail-mask: radial-gradient(circle closest-side, transparent 88.6%, #000 89%, #000 92.4%, transparent 92.8%);
+  --screen-tile: rgb(16 21 20 / 72%);
+  --screen-line: rgb(255 255 255 / 12%);
+}
+
+/* The night, which is the look the three were drawn in. What is marked
+   `by-night` stands in it by day as well: the instruments, as in a car. */
+:root,
+.by-night {
+  color-scheme: dark;
+
+  /* the ground, from the page to what lies on it */
+  --page: #101514;
+  --bar: #141a18;
+  --side: #131917;
+  --plate: #171e1c;
+  --well: #101514;
+  --row-hover: #202925;
+  --row-on: #28322d;
+  --row-on-edge: #435348;
+
+  /* lines */
+  --line-soft: #26302b;
+  --line: #2e3833;
+  --line-strong: #46524b;
+  --edge: #6d7d71;
+
+  /* words */
+  --ink: #eceee9;
+  --ink-body: #c9d0c8;
+  --ink-quiet: #a0ada4;
+  --ink-faint: #8e9b93;
+
+  /* the metal, and what the colours say: green answered, amber a code or a
+     thing to look at, red silence or a refusal */
+  --gold: #d1a25f;
+  --gold-light: #e5be7f;
+  --green: #80b59e;
+  --amber: #e2b474;
+  --red: #e48d82;
+  --green-wash: rgb(128 181 158 / 22%);
+  --amber-wash: rgb(226 180 116 / 20%);
+  --red-wash: rgb(228 141 130 / 14%);
+  --green-wash-lit: rgb(128 181 158 / 32%);
+  --amber-wash-lit: rgb(226 180 116 / 29%);
+  --amber-edge: #8f7547;
+  --red-edge: #8d574f;
+
+  /* a key: gold for the one step a plate is for, plain metal for the rest, red
+     while the car may be changed; and a word on gold laid flat */
+  --key-gold: linear-gradient(180deg, #f3dca4 0%, #e5be7f 30%, #d1a25f 62%, #b88645 100%);
+  --key-gold-hover: linear-gradient(180deg, #f8e7bd 0%, #ecc98e 30%, #dcae69 62%, #c2904c 100%);
+  --key-gold-down: linear-gradient(180deg, #b88645 0%, #cb9b58 40%, #d9b06c 100%);
+  --key-gold-edge: #f0d59a;
+  --key-gold-ink: #1a1408;
+  --on-gold: #1a1408;
+  --key-gold-lip: inset 0 1px 0 rgb(255 250 235 / 55%), 0 1px 0 rgb(0 0 0 / 35%);
+  --key-plain: linear-gradient(180deg, #404d46 0%, #323e37 30%, #28332d 62%, #1d2521 100%);
+  --key-plain-hover: linear-gradient(180deg, #4b5951 0%, #3b4841 30%, #303c35 62%, #242d28 100%);
+  --key-plain-down: linear-gradient(180deg, #1d2521 0%, #27312c 45%, #313d36 100%);
+  --key-plain-edge: #5a695f;
+  --key-plain-ink: #e8ede6;
+  --key-plain-lip: inset 0 1px 0 rgb(235 245 238 / 20%), 0 1px 0 rgb(0 0 0 / 45%);
+  --key-red: linear-gradient(180deg, #8d474c 0%, #7a383d 30%, #6a2e33 62%, #4f2227 100%);
+  --key-red-hover: linear-gradient(180deg, #9a5156 0%, #874146 30%, #76353a 62%, #5b292e 100%);
+  --key-red-edge: #b5696e;
+  --key-red-ink: #f8e6e4;
+  --key-lip-down: inset 0 2px 4px rgb(0 0 0 / 45%);
+
+  /* a plate with something to say: whose car this is, a thing to know, a name
+     said in gold, a value that is as it should be */
+  --note: #1c2621;
+  --note-low: #2a2318;
+  --note-low-edge: #5b4a2c;
+  --notice: #222b25;
+  --gold-ground: #2c3931;
+  --good: #2c5546;
+  --good-edge: #4b7d69;
+
+  /* what lies over the page, and the ring round a mark of the chart's colours */
+  --veil: rgb(6 9 8 / 72%);
+  --lifted: 0 18px 48px rgb(0 0 0 / 55%);
+  --ring: transparent;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6 8l4 4 4-4' fill='none' stroke='%239aa79e' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+.by-night {
+  color: var(--ink);
+}
+
+/* The day, for bright light: the same names and the same metal with the light
+   turned over. Outdoors a dark screen gives back the sky, and the small words
+   go first: in the shade they stand 1.7 to 1 by night and 2.5 to 1 by day. */
+:root[data-look="day"] {
+  color-scheme: light;
+
+  --page: #e6eae5;
+  --bar: #f4f6f2;
+  --side: #eef1ec;
+  --plate: #fbfcfa;
+  --well: #ffffff;
+  --row-hover: #eaeee8;
+  --row-on: #e0e8e1;
+  --row-on-edge: #a3b3a7;
+
+  --line-soft: #e4e9e2;
+  --line: #d2d9d1;
+  --line-strong: #a9b5ab;
+  --edge: #6f7f75;
+
+  --ink: #121816;
+  --ink-body: #27312c;
+  --ink-quiet: #4a5850;
+  --ink-faint: #56645c;
+
+  --gold: #80581a;
+  --gold-light: #6b4913;
+  --green: #2b6650;
+  --amber: #85550e;
+  --red: #9c352c;
+  --green-wash: rgb(43 102 80 / 13%);
+  --amber-wash: rgb(196 138 46 / 20%);
+  --red-wash: rgb(156 53 44 / 7%);
+  --green-wash-lit: rgb(43 102 80 / 21%);
+  --amber-wash-lit: rgb(196 138 46 / 30%);
+  --amber-edge: #bd8f4a;
+  --red-edge: #c9867e;
+
+  --key-gold: linear-gradient(180deg, #f3dca4 0%, #e5be7f 30%, #d1a25f 62%, #b88645 100%);
+  --key-gold-hover: linear-gradient(180deg, #f8e7bd 0%, #ecc98e 30%, #dcae69 62%, #c2904c 100%);
+  --key-gold-down: linear-gradient(180deg, #b88645 0%, #cb9b58 40%, #d9b06c 100%);
+  --key-gold-edge: #a87a35;
+  --key-gold-ink: #1a1408;
+  --on-gold: #ffffff;
+  --key-gold-lip: inset 0 1px 0 rgb(255 250 235 / 70%), 0 1px 2px rgb(60 40 10 / 25%);
+  --key-plain: linear-gradient(180deg, #ffffff 0%, #f0f4ef 30%, #e1e8e1 62%, #ccd6ce 100%);
+  --key-plain-hover: linear-gradient(180deg, #ffffff 0%, #f7faf6 30%, #ebf1eb 62%, #d8e1d9 100%);
+  --key-plain-down: linear-gradient(180deg, #ccd6ce 0%, #dde5de 45%, #e9efe9 100%);
+  --key-plain-edge: #93a297;
+  --key-plain-ink: #16201b;
+  --key-plain-lip: inset 0 1px 0 rgb(255 255 255 / 90%), 0 1px 2px rgb(20 30 25 / 18%);
+  --key-red: linear-gradient(180deg, #a85359 0%, #944147 30%, #80353b 62%, #66292f 100%);
+  --key-red-hover: linear-gradient(180deg, #b55e64 0%, #a14b51 30%, #8c3d43 62%, #713035 100%);
+  --key-red-edge: #7a2f35;
+  --key-red-ink: #fdf1ef;
+  --key-lip-down: inset 0 2px 4px rgb(20 30 25 / 28%);
+
+  --note: #eef4ee;
+  --note-low: #fbf2df;
+  --note-low-edge: #d6b67e;
+  --notice: #eef4ee;
+  --gold-ground: #f4ead6;
+  --good: #b4dbc8;
+  --good-edge: #5c957d;
+
+  --veil: rgb(20 28 24 / 42%);
+  --lifted: 0 18px 48px rgb(20 30 25 / 28%);
+  --ring: #6f7f75;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20'%3E%3Cpath d='M6 8l4 4 4-4' fill='none' stroke='%23536158' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  background: var(--page);
+}
+
+/* Only the sheet of a report is measured in rem: on this root it comes out on
+   paper as it always has. */
+html {
+  font-size: 15px;
+}
+
+body {
+  color: var(--ink);
+  font: var(--weight) var(--type-text) / 1.45 var(--face);
+  letter-spacing: 0.1px;
+}
+
+h1,
+h2,
+h3,
+h4,
+strong,
+b,
+summary {
+  font-weight: var(--weight-strong);
+}
+
+h1,
+h2,
+h3,
+h4 {
+  margin: 0;
+  font-size: var(--type-title);
+  line-height: 1.3;
+}
+
+p {
+  margin: 0;
+}
+
+code {
+  font-family: var(--face-code);
+  font-size: inherit;
+}
+
+button,
+input,
+select {
+  color: inherit;
+  font: inherit;
+}
+
+button,
+summary,
+select {
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:focus-visible,
+select:focus-visible,
+input:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid var(--gold);
+  outline-offset: 2px;
+}
+
+/* it is for the keyboard, and a click needs none (`frame.ts`) */
+[data-by="pointer"] :where(button, select, input, summary, [tabindex]):focus-visible {
+  outline: none;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--gold);
+}
+
+/* one thin bar wherever something scrolls */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track,
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  border-radius: var(--corner);
+  background: var(--line-strong);
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: var(--edge);
+}
+
+/* -- the name --------------------------------------------------------------- */
+
+/* One lettering for the three: the name light, what follows it gold, the
+   family's line under both. It says who, never in what state: it does not
+   blink and does not change colour (the owner, 2026-12-20). */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.brand-emblem {
+  flex: none;
+  width: 52px;
+  height: 52px;
+}
+
+.brand-name h1,
+.brand-name strong {
+  color: var(--ink);
+  font-size: var(--type-value);
+  font-weight: var(--weight);
+  letter-spacing: 1.4px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.brand-name b {
+  margin-left: 6px;
+  color: var(--gold);
+  font-weight: var(--weight-strong);
+}
+
+.brand-tagline {
+  margin-top: 5px;
+  color: var(--gold);
+  font-size: var(--type-note);
+  letter-spacing: 1.4px;
+  line-height: 1.3;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* -- words ---------------------------------------------------------------- */
+
+.eyebrow {
+  margin: 0 0 4px;
+  color: var(--ink-quiet);
+  font-size: var(--type-note);
+  font-weight: var(--weight);
+  line-height: 1.35;
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+
+/* said to who listens to the page, not shown */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* -- keys ------------------------------------------------------------------
+   What is pressed stands out of the plate and goes in under the finger. What
+   is switched lies flat and carries a lamp. */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: var(--control);
+  padding: 6px 16px;
+  border: 1px solid var(--key-plain-edge);
+  border-radius: var(--corner);
+  background: var(--key-plain);
+  box-shadow: var(--key-plain-lip);
+  color: var(--key-plain-ink);
+  line-height: 1.3;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--key-plain-hover);
+}
+
+.button:active:not(:disabled) {
+  background: var(--key-plain-down);
+  box-shadow: var(--key-lip-down);
+}
+
+.button--primary {
+  border-color: var(--key-gold-edge);
+  background: var(--key-gold);
+  box-shadow: var(--key-gold-lip);
+  color: var(--key-gold-ink);
+  font-weight: var(--weight-strong);
+}
+
+.button--primary:hover:not(:disabled) {
+  background: var(--key-gold-hover);
+}
+
+.button--primary:active:not(:disabled) {
+  background: var(--key-gold-down);
+}
+
+.button:disabled {
+  border-color: var(--line);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+
+.button[aria-pressed],
+.button[aria-expanded] {
+  border-color: var(--edge);
+  background: transparent;
+  box-shadow: none;
+  color: var(--ink-body);
+  font-weight: var(--weight);
+}
+
+.button[aria-pressed]:hover:not(:disabled),
+.button[aria-expanded]:hover:not(:disabled) {
+  background: var(--row-hover);
+}
+
+.button[aria-pressed="true"],
+.button[aria-expanded="true"] {
+  border-color: var(--gold);
+  background: var(--row-on);
+  color: var(--ink);
+}
+
+.button[aria-pressed]::before,
+.button[aria-expanded]::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--corner-round);
+  background: var(--line-strong);
+}
+
+.button[aria-pressed="true"]::before,
+.button[aria-expanded="true"]::before {
+  background: var(--green);
+}
+
+.button[aria-pressed]:disabled,
+.button[aria-expanded]:disabled {
+  border-color: var(--line);
+  background: transparent;
+  color: var(--ink-faint);
+}
+
+/* what changes a car: the same key, its word and its edge amber; the switch
+   that allows it is red metal while it is on */
+.button--service,
+.button--service[aria-pressed="false"] {
+  border-color: var(--amber-edge);
+  color: var(--amber);
+}
+
+.button--service:disabled {
+  border-color: var(--line);
+  color: var(--ink-faint);
+}
+
+.button--service[aria-pressed="true"] {
+  border-color: var(--key-red-edge);
+  background: var(--key-red);
+  box-shadow: var(--key-plain-lip);
+  color: var(--key-red-ink);
+  font-weight: var(--weight-strong);
+}
+
+.button--service[aria-pressed="true"]:hover:not(:disabled) {
+  background: var(--key-red-hover);
+}
+
+.button--service[aria-pressed="true"]::before {
+  background: var(--key-red-ink);
+}
+
+/* The day, switched on: a small latch whose sun is lit while it lasts. One look
+   gives way to the other as a lamp does, not at a blow (`day.ts`). */
+.day-switch {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--control);
+  height: var(--control);
+  padding: 0;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--corner);
+  background: transparent;
+  color: var(--ink-quiet);
+}
+
+.day-switch:hover {
+  color: var(--ink);
+}
+
+.day-switch svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+}
+
+.day-switch[aria-pressed="true"] {
+  border-color: var(--gold);
+  background: var(--row-on);
+  color: var(--gold);
+}
+
+.day-switch[aria-pressed="true"] circle {
+  fill: currentColor;
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 250ms;
+}
+
+.button--small {
+  min-height: 28px;
+  padding: 3px 10px;
+  font-size: var(--type-note);
+}
+
+/* -- states ----------------------------------------------------------------- */
+
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--corner);
+  color: var(--ink-body);
+  font-size: var(--type-note);
+  line-height: 1.35;
+  white-space: nowrap;
+}
+
+.status-badge__dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--corner-round);
+  background: var(--edge);
+}
+
+/* as it should be: the dot says so, the word stays calm */
+.status-badge--positive .status-badge__dot {
+  background: var(--green);
+}
+
+.status-badge--pending {
+  border-color: var(--amber-edge);
+  color: var(--amber);
+}
+
+.status-badge--pending .status-badge__dot {
+  background: var(--amber);
+}
+
+.status-badge--negative {
+  border-color: var(--red-edge);
+  color: var(--red);
+}
+
+.status-badge--negative .status-badge__dot {
+  background: var(--red);
+}
+
+.status-badge__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 2px;
+  padding: 0 5px;
+  border-radius: var(--corner-round);
+  background: var(--ink);
+  color: var(--page);
+  font-size: var(--type-note);
+  font-weight: var(--weight-strong);
+  line-height: 1;
+}
+
+/* not a car that answers but the library in its place: said in gold, on the
+   page's own ground, as the digital model of DX says it */
+.status-badge--bench {
+  border-color: var(--gold);
+  background: var(--gold-ground);
+  color: var(--gold-light);
+}
+
+.status-badge--bench .status-badge__dot,
+.status-badge--bench .status-badge__mark {
+  background: var(--gold);
+}
+
+.status-badge--bench .status-badge__mark {
+  color: var(--on-gold);
+}
+
+.page-note {
+  padding: 10px 16px;
+  border: 1px solid var(--row-on-edge);
+  border-radius: var(--corner-plate);
+  background: var(--note);
+  color: var(--ink);
+}
+
+.page-note strong {
+  color: var(--gold);
+}
+
+/* a plate with one number: what it counts at the left, the number at the right */
+.stat {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+  align-content: center;
+  min-width: 0;
+  padding: 13px 17px;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-plate);
+  background: var(--plate);
+}
+
+.stat > .eyebrow {
+  grid-area: 1 / 1;
+  margin: 0;
+}
+
+.stat__note {
+  grid-area: 2 / 1;
+  margin: 4px 0 0;
+  color: var(--ink-quiet);
+  font-size: var(--type-note);
+}
+
+.stat__value {
+  grid-area: 1 / 2 / span 2;
+  align-self: center;
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--type-head);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.stat--warn .stat__value {
+  color: var(--amber);
+}
+
+.stat--alarm .stat__value {
+  color: var(--red);
+}
+
+/* -- the instruments -------------------------------------------------------- */
+
+/* The panel of a live run as ProwlOne DX draws it: the speedometer, the
+   tachometer, and between them the screen, over a dark landscape of our own.
+   The faces are drawn 320 across, where their figures are the look's sizes. */
+.cluster-frame {
+  container: cluster / inline-size;
+}
+
+.cluster {
+  display: grid;
+  grid-template-columns: min(320px, 34%) minmax(0, 1fr) min(320px, 34%);
+  gap: 12px;
+  align-items: center;
+  padding: 16px;
+  /* a needle turned aside reaches past its dial's square, with nothing in it */
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--corner-plate);
+  background: var(--well) url("./dash/landscape.svg") center / cover no-repeat;
+}
+
+.dial {
+  position: relative;
+  width: min(100%, 320px);
+  margin: 0 auto;
+  aspect-ratio: 1;
+  background: url("./dash/dial.svg") center / 100% 100% no-repeat;
+}
+
+.dial__face,
+.dial__trail,
+.dial__needle {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.dial__stroke {
+  stroke: var(--dial-dim);
+  stroke-width: 1;
+}
+
+.dial__stroke--mid {
+  stroke: var(--dial-grey);
+  stroke-width: 1.4;
+}
+
+.dial__stroke--major {
+  stroke: var(--dial-white);
+  stroke-width: 2.6;
+}
+
+.dial__stroke--mark,
+.dial__stroke--red {
+  stroke: var(--dial-red);
+}
+
+.dial__stroke--mark {
+  stroke-width: 2;
+}
+
+.dial__stroke--minor.dial__stroke--red {
+  stroke-opacity: 0.6;
+}
+
+.dial__figure,
+.dial__scale {
+  fill: var(--dial-white);
+  dominant-baseline: central;
+  font-size: var(--type-value);
+  font-variant-numeric: tabular-nums;
+  text-anchor: middle;
+}
+
+.dial__figure--small {
+  fill: var(--dial-grey);
+  font-size: var(--type-text);
+}
+
+.dial__figure--red {
+  fill: var(--dial-red);
+}
+
+.dial__scale {
+  fill: var(--ink-quiet);
+  font-size: var(--type-note);
+}
+
+/* the person's own limit, inside the graduation */
+.dial__limit {
+  fill: none;
+  stroke-width: 3;
+}
+
+.dial__limit--warn {
+  stroke: var(--amber);
+}
+
+.dial__limit--alarm {
+  stroke: var(--dial-red);
+}
+
+/* what the needle has passed, in copper */
+.dial__trail {
+  border-radius: var(--corner-round);
+  background: conic-gradient(from 225deg, rgb(209 165 125 / 4%) 0deg, rgb(209 165 125 / 95%) var(--dial-sweep), transparent var(--dial-sweep));
+  mask: var(--dial-trail-mask);
+}
+
+.dial__needle {
+  background: url("./dash/needle.svg") center / 100% 100% no-repeat;
+  filter: drop-shadow(0 0 3px rgb(0 0 0 / 85%));
+  pointer-events: none;
+  transition: transform 350ms ease-out;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dial__needle {
+    transition: none;
+  }
+}
+
+/* the value stands in the dial's middle; where the parameter can be taken out
+   of the run, the middle is the key that does it */
+.dial__middle {
+  position: absolute;
+  inset: 24%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--corner-round);
+  background: transparent;
+  color: var(--ink);
+}
+
+button.dial__middle:hover:not(:disabled) {
+  border-color: var(--gold);
+}
+
+.dial__value {
+  font-size: var(--type-head);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+
+.dial__standing {
+  margin-top: 6px;
+  color: var(--ink-quiet);
+  font-size: var(--type-note);
+}
+
+.dial--warn .dial__value {
+  color: var(--amber);
+}
+
+.dial--alarm .dial__value {
+  color: var(--red);
+}
+
+.cluster__screen {
+  position: relative;
+  display: grid;
+  gap: 12px;
+  align-content: center;
+  justify-self: center;
+  width: 100%;
+  min-width: 0;
+  max-width: 560px;
+}
+
+.cluster__cells {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+}
+
+.cluster__cells > .stat {
+  border-color: var(--screen-line);
+  background: var(--screen-tile);
+}
+
+.cluster__screen--many,
+.cluster__screen--many .cluster__cells {
+  gap: 8px;
+}
+
+.cluster__screen--many .stat {
+  padding: 7px 14px;
+}
+
+.cluster__screen--many .stat > .eyebrow {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cluster__screen--many .stat__value {
+  font-size: var(--type-value);
+}
+
+.cluster__title {
+  color: var(--amber);
+  font-size: var(--type-note);
+  letter-spacing: 1.5px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.cluster__empty {
+  color: var(--ink-quiet);
+  text-align: center;
+}
+
+.cluster__under {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px 26px;
+  margin: 0;
+}
+
+.cluster__under > div {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+
+.cluster__under dt {
+  margin: 0;
+}
+
+.cluster__under dd {
+  margin: 0;
+  color: var(--ink);
+  font-size: var(--type-value);
+  font-variant-numeric: tabular-nums;
+}
+
+@container cluster (max-width: 1000px) {
+  .cluster__screen .stat {
+    padding: 8px 14px;
+  }
+
+  .cluster__screen .stat__value {
+    font-size: var(--type-value);
+  }
+}
+
+/* the dials side by side, the screen under both */
+@container cluster (max-width: 680px) {
+  .cluster {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .dial {
+    width: min(100%, 260px);
+  }
+
+  .cluster__screen {
+    grid-column: 1 / -1;
+    order: 3;
+  }
+
+  .cluster__cells {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* -- what is filled in ------------------------------------------------------ */
+
+input:not([type="checkbox"], [type="radio"]),
+select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  height: var(--control);
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--corner);
+  background-color: var(--well);
+  color: var(--ink);
+}
+
+input:not([type="checkbox"], [type="radio"]):hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: var(--edge);
+}
+
+/* The field in use is told by its own edge, lighter while one types in it or
+   its list is open, and by nothing once the choice is made. Apart, so that a
+   browser that does not know the second keeps the first. */
+input:not([type="checkbox"], [type="radio"]):focus:not(:disabled) {
+  border-color: var(--ink-body);
+}
+
+select:open:not(:disabled) {
+  border-color: var(--ink-body);
+}
+
+select {
+  appearance: none;
+  padding-right: 34px;
+  background-image: var(--chevron);
+  background-position: right 8px center;
+  background-size: 18px 18px;
+  background-repeat: no-repeat;
+}
+
+input:disabled,
+select:disabled {
+  border-color: var(--line);
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}
+
+input::placeholder {
+  color: var(--ink-faint);
+  opacity: 1;
+}
+
+/* -- tables and lists of facts --------------------------------------------- */
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--line-soft);
+  text-align: left;
+  vertical-align: top;
+}
+
+th {
+  color: var(--ink-quiet);
+  font-size: var(--type-note);
+  font-weight: var(--weight);
+  letter-spacing: 1.5px;
+  text-transform: uppercase;
+}
+
+/* -- what opens ------------------------------------------------------------- */
+
+summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  list-style: none;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: "";
+  flex: none;
+  width: 18px;
+  height: 18px;
+  background: var(--chevron) center / 18px 18px no-repeat;
+  transition: transform 140ms ease;
+}
+
+details[open] > summary::before {
+  transform: rotate(180deg);
+}

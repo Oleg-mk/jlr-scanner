@@ -43,7 +43,7 @@ export function LiveChart({ values }: LiveChartProps) {
       <svg
         viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
         preserveAspectRatio="none"
-        className="live-chart-plot"
+        className="live-chart-plot by-night"
         role="img"
         aria-label={t("the run, every marked parameter over time")}
       >

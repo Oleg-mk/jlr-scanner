@@ -159,7 +159,9 @@ your notes the macOS version and whether the adapter connected and read.
 
 ## First launch
 
-1. The language switch is in the top right: English, Russian, Ukrainian.
+1. The language switch is in the top right: English, Russian, Ukrainian. The
+   small sun beside it turns the day look on, for bright light outdoors, and off
+   again; the choice is remembered.
    SDD's own text — module names, fault-type wording — exists in English and
    Russian; Ukrainian gets the interface in Ukrainian and the car's data in
    English.
@@ -198,9 +200,9 @@ Before the car — or without one — click **Connect the bench (virtual
 vehicle)** in the adapter panel. No adapter is needed. A virtual vehicle,
 built from the library for the programme and model year you choose,
 answers the same commands the real path sends: survey it, check all
-modules, read a module, listen to a bus, look at the report. The whole
-window turns orange-sand while the bench is connected, the adapter badge in
-the header turns the same orange and carries the scenario number in a
+modules, read a module, listen to a bus, look at the report. While the
+bench is connected a plate over the work says so — *Bench — not your car ·
+scenario 1* — the badge in the header says it too, with the number in a
 circle, every value is marked synthetic, and nothing from a bench
 session can be saved: the report is shown on screen only. Bench data
 proves the software, never a car; do not send us bench screenshots as
@@ -382,9 +384,9 @@ operation will ask again, one at a time, and is written into the session
 report with what it changed; that the application undoes nothing by itself;
 that the car stands still, the ignition on and the engine off unless a
 procedure says otherwise — and that what follows is your decision for the
-car in front of you. While the mode is on, the key is red and the
-application's name in the header is red and still. The mode is off again on
-every start and every new session, and it is never remembered.
+car in front of you. While the mode is on, its key in the header is red with
+a white lamp lit in it. The mode is off again on every start and every new
+session, and it is never remembered.
 
 In the mode:
 
@@ -575,12 +577,12 @@ socket. Then, in order:
    what it heard; the report keeps it.
 4. **Read** one module — the engine module is a good first choice — for its
    fault codes and identification.
-5. **Save the session report** from the header. It is one file that holds
-   everything above.
+5. **Save the session report** in the last section of the page. It is one file
+   that holds everything above.
 6. **The service mode** is optional. If you use it, do so after step 5, so
    a report of the car as you found it is already saved, and save the
    report again afterwards.
-7. For the next car, or to start over, click **New session** in the header:
+7. For the next car, or to start over, click **New session** at the foot of the left column:
    the report, survey and reads are dropped after you confirm; the adapter
    and the library stay. From 1.2.20 the cable can be moved to the next car
    while the application runs, and is found again by itself. With 1.2.19 and
@@ -619,7 +621,7 @@ every table.
 
 ## What to send
 
-The build you run is written at the foot of the window, for example `0.9.3 · a1b2c3d`; quote it in every message, and it is also inside the report file.
+The build you run is written at the foot of the left column, for example `0.9.3 · a1b2c3d`; quote it in every message, and it is also inside the report file.
 
 
 The session report file, the capture file, and a few lines: the car

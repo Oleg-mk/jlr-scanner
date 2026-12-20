@@ -185,7 +185,6 @@ const uk: Record<string, string> = {
   "This library carries no Russian text for it.":
     "У цій бібліотеці немає російського тексту для цього.",
   // Header and session
-  "Multi-platform vehicle diagnostics": "Кросплатформна діагностика автомобілів",
   "Simulator UI preview": "Попередній перегляд інтерфейсу (симулятор)",
   "Development preview only — no Mongoose or vehicle communication.":
     "Лише попередній перегляд для розробки — без Mongoose і без звʼязку з автомобілем.",
@@ -519,6 +518,7 @@ const uk: Record<string, string> = {
   "Virtual vehicle (bench)": "Віртуальне авто (стенд)",
   Bench: "Стенд",
   "Scenario {scenario}": "Сценарій {scenario}",
+  " — not your car · scenario {scenario}": " — не ваше авто · сценарій {scenario}",
   Scenario: "Сценарій",
   "a vehicle in good order, no fault codes": "справне авто, жодного коду",
   "The scenario decides the fault codes: 0 is a vehicle in good order with none at all, and any other number draws codes the library describes for each module — the same number always draws the same ones.":
@@ -838,6 +838,10 @@ const uk: Record<string, string> = {
   "the loaded data holds several help screens for this code; describe the vehicle's model year to choose between them": "у завантажених даних кілька екранів допомоги для цього коду; вкажи модельний рік, щоб обрати між ними",
   // The odometer read from every module (ADR-0024)
   "Mileage": "Пробіг",
+  "Day look, for bright light": "Денний вигляд, для яскравого світла",
+  "Diagnostic session": "Діагностична сесія",
+  "The car is not chosen yet": "Авто ще не обрано",
+  "Independent diagnostic interface": "Незалежний діагностичний інтерфейс",
   "What every module says about the distance": "Що кожен модуль каже про пробіг",
   "A car keeps its mileage in dozens of modules, each counting for its own reasons. This asks every one of them the data describes, once, and puts the answers side by side. Read-only; nothing is written anywhere.": "Автомобіль зберігає пробіг у десятках блоків, і кожен рахує для власних потреб. Програма питає кожен, який описують дані, по одному разу, і ставить відповіді поруч. Лише читання; нікуди нічого не записується.",
   "{bus} (pins {pins})": "{bus} (контакти {pins})",
@@ -1701,7 +1705,6 @@ const ru: Record<string, string> = {
   "This library carries no Russian text for it.":
     "В этой библиотеке нет русского текста для этого.",
   // Header and session
-  "Multi-platform vehicle diagnostics": "Кроссплатформенная диагностика автомобилей",
   "Simulator UI preview": "Предпросмотр интерфейса (симулятор)",
   "Development preview only — no Mongoose or vehicle communication.":
     "Только предпросмотр для разработки — без Mongoose и без связи с автомобилем.",
@@ -2035,6 +2038,7 @@ const ru: Record<string, string> = {
   "Virtual vehicle (bench)": "Виртуальный автомобиль (стенд)",
   Bench: "Стенд",
   "Scenario {scenario}": "Сценарий {scenario}",
+  " — not your car · scenario {scenario}": " — не ваш автомобиль · сценарий {scenario}",
   Scenario: "Сценарий",
   "a vehicle in good order, no fault codes": "исправный автомобиль, ни одного кода",
   "The scenario decides the fault codes: 0 is a vehicle in good order with none at all, and any other number draws codes the library describes for each module — the same number always draws the same ones.":
@@ -2354,6 +2358,10 @@ const ru: Record<string, string> = {
   "the loaded data holds several help screens for this code; describe the vehicle's model year to choose between them": "в загруженных данных несколько экранов помощи для этого кода; укажите модельный год, чтобы выбрать между ними",
   // The odometer read from every module (ADR-0024)
   "Mileage": "Пробег",
+  "Day look, for bright light": "Дневной вид, для яркого света",
+  "Diagnostic session": "Диагностический сеанс",
+  "The car is not chosen yet": "Автомобиль ещё не выбран",
+  "Independent diagnostic interface": "Независимый диагностический интерфейс",
   "What every module says about the distance": "Что каждый модуль говорит о пробеге",
   "A car keeps its mileage in dozens of modules, each counting for its own reasons. This asks every one of them the data describes, once, and puts the answers side by side. Read-only; nothing is written anywhere.": "Автомобиль хранит пробег в десятках блоков, и каждый считает для своих нужд. Программа спрашивает каждый, который описывают данные, по одному разу, и ставит ответы рядом. Только чтение; никуда ничего не записывается.",
   "{bus} (pins {pins})": "{bus} (контакты {pins})",

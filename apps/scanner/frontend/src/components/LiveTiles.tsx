@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { decimalText, t } from "../i18n";
 import {
   EMPTY_LIMITS,
@@ -12,6 +12,7 @@ import {
 import { decimalsOf, withDecimals } from "../liveFormat";
 import type { LiveReadValue } from "../liveRead";
 import { parameterName } from "../parameterNames";
+import { tileRows } from "../tileRows";
 import { unitLabel } from "../units";
 
 /**
@@ -98,10 +99,12 @@ function LimitField({
 
 export function LiveTiles({ values, limits, onLimits }: LiveTilesProps) {
   const [editing, setEditing] = useState<string | null>(null);
+  // Six in a row on a wide screen, four on a laptop's, two in a narrow window.
+  const [six, four, two] = [6, 4, 2].map((most) => tileRows(values.length, most));
 
   return (
     <div className="live-tiles">
-      {values.map((value) => {
+      {values.map((value, index) => {
         const key = limitKey(value);
         const own = limits[key];
         const starter = own === undefined ? starterFor(value) : null;
@@ -116,6 +119,7 @@ export function LiveTiles({ values, limits, onLimits }: LiveTilesProps) {
           <article
             className={`live-tile live-tile--${tone}`}
             key={key}
+            style={{ "--of-six": six[index], "--of-four": four[index], "--of-two": two[index] } as CSSProperties}
             aria-label={parameterName(value.name)}
           >
             <h3 className="live-tile-name">{parameterName(value.name)}</h3>

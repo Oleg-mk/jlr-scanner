@@ -307,7 +307,9 @@ and what the code does met in these places:
    знизу роблять абсурд». The state of the mode is said by the switch
    itself, red while the mode is on, and by the lamp in the corner, red
    with it. Nothing else about decision 2 changes: one consent, off on every
-   start and every new session, never remembered.
+   start and every new session, never remembered. (2026-12-20: the lamp in the
+   corner is withdrawn, `ADR-0047` amended; the switch says it, red metal with
+   a white lamp in it, and the list of steps has the step of the operation.)
 
 The version turns 1.2.0 with the owner's word, and the installer goes to him
 alone (decision 8).

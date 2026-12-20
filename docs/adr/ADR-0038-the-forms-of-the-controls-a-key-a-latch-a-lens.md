@@ -88,3 +88,11 @@ red only where a limit is crossed.
 
 The layer, the same afternoon; the walk-through with the owner is what
 decides whether it stays as drawn.
+
+## Amendment, 2026-12-20: the forms stay, the paint is the family's
+
+The three classes and the markup that tells them apart are unchanged. Their
+drawing moved to the look the three applications share (`ADR-0047`, amended
+2026-12-20): a key is metal with volume, gold for the one step a plate is for;
+a latch lies flat, and its lamp says whether it is on; a lens is an outlined
+badge whose dot carries the state.

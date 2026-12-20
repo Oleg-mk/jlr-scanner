@@ -106,6 +106,10 @@ This must never become `knowledge -> protocol hacks`.
   method of the same name, the windows, the native dialogs, the folders.
 - React: one adaptive presentation layer per application (ADR-0006, amended
   by ADR-0047).
+- apps/look: the one look of the applications - a stylesheet with its night and
+  its day, the emblem, the instruments' art, and the scroll, the frame and the
+  switch of the two looks that every interface shares; each imports it and writes
+  only its own layout (ADR-0047, amended 2026-12-20).
 
 ## F4 dependency rules
 

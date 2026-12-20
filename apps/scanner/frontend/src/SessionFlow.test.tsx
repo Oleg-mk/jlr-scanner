@@ -139,7 +139,8 @@ function renderApp(sessionReportClient: SessionReportClient) {
 }
 
 const stepState = (title: string) =>
-  screen.getByLabelText(new RegExp(`^${title}:`)).textContent;
+  // Said to who listens; shown as a tick, a word or a faint ring.
+  screen.getByLabelText(new RegExp(`^${title}:`)).getAttribute("aria-label")?.slice(title.length + 2);
 
 describe("session flow", () => {
   it("orders the steps and marks them as the session progresses", async () => {

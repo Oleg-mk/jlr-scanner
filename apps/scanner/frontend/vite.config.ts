@@ -32,7 +32,8 @@ export default defineConfig({
     testTimeout: 20_000,
     // Tests skip stylesheets, and hand back an empty text for one read as
     // text. The readable report's styles are read as text for the saved
-    // page (ADR-0031), so that one file is let through.
-    css: { include: [/printReport\.css/] },
+    // page (ADR-0031), and the page's own and the look's by the tests that
+    // hold one to the other, so those are let through.
+    css: { include: [/printReport\.css/, /(?:styles|look)\.css\?raw/] },
   },
 });

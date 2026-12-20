@@ -1,3 +1,4 @@
+import { KeyRow } from "./KeyRow";
 import { SwapLabel } from "./StableLabel";
 import { t, useLanguage } from "../i18n";
 import type { PrintableReport as ReportModel } from "../printableReport";
@@ -109,7 +110,7 @@ export function ReportPanel({
           </button>
         </p>
       )}
-      <div className="diagnostic-actions">
+      <KeyRow>
         {bench ? (
           <button
             className="button button--secondary"
@@ -133,7 +134,7 @@ export function ReportPanel({
             {saving ? t("Saving…") : t("Save session report")}
           </button>
         )}
-      </div>
+      </KeyRow>
       {snapshot.reportAvailable ? null : (
         <p className="button-hint">
           {t("Nothing has been read yet. The report fills as you read, and these buttons wake up with the first result.")}
@@ -164,7 +165,7 @@ export function ReportPanel({
           />
           <span>{t("Mask the VIN and the adapter's serial in the document")}</span>
         </label>
-        <div className="diagnostic-actions">
+        <KeyRow>
           <button
             className="button button--secondary"
             type="button"
@@ -190,7 +191,7 @@ export function ReportPanel({
           >
             {t("Save as a web page")}
           </button>
-        </div>
+        </KeyRow>
         {savedPath === null ? null : (
           <p className="button-hint" role="status">
             {t("Document written to {path}", { path: savedPath })}{" "}

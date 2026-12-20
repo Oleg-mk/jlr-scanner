@@ -165,6 +165,7 @@ export function CcfPanel({ snapshot, running, adapterReady, surveyed, bench = fa
         (the owner, 2026-09-19).
       */}
       {groups.length > 0 ? (
+          <div className="rows">
           <table className="module-table ccf-table">
             <thead>
               <tr>
@@ -176,7 +177,7 @@ export function CcfPanel({ snapshot, running, adapterReady, surveyed, bench = fa
             <tbody>
       {groups.map((group) => (
         <Fragment key={group.key}>
-              <tr className="ccf-group-row">
+              <tr className="ccf-group-row rows__group">
                 <th scope="rowgroup" colSpan={3}>
                   <h3 className="ccf-subtitle">{group.title}</h3>
                 </th>
@@ -226,6 +227,7 @@ export function CcfPanel({ snapshot, running, adapterReady, surveyed, bench = fa
       ))}
             </tbody>
           </table>
+          </div>
       ) : null}
 
         </>

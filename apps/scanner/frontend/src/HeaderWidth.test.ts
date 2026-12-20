@@ -2,31 +2,26 @@ import { afterEach, describe, expect, it } from "vitest";
 import { languages, setCurrentLanguage, t, type Language } from "./i18n";
 
 /**
- * The header keeps one geometry in every language (2026-09-18).
+ * The bar's keys keep their place in every language (2026-09-18).
  *
  * Measured on the owner's window: switching English to Russian moved the
  * left edge of the header row by 205 points, because each capsule was as
- * wide as its own text and every language writes a different length. The
- * capsules now reserve the width of their longest language, so the same
- * row is drawn whatever the language — but only while every label still
- * fits inside what was reserved. The first label to outgrow it starts the
- * movement again, silently.
+ * wide as its own text and every language writes a different length. Since
+ * the bar is the one of ProwlOne DX (2026-12-20) the words that vary stand
+ * first, at the left of the row, and the battery, the service mode and the
+ * languages after them, at the edge, hold still: the battery and the language
+ * plate are of one size, and the service mode reserves the width of its
+ * longest word - but only while every word still fits inside what was
+ * reserved. The first one to outgrow it starts the movement again, silently.
  *
- * A unit test cannot measure a rendered capsule, so it counts characters
- * against the budget the reservation was measured from:
- *
- *   badges  213 points reserved, longest measured "Библиотека: встроенная"
- *           at 207 points and 22 characters;
- *   buttons 173 points reserved, longest measured "Сервисный режим"
- *           at 166 points and 15 characters.
- *
- * The limits below are those counts with one character of room. A label
- * that needs more is not wrong — it means the reservation in `styles.css`
- * has to be measured and widened in the same change.
+ * A unit test cannot measure a rendered key, so it counts characters against
+ * the budget the reservation was measured from: 176 points reserved, the
+ * longest measured "Сервисный режим" while it is on, at 174 points and 15
+ * characters. A label that needs more is not wrong — it means the reservation
+ * in `styles.css` has to be measured and widened in the same change.
  */
 
-const BADGE_LIMIT = 23;
-const BUTTON_LIMIT = 16;
+const BUTTON_LIMIT = 15;
 
 /** Every state the adapter and library badges can show. */
 const BADGES = [
@@ -42,8 +37,8 @@ const BADGES = [
   "Library: failed",
 ];
 
-/** The buttons that sit on the same row. */
-const BUTTONS = ["New session", "Service mode"];
+/** The keys that hold the width of their longest word. */
+const BUTTONS = ["Service mode"];
 
 function measure(keys: string[], limit: number) {
   const over: string[] = [];
@@ -57,13 +52,9 @@ function measure(keys: string[], limit: number) {
   return over;
 }
 
-describe("the header keeps one width in every language", () => {
+describe("the bar keeps its keys in place in every language", () => {
   afterEach(() => {
     setCurrentLanguage("en");
-  });
-
-  it("has no badge longer than the width reserved for it", () => {
-    expect(measure(BADGES, BADGE_LIMIT)).toEqual([]);
   });
 
   it("has no button longer than the width reserved for it", () => {

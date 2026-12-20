@@ -153,10 +153,11 @@ export function PassportPanel({
         </div>
       ) : null}
 
+      <div className="rows">
       {open
         ? families.map((family) => (
         <div key={family} className="passport-module">
-          <h3 className="passport-subtitle">{family}</h3>
+          <h3 className="passport-subtitle rows__name">{family}</h3>
           <table className="module-table">
             <thead>
               <tr>
@@ -202,6 +203,7 @@ export function PassportPanel({
         </div>
           ))
         : null}
+      </div>
 
       {snapshot.readings.length > 0 ? (
         <p className="button-hint passport-caveat">

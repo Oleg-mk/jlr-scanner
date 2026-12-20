@@ -1,5 +1,6 @@
+import { memo, type CSSProperties } from "react";
 import { decimalText, t } from "../i18n";
-import { withDecimals } from "../liveFormat";
+import { decimalsOf, withDecimals } from "../liveFormat";
 import {
   limitKey,
   numberOf,
@@ -18,18 +19,18 @@ import { grouped, unitLabel, withUnit } from "../units";
  * the screen a cluster gives to what matters now. Here that screen holds
  * whatever has crossed a limit the person set, and while nothing has, the
  * readings a mechanic looks at first — coolant, supply voltage, oil,
- * intake air. Below, as on the cluster, the outside temperature when the
- * run reads it (the owner, 2026-09-17).
+ * intake air. Under them the mileage, what the gearbox says and the outside
+ * temperature, each when there is one (the owner, 2026-09-17).
  *
- * The dials are drawn to the scale of an instrument, not of a data field:
- * 260 km/h and 7 000 rpm. Each has a needle, and the needle rests at zero
- * while nothing is read; the speedometer carries the odometer in its
- * window — the highest total the mileage read found, or the total a run
- * reads — and the tachometer what the gearbox says. The caption under a
- * dial is its switch: the two parameters are read on every round unless
- * the person takes one out (the owner, 2026-09-19). A red arc on a dial
- * is the person's own alarm limit and an amber one the warning; the
- * application states no threshold of its own (ADR-0020, amendment of
+ * The panel is the one ProwlOne DX draws (the owner, 2026-12-20); its art -
+ * the face, the needle, the landscape behind - lies in `apps/look/dash`, and
+ * its paint in the look. A speed dial of 280 km/h and an engine's of
+ * 8 000 rpm, red from 7 000: an instrument's drawing, not a threshold of
+ * ours. The needle rests at zero while nothing is read. The middle of a dial
+ * is its switch: the two parameters are read on every round unless the
+ * person takes one out (the owner, 2026-09-19). An arc inside the graduation
+ * is the person's own limit, amber for the warning and red for the alarm;
+ * the application states no threshold of its own (ADR-0020, amendment of
  * 2026-09-17).
  */
 
@@ -59,12 +60,6 @@ interface LiveDashboardProps {
   dials?: DashboardDials;
   odometer?: Odometer | null;
 }
-
-/** The dial sweeps three quarters of a turn, from bottom-left to bottom-right. */
-const SWEEP = 270;
-const START = -135;
-const CX = 100;
-const CY = 100;
 
 /** What a mechanic looks at first, in that order. */
 const KEY_READINGS: RegExp[] = [
@@ -136,157 +131,183 @@ function gearboxText(values: LiveReadValue[]): string | null {
   return parts.length > 0 ? parts.join(" · ") : null;
 }
 
-function point(r: number, deg: number): { x: number; y: number } {
-  const rad = (deg * Math.PI) / 180;
-  return { x: CX + r * Math.sin(rad), y: CY - r * Math.cos(rad) };
+/** What the run has seen of it, where it has moved at all. */
+function seen(value: LiveReadValue): string | null {
+  const { minimum, maximum } = value;
+  if (minimum === null || maximum === null || minimum === maximum) return null;
+  const decimals = decimalsOf(value.value);
+  return t("over the run {low} … {high}", {
+    low: withDecimals(minimum, decimals),
+    high: withDecimals(maximum, decimals),
+  });
 }
 
-function arc(r: number, fromDeg: number, toDeg: number): string {
-  const from = point(r, fromDeg);
-  const to = point(r, toDeg);
-  const large = toDeg - fromDeg > 180 ? 1 : 0;
-  return `M ${from.x.toFixed(2)} ${from.y.toFixed(2)} A ${r} ${r} 0 ${large} 1 ${to.x.toFixed(2)} ${to.y.toFixed(2)}`;
+/** What a dial is marked with, in the unit it reads. */
+interface DialScale {
+  max: number;
+  minor: number;
+  mid: number;
+  /** A figure stands at every one of these, and a large one at every `big`. */
+  major: number;
+  big: number;
+  /** The figures are the value over this: 1 000 for a tachometer marked 0…8. */
+  per: number;
+  /** The graduation is red from here on. */
+  red?: number;
+  /** Single red strokes: the two speeds a town is driven at. */
+  marks?: number[];
 }
 
-function angle(fraction: number): number {
-  return START + SWEEP * Math.min(1, Math.max(0, fraction));
+const SPEED: DialScale = { max: 280, minor: 2.5, mid: 10, major: 20, big: 40, per: 1, marks: [30, 50] };
+const ENGINE: DialScale = { max: 8000, minor: 100, mid: 500, major: 1000, big: 1000, per: 1000, red: 7000 };
+
+/**
+ * A dial is drawn 280 across and stands at 320, where its figures are the
+ * look's own sizes of type; it sweeps three quarters of a turn.
+ */
+const SIZE = 320;
+const CENTRE = SIZE / 2;
+const DRAWN = SIZE / 280;
+const SWEEP = 270;
+const START = -135;
+
+function sweepOf(value: number, max: number): number {
+  return SWEEP * Math.min(1.01, Math.max(0, value / max));
 }
+
+function point(radius: number, degrees: number): { x: string; y: string } {
+  const turn = (degrees * Math.PI) / 180;
+  return {
+    x: (CENTRE + radius * DRAWN * Math.sin(turn)).toFixed(2),
+    y: (CENTRE - radius * DRAWN * Math.cos(turn)).toFixed(2),
+  };
+}
+
+function arc(radius: number, from: number, to: number): string {
+  const start = point(radius, START + from);
+  const end = point(radius, START + to);
+  const r = (radius * DRAWN).toFixed(2);
+  return `M ${start.x} ${start.y} A ${r} ${r} 0 ${to - from > 180 ? 1 : 0} 1 ${end.x} ${end.y}`;
+}
+
+const isOn = (value: number, step: number) => Math.abs(value / step - Math.round(value / step)) < 1e-6;
+
+/** The graduation and the figures: the same for a whole run, so drawn once. */
+const DialFace = memo(function DialFace({ scale, unit }: { scale: DialScale; unit: string }) {
+  const strokes: Array<{ at: number; kind: "major" | "mid" | "minor" | "mark" }> = [];
+  for (let step = 0; step <= Math.round(scale.max / scale.minor); step += 1) {
+    const at = step * scale.minor;
+    strokes.push({ at, kind: isOn(at, scale.major) ? "major" : isOn(at, scale.mid) ? "mid" : "minor" });
+  }
+  for (const at of scale.marks ?? []) strokes.push({ at, kind: "mark" });
+  const from = { major: 121, mid: 126, minor: 130, mark: 126 };
+  const isRed = (at: number) => scale.red !== undefined && at >= scale.red;
+  const figures: number[] = [];
+  for (let at = 0; at <= scale.max; at += scale.major) figures.push(at);
+  return (
+    <>
+      {strokes.map(({ at, kind }) => {
+        const degrees = START + sweepOf(at, scale.max);
+        const inner = point(from[kind], degrees);
+        const outer = point(136, degrees);
+        return (
+          <line
+            key={`${kind}-${at}`}
+            className={`dial__stroke dial__stroke--${kind}${isRed(at) ? " dial__stroke--red" : ""}`}
+            x1={inner.x}
+            y1={inner.y}
+            x2={outer.x}
+            y2={outer.y}
+          />
+        );
+      })}
+      {figures.map((at) => {
+        const spot = point(101, START + sweepOf(at, scale.max));
+        const size = isOn(at, scale.big) ? "" : " dial__figure--small";
+        return (
+          <text key={at} className={`dial__figure${size}${isRed(at) ? " dial__figure--red" : ""}`} x={spot.x} y={spot.y}>
+            {at / scale.per}
+          </text>
+        );
+      })}
+      <text className="dial__scale" x={CENTRE} y={(CENTRE - 101 * DRAWN + 20).toFixed(2)}>
+        {unit}
+      </text>
+    </>
+  );
+});
 
 interface DialProps {
   /** What the dial shows, as the table names it. */
   name: string;
   value: LiveReadValue | null;
-  max: number;
-  numeralStep: number;
-  tickStep: number;
-  /** The numerals are the value over this: 1 000 for a tachometer marked 0…7. */
-  numeralDivisor: number;
+  scale: DialScale;
   scaleLabel: string;
   unit: string;
   limits: LiveLimits | undefined;
   /** The dial's switch, where the survey names its parameter. */
   control: DialControl | null;
-  /** The small window under the hub: the odometer, or what the gearbox says. */
-  window: { text: string; label: string } | null;
 }
 
-function Dial({
-  name,
-  value,
-  max,
-  numeralStep,
-  tickStep,
-  numeralDivisor,
-  scaleLabel,
-  unit,
-  limits,
-  control,
-  window,
-}: DialProps) {
+function Dial({ name, value, scale, scaleLabel, unit, limits, control }: DialProps) {
   const number = value === null ? null : numberOf(value);
-  const ticks: number[] = [];
-  for (let at = 0; at <= max; at += tickStep) ticks.push(at);
+  const { max } = scale;
   const warnFrom = limits?.warnHigh ?? null;
   const alarmFrom = limits?.alarmHigh ?? null;
   const tone: LimitTone = toneFor(number, limits);
   const shown = number === null ? "—" : withDecimals(number, 0);
   // The needle rests at zero while nothing is read.
-  const at = angle(number === null ? 0 : number / max);
-  const tail = point(-12, at);
-  const tip = point(78, at);
+  const sweep = sweepOf(number ?? 0, max);
   const standing = value === null ? (control?.reading ? t("in the set") : t("not watched")) : unit;
+  const middle = (
+    <>
+      <span className="dial__value">{shown}</span>
+      <span className="dial__standing">{standing}</span>
+    </>
+  );
   return (
-    <figure className={`live-dash-dial live-dash-dial--${tone}`}>
-      <svg viewBox="0 0 200 200" role="img" aria-label={`${name}: ${shown} ${value === null ? "" : unit}`.trim()}>
-        <circle className="live-dash-face" cx={CX} cy={CY} r={96} />
-        <circle className="live-dash-rim" cx={CX} cy={CY} r={92} />
-        <path className="live-dash-track" d={arc(84, START, START + SWEEP)} />
+    <div className={`dial dial--${tone}`}>
+      <svg
+        className="dial__face"
+        viewBox={`0 0 ${SIZE} ${SIZE}`}
+        role="img"
+        aria-label={`${name}: ${shown} ${value === null ? "" : unit}`.trim()}
+      >
+        <DialFace scale={scale} unit={scaleLabel} />
         {warnFrom !== null && warnFrom < max ? (
           <path
-            className="live-dash-arc live-dash-arc--warn"
-            d={arc(84, angle(warnFrom / max), angle(Math.min(alarmFrom ?? max, max) / max))}
+            className="dial__limit dial__limit--warn"
+            d={arc(117, sweepOf(warnFrom, max), sweepOf(Math.min(alarmFrom ?? max, max), max))}
           />
         ) : null}
         {alarmFrom !== null && alarmFrom < max ? (
-          <path className="live-dash-arc live-dash-arc--alarm" d={arc(84, angle(alarmFrom / max), START + SWEEP)} />
-        ) : null}
-        {number !== null && at > START + 0.5 ? (
-          <path className="live-dash-progress" d={arc(84, START, at)} />
-        ) : null}
-        {ticks.map((tick) => {
-          const major = tick % numeralStep === 0;
-          const deg = angle(tick / max);
-          const outer = point(89, deg);
-          const inner = point(major ? 79 : 84, deg);
-          return (
-            <line
-              key={tick}
-              className={major ? "live-dash-tick live-dash-tick--major" : "live-dash-tick"}
-              x1={outer.x.toFixed(2)}
-              y1={outer.y.toFixed(2)}
-              x2={inner.x.toFixed(2)}
-              y2={inner.y.toFixed(2)}
-            />
-          );
-        })}
-        {ticks
-          .filter((tick) => tick % numeralStep === 0)
-          .map((tick) => {
-            const spot = point(66, angle(tick / max));
-            return (
-              <text key={tick} className="live-dash-numeral" x={spot.x.toFixed(2)} y={spot.y.toFixed(2)}>
-                {tick / numeralDivisor}
-              </text>
-            );
-          })}
-        <text className="live-dash-scale" x={CX} y={62}>
-          {scaleLabel}
-        </text>
-        <line
-          className="live-dash-needle"
-          x1={tail.x.toFixed(2)}
-          y1={tail.y.toFixed(2)}
-          x2={tip.x.toFixed(2)}
-          y2={tip.y.toFixed(2)}
-        />
-        <circle className="live-dash-hub" cx={CX} cy={CY} r={5} />
-        <text className="live-dash-reading" x={CX} y={141}>
-          {shown}
-        </text>
-        <text className="live-dash-unit" x={CX} y={156}>
-          {standing}
-        </text>
-        {window !== null ? (
-          <g className="live-dash-window" aria-label={window.label}>
-            <title>{window.label}</title>
-            <rect x={62} y={164} width={76} height={16} rx={3} />
-            <text x={CX} y={172.5}>
-              {window.text}
-            </text>
-          </g>
+          <path className="dial__limit dial__limit--alarm" d={arc(117, sweepOf(alarmFrom, max), SWEEP)} />
         ) : null}
       </svg>
-      <figcaption className="live-dash-caption">
-        {control === null ? (
-          name
-        ) : (
-          <button
-            type="button"
-            className="live-dash-caption__toggle"
-            aria-pressed={control.reading}
-            disabled={control.disabled}
-            title={
-              control.reading
-                ? t("Read on every round; click to leave it out.")
-                : t("Not read; click to read it on every round.")
-            }
-            onClick={control.onToggle}
-          >
-            {name}
-          </button>
-        )}
-      </figcaption>
-    </figure>
+      <div className="dial__trail" style={{ "--dial-sweep": `${sweep.toFixed(1)}deg` } as CSSProperties} />
+      <div className="dial__needle" style={{ transform: `rotate(${(START + sweep).toFixed(1)}deg)` }} />
+      {control === null ? (
+        <div className="dial__middle" title={name}>
+          {middle}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className="dial__middle"
+          aria-label={name}
+          aria-pressed={control.reading}
+          disabled={control.disabled}
+          title={`${name}. ${
+            control.reading
+              ? t("Read on every round; click to leave it out.")
+              : t("Not read; click to read it on every round.")
+          }`}
+          onClick={control.onToggle}
+        >
+          {middle}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -336,54 +357,70 @@ export function LiveDashboard({
         : null;
   const gearbox = gearboxText(values);
 
+  const under = [
+    { word: t("Mileage"), text: odometerText },
+    { word: t("Gearbox"), text: gearbox },
+    {
+      word: ambient === null ? "" : parameterName(ambient.name, ambient.nameTexts),
+      text: ambient === null ? null : reading(ambient),
+    },
+  ].filter((entry) => entry.text !== null);
+
   return (
-    <section className="live-dash" aria-label={t("Instrument panel")}>
-      <Dial
-        name={speed === null ? t("Vehicle speed") : parameterName(speed.name, speed.nameTexts)}
-        value={speed}
-        max={260}
-        numeralStep={20}
-        tickStep={10}
-        numeralDivisor={1}
-        scaleLabel={unitLabel("kph")}
-        unit={unitLabel("kph")}
-        limits={speed === null ? undefined : effective(speed, limits)}
-        control={dials.speed}
-        window={odometerText === null ? null : { text: odometerText, label: t("Odometer") }}
-      />
-      <div className="live-dash-centre">
-        <h3 className="live-dash-title">{crossed.length > 0 ? t("Out of limits") : t("Key readings")}</h3>
-        {cells.length > 0 ? (
-          <dl className="live-dash-cells">
-            {cells.map(({ value, tone }) => (
-              <div className={`live-dash-cell live-dash-cell--${tone}`} key={limitKey(value)}>
-                <dt>{parameterName(value.name, value.nameTexts)}</dt>
-                <dd>{reading(value)}</dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <p className="live-dash-empty">{t("Nothing is being read yet.")}</p>
-        )}
+    <section className="cluster-frame" aria-label={t("Instrument panel")}>
+      <div className="cluster by-night">
+        <Dial
+          name={speed === null ? t("Vehicle speed") : parameterName(speed.name, speed.nameTexts)}
+          value={speed}
+          scale={SPEED}
+          scaleLabel={unitLabel("kph")}
+          unit={unitLabel("kph")}
+          limits={speed === null ? undefined : effective(speed, limits)}
+          control={dials.speed}
+        />
+        <div className={`cluster__screen${cells.length > 2 ? " cluster__screen--many" : ""}`}>
+          <h3 className={crossed.length > 0 ? "cluster__title" : "visually-hidden"}>
+            {crossed.length > 0 ? t("Out of limits") : t("Key readings")}
+          </h3>
+          {cells.length > 0 ? (
+            <dl className="cluster__cells">
+              {cells.map(({ value, tone }) => {
+                const name = parameterName(value.name, value.nameTexts);
+                return (
+                  <div className={`stat stat--${tone}`} key={limitKey(value)}>
+                    <dt className="eyebrow" title={name}>
+                      {name}
+                    </dt>
+                    <dd className="stat__value">{reading(value)}</dd>
+                    <dd className="stat__note">{seen(value)}</dd>
+                  </div>
+                );
+              })}
+            </dl>
+          ) : (
+            <p className="cluster__empty">{t("Nothing is being read yet.")}</p>
+          )}
+          {under.length > 0 ? (
+            <dl className="cluster__under">
+              {under.map(({ word, text }) => (
+                <div key={word}>
+                  <dt className="eyebrow">{word}</dt>
+                  <dd>{text}</dd>
+                </div>
+              ))}
+            </dl>
+          ) : null}
+        </div>
+        <Dial
+          name={engine === null ? t("Engine speed") : parameterName(engine.name, engine.nameTexts)}
+          value={engine}
+          scale={ENGINE}
+          scaleLabel={t("rpm × 1000")}
+          unit={unitLabel("rpm")}
+          limits={engine === null ? undefined : effective(engine, limits)}
+          control={dials.engine}
+        />
       </div>
-      <Dial
-        name={engine === null ? t("Engine speed") : parameterName(engine.name, engine.nameTexts)}
-        value={engine}
-        max={7000}
-        numeralStep={1000}
-        tickStep={250}
-        numeralDivisor={1000}
-        scaleLabel={t("rpm × 1000")}
-        unit={unitLabel("rpm")}
-        limits={engine === null ? undefined : effective(engine, limits)}
-        control={dials.engine}
-        window={gearbox === null ? null : { text: gearbox, label: t("Gearbox") }}
-      />
-      {ambient !== null ? (
-        <footer className="live-dash-foot">
-          <span>{reading(ambient)}</span>
-        </footer>
-      ) : null}
     </section>
   );
 }

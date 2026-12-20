@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 600" preserveAspectRatio="xMidYMid slice">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#252a31"/><stop offset="1" stop-color="#4a515a"/></linearGradient>
+    <linearGradient id="ground" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a2d30"/><stop offset=".22" stop-color="#1b1d1f"/><stop offset="1" stop-color="#0b0c0d"/></linearGradient>
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".9" numOctaves="2" stitchTiles="stitch"/><feColorMatrix values="0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .06 0"/></filter>
+  </defs>
+  <rect width="1600" height="205" fill="url(#sky)"/>
+  <path d="M0 205 L90 203 L150 197 L205 192 L240 194 L268 186 L300 190 L330 198 L380 199 L430 195 L470 199 L540 203 L640 204 L1600 205 Z" fill="#3a414a" opacity=".85"/>
+  <path d="M820 205 L900 201 L980 199 L1060 202 L1200 200 L1320 203 L1600 204 L1600 205 Z" fill="#454c55" opacity=".6"/>
+  <rect y="205" width="1600" height="395" fill="url(#ground)"/>
+  <rect width="1600" height="600" filter="url(#grain)"/>
+</svg>

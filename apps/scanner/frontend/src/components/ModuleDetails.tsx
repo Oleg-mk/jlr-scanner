@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useHelpLanguage } from "../helpLanguage";
 import { codeText, dataText, helpLines, parameterNote, sddText, t, useLanguage } from "../i18n";
+import { KeyRow } from "./KeyRow";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { DtcHelp } from "./DtcHelp";
 import { HelpLanguageSwitch } from "./HelpLanguageSwitch";
@@ -267,7 +268,7 @@ export function ModuleDetails({
             <p className="module-fullname">{dataText(module.names, module.name, language)}</p>
           ) : null}
         </div>
-        <StatusBadge tone={tone(status.state)}>{status.label}</StatusBadge>
+        <StatusBadge tone={status.codes ? "pending" : tone(status.state)}>{status.label}</StatusBadge>
       </div>
       <p className="operation-copy">{status.detail}</p>
 
@@ -365,7 +366,7 @@ export function ModuleDetails({
               </label>
             ) : null}
           </div>
-          <div className="details-actions">
+          <KeyRow>
             <button
               className="button button--primary"
               type="button"
@@ -382,7 +383,7 @@ export function ModuleDetails({
             >
               {saving ? t("Saving…") : t("Save read report")}
             </button>
-          </div>
+          </KeyRow>
           {bench ? (
             <p className="button-hint" role="note">
               {t("Bench: nothing is saved.")}
