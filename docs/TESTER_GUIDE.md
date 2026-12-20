@@ -64,7 +64,7 @@ of 2016 and later that keep them on the network SDD calls NGI.
   (Hardware Ids, the `VID_` and `PID_` values) are what we need to add it.
 - The installer, from the project's [Releases](https://github.com/Oleg-mk/jlr-scanner/releases) page on
   GitHub or from the maintainer.
-- The data library, a folder received from the maintainer as an archive.
+- The data library, an archive received from the maintainer.
   It is derived from SDD's own diagnostic data and is not redistributed;
   keep it to yourself. Your copy is stamped with your name and a short
   code — the library panel shows it, and every report you send carries it.
@@ -167,23 +167,25 @@ your notes the macOS version and whether the adapter connected and read.
    English.
 2. The library archive is your personal copy: it is issued in your name,
    signed, and valid for one month from the date inside it. The application loads no other library — an
-   unstamped, altered or expired folder is refused with a plain message —
+   unstamped, altered or expired copy is refused with a plain message —
    and asks for a renewal a week before the date. A new copy takes us a
    minute; just ask. We hand it over on one request: keep it to yourself,
    do not copy or pass it on. Every report you send names your copy.
-3. **Unpack the zip into an ordinary folder first** — right-click the
-   archive, "Extract All…". The folder chooser in the application shows
-   folders only; an archive will not appear in it.
+3. **Choose the library as it came: the zip itself, without unpacking it.**
+   In **Data library**, click **Choose library…** and pick the archive. It
+   opens at once, in a few seconds, and the panel then says whose copy it is
+   and until when. **Leave the archive where it is:** the application reads it
+   from there at every start. If you have moved or deleted it, the panel says
+   that the library is not there; choose it again.
 
-   Inside you will find two files, `library.prowlone` and
-   `issued_to.json`. Keep both in the same folder and leave them as they
-   are: a changed file stops matching its stamp, and then you need a new
-   copy. This kind of copy needs version 1.2.19 or later. (A copy issued
-   before has several `.json.gz` files instead; those stay packed.)
+   A copy you have already unpacked keeps working. The file to choose is then
+   `library.prowlone` in its folder; keep `issued_to.json` beside it, and leave
+   both as they are: a changed file stops matching its stamp, and then you need
+   a new copy.
 
-   Then, in **Data library**, click **Choose folder…**, pick that unpacked
-   folder, and press **Load library**. Loading takes a few seconds; the panel
-   then shows how many manifests and records were read.
+   *In version 1.2.26 and earlier* the archive does have to be unpacked first:
+   right-click it, "Extract All…", then **Choose folder…**, pick the unpacked
+   folder and press **Load library**.
 4. Plug the adapter into USB. In the adapter panel discover and connect; the
    panel shows the COM port and the device's identity.
 5. Still without a car: run **Capture** on the high-speed bus once. It
@@ -291,6 +293,9 @@ will never tell you a module is outdated or should be programmed: it
 compares numbers and changes nothing, and it has no way to write software to
 a module at all.
 
+The list is long, some 650 rows of a car, so it waits closed: press **Show the
+passports** when you want it. The report holds it either way.
+
 Nothing is written — a part number is read, never set.
 
 ## The car's configuration (CCF)
@@ -307,7 +312,8 @@ The table shows the rows SDD's own editor shows a technician — about sixty
 on an XF — grouped as SDD groups them, each with its value as an option's
 text, a number or a string. A switch below the heading shows the several
 hundred rows SDD hides; they are in the report either way. Where a copy
-differs from the master copy, both values are shown side by side.
+differs from the master copy, both values are shown side by side. The table
+waits closed until you press **Show the configuration**.
 
 **The application does not judge a configuration.** It does not say a
 value is wrong, a copy corrupt, or an option missing; it shows what the
@@ -421,7 +427,10 @@ In the mode:
   next module. One question first, which names the modules; nothing is
   written to them and no code is cleared. The answers join the map and the
   list of codes. Where the gateway did not pass a request on, or answered for
-  itself, the line says so. While it runs, the other operations wait. With
+  itself, the line says so. Since 1.2.27 the gateway is first asked which
+  modules it sees on its network, and those it does not see are not asked: the
+  line says of each whether the car's configuration has it at all. While it
+  runs, the other operations wait. With
   the service mode off the same button asks for the mode first.
 
 Every operation carries the class `SERVICE_ROUTINE` and leaves its record in
@@ -494,11 +503,14 @@ to the wrong part. Set the model year in the Vehicle section.
 Two thirds of codes have text. The rest carry only a placeholder in the data,
 and then there is no fold.
 
-## Live reading
+## Live readings
 
-The "Module network" section has a **Live reading** panel. It does what the
-Read button does, but round after round: tick the parameters you want — up
-to sixteen, from any modules the data describes — press Start, and the
+The key **Live readings** over the map of the modules leads to them, and so
+does the step **Watch live readings** in the left column. (In 1.2.26 nothing
+does: click step 5, "Listen to a bus", and scroll up some ten turns of the
+wheel; the panel is called "The same reads, repeated" there.) They do what the
+Read button does, but round after round: open a module, tick the parameters you
+want — up to sixteen, from any modules the data describes — press Start, and the
 application asks for each in turn until you stop it. The table shows the
 current value with the catalogue's unit, the smallest and largest of the
 run, how many readings there have been, and beside it **how long a round
@@ -650,8 +662,9 @@ its report only with its owner's consent.
   Serial Device (COMx)" and the application still does not list it, or if
   it appears under any other name or as an unknown device, send us its
   Hardware Ids (right-click, "Properties", "Details", "Hardware Ids").
-- **The library fails to load.** The panel lists which files failed and
-  why; send the message.
+- **The library fails to load.** The panel says why: the archive is damaged
+  or not whole, it holds no library, the copy has expired. Download the archive
+  again or ask for a new one; if the words do not say what to do, send them.
 - **A capture or read fails with "device status" and some words.** The
   words are the adapter's own answer; send them exactly. If the message
   says the adapter's firmware did not answer, unplug the adapter, plug it

@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { LibraryPanel } from "./components/LibraryPanel";
 import { createLibrarySnapshot } from "./library";
@@ -11,7 +11,7 @@ import { createLibrarySnapshot } from "./library";
  * now counts the seconds out loud, which is the cheapest possible proof that
  * something is still happening.
  */
-function panel(busy: boolean, restoring = false) {
+function panel(busy: boolean, restoring = false, choosable = false) {
   return render(
     <LibraryPanel
       snapshot={{ ...createLibrarySnapshot(), message: "Built-in data only." }}
@@ -19,7 +19,7 @@ function panel(busy: boolean, restoring = false) {
       busy={busy}
       restoring={restoring}
       onDirectoryChange={() => {}}
-      onChooseDirectory={() => {}}
+      onChooseLibrary={choosable ? () => {} : undefined}
       onLoad={() => {}}
     />,
   );
@@ -37,18 +37,22 @@ describe("while the library loads", () => {
   });
 
   /**
-   * The folder remembered from last time is read on start, and on a large
+   * The library remembered from last time is read on start, and on a large
    * copy that takes tens of seconds. Until 2026-09-16 it disabled both
    * buttons for all of that time, so the owner could not put a newer library
    * in place of the older one it was busy reading. A restore now shows the
    * same count of seconds and takes nothing away.
    */
-  it("keeps the choice open while the remembered folder is read on start", () => {
-    panel(false, true);
+  it("keeps the choice open while the remembered library is read on start", () => {
+    panel(false, true, true);
     const status = screen.getByRole("status");
-    expect(status.textContent).toMatch(/Reading the folder remembered from last time…\s*0/);
+    expect(status.textContent).toMatch(/Reading the library remembered from last time…\s*0/);
     expect(status.textContent).toMatch(/the newer one wins/);
-    expect(screen.getByRole("button", { name: "Choose folder…" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Choose library…" })).toBeEnabled();
+    // And a path written by hand, with its own key.
+    fireEvent.change(screen.getByLabelText("Library: the archive or its folder"), {
+      target: { value: "D:\\newer.zip" },
+    });
     expect(screen.getByRole("button", { name: "Load library" })).toBeEnabled();
   });
 

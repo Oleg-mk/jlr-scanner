@@ -613,7 +613,7 @@ describe("live reading", () => {
     expect(screen.getByText("742 … 768")).toBeInTheDocument();
     // The cadence the run actually achieves, not one it promises.
     expect(screen.getByText(/a round every\s+0\.35 s/)).toBeInTheDocument();
-    expect(screen.getByText(/the module declined: RequestOutOfRange/)).toBeInTheDocument();
+    expect(screen.getByText(/the module declined: it keeps nothing under this address \(0x31\)/)).toBeInTheDocument();
     // A run in progress does not let the set be changed under it.
     expect(screen.getByRole("checkbox")).toBeDisabled();
     expect(screen.getByRole("button", { name: "Start" })).toBeDisabled();
@@ -1005,8 +1005,8 @@ describe("live reading", () => {
       />,
     );
     expect(screen.getByText("сирі відліки; каталог не описує масштабування")).toBeInTheDocument();
-    // The protocol's own name for the refusal stays as the standard writes it.
-    expect(screen.getByText(/модуль відмовив: RequestOutOfRange/)).toBeInTheDocument();
+    // The refusal in a person's words, with the standard's number for it.
+    expect(screen.getByText(/модуль відмовив: за цією адресою він нічого не тримає \(0x31\)/)).toBeInTheDocument();
     expect(screen.getByText(/зупинив тестувальник/)).toBeInTheDocument();
     // SDD's own name for the parameter is English because SDD holds it in
     // English; inventing a translation would be inventing data.

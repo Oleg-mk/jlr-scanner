@@ -177,7 +177,7 @@ describe("data library and module survey", () => {
     const load = screen.getByRole("button", { name: "Load library" });
     expect(load).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText("Directory of exported manifests"), {
+    fireEvent.change(screen.getByLabelText("Library: the archive or its folder"), {
       target: { value: "D:\\library" },
     });
     expect(load).toBeEnabled();

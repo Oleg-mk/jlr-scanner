@@ -38,6 +38,22 @@ pub const BATTERY_SCHEMA: &str = "prowlone.battery-state";
 pub const BATTERY_OPERATION: &str = "BATTERY_STATE";
 pub const BATTERY_SAFETY_CLASS: &str = "READ_ONLY";
 
+/// The days a battery has been in service, as its monitor counts them.
+const TIME_IN_SERVICE: u16 = 0x4027;
+/// The most twelve bits hold.
+const TWELVE_BITS: u64 = 0x0FFF;
+
+/// What is to be known of a count beside its number. An X152 of MY14, its
+/// battery never registered as replaced, gave 4,095 days (2026-12-20). SDD
+/// describes the field as sixteen bits, so that the counter stands at its
+/// end is likely and not stated: the note says only what the number is.
+fn said_of_the_count(identifier: u16, raw: Option<u64>) -> Option<String> {
+    (identifier == TIME_IN_SERVICE && raw == Some(TWELVE_BITS)).then(|| {
+        "4,095 is the most a counter of twelve bits holds: the true number of days may be greater"
+            .to_string()
+    })
+}
+
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// One read the run still owes, with the transaction prepared at planning.
@@ -415,7 +431,8 @@ impl Run {
                         Some(value) => {
                             row.state = ModuleReadState::Succeeded;
                             row.value = value.value.clone();
-                            row.note = value.note.clone();
+                            row.note = said_of_the_count(entry.identifier, value.raw)
+                                .or_else(|| value.note.clone());
                             answered_this_read = true;
                         }
                         None => {
@@ -561,4 +578,17 @@ fn hex(bytes: &[u8]) -> String {
         .map(|byte| format!("{byte:02X}"))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn days_at_the_end_of_twelve_bits_are_said_to_be_so() {
+        assert!(said_of_the_count(0x4027, Some(4_095)).is_some());
+        assert_eq!(said_of_the_count(0x4027, Some(4_094)), None);
+        assert_eq!(said_of_the_count(0x4027, None), None);
+        assert_eq!(said_of_the_count(0x4020, Some(4_095)), None);
+    }
 }

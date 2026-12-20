@@ -167,7 +167,7 @@ fn built_in_library_holds_the_documented_and_research_manifests() {
     assert_eq!(snapshot.directory, None);
     assert_eq!(snapshot.sources, 9);
     assert_eq!(snapshot.manifests_failed, 0);
-    assert!(snapshot.message.contains("Built-in data only"));
+    assert_eq!(snapshot.message, diagnostic_session::NO_LIBRARY_YET);
 
     // With no vehicle data at all, a survey names the gap rather than a car.
     let survey = library.survey(&vehicle());

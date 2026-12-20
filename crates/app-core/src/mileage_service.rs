@@ -77,6 +77,9 @@ struct Run {
     /// (`read_by_the_cars_own_counts`); that is worked out afresh after
     /// every read, from these.
     as_scaled: Vec<AsScaled>,
+    /// The rows the car's own counts leave out of the comparison, by their
+    /// place in `readings`; worked out with the rest after every read.
+    not_compared: BTreeSet<usize>,
     /// One record per read made, answered or not, in the shape a single read
     /// leaves — what the intake turns into evidence.
     records: Vec<ModuleReadReport>,
@@ -187,6 +190,7 @@ impl MileageService {
             entries,
             readings: Vec::new(),
             as_scaled: Vec::new(),
+            not_compared: BTreeSet::new(),
             records: Vec::new(),
             refused,
             asked: 0,
@@ -450,7 +454,7 @@ impl Run {
         for (row, scaled) in self.readings.iter_mut().zip(&self.as_scaled) {
             scaled.restore(row);
         }
-        let not_compared = read_by_the_cars_own_counts(&mut self.readings);
+        self.not_compared = read_by_the_cars_own_counts(&mut self.readings);
         let Some((reference, unit)) = self
             .highest()
             .map(|(row, number)| (number, row.unit.clone()))
@@ -461,8 +465,8 @@ impl Run {
             return;
         };
         for (index, row) in self.readings.iter_mut().enumerate() {
-            if not_compared.contains(&index) {
-                // Its note says why: the count is a part of the others'.
+            if self.not_compared.contains(&index) {
+                // Its note says why.
                 row.difference = None;
             } else if row.unit == unit {
                 row.difference = row.number.map(|value| value - reference);
@@ -497,14 +501,20 @@ impl Run {
     /// A reading shown as the other modules read it (`ADR-0024`, amended
     /// 2026-12-05) is never the one named: it holds the same number as
     /// theirs, and the module named should be one that reads it so itself.
+    /// Nor is one that is not compared: the cluster's own store named
+    /// 14,523,648 km the highest on an X152 (2026-12-20).
     fn highest(&self) -> Option<(&MileageReading, f64)> {
         self.readings
             .iter()
             .zip(&self.as_scaled)
-            .filter(|(row, scaled)| {
-                row.kind == MileageKind::Current && row.unit.is_some() && row.value == scaled.value
+            .enumerate()
+            .filter(|(index, (row, scaled))| {
+                row.kind == MileageKind::Current
+                    && row.unit.is_some()
+                    && row.value == scaled.value
+                    && !self.not_compared.contains(index)
             })
-            .map(|(row, _)| row)
+            .map(|(_, (row, _))| row)
             .filter_map(|row| row.number.map(|number| (row, number)))
             .fold(None, |best, (row, number)| match best {
                 Some((_, seen)) if seen >= number => best,
@@ -571,6 +581,7 @@ struct AsScaled {
     value: Option<String>,
     unit: Option<String>,
     number: Option<f64>,
+    raw: Option<u64>,
     note: Option<String>,
 }
 
@@ -580,6 +591,7 @@ impl AsScaled {
             value: row.value.clone(),
             unit: row.unit.clone(),
             number: row.number,
+            raw: row.raw,
             note: row.note.clone(),
         }
     }
@@ -588,6 +600,7 @@ impl AsScaled {
         row.value = self.value.clone();
         row.unit = self.unit.clone();
         row.number = self.number;
+        row.raw = self.raw;
         row.note = self.note.clone();
     }
 }
@@ -595,8 +608,67 @@ impl AsScaled {
 /// The widest counter a module was seen to keep short: sixteen bits.
 const SHORT_COUNTER_MASK: u64 = 0xFFFF;
 
+/// The count most modules of one car hold.
+struct CarsCount {
+    count: u64,
+    /// How many modules hold it.
+    holders: usize,
+    /// How most of them read it - the value, its unit, and how many do -
+    /// where one reading leads and two modules give it.
+    read: Option<(Option<String>, Option<String>, usize)>,
+}
+
+/// The car's own count: the one the most modules hold, if one count leads
+/// and at least two modules hold it.
+fn the_cars_count(readings: &[MileageReading]) -> Option<CarsCount> {
+    let current: Vec<&MileageReading> = readings
+        .iter()
+        .filter(|row| row.kind == MileageKind::Current && row.raw.is_some() && row.number.is_some())
+        .collect();
+    let mut holders: BTreeMap<u64, BTreeSet<&str>> = BTreeMap::new();
+    for row in &current {
+        if let Some(raw) = row.raw {
+            holders.entry(raw).or_default().insert(&row.ecu_family);
+        }
+    }
+    let most = holders.values().map(BTreeSet::len).max().unwrap_or(0);
+    let mut leading = holders.iter().filter(|(_, modules)| modules.len() == most);
+    let (Some((&count, _)), None) = (leading.next(), leading.next()) else {
+        return None;
+    };
+    if most < 2 {
+        return None;
+    }
+
+    let mut readers: BTreeMap<(Option<&str>, Option<&str>), BTreeSet<&str>> = BTreeMap::new();
+    for row in current.iter().filter(|row| row.raw == Some(count)) {
+        readers
+            .entry((row.value.as_deref(), row.unit.as_deref()))
+            .or_default()
+            .insert(&row.ecu_family);
+    }
+    let widest = readers.values().map(BTreeSet::len).max().unwrap_or(0);
+    let mut agreed = readers
+        .iter()
+        .filter(|(_, modules)| modules.len() == widest);
+    let read = match (agreed.next(), agreed.next()) {
+        (Some(((value, unit), modules)), None) if widest >= 2 => Some((
+            value.map(str::to_string),
+            unit.map(str::to_string),
+            modules.len(),
+        )),
+        _ => None,
+    };
+    Some(CarsCount {
+        count,
+        holders: most,
+        read,
+    })
+}
+
 /// The readings set against the car's own counts (`ADR-0024`, amended
-/// 2026-12-05), from what one survey of one car holds and nothing else.
+/// 2026-12-05 and 2026-12-20), from what one survey of one car holds and
+/// nothing else.
 ///
 /// Every module's running total is the same odometer, and most modules
 /// answer it with the same count. The catalogue scales that count module by
@@ -611,103 +683,98 @@ const SHORT_COUNTER_MASK: u64 = 0xFFFF;
 ///   catalogue's scale would have made of it;
 /// - a module whose count is the lower sixteen bits of the car's is not
 ///   compared, and its note says so: that is what a counter that begins
-///   again after 65,535 holds.
+///   again after 65,535 holds;
+/// - the store the cluster keeps for itself is read whichever way round its
+///   bytes give the car's count, for the clusters of 2010 and later write
+///   them from the last; where neither way does, it has no value and is not
+///   compared, and its note names both.
 ///
-/// A count that is neither is left exactly as the catalogue scales it:
-/// nothing is inferred from a number no other module shares. Only running
-/// totals are looked at; the mileage at an event is another day's number.
-/// Returns the readings that are not to be compared.
+/// Any other count is left exactly as the catalogue scales it: nothing is
+/// inferred from a number no other module shares. Only running totals are
+/// looked at; the mileage at an event is another day's number. Returns the
+/// readings that are not to be compared.
 fn read_by_the_cars_own_counts(readings: &mut [MileageReading]) -> BTreeSet<usize> {
+    let car = the_cars_count(readings);
     let mut not_compared = BTreeSet::new();
-    let current: Vec<usize> = readings
-        .iter()
-        .enumerate()
-        .filter(|(_, row)| {
-            row.kind == MileageKind::Current && row.raw.is_some() && row.number.is_some()
-        })
-        .map(|(index, _)| index)
-        .collect();
-
-    // The count the most modules hold, if one count leads and two hold it.
-    let mut holders: BTreeMap<u64, BTreeSet<&str>> = BTreeMap::new();
-    for &index in &current {
-        if let Some(raw) = readings[index].raw {
-            holders
-                .entry(raw)
-                .or_default()
-                .insert(readings[index].ecu_family.as_str());
+    for (index, row) in readings.iter_mut().enumerate() {
+        if row.kind != MileageKind::Current || row.number.is_none() {
+            continue;
         }
-    }
-    let most = holders.values().map(BTreeSet::len).max().unwrap_or(0);
-    let mut leading = holders.iter().filter(|(_, modules)| modules.len() == most);
-    let (Some((&count, _)), None) = (leading.next(), leading.next()) else {
-        return not_compared;
-    };
-    if most < 2 {
-        return not_compared;
-    }
-
-    // How those modules read it: the reading most of them give.
-    let same_count: Vec<usize> = current
-        .iter()
-        .copied()
-        .filter(|&index| readings[index].raw == Some(count))
-        .collect();
-    let mut readers: BTreeMap<(Option<String>, Option<String>), BTreeSet<&str>> = BTreeMap::new();
-    for &index in &same_count {
-        let row = &readings[index];
-        readers
-            .entry((row.value.clone(), row.unit.clone()))
-            .or_default()
-            .insert(row.ecu_family.as_str());
-    }
-    let widest = readers.values().map(BTreeSet::len).max().unwrap_or(0);
-    let mut agreed = readers
-        .iter()
-        .filter(|(_, modules)| modules.len() == widest);
-    let majority = match (agreed.next(), agreed.next()) {
-        (Some((reading, modules)), None) if widest >= 2 => Some((reading.clone(), modules.len())),
-        _ => None,
-    };
-    let holding = most;
-    drop(readers);
-    drop(holders);
-
-    if let Some(((value, unit), modules)) = majority {
-        let number = value.as_deref().and_then(|text| text.parse::<f64>().ok());
-        for &index in &same_count {
-            let row = &mut readings[index];
-            if row.value == value && row.unit == unit {
-                continue;
-            }
-            let theirs = match (&row.value, &row.unit) {
-                (Some(value), Some(unit)) => format!("{value} {unit}"),
-                (Some(value), None) => value.clone(),
-                _ => "nothing".to_string(),
-            };
-            row.note = Some(format!(
-                "the same count as {modules} other module(s); SDD's data scales it to {theirs} for this module; shown as the others read it"
-            ));
-            row.value = value.clone();
-            row.unit = unit.clone();
-            row.number = number;
-        }
-    }
-
-    // A count that is the lower sixteen bits of the car's.
-    if count > SHORT_COUNTER_MASK {
-        for &index in &current {
-            let row = &mut readings[index];
-            let Some(raw) = row.raw else { continue };
-            if raw != count && raw == count & SHORT_COUNTER_MASK {
-                row.note = Some(format!(
-                    "equal to the lower part of the count {holding} other module(s) hold, as a counter that begins again after 65,535 would be; not compared"
-                ));
+        let Some(raw) = row.raw else { continue };
+        if row.identifier == format!("0x{:04X}", mileage::CLUSTER_ODOMETER) {
+            if !read_the_clusters_store(row, raw, car.as_ref()) {
                 not_compared.insert(index);
             }
+            continue;
+        }
+        let Some(car) = &car else { continue };
+        match &car.read {
+            Some((value, unit, modules))
+                if raw == car.count && (&row.value, &row.unit) != (value, unit) =>
+            {
+                let theirs = match (&row.value, &row.unit) {
+                    (Some(value), Some(unit)) => format!("{value} {unit}"),
+                    (Some(value), None) => value.clone(),
+                    _ => "nothing".to_string(),
+                };
+                row.note = Some(format!(
+                    "the same count as {modules} other module(s); SDD's data scales it to {theirs} for this module; shown as the others read it"
+                ));
+                shown_as(row, value.clone(), unit.clone());
+            }
+            _ => {}
+        }
+        if car.count > SHORT_COUNTER_MASK
+            && raw != car.count
+            && raw == car.count & SHORT_COUNTER_MASK
+        {
+            row.note = Some(format!(
+                "equal to the lower part of the count {} other module(s) hold, as a counter that begins again after 65,535 would be; not compared",
+                car.holders
+            ));
+            not_compared.insert(index);
         }
     }
     not_compared
+}
+
+/// The store the cluster keeps for itself, whichever way round its three
+/// bytes stand (`ADR-0024`, decision 13). Whether it can be compared.
+fn read_the_clusters_store(row: &mut MileageReading, raw: u64, car: Option<&CarsCount>) -> bool {
+    let turned = mileage::turned_round(raw);
+    if turned == raw || car.is_some_and(|car| car.count == raw) {
+        return true;
+    }
+    if let Some(car) = car.filter(|car| car.count == turned) {
+        row.note = Some(format!(
+            "its three bytes stand the other way round; read so, it is the count {} other module(s) hold",
+            car.holders
+        ));
+        match &car.read {
+            Some((value, unit, _)) => shown_as(row, value.clone(), unit.clone()),
+            None => shown_as(row, Some(turned.to_string()), row.unit.clone()),
+        }
+        return true;
+    }
+    let known = if car.is_some() {
+        "neither is the count the other modules hold"
+    } else {
+        "no count of other modules says which is right"
+    };
+    row.note = Some(format!(
+        "its three bytes make {raw} km one way round and {turned} km the other; {known}; not compared"
+    ));
+    shown_as(row, None, None);
+    row.raw = None;
+    false
+}
+
+/// A reading shown as something other than the catalogue's scale made it;
+/// the answer's bytes stay with it as they came.
+fn shown_as(row: &mut MileageReading, value: Option<String>, unit: Option<String>) {
+    row.number = value.as_deref().and_then(|text| text.parse::<f64>().ok());
+    row.value = value;
+    row.unit = unit;
 }
 
 fn set_reason(rows: &mut [MileageReading], reason: &str) {
@@ -912,6 +979,7 @@ mod tests {
             adapter: None,
             entries: Vec::new(),
             as_scaled: readings.iter().map(AsScaled::of).collect(),
+            not_compared: BTreeSet::new(),
             readings,
             records: Vec::new(),
             refused: Vec::new(),
@@ -987,6 +1055,86 @@ mod tests {
         let before = event.clone();
         say_where_nothing_is_stored(&mut event, 0x1EC2);
         assert_eq!(event, before);
+    }
+
+    /// An X152 of MY14, 2026-12-20: `00 9D DD` from the modules, the
+    /// cluster among them, and `DD 9D 00` from the cluster's own store.
+    fn the_second_car() -> Vec<MileageReading> {
+        let mut store = reading("IPC", 14_523_648, "14523648", Some("km"));
+        store.identifier = "0x61BB".into();
+        vec![
+            reading("ABS", 40_413, "4041.3", Some("km")),
+            reading("BCM", 40_413, "40413", Some("km")),
+            reading("GWM", 40_413, "40413", Some("km")),
+            store,
+            reading("IPC", 40_413, "40413", Some("km")),
+        ]
+    }
+
+    #[test]
+    fn the_clusters_own_store_is_read_whichever_way_round_gives_the_cars_count() {
+        let run = survey(the_second_car());
+        let store = &run.readings[3];
+        assert_eq!(store.value.as_deref(), Some("40413"));
+        assert_eq!(store.unit.as_deref(), Some("km"));
+        assert_eq!(store.difference, Some(0.0));
+        assert_eq!(
+            store.note.as_deref(),
+            Some("its three bytes stand the other way round; read so, it is the count 4 other module(s) hold")
+        );
+        // What came stays as it came.
+        assert_eq!(store.raw, Some(14_523_648));
+        assert_eq!(
+            run.highest()
+                .map(|(row, number)| (row.ecu_family.as_str(), number)),
+            Some(("BCM", 40_413.0))
+        );
+        assert!(run.readings.iter().all(|row| row.difference == Some(0.0)));
+
+        // An older cluster writes the count as it stands, and says nothing.
+        let mut older = the_second_car();
+        older[3] = AsStored(40_413).into();
+        let run = survey(older);
+        assert_eq!(run.readings[3].note, None);
+        assert_eq!(run.readings[3].difference, Some(0.0));
+    }
+
+    #[test]
+    fn a_clusters_store_that_is_neither_way_the_cars_count_is_named_and_not_compared() {
+        // 90,000 km in a cluster whose car has gone 40,413.
+        let mut other = the_second_car();
+        other[3] = AsStored(0x90_5F01).into();
+        let run = survey(other);
+        let store = &run.readings[3];
+        assert_eq!((store.value.as_deref(), store.raw), (None, None));
+        assert_eq!(store.difference, None);
+        assert_eq!(
+            store.note.as_deref(),
+            Some("its three bytes make 9461505 km one way round and 90000 km the other; neither is the count the other modules hold; not compared")
+        );
+        assert_eq!(run.highest().map(|(_, number)| number), Some(40_413.0));
+
+        // With nothing to set it against, no way round is chosen.
+        let run = survey(vec![AsStored(14_523_648).into()]);
+        assert_eq!(run.highest(), None);
+        assert_eq!(
+            run.readings[0].note.as_deref(),
+            Some("its three bytes make 14523648 km one way round and 40413 km the other; no count of other modules says which is right; not compared")
+        );
+        // The same three bytes either way need no choice.
+        let run = survey(vec![AsStored(0x01_0001).into()]);
+        assert_eq!(run.highest().map(|(_, number)| number), Some(65_537.0));
+    }
+
+    /// The cluster's own store as the catalogue reads it, first byte first.
+    struct AsStored(u64);
+
+    impl From<AsStored> for MileageReading {
+        fn from(AsStored(raw): AsStored) -> Self {
+            let mut row = reading("IPC", raw, &raw.to_string(), Some("km"));
+            row.identifier = "0x61BB".into();
+            row
+        }
     }
 
     #[test]

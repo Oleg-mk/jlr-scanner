@@ -2847,17 +2847,59 @@ fn a_module_read_says_where_its_time_went() {
 
 /// The car of `PLATFORM_ROUTINE_GATEWAY`, as a library.
 fn library_with_a_ring() -> KnowledgeLibrary {
+    library_of_a_ring(PLATFORM_ROUTINE_GATEWAY, None)
+}
+
+/// Such a car by its platform document, and what the catalogue places in the
+/// gateway's own identifiers, where it does.
+fn library_of_a_ring(platform: &str, catalogue: Option<&str>) -> KnowledgeLibrary {
     let mut timeline = ModelYearTimeline::new();
     timeline.observe("SYNTHG", "MY10").unwrap();
-    let batch = PlatformAdapter::new(synthetic_source("ring-plat", PLATFORM_ROUTINE_GATEWAY))
-        .unwrap()
-        .with_timeline(timeline)
-        .parse(PLATFORM_ROUTINE_GATEWAY)
-        .unwrap();
+    let mut batches = vec![
+        PlatformAdapter::new(synthetic_source("ring-plat", platform))
+            .unwrap()
+            .with_timeline(timeline.clone())
+            .parse(platform)
+            .unwrap(),
+    ];
+    if let Some(catalogue) = catalogue {
+        batches.push(
+            DidFormattingAdapter::new(
+                synthetic_source("ring-did", catalogue),
+                ConverterCatalogue::new(),
+            )
+            .unwrap()
+            .with_timeline(timeline)
+            .parse(catalogue)
+            .unwrap(),
+        );
+    }
     KnowledgeLibrary::from_manifests([(
         "ring.json",
-        serde_json::to_string(&batch).unwrap().as_str(),
+        serde_json::to_string(&batches).unwrap().as_str(),
     )])
+}
+
+/// The record in which a gateway lists its network, as SDD's catalogue has
+/// it: one parameter to a node, each a byte.
+fn network_snapshot_of(gateway: &str, nodes: usize) -> String {
+    let parameters: String = (0..nodes)
+        .map(|at| {
+            format!(
+                "<ReadParameter id=\"{}\" mask=\"255\" lsbNumber=\"{at}\" msbNumber=\"{at}\"><Properties>\
+                 <name><![CDATA[Snapshot of the sub-network  -  Address sub node {}]]></name>\
+                 </Properties></ReadParameter>",
+                at + 1,
+                at + 1
+            )
+        })
+        .collect();
+    format!(
+        "<COMPONENT langcode=\"en\"><KeyedDataRecordContainer id=\"Synthetic DIDs\"><KeyedData id=\"DID 0x4108 {gateway}\">\
+         <Properties><enable><STRING-TEST-TACTIC id=\"module\"><Properties><string1 href=\"../snapshot.xml#ModuleId\"/>\
+         <string2>{gateway}</string2></Properties></STRING-TEST-TACTIC></enable><keySize>16648</keySize>\
+         <dataSize>{nodes}</dataSize></Properties>{parameters}</KeyedData></KeyedDataRecordContainer></COMPONENT>"
+    )
 }
 
 fn car_with_a_ring() -> VehicleContextInput {
@@ -3004,6 +3046,117 @@ fn the_modules_behind_a_gateway_are_read_one_at_a_time_and_the_gateway_is_left()
     assert_eq!(itself.state, ModuleReadState::Succeeded, "{itself:?}");
     let said = itself.parameters[0].value.clone().unwrap();
     assert_eq!(Some(said), ended.modules[0].gateway_part_number);
+}
+
+/// A gateway that lists the modules on its network is asked for the list
+/// first, and what it does not name is not asked (ADR-0036, amended
+/// 2026-12-20): on an X152 it refused every one of them.
+#[test]
+fn a_module_its_gateway_does_not_name_is_left_out_and_said_to_be() {
+    let at = PLATFORM_ROUTINE_GATEWAY
+        .find("RINGNAV_SYSTEM_A")
+        .expect("the fixture has RINGNAV");
+    let (before, after) = PLATFORM_ROUTINE_GATEWAY.split_at(at);
+    let platform = format!(
+        "{before}{}",
+        after.replacen(
+            "<fitment>mandatory</fitment>",
+            "<fitment>optional</fitment>",
+            1
+        )
+    );
+    let core_on = |scenario: u32| {
+        let core = AppCore {
+            session: Mutex::new(SessionService::with_library(library_of_a_ring(
+                &platform,
+                Some(&network_snapshot_of("GATEMOD", 8)),
+            ))),
+            ..AppCore::new()
+        };
+        lock_sub_network(&core.sub_network).without_rest();
+        core.survey_vehicle(car_with_a_ring()).unwrap();
+        core.connect_bench(Some(scenario)).unwrap();
+        core.set_service_mode(true).unwrap();
+        Arc::new(core)
+    };
+    // The bench leaves an optional module off the ring on some scenarios.
+    let without = (1..60)
+        .map(core_on)
+        .find(|core| {
+            let listed = core
+                .read_module(ModuleReadRequest {
+                    ecu_family: "GATEMOD".into(),
+                    kind: ModuleReadKind::Identifier,
+                    identifier: Some("0x4108".into()),
+                    context: car_with_a_ring(),
+                })
+                .unwrap()
+                .data_hex
+                .expect("the gateway lists its network");
+            listed == "6E 86 00 00 00 00 00 00"
+        })
+        .expect("a scenario without RINGNAV");
+    let started = without
+        .start_sub_network_read(the_ring(car_with_a_ring()))
+        .unwrap();
+    assert_eq!(started.planned, 2);
+    let ended = run_to_its_end(&without);
+    assert_eq!((ended.planned, ended.asked, ended.answered), (1, 1, 1));
+    let told: Vec<_> = ended
+        .modules
+        .iter()
+        .map(|row| (row.ecu_family.as_str(), row.outcome))
+        .collect();
+    assert_eq!(
+        told,
+        [
+            ("RINGNAV", SubNetworkOutcome::NotListed),
+            ("RINGAMP", SubNetworkOutcome::Answered)
+        ]
+    );
+    let session: serde_json::Value =
+        serde_json::from_str(&without.get_session_report_json().unwrap()).unwrap();
+    let run = &session["sub_network_reads"][0];
+    assert_eq!(
+        run["named_by_the_gateway"]["GATEMOD"],
+        serde_json::json!(["0x6E", "0x86"])
+    );
+    assert_eq!(run["planned"], 2);
+    assert_eq!(run["modules"][0]["outcome"], "NOT_LISTED");
+    assert_eq!(run["modules"][0]["exchanges"], serde_json::json!([]));
+
+    // With every module on the ring the list leaves nothing out.
+    let whole = core_on(bench_vehicle::SCENARIO_HEALTHY);
+    whole
+        .start_sub_network_read(the_ring(car_with_a_ring()))
+        .unwrap();
+    let ended = run_to_its_end(&whole);
+    assert_eq!((ended.planned, ended.asked, ended.answered), (2, 2, 2));
+}
+
+/// A list that names none of the car's modules decides nothing - the ring
+/// may be asleep - and neither does an answer to another question.
+#[test]
+fn a_list_with_none_of_the_cars_modules_leaves_everybody_in() {
+    let library = library_of_a_ring(
+        PLATFORM_ROUTINE_GATEWAY,
+        Some(&network_snapshot_of("GATEMOD", 8)),
+    );
+    let survey = library.survey(&car_with_a_ring());
+    for (identifier, data, planned) in [
+        (0x4108, Some("6E 00 00 00 00 00 00 00"), 2),
+        (0x4108, Some("FF FF FF FF FF FF FF FF"), 2),
+        (0x8334, Some("86"), 2),
+        (0x4108, None, 2),
+        (0x4108, Some("6E 86 00 00 00 00 00 00"), 1),
+    ] {
+        let mut service = SubNetworkService::new();
+        service
+            .start(&library, &survey, None, &the_ring(car_with_a_ring()), false)
+            .unwrap();
+        service.hear_the_gateway("GATEMOD", identifier, data);
+        assert_eq!(service.snapshot().planned, planned, "{data:?}");
+    }
 }
 
 /// Without the service mode nothing is sent, and the session says that it was

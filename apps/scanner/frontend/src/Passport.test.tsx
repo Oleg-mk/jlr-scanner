@@ -147,6 +147,7 @@ describe("the module passport", () => {
         surveyed
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Show the passports of 2 module(s)" }));
 
     // One table per module, the module named as its heading, on screen as
     // soon as the read is in.
@@ -240,6 +241,7 @@ describe("the module passport", () => {
         surveyed
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Show the passports of 1 module(s)" }));
 
     expect(screen.getByRole("columnheader", { name: "JLR's catalogue" })).toBeInTheDocument();
     expect(screen.getByText("the same number")).toBeInTheDocument();
@@ -292,6 +294,7 @@ describe("the module passport", () => {
         surveyed
       />,
     );
+    fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(screen.getByText("Синтетический текст")).toBeVisible();
   });
 

@@ -2,6 +2,7 @@ import { useHelpLanguage } from "../helpLanguage";
 import { codeText, t, useLanguage } from "../i18n";
 import type { RoutineRunPlan, RoutineRunSnapshot } from "../routineRun";
 import { StepsAfter } from "./RoutineSteps";
+import { refusalText } from "../refusals";
 
 interface RoutineOutcomeProps {
   run: RoutineRunSnapshot;
@@ -68,7 +69,7 @@ export function RoutineOutcome({ run, plan = null, onStop }: RoutineOutcomeProps
             {run.routeValidation === "SYNTHETIC" ? ` · ${t("bench, synthetic")}` : ""}
           </p>
           {run.refusal !== null ? (
-            <p>{t("Asked for its result, the module gave none: {refusal}", { refusal: run.refusal })}</p>
+            <p>{t("Asked for its result, the module gave none: {refusal}", { refusal: refusalText(run.refusal) })}</p>
           ) : null}
           {run.resultHex !== null && run.resultHex !== "" ? (
             <p className="module-validation">
@@ -87,8 +88,8 @@ export function RoutineOutcome({ run, plan = null, onStop }: RoutineOutcomeProps
         <p>
           <strong>
             {run.screen
-              ? t("The module refused the test: {refusal}", { refusal: run.refusal ?? "—" })
-              : t("The module refused the routine: {refusal}", { refusal: run.refusal ?? "—" })}
+              ? t("The module refused the test: {refusal}", { refusal: refusalText(run.refusal) })
+              : t("The module refused the routine: {refusal}", { refusal: refusalText(run.refusal) })}
           </strong>
         </p>
       ) : null}

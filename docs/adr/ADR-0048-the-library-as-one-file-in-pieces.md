@@ -122,3 +122,33 @@ one car's in small letters, `x152`, and the list of models offered that car
 twice. The exporter writes them in capitals from now on.
 
 `IMPLEMENTED` / `FIXTURE_TESTED`.
+
+## Amendment, 2026-12-20: a library is opened in the archive it was sent in
+
+The owner could not open his own copy in 1.2.26. It lay on his desktop as it is
+sent to everyone, packed, and the application asked for a folder in a window
+that shows folders only. Every tester meets the same with every new copy.
+
+**Decision 4, amended.** What is chosen is a file: the archive as it came, or
+the library's own file with its card beside it. It is opened at once, without a
+second key. A folder still opens by its path, as the one an earlier version
+remembered does.
+
+- Nothing is unpacked to the disk. A copy stays where the person put it and
+  there is no second one (`ADR-0019`). A packed file cannot be read from the
+  middle, so the library's file is unpacked into memory once, 38 MB for the
+  whole of what is issued, and read there by the piece as it is from the disk.
+- The card is asked the same: it lies beside the library's file in the archive,
+  is signed, has not expired, and names the file by its contents.
+- An archive that is cut short, changed, under a password, with two libraries,
+  with an older copy or with none says which of these it is, in the window's
+  language; so does a place where the archive no longer is, for it is read from
+  there at every start.
+- The reader of the archive is our own, over the inflate the product already
+  has: two files in a known layout are not worth a new dependency.
+
+In the built window, on the owner's copy of 36 MB: under a second from the
+choice to the library open, and as soon by itself at the next start; the same
+car answers with the same modules as from the folder.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`.

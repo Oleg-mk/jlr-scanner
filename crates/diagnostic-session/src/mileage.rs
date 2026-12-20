@@ -43,6 +43,18 @@ pub fn nothing_stored(identifier: u16, count: u64) -> bool {
     count == 0xFF_FFFF || (identifier == CLUSTER_ODOMETER && count == 0)
 }
 
+/// The cluster's count with its three bytes taken from the other end.
+///
+/// SDD's index gives the record no order. But when SDD fills the store of a
+/// newly fitted cluster from the count another module keeps, it turns the
+/// first byte and the third round, on the 29 programme-years of 2010 and
+/// later; with the older ones it reckons with the count as it stands. An
+/// X152 of MY14 answered `DD 9D 00` where 26 modules answered `00 9D DD`
+/// (`ADR-0024`, amended 2026-12-20).
+pub fn turned_round(count: u64) -> u64 {
+    ((count & 0xFF) << 16) | (count & 0xFF00) | ((count >> 16) & 0xFF)
+}
+
 /// Whether SDD's name for a parameter is a mileage, and of which kind.
 pub fn mileage_kind(parameter: &str) -> Option<MileageKind> {
     let name = parameter.to_ascii_lowercase();
@@ -76,6 +88,13 @@ mod tests {
         assert!(nothing_stored(CLUSTER_ODOMETER, 0));
         assert!(nothing_stored(CLUSTER_ODOMETER, 0xFF_FFFF));
         assert!(!nothing_stored(CLUSTER_ODOMETER, 150_134));
+    }
+
+    #[test]
+    fn the_clusters_bytes_are_turned_round_and_back() {
+        assert_eq!(turned_round(0xDD_9D00), 0x00_9DDD);
+        assert_eq!(turned_round(0x00_9DDD), 0xDD_9D00);
+        assert_eq!(turned_round(0x01_0001), 0x01_0001);
         // Another module's: all ones is nothing, a zero is a new module's.
         assert!(nothing_stored(0xDD01, 0xFF_FFFF));
         assert!(!nothing_stored(0xDD01, 0));

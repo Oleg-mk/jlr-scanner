@@ -5,6 +5,7 @@ import { parameterName } from "../parameterNames";
 import type { MileageReading, MileageSurveySnapshot } from "../mileage";
 import { grouped, unitLabel, withUnit } from "../units";
 import { StatusBadge } from "./StatusBadge";
+import { refusalText } from "../refusals";
 
 interface MileagePanelProps {
   snapshot: MileageSurveySnapshot;
@@ -83,7 +84,7 @@ export function MileagePanel({
             <span className="module-validation">{t("no answer")}</span>
           ) : row.negativeResponse !== null ? (
             <span className="module-validation">
-              {t("the module declined: {code}", { code: row.negativeResponse })}
+              {t("the module declined: {code}", { code: refusalText(row.negativeResponse) })}
             </span>
           ) : (
             reading(row)

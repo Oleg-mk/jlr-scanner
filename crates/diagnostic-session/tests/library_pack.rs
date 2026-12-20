@@ -9,6 +9,10 @@
 
 use app_contracts::{LibraryIssueIntegrity, LibraryState, VehicleContextInput};
 use diagnostic_environment::DiagnosticEnvironmentResolution;
+use diagnostic_session::archive::{
+    DAMAGED_ARCHIVE, NOTHING_THERE, NOT_A_LIBRARY, NO_LIBRARY_IN_ARCHIVE, NO_LIBRARY_IN_FOLDER,
+    OLDER_LIBRARY, TWO_LIBRARIES, UNDER_A_PASSWORD,
+};
 use diagnostic_session::issue::{
     key_id, public_key_hex, sign, signing_key_from_hex, IssueFields, ISSUER_NAME,
 };
@@ -17,7 +21,9 @@ use diagnostic_session::{vehicle_context, KnowledgeLibrary, ISSUE_STAMP_FILE};
 use flate2::{write::GzEncoder, Compression};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
 
 const MANIFEST: &str = include_str!("../../../fixtures/knowledge/synthetic/f5_architecture.json");
 const TODAY: &str = "2026-09-06";
@@ -27,12 +33,16 @@ const TEST_SEED: &str = "0102030405060708091011121314151617181920212223242526272
 const CODE: &str = "U0241";
 const MODULE: &str = "ECU-FAMILY-A";
 
+/// A folder of its own for every call: the tests run beside each other, and
+/// two that asked at one moment were given the same (2026-12-20).
 fn temp(tag: &str) -> PathBuf {
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|duration| duration.as_nanos())
         .unwrap_or(0);
-    let dir = std::env::temp_dir().join(format!("prowlone-pack-{tag}-{nanos}"));
+    let dir = std::env::temp_dir().join(format!("prowlone-pack-{tag}-{nanos}-{call}"));
     std::fs::create_dir_all(&dir).expect("temp dir");
     dir
 }
@@ -157,6 +167,237 @@ fn damage(file: &Path, piece_name: &str) {
     let at = (20 + contents_length + piece.offset + piece.length / 2) as usize;
     bytes[at] ^= 0xFF;
     std::fs::write(file, bytes).expect("writes");
+}
+
+/// One file for an archive: its name, its bytes, whether it is deflated.
+type Packed<'a> = (&'a str, &'a [u8], bool);
+
+/// An archive as any packer writes one: the files, the list, the end.
+fn archive(files: &[Packed]) -> Vec<u8> {
+    let (mut out, mut list) = (Vec::new(), Vec::new());
+    for (name, bytes, deflated) in files {
+        let mut sum = flate2::Crc::new();
+        sum.update(bytes);
+        let packed = if *deflated {
+            let mut encoder =
+                flate2::write::DeflateEncoder::new(Vec::new(), Compression::default());
+            encoder.write_all(bytes).expect("packs");
+            encoder.finish().expect("packs")
+        } else {
+            bytes.to_vec()
+        };
+        // What the two records of a file have in common, from its flags to the
+        // length of what is added to its name.
+        let mut common = Vec::new();
+        common.extend([0u8, 0, if *deflated { 8 } else { 0 }, 0, 0, 0, 0, 0]);
+        common.extend(sum.sum().to_le_bytes());
+        common.extend((packed.len() as u32).to_le_bytes());
+        common.extend((bytes.len() as u32).to_le_bytes());
+        common.extend((name.len() as u16).to_le_bytes());
+        common.extend([0u8, 0]);
+        let at = out.len() as u32;
+        out.extend(b"PK\x03\x04\x14\0");
+        out.extend(&common);
+        out.extend(name.as_bytes());
+        out.extend(&packed);
+        list.extend(b"PK\x01\x02\x14\0\x14\0");
+        list.extend(&common);
+        list.extend([0u8; 10]);
+        list.extend(at.to_le_bytes());
+        list.extend(name.as_bytes());
+    }
+    let (count, start) = ((files.len() as u16).to_le_bytes(), out.len() as u32);
+    out.extend(&list);
+    out.extend(b"PK\x05\x06\0\0\0\0");
+    out.extend(count);
+    out.extend(count);
+    out.extend((list.len() as u32).to_le_bytes());
+    out.extend(start.to_le_bytes());
+    out.extend([0u8, 0]);
+    out
+}
+
+/// The library and its card as they are issued, and the key that signed it.
+fn issued() -> (Vec<u8>, String, String) {
+    let (_, out) = packed();
+    let file = out.join(PACK_FILE_NAME);
+    let (stamp, public) = card(&PackFile::open(&file).expect("opens").contents_sha256);
+    (std::fs::read(file).expect("reads"), stamp, public)
+}
+
+fn opened(bytes: &[u8], name: &str, keys: &[&str], enforce: bool) -> KnowledgeLibrary {
+    let path = temp("sent").join(name);
+    std::fs::write(&path, bytes).expect("writes");
+    KnowledgeLibrary::load_directory_with(&path, TODAY, keys, enforce)
+}
+
+/// The owner had his copy on the desktop as it was sent, packed, and the
+/// window that chose a folder did not show it (2026-12-20).
+#[test]
+fn a_library_opens_in_the_archive_it_was_sent_in_and_answers_as_its_folder_does() {
+    let (library, stamp, public) = issued();
+    let folder = temp("unpacked");
+    std::fs::write(folder.join(PACK_FILE_NAME), &library).expect("writes");
+    std::fs::write(folder.join(ISSUE_STAMP_FILE), &stamp).expect("writes");
+    let mut unpacked = KnowledgeLibrary::load_directory_with(&folder, TODAY, &[&public], true);
+    let at_start = unpacked.snapshot().records;
+    assert!(unpacked.ensure_programme("PROGRAM-A"));
+    for (deflated, inside) in [(true, ""), (false, ""), (true, "prowlone-library/")] {
+        let (file, beside) = (
+            format!("{inside}{PACK_FILE_NAME}"),
+            format!("{inside}{ISSUE_STAMP_FILE}"),
+        );
+        let sent = archive(&[
+            (&beside, stamp.as_bytes(), deflated),
+            (&file, &library, deflated),
+            // What a Mac puts beside each file of its own.
+            ("__MACOSX/._library.prowlone", b"shadow", false),
+        ]);
+        let mut sent = opened(&sent, "prowlone-library.zip", &[&public], true);
+        assert_eq!(sent.snapshot().state, LibraryState::Loaded, "{inside}");
+        assert_eq!(
+            sent.snapshot().issue.as_ref().map(|one| one.integrity),
+            Some(LibraryIssueIntegrity::Matches)
+        );
+        assert_eq!(sent.catalogue(), unpacked.catalogue());
+        // Read by the car, as from its folder: the car's part comes with it.
+        assert_eq!(sent.snapshot().records, at_start);
+        assert!(sent.ensure_programme("PROGRAM-A"));
+        assert_eq!(sent.snapshot().records, unpacked.snapshot().records);
+        // The help of a code is read by the piece, long after the load.
+        let car = context("PROGRAM-A");
+        assert_eq!(
+            sent.describe_dtc_with_help(CODE, 0, MODULE, &car),
+            unpacked.describe_dtc_with_help(CODE, 0, MODULE, &car)
+        );
+    }
+}
+
+#[test]
+fn the_librarys_own_file_opens_as_its_folder_does() {
+    let (library, stamp, public) = issued();
+    let folder = temp("by-file");
+    let file = folder.join(PACK_FILE_NAME);
+    std::fs::write(&file, &library).expect("writes");
+    let without = KnowledgeLibrary::load_directory_with(&file, TODAY, &[&public], true);
+    assert_eq!(without.snapshot().state, LibraryState::Failed);
+    std::fs::write(folder.join(ISSUE_STAMP_FILE), &stamp).expect("writes");
+    let with = KnowledgeLibrary::load_directory_with(&file, TODAY, &[&public], true);
+    assert_eq!(with.snapshot().state, LibraryState::Loaded);
+}
+
+#[test]
+fn an_archive_is_asked_for_the_same_card_as_a_folder() {
+    let (library, stamp, public) = issued();
+    let integrity = |files: &[Packed]| {
+        let sent = opened(&archive(files), "library.zip", &[&public], true);
+        assert_eq!(sent.snapshot().state, LibraryState::Failed);
+        assert_eq!(
+            sent.snapshot().records,
+            KnowledgeLibrary::built_in().snapshot().records
+        );
+        sent.snapshot().issue.as_ref().map(|one| one.integrity)
+    };
+    assert_eq!(
+        integrity(&[(PACK_FILE_NAME, &library, true)]),
+        Some(LibraryIssueIntegrity::NoStamp)
+    );
+    // A card in another folder of the archive is not this library's.
+    assert_eq!(
+        integrity(&[
+            (PACK_FILE_NAME, &library, true),
+            ("other/issued_to.json", stamp.as_bytes(), true),
+        ]),
+        Some(LibraryIssueIntegrity::NoStamp)
+    );
+    let (other, _) = card(&"0".repeat(64));
+    assert_eq!(
+        integrity(&[
+            (PACK_FILE_NAME, &library, true),
+            (ISSUE_STAMP_FILE, other.as_bytes(), true),
+        ]),
+        Some(LibraryIssueIntegrity::Mismatch)
+    );
+}
+
+#[test]
+fn an_archive_that_is_not_one_of_ours_says_what_is_wrong_with_it() {
+    let (library, stamp, _) = issued();
+    let whole = archive(&[
+        (ISSUE_STAMP_FILE, stamp.as_bytes(), true),
+        (PACK_FILE_NAME, &library, true),
+    ]);
+    let says = |bytes: &[u8], name: &str| {
+        let sent = opened(bytes, name, &[], false);
+        assert_eq!(sent.snapshot().state, LibraryState::Failed, "{name}");
+        sent.snapshot().message.clone()
+    };
+    // Cut short on its way, at three places; and a byte changed inside it.
+    for part in [whole.len() / 3, whole.len() - 30, whole.len() - 4] {
+        assert_eq!(says(&whole[..part], "cut.zip"), DAMAGED_ARCHIVE);
+    }
+    let mut changed = whole.clone();
+    let middle = changed.len() / 2;
+    changed[middle] ^= 0xFF;
+    assert_eq!(says(&changed, "changed.zip"), DAMAGED_ARCHIVE);
+    // Another archive, another file, an empty one.
+    let photographs = archive(&[("holiday.jpg", b"not a library", false)]);
+    assert_eq!(says(&photographs, "photographs.zip"), NO_LIBRARY_IN_ARCHIVE);
+    // A copy as they were issued before, in several bundles under its card.
+    let older = archive(&[
+        ("library/issued_to.json", stamp.as_bytes(), true),
+        ("library/platform.json.gz", b"a bundle", false),
+    ]);
+    assert_eq!(says(&older, "older.zip"), OLDER_LIBRARY);
+    assert_eq!(says(b"a letter", "letter.txt"), NOT_A_LIBRARY);
+    assert_eq!(says(b"", "empty.zip"), NOT_A_LIBRARY);
+    // Two of them, neither nearer the top.
+    let two = archive(&[
+        ("a/library.prowlone", &library, true),
+        ("b/library.prowlone", &library, true),
+    ]);
+    assert_eq!(says(&two, "two.zip"), TWO_LIBRARIES);
+    // Under a password: the first bit of the flags, in the list at the end.
+    let mut locked = archive(&[(PACK_FILE_NAME, &library, true)]);
+    let listed = locked
+        .windows(4)
+        .rposition(|window| window == b"PK\x01\x02")
+        .expect("the list");
+    locked[listed + 8] |= 1;
+    assert_eq!(says(&locked, "locked.zip"), UNDER_A_PASSWORD);
+}
+
+/// The archive is read where the person left it, at every start: one that was
+/// deleted since is said in those words, and so is a folder chosen by mistake.
+#[test]
+fn a_place_with_no_library_says_so() {
+    let says = |path: &Path| {
+        let library = KnowledgeLibrary::load_directory_with(path, TODAY, &[], true);
+        assert_eq!(library.snapshot().state, LibraryState::Failed);
+        assert!(library.snapshot().issue.is_none());
+        library.snapshot().message.clone()
+    };
+    let folder = temp("empty");
+    assert_eq!(says(&folder.join("library.zip")), NOTHING_THERE);
+    assert_eq!(says(&folder), NO_LIBRARY_IN_FOLDER);
+    std::fs::write(folder.join("holiday.jpg"), b"not a library").expect("writes");
+    assert_eq!(says(&folder), NO_LIBRARY_IN_FOLDER);
+}
+
+/// Two copies in one folder: the one that was chosen is the one opened.
+#[test]
+fn the_file_chosen_is_the_file_opened() {
+    let (library, _, _) = issued();
+    let folder = temp("two-files");
+    std::fs::write(folder.join("a.prowlone"), b"PROWLONE and no more").expect("writes");
+    std::fs::write(folder.join("b.PROWLONE"), &library).expect("writes");
+    let state = |name: &str| {
+        KnowledgeLibrary::load_directory_with(&folder.join(name), TODAY, &[], false)
+            .snapshot()
+            .state
+    };
+    assert_eq!(state("a.prowlone"), LibraryState::Failed);
+    assert_eq!(state("b.PROWLONE"), LibraryState::Loaded);
 }
 
 #[test]

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { pickDirectory } from "./files";
+import { pickLibrary } from "./files";
+import { t } from "./i18n";
 import {
   type ReadableIdentifierSummary,
   createLibrarySnapshot,
@@ -13,7 +14,7 @@ import {
 } from "./library";
 
 /**
- * Where the library folder is remembered between launches. The path only:
+ * Where the library is remembered between launches. The path only:
  * the stamp is verified on every start, so an expired copy stops working on
  * its own date, and no second copy of the data is written anywhere.
  */
@@ -194,10 +195,13 @@ export function useLibraryController(client: LibraryClient) {
     if (remembered !== "") void loadFrom(remembered, true);
   }, [loadFrom]);
 
-  const chooseDirectory = useCallback(async () => {
-    const chosen = await pickDirectory();
-    if (chosen) setDirectory(chosen);
-  }, []);
+  /** A library chosen in the computer's own window is opened at once: nobody chooses one for anything else. */
+  const chooseLibrary = useCallback(async () => {
+    const chosen = await pickLibrary(t("ProwlOne library"));
+    if (chosen === null) return;
+    setDirectory(chosen);
+    await loadFrom(chosen, false);
+  }, [loadFrom]);
 
   const surveyOf = useCallback(
     async (car: VehicleDescription) => {
@@ -296,7 +300,7 @@ export function useLibraryController(client: LibraryClient) {
     decodeVin,
     directory,
     setDirectory,
-    chooseDirectory,
+    chooseLibrary,
     vehicle,
     describe,
     survey,

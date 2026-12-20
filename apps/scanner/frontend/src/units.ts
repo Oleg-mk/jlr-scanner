@@ -1,5 +1,7 @@
 import { currentLanguage, type Language } from "./i18n";
 
+export { grouped } from "./numbers";
+
 /**
  * The unit a reading is shown with. The library carries SDD's own unit
  * codes — `pct`, `degC`, `kph`, `int` — which are names in a data file, not
@@ -87,9 +89,4 @@ function unitAfter(value: string, unit: string | null | undefined): string {
 export function withUnit(value: string, unit: string | null | undefined): string {
   const label = unitAfter(value, unit);
   return label === "" ? value : `${value} ${label}`;
-}
-
-/** A whole number with thin spaces, the way a mileage is read. */
-export function grouped(value: number): string {
-  return Math.round(value).toLocaleString("uk-UA").replace(/\u00a0/g, "\u202f");
 }

@@ -1,7 +1,7 @@
 import { act, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MileagePanel } from "./components/MileagePanel";
-import { LANGUAGE_STORAGE_KEY, setCurrentLanguage } from "./i18n";
+import { LANGUAGE_STORAGE_KEY, parameterNote, setCurrentLanguage } from "./i18n";
 import { createVehicleDescription } from "./library";
 import {
   createMileageSnapshot,
@@ -302,6 +302,23 @@ describe("the mileage survey", () => {
         "дорівнює молодшій частині числа, яке зберігають 19 інших модулів, — як у лічильника, що після 65 535 починає спочатку; не порівнюється",
       ),
     ).toBeVisible();
+    // The cluster's own store (an F-Type, 2026-12-20): its bytes stand the
+    // other way round, or neither way gives the car's count.
+    expect(
+      parameterNote("its three bytes stand the other way round; read so, it is the count 26 other module(s) hold"),
+    ).toBe("три байти цього запису стоять навпаки; прочитані так, вони дають те саме число, що й в інших модулях: 26");
+    expect(
+      parameterNote(
+        "its three bytes make 9461505 km one way round and 90000 km the other; neither is the count the other modules hold; not compared",
+      ),
+    ).toBe(
+      "три байти цього запису дають 9\u202f461\u202f505 км, якщо читати з одного боку, і 90\u202f000 км, якщо з іншого; жодне не збігається з іншими модулями, тож не порівнюється",
+    );
+    expect(
+      parameterNote(
+        "its three bytes make 14523648 km one way round and 40413 km the other; no count of other modules says which is right; not compared",
+      ),
+    ).toContain("інших модулів, які б показали, що правильно, немає");
     // The part that is not compared carries no difference, and no verdict.
     for (const verdict of [/rolled/i, /tamper/i, /fraud/i, /скруч/i]) {
       expect(document.body.textContent).not.toMatch(verdict);

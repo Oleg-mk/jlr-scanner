@@ -539,12 +539,19 @@ async fn start_new_session(
     true
 }
 
-/// Let the user choose a folder — the data library's — through the native
-/// dialog. Resolves to its path, or `None` when cancelled.
+/// Let the user choose the data library through the native dialog: the
+/// archive as it was sent, or the library's own file in a folder it was
+/// unpacked to. A dialog for a folder does not show an archive at all (the
+/// owner, 2026-12-20). Resolves to the path, or `None` when cancelled.
 #[tauri::command]
-async fn pick_directory(app: tauri::AppHandle) -> Result<Option<String>, String> {
+async fn pick_library(app: tauri::AppHandle, label: String) -> Result<Option<String>, String> {
     use tauri_plugin_dialog::DialogExt;
-    let Some(chosen) = app.dialog().file().blocking_pick_folder() else {
+    let Some(chosen) = app
+        .dialog()
+        .file()
+        .add_filter(label, &["zip", "prowlone"])
+        .blocking_pick_file()
+    else {
         return Ok(None);
     };
     let path = chosen.into_path().map_err(|error| error.to_string())?;
@@ -611,7 +618,7 @@ pub fn run() {
             autosave_session_report,
             save_text_file,
             reveal_in_folder,
-            pick_directory,
+            pick_library,
             start_new_session
         ])
         .run(tauri::generate_context!())

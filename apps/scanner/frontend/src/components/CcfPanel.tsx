@@ -12,6 +12,8 @@ interface CcfPanelProps {
   surveyed: boolean;
   /** On the bench (ADR-0020): every reading is synthetic. */
   bench?: boolean;
+  /** How many times the person has asked to see the list, from the window that says it is read. */
+  shown?: number;
 }
 
 function badge(snapshot: CcfReadSnapshot, running: boolean, bench: boolean) {
@@ -51,15 +53,15 @@ function value(language: Language, row: CcfReading): string | null {
   return pick(language, row.valueEn ?? "", row.valueRu ?? "", row.hex ?? "");
 }
 
-export function CcfPanel({ snapshot, running, adapterReady, surveyed, bench = false }: CcfPanelProps) {
+export function CcfPanel({ snapshot, running, adapterReady, surveyed, bench = false, shown = 0 }: CcfPanelProps) {
   // Subscribed to the language for re-rendering; the data texts follow the
   // language the strings follow, so the two never disagree on one screen.
   useLanguage();
   const language = currentLanguage();
   const [showHidden, setShowHidden] = useState(false);
-  // Shown when the read arrives, away on one button, like the passports and
-  // the mileage (the owner, 2026-09-19).
-  const [open, setOpen] = useReadOpen(snapshot.readings.length);
+  // Some 1,200 rows of a car: they wait, closed, until somebody asks for
+  // them, like the passports (2026-12-20).
+  const [open, setOpen] = useReadOpen(snapshot.readings.length, shown);
   const rows = snapshot.readings.filter((row) => showHidden || row.display);
   const differing = new Map<string, typeof snapshot.differences>();
   for (const difference of snapshot.differences) {

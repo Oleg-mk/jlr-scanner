@@ -10,6 +10,7 @@
 //! directory of their choosing. Only the two documented manifests in this
 //! repository are built in.
 
+pub mod archive;
 pub mod ccf;
 pub mod conditions;
 pub mod decode;
@@ -26,9 +27,14 @@ mod routine_steps;
 pub mod vin;
 
 pub use issue::ISSUE_STAMP_FILE;
+
 /// The context every question to the library is asked in. Re-exported so a
 /// caller needs the library's crate and not the store's.
 pub use knowledge::VehicleContext;
+
+/// What is said before a library is opened; the window has it in its three
+/// languages, by the sentence itself.
+pub const NO_LIBRARY_YET: &str = "No library is open yet. Without one, ProwlOne can connect the cable and listen to a bus, but knows nothing of your car.";
 
 /// The upper edge of SDD's own low voltage band, from its battery monitor's
 /// configuration (`ADR-0030`): the one number the interface may say a
@@ -622,10 +628,7 @@ impl KnowledgeLibrary {
             library.ingest_text(name, text);
         }
         library.refresh_counts();
-        library.snapshot.message = format!(
-            "Built-in data only: {} sources, {} records. Load a directory of exported manifests to describe vehicles.",
-            library.snapshot.sources, library.snapshot.records
-        );
+        library.snapshot.message = NO_LIBRARY_YET.to_string();
         library
     }
 
@@ -684,12 +687,26 @@ impl KnowledgeLibrary {
     ) -> Self {
         let mut library = Self::built_in();
         library.snapshot.directory = Some(directory.display().to_string());
+        // A file was chosen, not a folder: the library's own, or the archive
+        // it was sent in, which is opened without unpacking it.
+        if directory.is_file() {
+            let load = match directory.extension().and_then(|value| value.to_str()) {
+                Some(extension) if extension.eq_ignore_ascii_case(pack::PACK_EXTENSION) => {
+                    Self::load_pack_into
+                }
+                _ => Self::load_archive_into,
+            };
+            return load(library, directory, today, trusted_keys, enforce_issue);
+        }
 
         let entries = match std::fs::read_dir(directory) {
             Ok(entries) => entries,
             Err(error) => {
                 library.snapshot.state = LibraryState::Failed;
-                library.snapshot.message = format!("Cannot read {}: {error}", directory.display());
+                library.snapshot.message = match error.kind() {
+                    std::io::ErrorKind::NotFound => archive::NOTHING_THERE.to_string(),
+                    _ => format!("Cannot read {}: {error}", directory.display()),
+                };
                 return library;
             }
         };
@@ -701,14 +718,7 @@ impl KnowledgeLibrary {
         if let Some(pack) = paths.iter().find(|path| {
             path.extension().and_then(|value| value.to_str()) == Some(pack::PACK_EXTENSION)
         }) {
-            return Self::load_pack_into(
-                library,
-                directory,
-                pack,
-                today,
-                trusted_keys,
-                enforce_issue,
-            );
+            return Self::load_pack_into(library, pack, today, trusted_keys, enforce_issue);
         }
         // A manifest is JSON, packed or not (ADR-0023); the rule that keeps
         // a Mac's AppleDouble sidecars out of the count lives with it.
@@ -726,6 +736,12 @@ impl KnowledgeLibrary {
         let stamp = std::fs::read_to_string(directory.join(ISSUE_STAMP_FILE))
             .ok()
             .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+        // Nothing of a library here, nor a card: another folder was chosen.
+        if files.is_empty() && stamp.is_none() {
+            library.snapshot.state = LibraryState::Failed;
+            library.snapshot.message = archive::NO_LIBRARY_IN_FOLDER.to_string();
+            return library;
+        }
 
         // First pass (ADR-0040): every file hashed as it streams past and
         // checked to be JSON, and its text not kept. The stamp covers what a
@@ -796,7 +812,7 @@ impl KnowledgeLibrary {
                 Ok((count, sha256)) if sha256 == scan.sha256 => {
                     library.record_manifest_failures(name, count, failures)
                 }
-                _ => return Self::changed_while_reading(directory, verdict),
+                _ => return library.changed_while_reading(verdict),
             }
         }
         library.snapshot.issue = verdict;
@@ -810,8 +826,7 @@ impl KnowledgeLibrary {
     /// of it is ingested; a piece that is not the contents' own leaves
     /// nothing of the file loaded, as a changed bundle does.
     fn load_pack_into(
-        mut library: Self,
-        directory: &Path,
+        library: Self,
         path: &Path,
         today: &str,
         trusted_keys: &[&str],
@@ -822,19 +837,67 @@ impl KnowledgeLibrary {
             .and_then(|value| value.to_str())
             .unwrap_or(pack::PACK_FILE_NAME)
             .to_string();
-        let pack = match pack::PackFile::open(path) {
+        let card = std::fs::read_to_string(path.with_file_name(ISSUE_STAMP_FILE)).ok();
+        Self::load_opened_pack_into(
+            library,
+            &name,
+            pack::PackFile::open(path),
+            card.as_deref(),
+            today,
+            trusted_keys,
+            enforce_issue,
+        )
+    }
+
+    /// The archive a library is sent in (`ADR-0048`, amended 2026-12-20). Its
+    /// card is asked the same of it as of a folder's; what is wrong with the
+    /// archive itself is said in a sentence of its own.
+    fn load_archive_into(
+        mut library: Self,
+        path: &Path,
+        today: &str,
+        trusted_keys: &[&str],
+        enforce_issue: bool,
+    ) -> Self {
+        match archive::read(path) {
+            Ok(sent) => Self::load_opened_pack_into(
+                library,
+                &sent.name,
+                pack::PackFile::from_bytes(sent.library),
+                sent.card.as_deref(),
+                today,
+                trusted_keys,
+                enforce_issue,
+            ),
+            Err(message) => {
+                library.snapshot.state = LibraryState::Failed;
+                library.snapshot.message = message;
+                library
+            }
+        }
+    }
+
+    /// A library file that was opened, under the card that came with it.
+    fn load_opened_pack_into(
+        mut library: Self,
+        name: &str,
+        pack: std::io::Result<pack::PackFile>,
+        card: Option<&str>,
+        today: &str,
+        trusted_keys: &[&str],
+        enforce_issue: bool,
+    ) -> Self {
+        let pack = match pack {
             Ok(pack) => pack,
             Err(error) => {
-                library.record_failure(&name, &error.to_string());
+                library.record_failure(name, &error.to_string());
                 library.finish_directory_load(1);
                 return library;
             }
         };
-        let stamp = std::fs::read_to_string(directory.join(ISSUE_STAMP_FILE))
-            .ok()
-            .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok());
+        let stamp = card.and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok());
         let digests = [issue::BundleDigest {
-            name: name.clone(),
+            name: name.to_string(),
             sha256: pack.contents_sha256.clone(),
             embedded_code: None,
         }];
@@ -864,7 +927,7 @@ impl KnowledgeLibrary {
         // tied to - and the rest when a car is described or a code is shown.
         let mut overview = match pack.overview() {
             Ok(overview) => overview,
-            Err(_) => return Self::changed_while_reading(directory, verdict),
+            Err(_) => return library.changed_while_reading(verdict),
         };
         if let Some(overview) = overview.as_mut() {
             let programmes = std::mem::take(&mut overview.catalogue.programmes);
@@ -890,7 +953,7 @@ impl KnowledgeLibrary {
             .collect();
         for piece in &first {
             if !library.read_piece(&pack, piece) {
-                return Self::changed_while_reading(directory, verdict);
+                return library.changed_while_reading(verdict);
             }
             loaded.insert(piece.name.clone());
         }
@@ -972,9 +1035,9 @@ impl KnowledgeLibrary {
     /// What a load becomes when a file changed between its two readings
     /// (ADR-0040): nothing from the folder, as for a copy that no longer
     /// matches its stamp.
-    fn changed_while_reading(directory: &Path, verdict: Option<LibraryIssue>) -> Self {
+    fn changed_while_reading(self, verdict: Option<LibraryIssue>) -> Self {
         let mut library = Self::built_in();
-        library.snapshot.directory = Some(directory.display().to_string());
+        library.snapshot.directory = self.snapshot.directory;
         library.snapshot.state = LibraryState::Failed;
         match verdict {
             Some(mut issue) => {
@@ -983,7 +1046,7 @@ impl KnowledgeLibrary {
                 library.snapshot.issue = Some(issue);
             }
             None => {
-                library.snapshot.message = "A file changed while the library was being read; nothing from the folder was loaded. Load it again.".to_string();
+                library.snapshot.message = "A file changed while the library was being read; nothing of it was loaded. Load it again.".to_string();
             }
         }
         library
@@ -4018,7 +4081,7 @@ fn field_label(field: EnvironmentField) -> String {
 /// status line shows; the panel says the same in the interface language.
 fn refusal_message(issue: &LibraryIssue) -> String {
     match issue.integrity {
-        LibraryIssueIntegrity::NoStamp => "This folder carries no issue stamp. The application loads only a copy issued to a named person; ask for one.".to_string(),
+        LibraryIssueIntegrity::NoStamp => "This library carries no issue stamp. The application loads only a copy issued to a named person; ask for one.".to_string(),
         LibraryIssueIntegrity::Unsigned => "The stamp of this copy is not signed. The library was not loaded; ask for a new copy.".to_string(),
         LibraryIssueIntegrity::BadSignature => "The stamp's signature is not the owner's. The library was not loaded; ask for a new copy.".to_string(),
         LibraryIssueIntegrity::Mismatch => format!("The data does not match its stamp (copy {}). The library was not loaded; ask for a new copy.", issue.issue_code),

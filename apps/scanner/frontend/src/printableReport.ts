@@ -4,6 +4,7 @@ import { parameterNote } from "./i18n";
 import { saidOtherwise } from "./parameterNames";
 import reportStyles from "./printReport.css?raw";
 import { withUnit } from "./units";
+import { refusalText } from "./refusals";
 
 /**
  * The readable report (ADR-0031): the session bundle turned into a document
@@ -532,7 +533,7 @@ export function buildReport(
         case "CLEARED":
           return clear.session ? `${t("cleared")} · ${t("in session {session}", { session: clear.session })}` : t("cleared");
         case "REFUSED":
-          return `${t("refused")}${clear.refusal ? `: ${clear.refusal}` : ""}`;
+          return `${t("refused")}${clear.refusal ? `: ${refusalText(clear.refusal)}` : ""}`;
         default:
           return t("not made");
       }
@@ -573,7 +574,7 @@ export function buildReport(
             .join(" · ");
         }
         case "REFUSED":
-          return `${t("refused")}${run.refusal ? `: ${run.refusal}` : ""}`;
+          return `${t("refused")}${run.refusal ? `: ${refusalText(run.refusal)}` : ""}`;
         case "STOPPED":
           return t("stopped");
         case "TIMED_OUT":
@@ -616,7 +617,7 @@ export function buildReport(
       switch (row.outcome) {
         case "ANSWERED": {
           const refused = row.negative_response;
-          if (refused !== null && refused !== undefined) return `${t("refused")}: ${refused}`;
+          if (refused !== null && refused !== undefined) return `${t("refused")}: ${refusalText(refused)}`;
           const codes = (row.fault_codes ?? []).map((dtc) => `${dtc.code ?? "?"}-${dtc.failure_type ?? "?"}`);
           const said = codes.length === 0 ? t("no fault codes") : codes.join(", ");
           return row.told_apart === false
@@ -630,8 +631,10 @@ export function buildReport(
           return t("No answer");
         case "NOT_PASSED_ON":
           return row.refusal !== null && row.refusal !== undefined
-            ? t("{gateway} did not pass the request on ({refusal}).", { gateway, refusal: row.refusal })
+            ? t("{gateway} did not pass the request on: {refusal}.", { gateway, refusal: refusalText(row.refusal) })
             : t("{gateway} did not pass the request on.", { gateway });
+        case "NOT_LISTED":
+          return t("{gateway} does not see it on its network: it is not fitted, or it is not working.", { gateway });
         case "GATEWAY_SILENT":
           return t("{gateway} did not answer.", { gateway });
         case "GATEWAY_ANSWERED":

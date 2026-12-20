@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { LibraryPanel } from "./components/LibraryPanel";
-import { hasTauriRuntime, pickDirectory, saveTextFile } from "./files";
+import { hasTauriRuntime, pickLibrary, saveTextFile } from "./files";
 import type { LibrarySnapshot } from "./library";
 
 const idleLibrary: LibrarySnapshot = {
@@ -16,7 +16,7 @@ const idleLibrary: LibrarySnapshot = {
   issue: null,
 };
 
-describe("saving files and choosing folders", () => {
+describe("saving files and choosing the library", () => {
   afterEach(() => {
     vi.restoreAllMocks();
   });
@@ -48,8 +48,8 @@ describe("saving files and choosing folders", () => {
     expect(downloadName).toBe("prowlone-session-1.json");
   });
 
-  it("cannot choose a folder in the browser, and the panel does not offer to", async () => {
-    await expect(pickDirectory()).resolves.toBeNull();
+  it("cannot choose a file in the browser, and the panel does not offer to", async () => {
+    await expect(pickLibrary("ProwlOne library")).resolves.toBeNull();
     render(
       <LibraryPanel
         snapshot={idleLibrary}
@@ -59,22 +59,35 @@ describe("saving files and choosing folders", () => {
         onLoad={() => {}}
       />,
     );
-    expect(screen.queryByRole("button", { name: "Choose folder…" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Choose library…" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Load library" })).toBeVisible();
   });
 
-  it("offers the folder dialog when the shell provides one", () => {
+  /**
+   * One key where the shell has a dialog of its own: what is chosen there is
+   * opened at once. The second key is for a path written into the field.
+   */
+  it("offers the dialog when the shell provides one, and one key for it", () => {
     const choose = vi.fn();
+    const load = vi.fn();
     render(
       <LibraryPanel
         snapshot={idleLibrary}
-        directory=""
+        directory="C:\\Downloads\\library.zip"
         busy={false}
         onDirectoryChange={() => {}}
-        onChooseDirectory={choose}
-        onLoad={() => {}}
+        onChooseLibrary={choose}
+        onLoad={load}
       />,
     );
-    screen.getByRole("button", { name: "Choose folder…" }).click();
+    expect(screen.queryByRole("button", { name: "Load library" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Choose library…" }));
     expect(choose).toHaveBeenCalledTimes(1);
+
+    fireEvent.change(screen.getByLabelText("Library: the archive or its folder"), {
+      target: { value: "D:\\library.zip" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Load library" }));
+    expect(load).toHaveBeenCalledTimes(1);
   });
 });

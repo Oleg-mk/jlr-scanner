@@ -244,3 +244,33 @@ nearly every module keeps, carries none.
 
 `IMPLEMENTED` / `FIXTURE_TESTED`; no car has been asked by a build that
 holds these records.
+
+## Amendment, 2026-12-20: the cluster's own store, whichever way round it is written
+
+The first car asked for `0x61BB`, an X152 of MY14, answered `DD 9D 00` where 26
+modules, the cluster among them, answered `0xDD01` with `00 9D DD`. The survey
+read the store as it reads every count, first byte first, found 14,523,648 km,
+named it the highest reading of the car and set every module fourteen million
+behind it.
+
+SDD's module index says three bytes and no order. Its procedure for a newly
+fitted cluster says more: the count it takes from the BCM, where it cannot take
+the old cluster's, has its first byte and its third exchanged before it is
+written there, on 29 programme-years, the L319 of 2010 and later among them. On
+the four older ones that reckon with the store at all it is used as it stands.
+
+### Decision 13 - the car says which way round
+
+The cluster's store is read both ways and set against the car's own count
+(decision 10): the way that gives that count is the right one, the row is shown
+as the others read it, and its note says that the bytes stand the other way
+round. Where neither way does - a cluster from another car, or one that was
+written - the row has no value and no difference, its note names both figures,
+and it is never the highest. With no count of other modules to ask, the same.
+
+The highest reading is never one that is not compared, whatever the reason.
+Which order a programme-year has could be carried by the library, from that
+procedure, so that a store that stands alone gets its value too; that is for the
+next export and no copy is issued for it.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`, on the numbers the car gave.

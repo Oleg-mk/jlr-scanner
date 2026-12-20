@@ -21,6 +21,7 @@ import { parameterName, parameterTexts, stateName } from "../parameterNames";
 import { mayBeTheGateways, readThroughGateway, type SubNetworkModuleRead } from "../subNetworkRead";
 import { withUnit } from "../units";
 import { StatusBadge } from "./StatusBadge";
+import { refusalText } from "../refusals";
 
 interface ModuleDetailsProps {
   module: ModuleSurveyEntry | null;
@@ -132,7 +133,7 @@ function ClearOutcome({ clear }: { clear: DtcClearSnapshot }) {
       ) : null}
       {clear.state === "REFUSED" ? (
         <p>
-          <strong>{t("The module refused the clear: {refusal}", { refusal: clear.refusal ?? "—" })}</strong>
+          <strong>{t("The module refused the clear: {refusal}", { refusal: refusalText(clear.refusal) })}</strong>
         </p>
       ) : null}
       {clear.state === "FAILED" ? (
@@ -607,7 +608,7 @@ export function ModuleDetails({
               {outcome.negativeResponse !== null ? (
                 <div>
                   <dt>{t("Declined")}</dt>
-                  <dd>{outcome.negativeResponse}</dd>
+                  <dd>{refusalText(outcome.negativeResponse)}</dd>
                 </div>
               ) : null}
               {outcome.dataHex !== null ? (

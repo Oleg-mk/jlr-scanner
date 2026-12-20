@@ -6,12 +6,16 @@ import {
   type SubNetworkModuleRead,
   type SubNetworkReadSnapshot,
 } from "../subNetworkRead";
+import { notListed, type ConfigurationWord } from "../networkMap";
+import { refusalText } from "../refusals";
 import { ConfirmDialog } from "./ConfirmDialog";
 
 interface GatewayReadingProps {
   /** The modules of one lane that sit behind a gateway this can open. */
   modules: ModuleSurveyEntry[];
   snapshot: SubNetworkReadSnapshot;
+  /** What the car's configuration says of a module, once it is read (ADR-0046). */
+  configuration?: (ecuFamily: string) => ConfigurationWord | undefined;
   adapterReady: boolean;
   /** Something else is using the adapter. */
   busy: boolean;
@@ -27,17 +31,23 @@ interface GatewayReadingProps {
 }
 
 /** Why one module of the run has nothing to show, in a sentence; none where it has. */
-function nothingRead(row: SubNetworkModuleRead): string | null {
+function nothingRead(
+  row: SubNetworkModuleRead,
+  module: ModuleSurveyEntry | undefined,
+  configuration: ConfigurationWord | undefined,
+): string | null {
   const gateway = row.gateway;
   switch (row.outcome) {
     case "NOT_PASSED_ON":
       return row.refusal !== null
-        ? t("{gateway} did not pass the request on ({refusal}).", { gateway, refusal: row.refusal })
+        ? t("{gateway} did not pass the request on: {refusal}.", { gateway, refusal: refusalText(row.refusal) })
         : t("{gateway} did not pass the request on.", { gateway });
     case "GATEWAY_SILENT":
       return t("{gateway} did not answer.", { gateway });
     case "GATEWAY_ANSWERED":
       return t("{gateway} answered for itself, so nothing is known of this module.", { gateway });
+    case "NOT_LISTED":
+      return module === undefined ? null : notListed(module, gateway, configuration).detail;
     case "FAILED":
       return row.read.error !== null ? t(row.read.error.message) : t("The read failed before an answer.");
     default:
@@ -55,6 +65,7 @@ function nothingRead(row: SubNetworkModuleRead): string | null {
 export function GatewayReading({
   modules,
   snapshot: latest,
+  configuration,
   adapterReady,
   busy,
   serviceMode,
@@ -87,7 +98,14 @@ export function GatewayReading({
   ).join(", ");
   const count = modules.length;
   const said = snapshot.modules
-    .map((row) => ({ ecuFamily: row.ecuFamily, why: nothingRead(row) }))
+    .map((row) => ({
+      ecuFamily: row.ecuFamily,
+      why: nothingRead(
+        row,
+        modules.find((module) => module.ecuFamily === row.ecuFamily),
+        configuration?.(row.ecuFamily),
+      ),
+    }))
     .filter((row): row is { ecuFamily: string; why: string } => row.why !== null);
 
   const status = (): string => {

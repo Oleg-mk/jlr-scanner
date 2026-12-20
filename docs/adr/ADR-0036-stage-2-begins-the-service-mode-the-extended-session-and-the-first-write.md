@@ -1260,3 +1260,30 @@ sent before, and the closed table is untouched.
 **Validation: `IMPLEMENTED` / `FIXTURE_TESTED`** - the reading of an item, the
 rule, the sentences and the question by their tests on invented data; the
 resets of the library counted through this product's own core.
+
+## Amendment, 2026-12-20: the gateway's own list of its network is used
+
+Decision 8 of the amendment of 2026-12-17 had the gateway's list read and kept
+in the file, and nothing said of it, because no car had shown what it holds. An
+X152 of MY14 has. Asked for `0x4108`, which SDD names the snapshot of the
+sub-network, address after address, its FCDIM answered `6E 80 86` and zeros. The
+modules at `0x80` and `0x86` then answered through it, each with its own part
+number. For the other four it refused the routine with `7F 31 22`, and the car's
+configuration says of three of them that they are not fitted.
+
+1. **What the list does not name is not asked.** It is recorded as not listed,
+   with no exchange. A list that names none of the car's modules decides
+   nothing, for the ring may be asleep, and all of them are asked as before; so
+   are they where the data has no such record or the gateway does not answer it.
+2. **What is said of such a module** is that the gateway does not see it, with
+   the configuration's word beside it: not fitted; fitted, and then without power
+   or not working; or neither, where the configuration does not decide.
+3. **A refusal is said in words**, here and wherever a module refuses, with the
+   standard's number beside them. The standard's name stays in the file.
+
+Nothing is sent that was not sent before, the closed types are as they were, and
+the guard is untouched.
+
+The reading behind a gateway is `VEHICLE_CONFIRMED` on that car. The use of the
+list is `FIXTURE_TESTED`, on what the car answered; the bench's gateway now
+lists and refuses as the car's did.

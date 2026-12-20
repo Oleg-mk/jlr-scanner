@@ -1442,6 +1442,9 @@ pub enum SubNetworkOutcome {
     /// The gateway's own part number came back: it answered for itself, and
     /// nothing is told of the module.
     GatewayAnswered,
+    /// The gateway names the modules on its network, and this is none of
+    /// them: it was not asked.
+    NotListed,
     /// The reading did not get that far.
     Failed,
 }

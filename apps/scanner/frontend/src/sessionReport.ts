@@ -98,6 +98,8 @@ export interface SessionProgress {
   surveyed: boolean;
   captures: number;
   moduleReads: number;
+  /** Live readings watched to their end in this session. */
+  liveReadRuns?: number;
   reportAvailable: boolean;
   /** On the bench the last step is a look at the report, not a file. */
   bench?: boolean;
@@ -131,7 +133,7 @@ export function sessionSteps(progress: SessionProgress): SessionStep[] {
   push({
     id: "library",
     title: t("Load the data library"),
-    hint: t("The exported library folder given to you with the application."),
+    hint: t("The library that was sent to you, as it came."),
     optional: false,
     done: progress.libraryLoaded,
   });
@@ -172,6 +174,15 @@ export function sessionSteps(progress: SessionProgress): SessionStep[] {
       done: (progress.serviceOperations ?? 0) > 0,
     });
   }
+  // A tester looked for them on the page for three and a half minutes with
+  // the engine running, and no step led there (2026-12-20).
+  push({
+    id: "live",
+    title: t("Watch live readings"),
+    hint: t("Optional: engine speed, temperatures, voltages, as they change."),
+    optional: true,
+    done: (progress.liveReadRuns ?? 0) > 0,
+  });
   const autosaved = (progress.autosavedPath ?? null) !== null;
   push({
     id: "save",

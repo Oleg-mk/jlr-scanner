@@ -4,6 +4,7 @@ import { parameterNote, passportLabel, t, useLanguage } from "../i18n";
 import { parameterName } from "../parameterNames";
 import type { CatalogueComparison, ModulePassportSnapshot, PassportReading } from "../passport";
 import { StatusBadge } from "./StatusBadge";
+import { refusalText } from "../refusals";
 
 interface PassportPanelProps {
   snapshot: ModulePassportSnapshot;
@@ -12,6 +13,8 @@ interface PassportPanelProps {
   surveyed: boolean;
   /** On the bench (ADR-0020): every reading is synthetic. */
   bench?: boolean;
+  /** How many times the person has asked to see the list, from the window that says it is read. */
+  shown?: number;
 }
 
 function badge(snapshot: ModulePassportSnapshot, running: boolean, bench: boolean) {
@@ -86,16 +89,16 @@ export function PassportPanel({
   adapterReady,
   surveyed,
   bench = false,
+  shown = 0,
 }: PassportPanelProps) {
   useLanguage();
   const families = Array.from(new Set(snapshot.readings.map((row) => row.ecuFamily)));
   /*
    * A passport read of a whole car is a table per module and dozens of rows
    * in each: worth having, and not worth having on screen at all times. It
-   * is shown when the read arrives and put away on one button, the same
-   * rule the mileage follows (the owner, 2026-09-18).
+   * waits, closed, until somebody asks for it (2026-12-20).
    */
-  const [open, setOpen] = useReadOpen(snapshot.readings.length);
+  const [open, setOpen] = useReadOpen(snapshot.readings.length, shown);
 
   return (
     <section className="passport-panel" aria-labelledby="passport-title">
@@ -184,7 +187,7 @@ export function PassportPanel({
                         <span className="module-validation">{t("no answer")}</span>
                       ) : row.negativeResponse !== null ? (
                         <span className="module-validation">
-                          {t("the module declined: {code}", { code: row.negativeResponse })}
+                          {t("the module declined: {code}", { code: refusalText(row.negativeResponse) })}
                         </span>
                       ) : row.value !== null ? (
                         <code className="passport-value">{row.value}</code>

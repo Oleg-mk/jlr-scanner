@@ -190,5 +190,18 @@ it, and a copy would have every finding on a car fixed twice.
     a second, and the choice remembered (`apps/look/day.ts`). Two looks and no
     more: not the computer's choice, not the clock's. The instruments and the
     chart stay dark by day, as in a car; paper is as it was. `Look.test.ts` holds
-    the day to every rule of the night. ProwlOne has it since 1.2.26; DX takes it
-    with the shared look, as its page still writes its own colours.
+    the day to every rule of the night. ProwlOne has it since 1.2.26, and the
+    page of DX since the same day, with the whole of the shared look: it writes no
+    colour of its own any more.
+14. **The glide asks no more than the computer has.** The first tester's old
+    laptop could hardly scroll 1.2.26. The glide of point 10 is drawn from the
+    window's own thread at every frame and took five times the processor time of
+    the computer's own scroll. A computer with four processors or four gigabytes
+    keeps its own wheel from the start; on any other, once half of the last dozen
+    frames of a glide come late, the wheel is given back for as long as the window
+    is open. With it goes what has to be drawn anew at every step: the corners cut
+    under the bar and the edge that fades. A table still rests on a whole row. The
+    two longest lists of
+    a car, its passports and its configuration, wait closed until they are asked
+    for; and the live readings, which he did not find, go by that name, with a key
+    over the map and a step in the column that lead to them.

@@ -1,13 +1,13 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /**
- * Saving a file and choosing a folder.
+ * Saving a file and choosing the library.
  *
  * Inside the desktop application both go through native dialogs opened by
  * the shell, which then writes the file itself and reports where; a
  * webview's own "download" link is not something a tester can rely on. In
- * the browser preview the file is offered as a download and no folder can
- * be chosen.
+ * the browser preview the file is offered as a download and nothing can be
+ * chosen.
  */
 
 export function hasTauriRuntime() {
@@ -42,8 +42,12 @@ export async function saveTextFile(
   return suggestedName;
 }
 
-/** Let the user choose a folder; resolves to its path, or null when cancelled or unavailable. */
-export async function pickDirectory(): Promise<string | null> {
+/**
+ * Let the user choose the data library: the archive as it was sent, or the
+ * library's own file. Resolves to its path, or null when cancelled or
+ * unavailable. `label` names the kind of file in the dialog's own list.
+ */
+export async function pickLibrary(label: string): Promise<string | null> {
   if (!hasTauriRuntime()) return null;
-  return invoke<string | null>("pick_directory");
+  return invoke<string | null>("pick_library", { label });
 }

@@ -3,6 +3,7 @@ import type { CcfReading, ConfigurationPresence } from "./contracts.generated";
 import type { GatewaySummary, ModuleSurveyEntry } from "./library";
 import type { ModuleReadSnapshot } from "./moduleRead";
 import { mayBeTheGateways, readThroughGateway, type SubNetworkModuleRead } from "./subNetworkRead";
+import { refusalText } from "./refusals";
 
 /**
  * The vehicle network as SDD draws it — buses as lanes, modules as nodes —
@@ -134,6 +135,57 @@ function gatewayOf(module: ModuleSurveyEntry): string {
   return module.gateway?.gatewayFamily ?? "";
 }
 
+/**
+ * A module its gateway does not name on its network. It was not asked, for
+ * the gateway passes nothing on to it; whether that is as it should be is for
+ * the car's configuration to say, or for the data (ADR-0036, amended
+ * 2026-12-20).
+ */
+export function notListed(
+  module: ModuleSurveyEntry,
+  gateway: string,
+  configuration?: ConfigurationWord,
+): NodeStatus {
+  const verdict = configuration?.presence.verdict;
+  if (verdict === "NOT_FITTED") {
+    return {
+      state: "not_fitted",
+      label: t("Not fitted"),
+      detail: t(
+        "{gateway} does not see it on its network, and the car's configuration says it is not fitted.",
+        { gateway },
+      ),
+    };
+  }
+  const label = t("Not seen by {gateway}", { gateway });
+  if (verdict === "FITTED") {
+    return {
+      state: "fitted_silent",
+      label,
+      detail: t(
+        "{gateway} does not see it on its network, though the car's configuration says it is fitted: it may be without power or not working.",
+        { gateway },
+      ),
+    };
+  }
+  return isOptional(module)
+    ? {
+        state: "optional_silent",
+        label,
+        detail: t("{gateway} does not see it on its network: it is not fitted, or it is not working.", {
+          gateway,
+        }),
+      }
+    : {
+        state: "fitted_silent",
+        label,
+        detail: t(
+          "{gateway} does not see it on its network, though every such car has it: it may be without power or not working.",
+          { gateway },
+        ),
+      };
+}
+
 export function nodeStatus(
   module: ModuleSurveyEntry,
   outcome: ModuleReadSnapshot | undefined,
@@ -145,13 +197,16 @@ export function nodeStatus(
   if (reading) {
     return { state: "reading", label: t("Reading…"), detail: t("A read-only request is in flight.") };
   }
+  if (throughGateway?.outcome === "NOT_LISTED") {
+    return notListed(module, throughGateway.gateway, configuration);
+  }
   if (outcome !== undefined && outcome.state === "SUCCEEDED") {
     if (outcome.negativeResponse !== null) {
       return {
         state: "declined",
         label: t("Declined"),
         detail: t("The module answered with a negative response: {response}.", {
-          response: outcome.negativeResponse,
+          response: refusalText(outcome.negativeResponse),
         }),
       };
     }

@@ -20,6 +20,7 @@ import { LiveDashboard, type DialControl, type Odometer } from "./LiveDashboard"
 import { dialEntries, isVehicleQualified } from "../useLiveReadController";
 import { LiveTiles } from "./LiveTiles";
 import { StatusBadge } from "./StatusBadge";
+import { refusalText } from "../refusals";
 
 interface LiveReadPanelProps {
   snapshot: LiveReadSnapshot;
@@ -82,6 +83,9 @@ function seconds(ms: number): string {
 function cadence(ms: number): string {
   return slot(`${(ms / 1000).toFixed(2)} s`, 7);
 }
+
+/** The panel's heading, by which the key over the map and the step lead to it. */
+export const LIVE_READINGS_HEADING = "live-read-title";
 
 /** The value as the catalogue decodes it: a number and its unit, a named state, or the raw count. */
 function reading(value: LiveReadValue): string {
@@ -340,14 +344,14 @@ export function LiveReadPanel({
     <section className="live-read-panel" aria-labelledby="live-read-title">
       <div className="section-heading section-heading--action">
         <div>
-          <p className="eyebrow">{t("Live reading")}</p>
-          <h2 id="live-read-title">{t("The same reads, repeated")}</h2>
+          <p className="eyebrow">{t("Engine speed, temperatures, voltages")}</p>
+          <h2 id={LIVE_READINGS_HEADING}>{t("Live readings")}</h2>
         </div>
         {badge(snapshot, running, bench)}
       </div>
       <p className="operation-copy">
         {t(
-          "Choose parameters from the modules the data describes and watch them: the application asks for each one in turn, round after round, and shows what it achieves. Read-only, one request at a time, and never faster than ten a second. A standing vehicle, engine running or not — not a moving one.",
+          "Open a module below, tick what you want to watch and press Start. ProwlOne asks for each value in turn, round after round, never more than ten a second, and writes nothing. On the move only with a passenger at the computer.",
         )}
       </p>
 
@@ -807,7 +811,7 @@ export function LiveReadPanel({
             .map((entry) => (
               <li key={`${entry.ecuFamily}-${entry.identifier}`}>
                 {entry.ecuFamily} <code>{entry.identifier}</code> —{" "}
-                {entry.reason !== null ? liveReadReason(entry.reason) : t("dropped from the set")}
+                {entry.reason !== null ? liveReadReason(entry.reason, refusalText) : t("dropped from the set")}
               </li>
             ))}
         </ul>

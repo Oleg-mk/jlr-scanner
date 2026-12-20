@@ -884,7 +884,7 @@ read: ModuleReadSnapshot, };
 /**
  * How far the reading of one module behind a gateway got.
  */
-export type SubNetworkOutcome = "ANSWERED" | "SILENT" | "NOT_PASSED_ON" | "GATEWAY_SILENT" | "GATEWAY_ANSWERED" | "FAILED";
+export type SubNetworkOutcome = "ANSWERED" | "SILENT" | "NOT_PASSED_ON" | "GATEWAY_SILENT" | "GATEWAY_ANSWERED" | "NOT_LISTED" | "FAILED";
 
 export type SubNetworkReadRequest = { 
 /**

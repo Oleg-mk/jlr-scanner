@@ -72,16 +72,17 @@ export function useSubNetworkController(
   const take = useCallback(
     (next: SubNetworkReadSnapshot) => {
       if (followed.current) {
-        const read = next.modules
-          .slice(told.current)
-          .filter((row) => row.outcome === "ANSWERED" || row.outcome === "SILENT");
+        const fresh = next.modules.slice(told.current);
         told.current = next.modules.length;
-        if (read.length > 0) {
+        // One its gateway does not name was not asked: the map says so, and
+        // there is no answer of it to hand on.
+        const shown = fresh.filter((row) => ["ANSWERED", "SILENT", "NOT_LISTED"].includes(row.outcome));
+        if (shown.length > 0) {
           setRows((before) => ({
             ...before,
-            ...Object.fromEntries(read.map((row) => [row.ecuFamily, row])),
+            ...Object.fromEntries(shown.map((row) => [row.ecuFamily, row])),
           }));
-          for (const row of read) onRead(row.read);
+          for (const row of shown) if (row.outcome !== "NOT_LISTED") onRead(row.read);
         }
         setSnapshot(next);
       }

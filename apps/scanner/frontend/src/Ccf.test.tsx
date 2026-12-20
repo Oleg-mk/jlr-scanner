@@ -155,6 +155,9 @@ describe("the configuration read", () => {
         surveyed
       />,
     );
+    // Some 1,200 rows of a car wait, closed, until somebody asks for them.
+    expect(screen.queryByText("Master copy read from RSJB")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Show the configuration" }));
 
     expect(screen.getByText("Master copy read from RSJB")).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Brand" })).toBeInTheDocument();
@@ -192,6 +195,7 @@ describe("the configuration read", () => {
         surveyed
       />,
     );
+    fireEvent.click(screen.getByRole("button", { name: "Показать конфигурацию" }));
     expect(screen.getByRole("heading", { name: "Марка" })).toBeInTheDocument();
     unmount();
 

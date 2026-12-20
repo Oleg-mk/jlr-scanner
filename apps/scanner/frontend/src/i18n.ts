@@ -1,5 +1,6 @@
 import { createContext, useContext } from "react";
 import type { HelpLanguage } from "./helpLanguage";
+import { grouped } from "./numbers";
 
 /**
  * Interface language. The application's own words come in English, Russian
@@ -154,8 +155,46 @@ const uk: Record<string, string> = {
     "За шлюзом, якого завантажена бібліотека не називає; нова бібліотека його називає.",
   "These modules sit behind {module}, which passes a request on only after a command. They are read apart from the check, in the service mode.":
     "Ці модулі стоять за {module}, який передає запит далі лише за командою. Їх читають окремо від перевірки, у сервісному режимі.",
-  "{gateway} did not pass the request on ({refusal}).":
-    "{gateway} не передав запит далі ({refusal}).",
+  "it gives no reason":
+    "причини не каже",
+  "it does not know such a request":
+    "такого запиту він не знає",
+  "it did not take the form of the request":
+    "не прийняв форми запиту",
+  "it is busy, ask again in a moment":
+    "він зайнятий, спитайте ще раз за мить",
+  "not in the state the car is in now":
+    "не в тому стані, в якому авто зараз",
+  "something else has to be done first":
+    "перед цим треба зробити щось інше",
+  "the module behind it does not answer":
+    "модуль за ним не відповідає",
+  "it keeps nothing under this address":
+    "за цією адресою він нічого не тримає",
+  "it asks for protected access, which ProwlOne does not open":
+    "просить захищений доступ, якого ProwlOne не відкриває",
+  "too many attempts at protected access were made":
+    "було забагато спроб захищеного доступу",
+  "it wants some time to pass first":
+    "спершу має минути певний час",
+  "it was still at work on the answer":
+    "він ще готував відповідь",
+  "not in the session it is in":
+    "не в тому сеансі, в якому він зараз",
+  "{gateway} did not pass the request on: {refusal}.":
+    "{gateway} не передав запит далі: {refusal}.",
+  "{gateway} does not see it on its network, and the car's configuration says it is not fitted.":
+    "{gateway} не бачить його у своїй мережі, і за конфігурацією на цьому авто його немає.",
+  "{gateway} does not see it on its network: it is not fitted, or it is not working.":
+    "{gateway} не бачить його у своїй мережі: він не встановлений або не працює.",
+  "{gateway} does not see it on its network, though every such car has it: it may be without power or not working.":
+    "{gateway} не бачить його у своїй мережі, хоча на кожному такому авто він є: можливо, без живлення або не працює.",
+  "{gateway} does not see it on its network, though the car's configuration says it is fitted: it may be without power or not working.":
+    "{gateway} не бачить його у своїй мережі, хоча за конфігурацією на цьому авто він є: можливо, без живлення або не працює.",
+  "Not seen by {gateway}":
+    "{gateway} його не бачить",
+  "4,095 is the most a counter of twelve bits holds: the true number of days may be greater":
+    "4 095 — найбільше, що вміщає лічильник на дванадцять бітів: насправді днів може бути більше",
   "{gateway} did not pass the request on.": "{gateway} не передав запит далі.",
   "{gateway} answered for itself, so nothing is known of this module.":
     "{gateway} відповів за себе, тому про цей модуль нічого не відомо.",
@@ -232,8 +271,8 @@ const uk: Record<string, string> = {
   "Detect the MongoosePro JLR and verify board communication.":
     "Знайти MongoosePro JLR і перевірити звʼязок із платою.",
   "Load the data library": "Завантажити бібліотеку даних",
-  "The exported library folder given to you with the application.":
-    "Папка експортованої бібліотеки, яку ви отримали разом із застосунком.",
+  "The library that was sent to you, as it came.":
+    "Бібліотека, яку вам надіслали, такою, як прийшла.",
   "Choose the vehicle": "Обрати автомобіль",
   "Programme and model years from the library; engine if known.":
     "Програма і модельні роки з бібліотеки; двигун, якщо відомий.",
@@ -547,17 +586,17 @@ const uk: Record<string, string> = {
   "Built-in data only": "Лише вбудовані дані",
   "Diagnostic data": "Діагностичні дані",
   "Data library": "Бібліотека даних",
-  "The application reads vehicle definitions from a directory of exported data manifests. SDD itself is never required at run time.":
-    "Застосунок читає описи автомобілів з папки експортованих маніфестів даних. Сам SDD під час роботи ніколи не потрібен.",
-  "Directory of exported manifests": "Папка експортованих маніфестів",
+  "What ProwlOne knows of each car is in your library. Choose the archive as it was sent to you, without unpacking it, and leave it where it is: it is read from there at every start.":
+    "Усе, що ProwlOne знає про авто, є у вашій бібліотеці. Виберіть архів таким, як вам його надіслали, без розпаковування, і залиште його на місці: застосунок читає його звідти під час кожного запуску.",
+  "Library: the archive or its folder": "Бібліотека: архів або його папка",
   "Issued to {name} on {date}, copy {code}, valid until {until} ({days} days left). This copy is personal; every report carries it.":
     "Видано для {name} {date}, копія {code}, дійсна до {until} (лишилось днів: {days}). Ця копія особиста; кожен звіт її несе.",
   "This copy expires in {days} days; ask for a new one before then.":
     "Термін цієї копії спливає через {days} дн.; попросіть нову заздалегідь.",
   "This copy, issued to {name} until {until}, has expired. The library was not loaded; ask for a new copy.":
     "Термін цієї копії, виданої для {name} до {until}, минув. Бібліотеку не завантажено; попросіть нову копію.",
-  "This folder carries no issue stamp. The application loads only a copy issued to a named person; ask for one.":
-    "У цій папці немає штампа видачі. Застосунок завантажує лише копію, видану на ім'я; попросіть її.",
+  "This library carries no issue stamp. The application loads only a copy issued to a named person; ask for one.":
+    "У цієї бібліотеки немає штампа видачі. Застосунок завантажує лише копію, видану на ім'я; попросіть її.",
   "The stamp of this copy is not signed. The library was not loaded; ask for a new copy.":
     "Штамп цієї копії не підписано. Бібліотеку не завантажено; попросіть нову копію.",
   "The stamp's signature is not the owner's. The library was not loaded; ask for a new copy.":
@@ -575,7 +614,26 @@ const uk: Record<string, string> = {
   "SDD reaches this sub-network through {module} by network address on a 29-bit layout whose composition is not in the data; these modules wait for a capture or a document that names it.":
     "SDD дістає до цієї підмережі через {module} за мережевою адресою у 29-бітній схемі, склад якої в даних не описано; ці модулі чекають на запис із шини або документ, що її назве.",
   "Connection": "З'єднання",
-  "Choose folder…": "Обрати папку…",
+  "ProwlOne library": "Бібліотека ProwlOne",
+  "No library is open yet. Without one, ProwlOne can connect the cable and listen to a bus, but knows nothing of your car.":
+    "Бібліотеку ще не відкрито. Без неї ProwlOne під'єднає кабель і послухає шину, але про ваше авто нічого не знає.",
+  "There is no library here: it may have been moved or deleted. Choose it again.":
+    "Бібліотеки тут немає: можливо, її перенесли або видалили. Виберіть її ще раз.",
+  "There is no ProwlOne library in this folder.":
+    "У цій папці немає бібліотеки ProwlOne.",
+  "There is no ProwlOne library in this archive.":
+    "У цьому архіві немає бібліотеки ProwlOne.",
+  "This file is not a ProwlOne library, nor an archive with one.":
+    "Цей файл не є ні бібліотекою ProwlOne, ні архівом із нею.",
+  "This archive is damaged or was not downloaded to the end. Download it again.":
+    "Цей архів пошкоджений або завантажився не до кінця. Завантажте його ще раз.",
+  "This archive holds an older copy of the library. Choose the newest one, or ask for it.":
+    "У цьому архіві старіша копія бібліотеки. Виберіть найновішу або попросіть її.",
+  "There is more than one library in this archive.":
+    "У цьому архіві більше ніж одна бібліотека.",
+  "This archive is under a password. Ask for one without it.":
+    "Цей архів під паролем. Попросіть архів без нього.",
+  "Choose library…": "Обрати бібліотеку…",
   "Reading the library…": "Читаю бібліотеку…",
   "Reading the modules…": "Читаю модулі…",
   "the run so far": "прогін дотепер",
@@ -802,11 +860,12 @@ const uk: Record<string, string> = {
   "The adapter could not be connected.": "Адаптер не вдалося підключити.",
   "Every module the data names is read from the library, with what it can be asked and what it will accept. On a full library this takes seconds, and longer on an old machine.":
     "Кожен модуль, який називають дані, читається з бібліотеки — разом з тим, що в нього можна спитати і що він прийме. На повній базі це кілька секунд, на старій машині довше.",
-  "Reading the folder remembered from last time…": "Читаю теку, запам'ятану з минулого разу…",
-  "Another folder can be chosen and loaded right now; the newer one wins and this reading is dropped.":
-    "Можна просто зараз обрати іншу теку і завантажити її: переможе новіша, а це читання буде відкинуто.",
-  "Another folder can be chosen while this one is read.":
-    "Поки читається ця тека, можна обрати іншу.",
+  "Reading the library remembered from last time…":
+    "Читаю бібліотеку, запам'ятану з минулого разу…",
+  "Another library can be chosen right now; the newer one wins and this reading is dropped.":
+    "Можна просто зараз обрати іншу бібліотеку: переможе новіша, а це читання буде відкинуто.",
+  "Another library can be chosen while this one is read.":
+    "Поки читається ця, можна обрати іншу бібліотеку.",
   sec: "с",
   "A large library takes seconds on a fast machine and tens of seconds on an old one. Nothing is wrong; wait for the count to stop.":
     "Велика бібліотека читається кілька секунд на швидкій машині і десятки — на старій. Нічого не зависло: зачекайте, поки лічильник зупиниться.",
@@ -825,6 +884,12 @@ const uk: Record<string, string> = {
   "the same count as {modules} other module(s); SDD's data scales it to {scaled} for this module; shown as the others read it": "те саме число, що й у {modules} інших модулів; для цього модуля дані SDD масштабують його до {scaled}; показано так, як читають інші",
   "no mileage is stored in this module": "у цьому модулі пробіг не збережено",
   "equal to the lower part of the count {modules} other module(s) hold, as a counter that begins again after 65,535 would be; not compared": "дорівнює молодшій частині числа, яке зберігають {modules} інших модулів, — як у лічильника, що після 65 535 починає спочатку; не порівнюється",
+  "its three bytes stand the other way round; read so, it is the count {modules} other module(s) hold":
+    "три байти цього запису стоять навпаки; прочитані так, вони дають те саме число, що й в інших модулях: {modules}",
+  "its three bytes make {one} km one way round and {other} km the other; neither is the count the other modules hold; not compared":
+    "три байти цього запису дають {one} км, якщо читати з одного боку, і {other} км, якщо з іншого; жодне не збігається з іншими модулями, тож не порівнюється",
+  "its three bytes make {one} km one way round and {other} km the other; no count of other modules says which is right; not compared":
+    "три байти цього запису дають {one} км, якщо читати з одного боку, і {other} км, якщо з іншого; інших модулів, які б показали, що правильно, немає, тож не порівнюється",
   // Standard OBD-II (ADR-0022, decision 7)
   "engine (by convention)": "двигун (за угодою)",
   "transmission (usually)": "трансмісія (зазвичай)",
@@ -1030,8 +1095,13 @@ const uk: Record<string, string> = {
   // Live reading (ADR-0022): the panel, and the shell's reasons a run ended
   "Address": "Адреса",
   "Live reading": "Живе читання",
-  "The same reads, repeated": "Ті самі читання, по колу",
-  "Choose parameters from the modules the data describes and watch them: the application asks for each one in turn, round after round, and shows what it achieves. Read-only, one request at a time, and never faster than ten a second. A standing vehicle, engine running or not — not a moving one.": "Вибери параметри з модулів, які описують дані, і дивись на них: програма питає кожен по черзі, коло за колом, і показує, що виходить насправді. Лише читання, один запит за раз і не швидше ніж десять на секунду. Автомобіль стоїть — з заведеним двигуном чи ні, але не в русі.",
+  "Engine speed, temperatures, voltages": "Оберти, температури, напруги",
+  "Watch live readings": "Дивитися живі показники",
+  "Optional: engine speed, temperatures, voltages, as they change.": "Необов'язково: оберти, температури, напруги, як вони змінюються.",
+  "Live readings":
+    "Живі показники",
+  "Open a module below, tick what you want to watch and press Start. ProwlOne asks for each value in turn, round after round, never more than ten a second, and writes nothing. On the move only with a passenger at the computer.":
+    "Відкрийте модуль нижче, позначте, за чим хочете стежити, і натисніть «Розпочати». ProwlOne запитує кожне значення по черзі, коло за колом, не більше десяти на секунду, і нічого не записує. У русі лише з пасажиром за комп'ютером.",
   "Survey the vehicle first: the set is chosen from what the data describes.": "Спершу огляд автомобіля: набір вибирається з того, що описують дані.",
   Stop: "Зупинити",
   "Clear the set": "Очистити набір",
@@ -1674,8 +1744,46 @@ const ru: Record<string, string> = {
     "За шлюзом, который загруженная библиотека не называет; новая библиотека его называет.",
   "These modules sit behind {module}, which passes a request on only after a command. They are read apart from the check, in the service mode.":
     "Эти модули стоят за {module}, который передаёт запрос дальше только по команде. Их читают отдельно от проверки, в сервисном режиме.",
-  "{gateway} did not pass the request on ({refusal}).":
-    "{gateway} не передал запрос дальше ({refusal}).",
+  "it gives no reason":
+    "причины не говорит",
+  "it does not know such a request":
+    "такого запроса он не знает",
+  "it did not take the form of the request":
+    "не принял форму запроса",
+  "it is busy, ask again in a moment":
+    "он занят, спросите ещё раз через мгновение",
+  "not in the state the car is in now":
+    "не в том состоянии, в котором авто сейчас",
+  "something else has to be done first":
+    "перед этим нужно сделать что-то другое",
+  "the module behind it does not answer":
+    "модуль за ним не отвечает",
+  "it keeps nothing under this address":
+    "по этому адресу он ничего не хранит",
+  "it asks for protected access, which ProwlOne does not open":
+    "просит защищённый доступ, который ProwlOne не открывает",
+  "too many attempts at protected access were made":
+    "было слишком много попыток защищённого доступа",
+  "it wants some time to pass first":
+    "сначала должно пройти некоторое время",
+  "it was still at work on the answer":
+    "он ещё готовил ответ",
+  "not in the session it is in":
+    "не в том сеансе, в котором он сейчас",
+  "{gateway} did not pass the request on: {refusal}.":
+    "{gateway} не передал запрос дальше: {refusal}.",
+  "{gateway} does not see it on its network, and the car's configuration says it is not fitted.":
+    "{gateway} не видит его в своей сети, и по конфигурации на этом авто его нет.",
+  "{gateway} does not see it on its network: it is not fitted, or it is not working.":
+    "{gateway} не видит его в своей сети: он не установлен или не работает.",
+  "{gateway} does not see it on its network, though every such car has it: it may be without power or not working.":
+    "{gateway} не видит его в своей сети, хотя на каждом таком авто он есть: возможно, без питания или не работает.",
+  "{gateway} does not see it on its network, though the car's configuration says it is fitted: it may be without power or not working.":
+    "{gateway} не видит его в своей сети, хотя по конфигурации на этом авто он есть: возможно, без питания или не работает.",
+  "Not seen by {gateway}":
+    "{gateway} его не видит",
+  "4,095 is the most a counter of twelve bits holds: the true number of days may be greater":
+    "4 095 — наибольшее, что вмещает счётчик на двенадцать бит: на самом деле дней может быть больше",
   "{gateway} did not pass the request on.": "{gateway} не передал запрос дальше.",
   "{gateway} answered for itself, so nothing is known of this module.":
     "{gateway} ответил за себя, поэтому об этом модуле ничего не известно.",
@@ -1752,8 +1860,8 @@ const ru: Record<string, string> = {
   "Detect the MongoosePro JLR and verify board communication.":
     "Найти MongoosePro JLR и проверить связь с платой.",
   "Load the data library": "Загрузить библиотеку данных",
-  "The exported library folder given to you with the application.":
-    "Папка экспортированной библиотеки, полученная вместе с приложением.",
+  "The library that was sent to you, as it came.":
+    "Библиотека, которую вам прислали, такой, как пришла.",
   "Choose the vehicle": "Выбрать автомобиль",
   "Programme and model years from the library; engine if known.":
     "Программа и модельные годы из библиотеки; двигатель, если известен.",
@@ -2067,17 +2175,17 @@ const ru: Record<string, string> = {
   "Built-in data only": "Только встроенные данные",
   "Diagnostic data": "Диагностические данные",
   "Data library": "Библиотека данных",
-  "The application reads vehicle definitions from a directory of exported data manifests. SDD itself is never required at run time.":
-    "Приложение читает описания автомобилей из папки экспортированных манифестов данных. Сам SDD во время работы никогда не нужен.",
-  "Directory of exported manifests": "Папка экспортированных манифестов",
+  "What ProwlOne knows of each car is in your library. Choose the archive as it was sent to you, without unpacking it, and leave it where it is: it is read from there at every start.":
+    "Всё, что ProwlOne знает об автомобилях, есть в вашей библиотеке. Выберите архив таким, как вам его прислали, не распаковывая, и оставьте его на месте: приложение читает его оттуда при каждом запуске.",
+  "Library: the archive or its folder": "Библиотека: архив или его папка",
   "Issued to {name} on {date}, copy {code}, valid until {until} ({days} days left). This copy is personal; every report carries it.":
     "Выдано для {name} {date}, копия {code}, действительна до {until} (осталось дней: {days}). Эта копия личная; каждый отчёт её несёт.",
   "This copy expires in {days} days; ask for a new one before then.":
     "Срок этой копии истекает через {days} дн.; попросите новую заранее.",
   "This copy, issued to {name} until {until}, has expired. The library was not loaded; ask for a new copy.":
     "Срок этой копии, выданной для {name} до {until}, истёк. Библиотека не загружена; попросите новую копию.",
-  "This folder carries no issue stamp. The application loads only a copy issued to a named person; ask for one.":
-    "В этой папке нет штампа выдачи. Приложение загружает только копию, выданную на имя; попросите её.",
+  "This library carries no issue stamp. The application loads only a copy issued to a named person; ask for one.":
+    "У этой библиотеки нет штампа выдачи. Приложение загружает только копию, выданную на имя; попросите её.",
   "The stamp of this copy is not signed. The library was not loaded; ask for a new copy.":
     "Штамп этой копии не подписан. Библиотека не загружена; попросите новую копию.",
   "The stamp's signature is not the owner's. The library was not loaded; ask for a new copy.":
@@ -2095,7 +2203,26 @@ const ru: Record<string, string> = {
   "SDD reaches this sub-network through {module} by network address on a 29-bit layout whose composition is not in the data; these modules wait for a capture or a document that names it.":
     "SDD достигает этой подсети через {module} по сетевому адресу в 29-битной схеме, состав которой в данных не описан; эти модули ждут записи с шины или документа, который её назовёт.",
   "Connection": "Подключение",
-  "Choose folder…": "Выбрать папку…",
+  "ProwlOne library": "Библиотека ProwlOne",
+  "No library is open yet. Without one, ProwlOne can connect the cable and listen to a bus, but knows nothing of your car.":
+    "Библиотека ещё не открыта. Без неё ProwlOne подключит кабель и послушает шину, но о вашем автомобиле ничего не знает.",
+  "There is no library here: it may have been moved or deleted. Choose it again.":
+    "Библиотеки здесь нет: возможно, её перенесли или удалили. Выберите её ещё раз.",
+  "There is no ProwlOne library in this folder.":
+    "В этой папке нет библиотеки ProwlOne.",
+  "There is no ProwlOne library in this archive.":
+    "В этом архиве нет библиотеки ProwlOne.",
+  "This file is not a ProwlOne library, nor an archive with one.":
+    "Этот файл не является ни библиотекой ProwlOne, ни архивом с ней.",
+  "This archive is damaged or was not downloaded to the end. Download it again.":
+    "Этот архив повреждён или загрузился не до конца. Загрузите его ещё раз.",
+  "This archive holds an older copy of the library. Choose the newest one, or ask for it.":
+    "В этом архиве более старая копия библиотеки. Выберите самую новую или попросите её.",
+  "There is more than one library in this archive.":
+    "В этом архиве больше одной библиотеки.",
+  "This archive is under a password. Ask for one without it.":
+    "Этот архив под паролем. Попросите архив без него.",
+  "Choose library…": "Выбрать библиотеку…",
   "Reading the library…": "Читаю библиотеку…",
   "Reading the modules…": "Читаю модули…",
   "the run so far": "прогон до сих пор",
@@ -2322,11 +2449,12 @@ const ru: Record<string, string> = {
   "The adapter could not be connected.": "Адаптер не удалось подключить.",
   "Every module the data names is read from the library, with what it can be asked and what it will accept. On a full library this takes seconds, and longer on an old machine.":
     "Каждый модуль, который называют данные, читается из библиотеки — вместе с тем, что у него можно спросить и что он примет. На полной базе это несколько секунд, на старой машине дольше.",
-  "Reading the folder remembered from last time…": "Читаю папку, запомненную с прошлого раза…",
-  "Another folder can be chosen and loaded right now; the newer one wins and this reading is dropped.":
-    "Можно прямо сейчас выбрать другую папку и загрузить её: победит более новая, а это чтение будет отброшено.",
-  "Another folder can be chosen while this one is read.":
-    "Пока читается эта папка, можно выбрать другую.",
+  "Reading the library remembered from last time…":
+    "Читаю библиотеку, запомненную с прошлого раза…",
+  "Another library can be chosen right now; the newer one wins and this reading is dropped.":
+    "Можно прямо сейчас выбрать другую библиотеку: победит новая, а это чтение будет отброшено.",
+  "Another library can be chosen while this one is read.":
+    "Пока читается эта, можно выбрать другую библиотеку.",
   sec: "с",
   "A large library takes seconds on a fast machine and tens of seconds on an old one. Nothing is wrong; wait for the count to stop.":
     "Большая библиотека читается несколько секунд на быстрой машине и десятки — на старой. Ничего не зависло: подождите, пока счётчик не остановится.",
@@ -2345,6 +2473,12 @@ const ru: Record<string, string> = {
   "the same count as {modules} other module(s); SDD's data scales it to {scaled} for this module; shown as the others read it": "то же число, что и у {modules} других модулей; для этого модуля данные SDD масштабируют его до {scaled}; показано так, как читают остальные",
   "no mileage is stored in this module": "в этом модуле пробег не сохранён",
   "equal to the lower part of the count {modules} other module(s) hold, as a counter that begins again after 65,535 would be; not compared": "равно младшей части числа, которое хранят {modules} других модулей, — как у счётчика, который после 65 535 начинает сначала; не сравнивается",
+  "its three bytes stand the other way round; read so, it is the count {modules} other module(s) hold":
+    "три байта этой записи стоят наоборот; прочитанные так, они дают то же число, что и в других модулях: {modules}",
+  "its three bytes make {one} km one way round and {other} km the other; neither is the count the other modules hold; not compared":
+    "три байта этой записи дают {one} км, если читать с одной стороны, и {other} км, если с другой; ни одно не совпадает с другими модулями, поэтому не сравнивается",
+  "its three bytes make {one} km one way round and {other} km the other; no count of other modules says which is right; not compared":
+    "три байта этой записи дают {one} км, если читать с одной стороны, и {other} км, если с другой; других модулей, которые показали бы, что верно, нет, поэтому не сравнивается",
   // Standard OBD-II (ADR-0022, decision 7)
   "engine (by convention)": "двигатель (по соглашению)",
   "transmission (usually)": "трансмиссия (обычно)",
@@ -2551,8 +2685,13 @@ const ru: Record<string, string> = {
   // Live reading (ADR-0022): the panel, and the shell's reasons a run ended
   "Address": "Адрес",
   "Live reading": "Живое чтение",
-  "The same reads, repeated": "Те же чтения, по кругу",
-  "Choose parameters from the modules the data describes and watch them: the application asks for each one in turn, round after round, and shows what it achieves. Read-only, one request at a time, and never faster than ten a second. A standing vehicle, engine running or not — not a moving one.": "Выберите параметры из модулей, которые описывают данные, и наблюдайте: программа спрашивает каждый по очереди, круг за кругом, и показывает, что получается на самом деле. Только чтение, один запрос за раз и не быстрее десяти в секунду. Автомобиль стоит — с заведённым двигателем или нет, но не в движении.",
+  "Engine speed, temperatures, voltages": "Обороты, температуры, напряжения",
+  "Watch live readings": "Смотреть живые показания",
+  "Optional: engine speed, temperatures, voltages, as they change.": "Необязательно: обороты, температуры, напряжения, как они меняются.",
+  "Live readings":
+    "Живые показания",
+  "Open a module below, tick what you want to watch and press Start. ProwlOne asks for each value in turn, round after round, never more than ten a second, and writes nothing. On the move only with a passenger at the computer.":
+    "Откройте модуль ниже, отметьте, за чем хотите следить, и нажмите «Начать». ProwlOne спрашивает каждое значение по очереди, круг за кругом, не больше десяти в секунду, и ничего не записывает. На ходу только с пассажиром за компьютером.",
   "Survey the vehicle first: the set is chosen from what the data describes.": "Сначала осмотр автомобиля: набор выбирается из того, что описывают данные.",
   Stop: "Остановить",
   "Clear the set": "Очистить набор",
@@ -3235,6 +3374,28 @@ export function parameterNote(note: string): string {
       { modules: lower[1] },
     );
   }
+  // The store the cluster keeps for itself (ADR-0024, amended 2026-12-20).
+  const turned =
+    /^its three bytes stand the other way round; read so, it is the count (\d+) other module\(s\) hold$/.exec(note);
+  if (turned !== null) {
+    return t("its three bytes stand the other way round; read so, it is the count {modules} other module(s) hold", {
+      modules: turned[1],
+    });
+  }
+  const eitherWay =
+    /^its three bytes make (\d+) km one way round and (\d+) km the other; (.+); not compared$/.exec(note);
+  if (eitherWay !== null) {
+    const ways = { one: grouped(Number(eitherWay[1])), other: grouped(Number(eitherWay[2])) };
+    return eitherWay[3].startsWith("neither")
+      ? t(
+          "its three bytes make {one} km one way round and {other} km the other; neither is the count the other modules hold; not compared",
+          ways,
+        )
+      : t(
+          "its three bytes make {one} km one way round and {other} km the other; no count of other modules says which is right; not compared",
+          ways,
+        );
+  }
   return t(note);
 }
 
@@ -3301,14 +3462,13 @@ export function passportLabel(identifier: string): string | null {
 }
 
 /**
- * Why a live read dropped an entry, in the interface's language. The module's
- * own refusal keeps its protocol name — `RequestOutOfRange` is what the
- * standard calls it — and the sentence around it is translated.
+ * Why a live read dropped an entry, in the interface's language. Where the
+ * module refused it, `refused` puts its refusal into words (`refusals.ts`).
  */
-export function liveReadReason(reason: string): string {
+export function liveReadReason(reason: string, refused: (name: string) => string = (name) => name): string {
   const declined = /^the module declined: (.+)$/.exec(reason);
   if (declined !== null) {
-    return t("the module declined: {code}", { code: declined[1] });
+    return t("the module declined: {code}", { code: refused(declined[1]) });
   }
   return t(reason);
 }

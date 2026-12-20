@@ -151,7 +151,7 @@ describe("session flow", () => {
     expect(stepState("Load the data library")).toBe("To do");
     expect(screen.getByRole("button", { name: "Save session report" })).toBeDisabled();
 
-    fireEvent.change(screen.getByLabelText("Directory of exported manifests"), {
+    fireEvent.change(screen.getByLabelText("Library: the archive or its folder"), {
       target: { value: "D:\\library" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Load library" }));
@@ -225,6 +225,7 @@ describe("session flow", () => {
       "survey:todo",
       "capture:todo",
       "read:todo",
+      "live:todo",
       "save:todo",
     ]);
     const complete = sessionSteps({
@@ -236,6 +237,8 @@ describe("session flow", () => {
       moduleReads: 1,
       reportAvailable: true,
     });
+    // The live readings are for whoever wants them: they hold nothing back.
+    expect(complete.at(-2)).toMatchObject({ id: "live", state: "todo", optional: true });
     expect(complete.at(-1)).toMatchObject({ id: "save", state: "next" });
   });
 
@@ -260,6 +263,7 @@ describe("session flow", () => {
       "capture:todo",
       "read:done",
       "service:next",
+      "live:todo",
       "save:done",
     ]);
     expect(inService.at(-1)?.hint).toMatch(/Saved by itself/);

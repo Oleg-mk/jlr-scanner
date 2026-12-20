@@ -20,6 +20,16 @@
  * Only the wheel and the touchpad are taken, and not on a Mac, whose own
  * scroll is the one this was made after; where the computer is asked for less
  * motion it is left alone as well.
+ *
+ * And not on a computer that cannot keep up (2026-12-20). The glide is drawn
+ * from the window's own thread at every frame and takes some five times the
+ * work of the computer's own scroll, which another thread moves; on an old
+ * laptop a page moved so was hard to turn. One with four processors or four
+ * gigabytes keeps its own wheel from the start; on any other, once half of the
+ * frames of a glide come late, the wheel is given back for as long as the
+ * window is open. With it goes all that has to be drawn anew at every step:
+ * the corners cut under the bar and the edge that fades. A table still rests
+ * on a whole row.
  */
 
 /** How fast it closes on its goal, ms: a wheel, a touchpad, the way back from past an end. */
@@ -35,6 +45,11 @@ const STRETCH = 170;
 const SPIN = 260;
 /** How much of a table's lower edge fades while there is more, px. */
 const FADE = 24;
+/** A frame that took longer came late, ms; and so many of the last are looked at. */
+const LATE = 30;
+const LOOKED_AT = 12;
+/** So many processors or gigabytes, or fewer, and the glide is not begun. */
+const FEW = 4;
 
 export interface GlideOptions {
   /** What scrolls as a whole: the work, or the document in a narrow window. */
@@ -118,11 +133,28 @@ export function rowStops(box: HTMLElement): number[] {
   return [...new Set(stops.map((stop) => Math.max(0, Math.ceil(stop - 0.05))))].sort((a, b) => a - b);
 }
 
+/** Whether a computer is too small for the glide, as far as the browser tells of it. */
+export function isSmall(cores: number | undefined, gigabytes: number | undefined): boolean {
+  return (cores ?? Infinity) <= FEW || (gigabytes ?? Infinity) <= FEW;
+}
+
+/** Whether half or more of the last frames of a glide came late, once there are enough to tell. */
+export function cannotKeepUp(frames: number[]): boolean {
+  if (frames.length < LOOKED_AT) return false;
+  return frames.slice(-LOOKED_AT).filter((took) => took > LATE).length * 2 >= LOOKED_AT;
+}
+
 /** Take the wheel of the whole window; the answer gives it back. */
 export function startGlide(root: HTMLElement, options: GlideOptions): () => void {
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   const onMac = /mac/i.test(navigator.userAgent);
-  const taken = () => !onMac && !still.matches;
+  /** The computer's own scroll moves everything: it is small, or the glide came too slowly. */
+  let givenBack = isSmall(
+    navigator.hardwareConcurrency,
+    (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+  );
+  let frames: number[] = [];
+  const taken = () => !onMac && !still.matches && !givenBack;
   const state = {
     on: false,
     box: root,
@@ -165,6 +197,7 @@ export function startGlide(root: HTMLElement, options: GlideOptions): () => void
 
   /** A plate passing under the bar is cut there with the radius of its own border. */
   const cut = () => {
+    if (givenBack) return;
     const edge = line(options.page());
     for (const block of blocks()) {
       const { top, bottom } = block.getBoundingClientRect();
@@ -179,6 +212,7 @@ export function startGlide(root: HTMLElement, options: GlideOptions): () => void
 
   /** While rows lie under a table's lower edge, the edge fades; its bar does not. */
   const fade = (box: HTMLElement) => {
+    if (givenBack) return;
     const more = rolls(box) && endOf(box) - box.scrollTop > 1;
     const bar = Math.max(0, box.offsetWidth - box.clientWidth);
     const mask = more
@@ -206,6 +240,22 @@ export function startGlide(root: HTMLElement, options: GlideOptions): () => void
     stretch(0);
     state.on = false;
   };
+  /** What is left of the push goes on as the computer scrolls by itself. */
+  const giveBack = () => {
+    const { box } = state;
+    const to = Math.max(0, Math.min(endOf(box), state.to));
+    halt();
+    for (const block of blocks()) block.style.clipPath = "";
+    for (const rows of root.querySelectorAll<HTMLElement>(options.rows)) {
+      rows.style.mask = "";
+      delete rows.dataset.more;
+    }
+    givenBack = true;
+    // A listener that may stop the wheel makes every turn wait for this thread.
+    window.removeEventListener("wheel", onWheel);
+    root.classList.remove("takes-the-wheel");
+    box.scrollTo({ top: to, behavior: "smooth" });
+  };
   const draw = (end: number) => {
     const at = Math.max(0, Math.min(end, state.pos));
     const over = state.pos - at;
@@ -218,6 +268,8 @@ export function startGlide(root: HTMLElement, options: GlideOptions): () => void
   const step = () => {
     if (!state.on) return;
     const now = performance.now();
+    frames = [...frames.slice(1 - LOOKED_AT), now - state.prev];
+    if (cannotKeepUp(frames)) return giveBack();
     const passed = Math.min(48, Math.max(1, now - state.prev));
     const end = endOf(state.box);
     state.prev = now;
@@ -263,7 +315,7 @@ export function startGlide(root: HTMLElement, options: GlideOptions): () => void
   };
   const glideTo = (box: HTMLElement, to: number) => {
     if (!taken()) {
-      box.scrollTop = to;
+      box.scrollTo({ top: to, behavior: givenBack ? "smooth" : "instant" });
       return;
     }
     begin(box);
@@ -436,7 +488,7 @@ export function startGlide(root: HTMLElement, options: GlideOptions): () => void
   root.classList.toggle("takes-the-wheel", taken());
 
   const quiet = { capture: true, passive: true } as const;
-  window.addEventListener("wheel", onWheel, { passive: false });
+  if (!givenBack) window.addEventListener("wheel", onWheel, { passive: false });
   window.addEventListener("keydown", onKey);
   document.addEventListener("scroll", onScroll, quiet);
   document.addEventListener("scrollend", onScrollEnd, quiet);

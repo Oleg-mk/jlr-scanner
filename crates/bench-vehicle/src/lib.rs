@@ -137,6 +137,11 @@ const FAULT_STATUS: u8 = 0x09;
 const GATEWAY_MODE: [u8; 2] = [0x03, 0x00];
 const OPENED_BY_ROUTINE: &str = "ROUTINE_CONTROL";
 
+/// How SDD names the record in which a gateway lists the modules on its
+/// network, and the address the bench's gateways have there themselves.
+const NETWORK_SNAPSHOT: &str = "Snapshot of the sub-network";
+const GATEWAYS_OWN_NODE: u8 = 0x6E;
+
 struct ModuleResponder {
     family: String,
     /// The scenario put the battery in SDD's low band (`ADR-0030`,
@@ -173,6 +178,9 @@ struct ModuleResponder {
     /// its address; none until a tester starts the mode, and none again when
     /// it is stopped or the default session comes back.
     passing_on: Option<u16>,
+    /// The record in which a gateway lists the modules on its network, and
+    /// their addresses, itself first.
+    network: Option<(u16, Vec<u8>)>,
     /// The routines this module runs, each in the way the library says SDD
     /// runs it there (`ADR-0036`, amendment of 2026-12-19).
     routines: BTreeMap<u16, RoutineStart>,
@@ -357,6 +365,7 @@ impl BenchVehicle {
             ModuleResponder {
                 family: entry.ecu_family.clone(),
                 passing_on: None,
+                network: None,
                 routines: routines_of(entry),
                 self_test: None,
                 low_battery: low_battery_scenario(scenario),
@@ -420,6 +429,28 @@ impl BenchVehicle {
                 module,
             });
         }
+        // Asked for the snapshot of its network, a gateway names itself and
+        // the modules on it, as the one of an X152 did (2026-12-20).
+        for gateway in &mut modules {
+            let listed = gateway.readings.iter().find(|(_, parameters)| {
+                parameters
+                    .iter()
+                    .any(|parameter| parameter.name.starts_with(NETWORK_SNAPSHOT))
+            });
+            let Some((&identifier, _)) = listed else {
+                continue;
+            };
+            let nodes = behind
+                .iter()
+                .filter(|node| {
+                    node.gateway == gateway.family && node.presence != BehindGateway::Missing
+                })
+                .filter_map(|node| u8::try_from(node.address).ok());
+            gateway.network = Some((
+                identifier,
+                std::iter::once(GATEWAYS_OWN_NODE).chain(nodes).collect(),
+            ));
+        }
         let label = match (&input.year_breakpoint, input.model_year) {
             (Some(marker), _) => format!("{} {marker}", input.vehicle_program),
             (None, Some(year)) => format!("{} {year}", input.vehicle_program),
@@ -464,6 +495,11 @@ impl BenchVehicle {
                         let mut payload = vec![0x62, (identifier >> 8) as u8, identifier as u8];
                         if identifier == VIN_IDENTIFIER {
                             payload.extend_from_slice(vin.as_bytes());
+                        } else if let Some((_, nodes)) =
+                            module.network.as_ref().filter(|(at, _)| *at == identifier)
+                        {
+                            payload.extend_from_slice(nodes);
+                            payload.resize(3 + (*length).max(nodes.len()), 0);
                         } else if let Some(block) = module.configuration.get(&identifier) {
                             payload.extend_from_slice(block);
                         } else if module.texts.contains(&identifier) {
@@ -657,16 +693,19 @@ impl BenchVehicle {
         Some(match (*sub, address) {
             (0x01, [node_high, node_low]) => {
                 let node = u16::from_be_bytes([*node_high, *node_low]);
+                // What an X152's gateway answered, 2026-12-20: a status
+                // byte after the routine, and conditions not correct for a
+                // module that is not on its network.
                 if on_the_ring.contains(&node) {
                     module.passing_on = Some(node);
-                    vec![0x71, 0x01, *high, *low]
+                    vec![0x71, 0x01, *high, *low, 0x32]
                 } else {
-                    vec![0x7F, 0x31, 0x31]
+                    vec![0x7F, 0x31, 0x22]
                 }
             }
             (0x02, []) => {
                 module.passing_on = None;
-                vec![0x71, 0x02, *high, *low]
+                vec![0x71, 0x02, *high, *low, 0x30]
             }
             (0x01 | 0x02, _) => vec![0x7F, 0x31, 0x13],
             _ => vec![0x7F, 0x31, 0x12],

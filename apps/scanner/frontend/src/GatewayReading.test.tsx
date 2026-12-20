@@ -11,7 +11,7 @@ import {
   type VehicleDescription,
 } from "./library";
 import { createModuleReadSnapshot, type DtcSummary } from "./moduleRead";
-import { gatewayNote, lanes, moduleReasons, routeText } from "./networkMap";
+import { gatewayNote, lanes, moduleReasons, notListed, routeText, type ConfigurationWord } from "./networkMap";
 import { buildReport, type SessionBundle } from "./printableReport";
 import { createDtcClearSnapshot, type DtcClearRequest, type ServiceClient } from "./serviceMode";
 import { createSessionReportSnapshot, type SessionReportClient } from "./sessionReport";
@@ -328,7 +328,9 @@ describe("the modules behind a gateway", () => {
     // What answered is on the map and in the list; what did not is said so.
     expect(screen.getByRole("button", { name: "AAM: 1 fault code" })).toBeInTheDocument();
     expect(screen.getByText("Speaker circuit open")).toBeInTheDocument();
-    expect(screen.getByText(/FCDIM did not pass the request on \(ConditionsNotCorrect\)\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/FCDIM did not pass the request on: not in the state the car is in now \(0x22\)\./),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/FCDIM answered for itself, so nothing is known of this module\./),
     ).toBeInTheDocument();
@@ -336,6 +338,35 @@ describe("the modules behind a gateway", () => {
     expect(screen.getByRole("button", { name: "CAV: Not reachable" })).toBeInTheDocument();
     // What it came to stands beside its key: no window says it once more.
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  /**
+   * An F-Type's screen names the two modules on its ring and refuses the other
+   * four (2026-12-20). Four lines of "did not pass the request on" told its
+   * owner nothing; what he is told now is whether they should be there.
+   */
+  it("says of a module its gateway does not see what the configuration says of it", async () => {
+    const run = new HeldRun();
+    open(run);
+    await begin();
+    run.with([row("NCM", "0x68", "NOT_LISTED"), row("TVM", "0x87", "NOT_LISTED"), row("AAM", "0x86", "ANSWERED")], true);
+    run.now = { ...run.now, planned: 1, asked: 1 };
+
+    expect(await screen.findByText("1 of 1 modules behind FCDIM answered.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "AAM: Answered" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "NCM: Not seen by FCDIM" })).toBeInTheDocument();
+    expect(screen.getAllByText(/FCDIM does not see it on its network/).length).toBeGreaterThan(1);
+
+    const amplifier = behind("AAM", "Audio amplifier module", "0x86");
+    const optional: ModuleSurveyEntry = { ...amplifier, fitment: "optional" };
+    const word = (verdict: "FITTED" | "NOT_FITTED"): ConfigurationWord => ({
+      presence: { ecuFamily: "AAM", verdict, statement: null, causes: [] },
+      because: "Amplifier: with",
+    });
+    expect(notListed(optional, "FCDIM", word("NOT_FITTED"))).toMatchObject({ state: "not_fitted", label: "Not fitted" });
+    expect(notListed(optional, "FCDIM", word("FITTED")).detail).toContain("though the car's configuration says it is fitted");
+    expect(notListed(optional, "FCDIM")).toMatchObject({ state: "optional_silent" });
+    expect(notListed({ ...amplifier, fitment: "mandatory" }, "FCDIM").detail).toContain("though every such car has it");
   });
 
   it("offers no clear for a module that has no route of its own", async () => {
@@ -496,6 +527,7 @@ describe("the modules behind a gateway", () => {
               fault_codes: [{ code: "B1D55", failure_type: "13" }],
             },
             { ecu_family: "NCM", gateway: "FCDIM", outcome: "NOT_PASSED_ON", refusal: "ConditionsNotCorrect" },
+            { ecu_family: "TVM", gateway: "FCDIM", outcome: "NOT_LISTED" },
           ],
         },
       ],
@@ -505,7 +537,8 @@ describe("the modules behind a gateway", () => {
     const section = buildReport(bundle, said, false).sections.find((entry) => entry.id === "sub-network-0");
     expect(section?.rows.map((cells) => cells.slice(1))).toEqual([
       ["AAM", "FCDIM", "SYNTH-AAM", "B1D55-13"],
-      ["NCM", "FCDIM", "—", "FCDIM did not pass the request on (ConditionsNotCorrect)."],
+      ["NCM", "FCDIM", "—", "FCDIM did not pass the request on: not in the state the car is in now (0x22)."],
+      ["TVM", "FCDIM", "—", "FCDIM does not see it on its network: it is not fitted, or it is not working."],
     ]);
   });
 });

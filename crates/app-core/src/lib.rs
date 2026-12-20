@@ -1350,17 +1350,22 @@ fn sub_network_step_now(
         }) => {
             let context = { lock_sub_network(sub_network_state).context() };
             if let Some(context) = context {
-                read_module_now(
+                let said = read_module_now(
                     adapter_state,
                     session_state,
                     module_read_state,
                     report_state,
                     ModuleReadRequest {
-                        ecu_family,
+                        ecu_family: ecu_family.clone(),
                         kind: ModuleReadKind::Identifier,
                         identifier: Some(format!("0x{identifier:04X}")),
                         context,
                     },
+                );
+                lock_sub_network(sub_network_state).hear_the_gateway(
+                    &ecu_family,
+                    identifier,
+                    said.data_hex.as_deref(),
                 );
             }
         }

@@ -150,6 +150,8 @@ interface NetworkMapProps {
   ccfBusy: boolean;
   onReadCcf: () => void;
   onStopCcf: () => void;
+  /** Goes to the live readings, which stand far down the page. */
+  onShowLiveReadings?: () => void;
   /**
    * What the car's configuration says of each optional module (ADR-0046),
    * and the rows it was read from; empty until the configuration is read.
@@ -286,6 +288,7 @@ export function NetworkMap({
   ccfBusy,
   onReadCcf,
   onStopCcf,
+  onShowLiveReadings,
   presence,
   ccfReadings = [],
   behindGateway,
@@ -383,6 +386,11 @@ export function NetworkMap({
               {t("Configuration (CCF)")}
             </button>
           )}
+          {onShowLiveReadings !== undefined ? (
+            <button className="button button--secondary" type="button" onClick={onShowLiveReadings}>
+              {t("Live readings")}
+            </button>
+          ) : null}
       </KeyRow>
       {!adapterReady ? (
         <p className="button-hint">
@@ -484,6 +492,7 @@ export function NetworkMap({
                   <GatewayReading
                     modules={behind}
                     snapshot={behindGateway}
+                    configuration={(ecuFamily) => configurationWord(ecuFamily, presence, ccfReadings)}
                     adapterReady={adapterReady}
                     busy={busy || adapterBusy || gatewayInUse}
                     serviceMode={serviceMode}

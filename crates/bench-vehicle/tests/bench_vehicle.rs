@@ -669,7 +669,7 @@ fn a_gateway_passes_requests_on_only_while_it_is_told_to() {
     // No such module on the ring; and no start without an address.
     assert_eq!(
         ask(&[0x06, 0x31, 0x01, 0x03, 0x00, 0x00, 0x99]).unwrap()[..4],
-        [0x03, 0x7F, 0x31, 0x31]
+        [0x03, 0x7F, 0x31, 0x22]
     );
     assert_eq!(
         ask(&[0x04, 0x31, 0x01, 0x03, 0x00]).unwrap()[..4],
@@ -677,12 +677,12 @@ fn a_gateway_passes_requests_on_only_while_it_is_told_to() {
     );
     assert_eq!(ask(part_number).unwrap(), own);
 
-    assert_eq!(ask(enter).unwrap()[..5], [0x04, 0x71, 0x01, 0x03, 0x00]);
+    assert_eq!(ask(enter).unwrap()[..5], [0x05, 0x71, 0x01, 0x03, 0x00]);
     let behind = ask(part_number).unwrap();
     assert_ne!(behind, own, "another module's part number");
     assert_eq!(
         ask(&[0x04, 0x31, 0x02, 0x03, 0x00]).unwrap()[..5],
-        [0x04, 0x71, 0x02, 0x03, 0x00]
+        [0x05, 0x71, 0x02, 0x03, 0x00]
     );
     assert_eq!(ask(part_number).unwrap(), own);
 

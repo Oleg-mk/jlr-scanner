@@ -55,14 +55,14 @@ pub const SUB_NETWORK_SAFETY_CLASS: &str = "SERVICE_ROUTINE";
 /// the module behind the gateway: the assembly as delivered, the core
 /// assembly, the software.
 const PART_NUMBER_IDENTIFIERS: &[u16] = &[0xF113, 0xF111, 0xF188];
+/// How SDD names the record in which a gateway lists the modules on its
+/// network, node after node by its address. An X152 of MY14 named itself and
+/// the two modules that then answered, and none of the four it then refused
+/// to pass requests on to (2026-12-20).
+const NETWORK_SNAPSHOT: &str = "Snapshot of the sub-network";
 /// How SDD names the values in which a gateway tells of the network behind
-/// it. They are ordinary reads of the gateway, kept in the session's file;
-/// what they hold has not been seen from a car yet, and the screen says
-/// nothing of them.
-const RING_PARAMETERS: &[&str] = &[
-    "Snapshot of the sub-network",
-    "Number of nodes following ring break",
-];
+/// it. They are ordinary reads of the gateway, kept in the session's file.
+const RING_PARAMETERS: &[&str] = &[NETWORK_SNAPSHOT, "Number of nodes following ring break"];
 
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
 
@@ -85,6 +85,8 @@ pub enum SubNetworkDue {
 struct Entry {
     prepared: PreparedSubNetworkRead,
     route_validation: String,
+    /// Its gateway does not name it on its network, so it is not asked.
+    left_out: bool,
 }
 
 struct Run {
@@ -96,6 +98,10 @@ struct Run {
     context: VehicleContextInput,
     adapter: Option<AdapterInfo>,
     gateway_reads: VecDeque<(String, u16)>,
+    /// The record each gateway lists its network in, where the data has one.
+    snapshots: BTreeMap<String, u16>,
+    /// What each gateway named there, by address.
+    named: BTreeMap<String, BTreeSet<u16>>,
     entries: Vec<Entry>,
     next: usize,
     current: Option<usize>,
@@ -194,8 +200,14 @@ impl SubNetworkService {
             snapshot.state = run.state;
             snapshot.sub_network = run.sub_network.clone();
             snapshot.route_validation = run.route_validation();
-            snapshot.planned = run.entries.len().try_into().unwrap_or(u32::MAX);
-            snapshot.asked = run.rows.len().try_into().unwrap_or(u32::MAX);
+            snapshot.planned = run
+                .entries
+                .iter()
+                .filter(|entry| !entry.left_out)
+                .count()
+                .try_into()
+                .unwrap_or(u32::MAX);
+            snapshot.asked = run.asked().count().try_into().unwrap_or(u32::MAX);
             snapshot.answered = run
                 .rows
                 .iter()
@@ -276,21 +288,26 @@ impl SubNetworkService {
             .iter()
             .map(|entry| entry.prepared.node().gateway_family())
             .collect();
-        let gateway_reads = gateways
-            .into_iter()
-            .flat_map(|family| {
+        let mut gateway_reads = VecDeque::new();
+        let mut snapshots = BTreeMap::new();
+        for family in gateways {
+            for identifier in
                 DiagnosticEnvironmentResolver::readable_identifiers(library.store(), &car, family)
-                    .into_iter()
-                    .filter(|identifier| {
-                        identifier.parameters.iter().any(|parameter| {
-                            RING_PARAMETERS
-                                .iter()
-                                .any(|name| parameter.name.starts_with(name))
-                        })
-                    })
-                    .map(|identifier| (family.to_string(), identifier.identifier))
-            })
-            .collect();
+            {
+                let tells = |name: &str| {
+                    identifier
+                        .parameters
+                        .iter()
+                        .any(|parameter| parameter.name.starts_with(name))
+                };
+                if RING_PARAMETERS.iter().any(|name| tells(name)) {
+                    gateway_reads.push_back((family.to_string(), identifier.identifier));
+                }
+                if tells(NETWORK_SNAPSHOT) {
+                    snapshots.insert(family.to_string(), identifier.identifier);
+                }
+            }
+        }
 
         self.refused = None;
         self.last_report = None;
@@ -303,6 +320,8 @@ impl SubNetworkService {
             context: request.context.clone(),
             adapter: adapter.cloned(),
             gateway_reads,
+            snapshots,
+            named: BTreeMap::new(),
             entries,
             next: 0,
             current: None,
@@ -322,6 +341,15 @@ impl SubNetworkService {
         self.run.as_ref().map(|run| run.context.clone())
     }
 
+    /// What a gateway answered about itself, as a read of it left it. Where
+    /// it names the modules on its network, those it does not name are left
+    /// out of the run, and said to be.
+    pub fn hear_the_gateway(&mut self, ecu_family: &str, identifier: u16, data_hex: Option<&str>) {
+        if let (Some(run), Some(data)) = (self.run.as_mut(), data_hex) {
+            run.leave_out_the_unnamed(ecu_family, identifier, data);
+        }
+    }
+
     /// The next thing the run owes; `None` when it has ended, and it ends
     /// here, once the last gateway has had its time.
     pub fn next_due(&mut self) -> Option<SubNetworkDue> {
@@ -339,8 +367,12 @@ impl SubNetworkService {
                     identifier,
                 });
             }
+            while run.entries.get(run.next).is_some_and(|one| one.left_out) {
+                run.next += 1;
+            }
             if let Some(entry) = run.entries.get(run.next) {
                 let index = run.next;
+                let first = run.asked().next().is_none();
                 let said = run
                     .gateways
                     .get(entry.prepared.node().gateway_family())
@@ -349,11 +381,7 @@ impl SubNetworkService {
                 let read = Box::new(entry.prepared.clone().knowing_the_gateway(said));
                 run.next += 1;
                 run.current = Some(index);
-                return Some(SubNetworkDue::Module {
-                    index,
-                    read,
-                    first: index == 0,
-                });
+                return Some(SubNetworkDue::Module { index, read, first });
             }
         }
         run.state = SubNetworkReadState::Finished;
@@ -432,6 +460,7 @@ fn plan(
     Ok(Entry {
         prepared,
         route_validation,
+        left_out: false,
     })
 }
 
@@ -445,6 +474,56 @@ impl Run {
                 .map(|entry| entry.route_validation.clone())
                 .unwrap_or_default()
         }
+    }
+
+    /// The modules a request was sent for, as far as the run has come.
+    fn asked(&self) -> impl Iterator<Item = &SubNetworkModuleRead> {
+        self.rows
+            .iter()
+            .filter(|row| row.outcome != SubNetworkOutcome::NotListed)
+    }
+
+    /// The modules a gateway's own list of its network does not name are not
+    /// asked: it would refuse to pass the requests on. A list that names none
+    /// of the car's decides nothing - the ring may be asleep - and all of
+    /// them are asked, as before there was a list.
+    fn leave_out_the_unnamed(&mut self, gateway: &str, identifier: u16, data: &str) {
+        if self.snapshots.get(gateway) != Some(&identifier) {
+            return;
+        }
+        let named: BTreeSet<u16> = data
+            .split_whitespace()
+            .filter_map(|byte| u8::from_str_radix(byte, 16).ok())
+            .filter(|address| !matches!(address, 0x00 | 0xFF))
+            .map(u16::from)
+            .collect();
+        let behind = |entry: &Entry| entry.prepared.node().gateway_family() == gateway;
+        let listed = |entry: &Entry| named.contains(&entry.prepared.node().address());
+        if !self
+            .entries
+            .iter()
+            .any(|entry| behind(entry) && listed(entry))
+        {
+            return;
+        }
+        for entry in self
+            .entries
+            .iter_mut()
+            .filter(|entry| behind(entry) && !listed(entry))
+        {
+            entry.left_out = true;
+            let row = row_of(&entry.prepared, SubNetworkOutcome::NotListed);
+            self.records.push(json!({
+                "ecu_family": row.ecu_family,
+                "gateway": row.gateway,
+                "node_address": row.node_address,
+                "outcome": row.outcome,
+                "exchanges": [],
+                "recorded_unix_ms": unix_ms(),
+            }));
+            self.rows.push(row);
+        }
+        self.named.insert(gateway.to_string(), named);
     }
 
     /// One module's reading on the record. Returns how long its gateway is
@@ -462,20 +541,7 @@ impl Run {
             return Duration::ZERO;
         };
         let read = &entry.prepared;
-        let mut row = SubNetworkModuleRead {
-            ecu_family: read.node().ecu_family().to_string(),
-            gateway: read.node().gateway_family().to_string(),
-            node_address: format!("0x{:02X}", read.node().address()),
-            outcome: SubNetworkOutcome::Failed,
-            refusal: None,
-            part_number: None,
-            gateway_part_number: None,
-            told_apart: false,
-            read: idle(),
-        };
-        row.read.ecu_family = row.ecu_family.clone();
-        row.read.operation = "Read fault codes".into();
-        row.read.route_id = read.transaction().backend_route().to_string();
+        let mut row = row_of(read, SubNetworkOutcome::Failed);
         row.read.route_validation = route_validation;
         row.read.request_hex = read
             .payload(SubNetworkStep::FaultCodes)
@@ -569,6 +635,10 @@ impl Run {
             "planned": self.entries.len(),
             "stopped": self.stopping,
             "ended_early": self.ended,
+            "named_by_the_gateway": self.named.iter().map(|(gateway, nodes)| {
+                let nodes: Vec<String> = nodes.iter().map(|node| format!("0x{node:02X}")).collect();
+                (gateway.clone(), json!(nodes))
+            }).collect::<serde_json::Map<_, _>>(),
             "modules": self.records,
             "not_planned": self.not_planned.iter().map(|(family, reason)| json!({
                 "ecu_family": family,
@@ -576,6 +646,25 @@ impl Run {
             })).collect::<Vec<_>>(),
         })
     }
+}
+
+/// The row of one module behind its gateway, with nothing read yet.
+fn row_of(read: &PreparedSubNetworkRead, outcome: SubNetworkOutcome) -> SubNetworkModuleRead {
+    let mut row = SubNetworkModuleRead {
+        ecu_family: read.node().ecu_family().to_string(),
+        gateway: read.node().gateway_family().to_string(),
+        node_address: format!("0x{:02X}", read.node().address()),
+        outcome,
+        refusal: None,
+        part_number: None,
+        gateway_part_number: None,
+        told_apart: false,
+        read: idle(),
+    };
+    row.read.ecu_family = row.ecu_family.clone();
+    row.read.operation = "Read fault codes".into();
+    row.read.route_id = read.transaction().backend_route().to_string();
+    row
 }
 
 fn exchange_record(exchange: &SubNetworkExchange) -> Value {

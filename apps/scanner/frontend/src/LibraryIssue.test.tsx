@@ -84,6 +84,31 @@ describe("the issue stamp on a library copy", () => {
     expect(screen.getByRole("alert")).toHaveTextContent(/AB12-CD34/);
   });
 
+  /**
+   * The core's own sentence for a refused copy is the notice's, in English:
+   * under the Ukrainian and the Russian window it stood above its own
+   * translation.
+   */
+  it("says why a copy was refused once", () => {
+    renderWith({
+      ...createLibrarySnapshot(),
+      state: "FAILED",
+      message: "The stamp of this copy is not signed. The library was not loaded; ask for a new copy.",
+      issue: { ...issued, integrity: "UNSIGNED" },
+    });
+    expect(screen.getAllByText(/is not signed/)).toHaveLength(1);
+  });
+
+  it("says what is wrong with the file itself where there is no stamp to speak of", () => {
+    renderWith({
+      ...createLibrarySnapshot(),
+      state: "FAILED",
+      message: "There is no ProwlOne library in this archive.",
+    });
+    expect(screen.getByRole("status")).toHaveTextContent("There is no ProwlOne library in this archive.");
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
   it("says nothing about a stamp when there is none", () => {
     renderWith({ ...createLibrarySnapshot(), state: "LOADED" });
     expect(screen.queryByText(/Issued to/)).toBeNull();

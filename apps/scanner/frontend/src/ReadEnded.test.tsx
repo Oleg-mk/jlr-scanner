@@ -156,6 +156,22 @@ const passportRun = () =>
 const ccfRun = () =>
   run<CcfReadSnapshot>(createCcfSnapshot(), { ...createCcfSnapshot(), state: "RUNNING", planned: 2 });
 
+/** One row of a passport, as a module of the car holds it. */
+const partNumber: ModulePassportSnapshot["readings"][number] = {
+  ecuFamily: "PCM",
+  identifier: "0xF111",
+  parameter: "ECU Core Assembly Number",
+  state: "SUCCEEDED",
+  value: "SYNTH-14C088-AB",
+  routeId: "hs-can",
+  routeValidation: "SYNTHETIC",
+  rawResponseHex: null,
+  negativeResponse: null,
+  note: null,
+  reason: null,
+  catalogue: null,
+};
+
 const scrolledTo: string[] = [];
 beforeEach(() => {
   scrolledTo.length = 0;
@@ -319,6 +335,34 @@ describe("a read of the whole car that has ended", () => {
 
     noWindow();
     expect(scrolledTo).toEqual(["mileage-panel", "passport-panel", "ccf-panel"]);
+  });
+
+  /**
+   * The passports of a car are some 650 rows, its configuration 1,200. They
+   * came open by themselves and stood between the map and all below it; they
+   * wait now, closed, until this window or their own key is asked for them.
+   */
+  it("opens the passports, which wait closed, when it is asked for them", async () => {
+    const passport = passportRun();
+    await open({ passport });
+    fireEvent.click(screen.getByRole("button", { name: "Module passports" }));
+    await stopKey();
+    passport.now = { ...passport.now, state: "FINISHED", asked: 1, answered: 1, modules: 1, readings: [partNumber] };
+    const window = await screen.findByRole("dialog", { name: "The module passports are read" });
+    expect(screen.queryByText("SYNTH-14C088-AB")).toBeNull();
+    expect(screen.getByRole("button", { name: "Show the passports of 1 module(s)" })).toBeInTheDocument();
+    fireEvent.click(within(window).getByRole("button", { name: "Show the passports" }));
+    expect(await screen.findByText("SYNTH-14C088-AB")).toBeInTheDocument();
+    expect(scrolledTo).toEqual(["passport-panel"]);
+  });
+
+  /** A tester looked for them for minutes: no key and no step led there (2026-12-20). */
+  it("has beside it a key and a step that lead to the live readings", async () => {
+    await open({});
+    fireEvent.click(screen.getByRole("button", { name: "Live readings" }));
+    fireEvent.click(screen.getByRole("button", { name: /Watch live readings/ }));
+    expect(scrolledTo).toEqual(["live-read-panel", "live-read-panel"]);
+    expect(screen.getByRole("heading", { name: "Live readings" })).toBeInTheDocument();
   });
 
   it("is no news to the person who stopped one of them either", async () => {

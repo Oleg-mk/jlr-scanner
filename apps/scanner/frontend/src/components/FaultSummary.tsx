@@ -9,6 +9,7 @@ import { mayBeTheGateways, type SubNetworkModuleRead } from "../subNetworkRead";
 import type { ClearSequence } from "../useServiceModeController";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { StatusBadge } from "./StatusBadge";
+import { refusalText } from "../refusals";
 
 interface FaultSummaryProps {
   /** Every module read this session has made, by module. */
@@ -200,7 +201,7 @@ export function FaultSummary({
                     {outcome.state === "REFUSED"
                       ? t("{module} refused: {refusal}", {
                           module: outcome.ecuFamily,
-                          refusal: outcome.refusal ?? "—",
+                          refusal: refusalText(outcome.refusal),
                         })
                       : t("{module}: not made — {message}", {
                           module: outcome.ecuFamily,

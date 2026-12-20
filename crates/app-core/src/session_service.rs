@@ -110,10 +110,11 @@ impl SessionService {
         }
     }
 
-    /// Replace the library with the built-in manifests plus the directory's.
-    /// A directory that cannot be read yields a `Failed` snapshot that says
-    /// so; the previous library is not kept, because a stale library shown as
-    /// current would be a lie.
+    /// Replace the library with the built-in manifests plus those of what was
+    /// chosen: the archive a library is sent in, its own file, or its folder.
+    /// One that cannot be read yields a `Failed` snapshot that says so; the
+    /// previous library is not kept, because a stale library shown as current
+    /// would be a lie.
     pub fn load_directory(&mut self, directory: &str) -> LibrarySnapshot {
         // The previous library goes before the next is read, not after: held
         // through the load, it doubled the peak on a reload (ADR-0040), which
@@ -122,9 +123,11 @@ impl SessionService {
         self.last_survey = None;
         self.last_context = None;
         self.configuration = None;
-        // The application's loader: a folder loads only under a valid,
-        // signed, unexpired issue stamp (ADR-0019).
-        self.library = KnowledgeLibrary::load_issued_directory(Path::new(directory.trim()));
+        // The application's loader: nothing loads but under a valid, signed,
+        // unexpired issue stamp (ADR-0019).
+        // Quotation marks come with a path copied in the file manager.
+        let chosen = directory.trim().trim_matches('"');
+        self.library = KnowledgeLibrary::load_issued_directory(Path::new(chosen));
         // A survey answered by the previous library must not outlive it.
         self.last_survey = None;
         self.last_context = None;
@@ -252,9 +255,36 @@ mod tests {
         let mut service = SessionService::new();
         let snapshot = service.load_directory("/definitely/not/a/directory");
         assert_eq!(snapshot.state, LibraryState::Failed);
-        assert!(snapshot.message.starts_with("Cannot read"));
+        assert_eq!(snapshot.message, diagnostic_session::archive::NOTHING_THERE);
         // Built-in data survives so the adapter bindings are still known.
         assert_eq!(snapshot.sources, 9);
+    }
+
+    /// What is wrong with a file chosen as the library is said by the window
+    /// in its own language, by the sentence itself: one changed here and not
+    /// there would go back to English without a word.
+    #[test]
+    fn the_window_says_in_its_languages_why_no_library_was_read() {
+        use diagnostic_session::archive;
+        let words = std::fs::read_to_string(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../apps/scanner/frontend/src/i18n.ts"
+        ))
+        .expect("the window's words");
+        for sentence in [
+            diagnostic_session::NO_LIBRARY_YET,
+            archive::NOTHING_THERE,
+            archive::NO_LIBRARY_IN_FOLDER,
+            archive::NO_LIBRARY_IN_ARCHIVE,
+            archive::OLDER_LIBRARY,
+            archive::TWO_LIBRARIES,
+            archive::UNDER_A_PASSWORD,
+            archive::DAMAGED_ARCHIVE,
+            archive::NOT_A_LIBRARY,
+        ] {
+            let key = format!("\"{sentence}\":");
+            assert_eq!(words.matches(&key).count(), 2, "{sentence}");
+        }
     }
 
     #[test]

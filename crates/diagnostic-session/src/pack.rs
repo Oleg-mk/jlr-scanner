@@ -42,6 +42,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// The first bytes of a library file.
 pub const PACK_MAGIC: &[u8; 8] = b"PROWLONE";
@@ -155,11 +156,28 @@ pub struct Contents {
     pub pieces: Vec<Piece>,
 }
 
+/// Where a library file's bytes are: on the disk, read by the piece, or in
+/// memory, where the file came out of an archive ([`crate::archive`]).
+#[derive(Clone)]
+enum Bytes {
+    Disk(PathBuf),
+    Memory(Arc<[u8]>),
+}
+
+impl std::fmt::Debug for Bytes {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Disk(path) => formatter.debug_tuple("Disk").field(path).finish(),
+            Self::Memory(bytes) => write!(formatter, "Memory({} bytes)", bytes.len()),
+        }
+    }
+}
+
 /// A library file opened: its contents read and hashed, its pieces read on
 /// request.
 #[derive(Clone, Debug)]
 pub struct PackFile {
-    path: PathBuf,
+    bytes: Bytes,
     pub contents: Contents,
     /// SHA-256 of the contents' bytes, lowercase hex: what the card names the
     /// file by.
@@ -169,7 +187,20 @@ pub struct PackFile {
 
 impl PackFile {
     pub fn open(path: &Path) -> io::Result<Self> {
-        let mut file = BufReader::new(File::open(path)?);
+        Self::read(
+            BufReader::new(File::open(path)?),
+            Bytes::Disk(path.to_path_buf()),
+        )
+    }
+
+    /// A library file that is held in memory whole: one read out of an
+    /// archive.
+    pub fn from_bytes(bytes: Vec<u8>) -> io::Result<Self> {
+        let bytes: Arc<[u8]> = bytes.into();
+        Self::read(&bytes[..], Bytes::Memory(bytes.clone()))
+    }
+
+    fn read(mut file: impl Read, bytes: Bytes) -> io::Result<Self> {
         let mut header = [0u8; HEADER_BYTES as usize];
         file.read_exact(&mut header)?;
         if &header[..8] != PACK_MAGIC {
@@ -200,16 +231,11 @@ impl PackFile {
             ));
         }
         Ok(Self {
-            path: path.to_path_buf(),
+            bytes,
             contents,
             contents_sha256: hex(&Sha256::digest(&text)),
             pieces_start: HEADER_BYTES + length,
         })
-    }
-
-    /// The file's path.
-    pub fn path(&self) -> &Path {
-        &self.path
     }
 
     /// One piece's manifests, each handed over as its own text. The packed
@@ -232,12 +258,23 @@ impl PackFile {
     pub fn piece_bytes(&self, piece: &Piece) -> Result<Vec<u8>, String> {
         let length = usize::try_from(piece.length)
             .map_err(|_| format!("piece {} is too large for this computer", piece.name))?;
-        let mut file = File::open(&self.path).map_err(|error| error.to_string())?;
-        file.seek(SeekFrom::Start(self.pieces_start + piece.offset))
-            .map_err(|error| format!("piece {}: {error}", piece.name))?;
+        let start = self.pieces_start.saturating_add(piece.offset);
         let mut bytes = vec![0u8; length];
-        file.read_exact(&mut bytes)
-            .map_err(|error| format!("piece {}: {error}", piece.name))?;
+        match &self.bytes {
+            Bytes::Disk(path) => {
+                let mut file = File::open(path).map_err(|error| error.to_string())?;
+                file.seek(SeekFrom::Start(start))
+                    .and_then(|_| file.read_exact(&mut bytes))
+                    .map_err(|error| format!("piece {}: {error}", piece.name))?;
+            }
+            Bytes::Memory(whole) => {
+                let held = usize::try_from(start)
+                    .ok()
+                    .and_then(|start| whole.get(start..start.checked_add(length)?))
+                    .ok_or_else(|| format!("piece {} is beyond the file's end", piece.name))?;
+                bytes.copy_from_slice(held);
+            }
+        }
         if hex(&Sha256::digest(&bytes)) != piece.sha256 {
             return Err(format!(
                 "piece {} is not the one the library's contents name",

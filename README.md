@@ -58,8 +58,8 @@ Installers are on the [Releases](https://github.com/Oleg-mk/jlr-scanner/releases
 page — one for 64-bit Windows, one for 32-bit Windows, one for any Mac. They are not signed yet, so Windows
 and macOS warn before the first start; the [tester guide](docs/TESTER_GUIDE.md)
 says what you will see and what to do. The application installs in seconds
-to a minute; the data library adds a couple of minutes to download, unpack
-and load.
+to a minute; the data library adds a minute or two to download, and opens as
+the archive it came in.
 
 ## Status
 

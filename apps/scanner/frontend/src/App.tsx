@@ -86,6 +86,7 @@ import { useNetworkCheckController } from "./useNetworkCheckController";
 import { useSessionReportController } from "./useSessionReportController";
 import { ConfirmDialog } from "./components/ConfirmDialog";
 import { DaySwitch } from "./components/DaySwitch";
+import { LIVE_READINGS_HEADING } from "./components/LiveReadPanel";
 import { FAULT_SUMMARY_HEADING, ReadEnded, type EndedRead } from "./components/ReadEnded";
 import { defaultServiceClient, type DtcClearSnapshot, type ServiceClient } from "./serviceMode";
 import { defaultRoutineRunClient, type RoutineRunClient } from "./routineRun";
@@ -136,7 +137,7 @@ const stepLabel = { done: "done", next: "next", todo: "to do" } as const;
 const sections: Array<{ id: string; title: string; steps: SessionStep["id"][] }> = [
   { id: "prepare", title: "Preparation", steps: ["adapter", "library"] },
   { id: "vehicle", title: "Vehicle", steps: ["vehicle"] },
-  { id: "network", title: "Module network", steps: ["survey", "read"] },
+  { id: "network", title: "Module network", steps: ["survey", "read", "live"] },
   { id: "listen", title: "Listening and standard OBD-II", steps: ["capture"] },
   { id: "report", title: "Session report", steps: ["save"] },
 ];
@@ -148,7 +149,9 @@ function sectionOf(stepId: SessionStep["id"]) {
 function sectionState(steps: SessionStep[], ids: SessionStep["id"][]) {
   const own = steps.filter((step) => ids.includes(step.id));
   if (own.some((step) => step.state === "next")) return "next" as const;
-  if (own.every((step) => step.state === "done")) return "done" as const;
+  // What is optional does not hold back a section that has more than that.
+  const needed = own.filter((step) => !step.optional);
+  if ((needed.length > 0 ? needed : own).every((step) => step.state === "done")) return "done" as const;
   return "todo" as const;
 }
 
@@ -404,6 +407,8 @@ export function App({
   // that it has ended, and leads there (`ReadEnded`).
   const [ended, setEnded] = useState<EndedRead | null>(null);
   const [faultsShown, setFaultsShown] = useState(0);
+  // The lists that wait, closed, until they are asked for, by heading.
+  const [listsAsked, setListsAsked] = useState<Record<string, number>>({});
   const mileageEnd = useReadEnd(mileage.snapshot, () =>
     setEnded({ read: "MILEAGE", snapshot: mileage.snapshot }),
   );
@@ -416,6 +421,7 @@ export function App({
   const showEnded = useCallback((heading: string) => {
     setEnded(null);
     if (heading === FAULT_SUMMARY_HEADING) setFaultsShown((times) => times + 1);
+    else setListsAsked((before) => ({ ...before, [heading]: (before[heading] ?? 0) + 1 }));
     showPanel(heading);
   }, []);
   const surveyed = useRef(library.survey);
@@ -517,6 +523,7 @@ export function App({
     surveyed: library.survey !== null,
     captures: session.snapshot.captures,
     moduleReads: session.snapshot.moduleReads,
+    liveReadRuns: session.snapshot.liveReadRuns,
     reportAvailable: session.snapshot.reportAvailable,
     bench,
     serviceMode: service.on,
@@ -678,7 +685,9 @@ export function App({
         </div>
         <SessionPanel
           steps={steps}
-          onJump={(stepId) => jumpTo(sectionOf(stepId).id)}
+          onJump={(stepId) =>
+            stepId === "live" ? showPanel(LIVE_READINGS_HEADING) : jumpTo(sectionOf(stepId).id)
+          }
           vehicle={railVehicle}
         />
         <div className="side-foot">
@@ -879,8 +888,8 @@ export function App({
                       busy={library.busy}
                       restoring={library.restoring}
                       onDirectoryChange={library.setDirectory}
-                      onChooseDirectory={
-                        hasTauriRuntime() ? () => void library.chooseDirectory() : undefined
+                      onChooseLibrary={
+                        hasTauriRuntime() ? () => void library.chooseLibrary() : undefined
                       }
                       onLoad={() => void library.load()}
                     />
@@ -953,6 +962,7 @@ export function App({
                         ccfEnd.stop();
                         void ccf.stop();
                       }}
+                      onShowLiveReadings={() => showPanel(LIVE_READINGS_HEADING)}
                       presence={ccf.snapshot.presence}
                       ccfReadings={ccf.snapshot.readings}
                       behindGateway={behindGateway.snapshot}
@@ -1044,6 +1054,7 @@ export function App({
                 ) : null}
                 {section.id === "network" ? (
                   <PassportPanel
+                    shown={listsAsked["passport-title"]}
                     snapshot={passport.snapshot}
                     running={passport.running}
                     adapterReady={adapterReady}
@@ -1053,6 +1064,7 @@ export function App({
                 ) : null}
                 {section.id === "network" ? (
                   <CcfPanel
+                    shown={listsAsked["ccf-title"]}
                     snapshot={ccf.snapshot}
                     running={ccf.running}
                     adapterReady={adapterReady}
