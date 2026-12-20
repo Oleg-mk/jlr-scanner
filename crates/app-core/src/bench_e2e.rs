@@ -19,14 +19,16 @@ use super::standard_obd_service::{StandardObdService, STANDARD_OBD_TIMEOUT};
 use super::sub_network_service::{SubNetworkDue, SubNetworkService};
 use super::{lock_session_report, lock_sub_network, refresh_bench, unix_ms, AppCore, BenchBuild};
 use app_contracts::{
-    AdapterErrorCode, AdapterInfo, AdapterState, BatteryReadState, CcfReadState,
-    DiagnosticErrorCategory, LiveReadEntryRequest, LiveReadRequest, LiveReadState, MileageKind,
-    MileageSurveyState, ModulePassportState, ModuleReadKind, ModuleReadRequest, ModuleReadState,
-    RouteStatus, RoutineRunRequest, RoutineRunState, RoutineVerdict, RoutineWithheld,
-    StandardObdReadKind, StandardObdRequest, SubNetworkModuleRead, SubNetworkOutcome,
-    SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState, VehicleContextInput,
+    AdapterErrorCode, AdapterInfo, AdapterState, BatteryReadState, CarIdentificationState,
+    CarNumberOutcome, CcfReadState, DiagnosticErrorCategory, LiveReadEntryRequest, LiveReadRequest,
+    LiveReadState, MileageKind, MileageSurveyState, ModulePassportState, ModuleReadKind,
+    ModuleReadRequest, ModuleReadState, RouteStatus, RoutineRunRequest, RoutineRunState,
+    RoutineVerdict, RoutineWithheld, StandardObdReadKind, StandardObdRequest, SubNetworkModuleRead,
+    SubNetworkOutcome, SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState,
+    VehicleContextInput,
 };
 use app_contracts::{DtcClearRequest, DtcClearState};
+use bench_vehicle::BenchMood;
 use diagnostic_session::KnowledgeLibrary;
 use knowledge::{
     sha256_bytes, ContentFingerprint, IngestionAdapter, RedistributionStatus, SourceId,
@@ -3600,4 +3602,261 @@ fn a_configuration_read_settles_the_resets_sdd_offers_by_the_configuration() {
         1,
         "one of a condition and its turning round is offered: {outcomes:?}"
     );
+}
+
+/// A core holding `library`, the car of `described` standing on its bench.
+fn core_at(library: KnowledgeLibrary, described: VehicleContextInput) -> AppCore {
+    let core = AppCore {
+        session: Mutex::new(SessionService::with_library(library)),
+        ..AppCore::new()
+    };
+    core.survey_vehicle(described).unwrap();
+    core.connect_bench(None).unwrap();
+    core
+}
+
+/// ADR-0049: a car nobody has described is asked for its number, one address
+/// after another, and the number's own tables say which car of the list it
+/// is. The bench's car calls itself by a number those tables read.
+#[test]
+fn a_car_nobody_described_names_itself_and_is_placed_by_its_number() {
+    let core = core_at(library(), vehicle());
+    let seen = core.identify_vehicle().unwrap();
+    assert_eq!(seen.state, CarIdentificationState::Finished);
+    assert_eq!(seen.error, None);
+    assert_eq!(seen.planned, 10);
+    let asks: Vec<_> = seen
+        .asks
+        .iter()
+        .map(|ask| {
+            (
+                ask.ecu_family.as_str(),
+                ask.request_id.as_str(),
+                ask.outcome,
+            )
+        })
+        .collect();
+    // The synthetic car has nothing at the first four addresses, and the
+    // engine's at the fifth: the search ends there.
+    assert_eq!(
+        asks,
+        [
+            ("PBM", "0x7B4", CarNumberOutcome::Silent),
+            ("PBM", "0x756", CarNumberOutcome::Silent),
+            ("BCM", "0x726", CarNumberOutcome::Silent),
+            ("BCM", "0x726", CarNumberOutcome::Silent),
+            ("PCM", "0x7E0", CarNumberOutcome::Answered),
+        ]
+    );
+    let vin = seen.vin.clone().expect("the car gave its number");
+    assert!(vin.starts_with("SYN") && vin.ends_with("000000"), "{vin}");
+    let decoded = seen.decoded.as_ref().unwrap();
+    assert_eq!(decoded.program.as_deref(), Some("SYNTHA"));
+    assert_eq!(decoded.model_year, Some(2010));
+    assert!(seen.synthetic, "a number from the bench says so");
+    // The car as the survey takes it. The engine stays unsaid where the
+    // number's words fit none of the programme's.
+    let car = seen.vehicle.clone().expect("a car of the list");
+    assert_eq!(car.vehicle_program, "SYNTHA");
+    assert_eq!(car.year_breakpoint.as_deref(), Some("MY10"));
+    assert_eq!(car.powertrain, None);
+    assert!(!core.survey_vehicle(car).unwrap().modules.is_empty());
+    assert_eq!(core.get_identification_state().unwrap(), seen);
+
+    // The session's file says who was asked, the silent ones with the rest.
+    let report = core.get_session_report_state().unwrap();
+    assert_eq!(report.car_identifications, 1);
+    assert!(report.report_available);
+}
+
+/// A car on the bench that refuses at the first address, holds no number at
+/// the second and gives it at the third, and counts what it was asked.
+struct NamedAtTheThird {
+    requests: Arc<Mutex<Vec<u32>>>,
+}
+
+impl NamedAtTheThird {
+    const NUMBER: &'static [u8; 17] = b"SYN0001VAAA000000";
+
+    fn frame(id: u16, data: [u8; 8]) -> CanFrame {
+        let id = transport_api::CanId::standard(id).unwrap();
+        CanFrame::new(0, BenchRoute::HsCan.as_str(), id, data).unwrap()
+    }
+}
+
+impl BenchBus for NamedAtTheThird {
+    fn on_frame(&mut self, route: BenchRoute, frame: &CanFrame) -> Vec<CanFrame> {
+        let id = frame.id.value();
+        // The first two addresses, and the third on the high-speed bus.
+        let here = route == BenchRoute::HsCan && matches!(id, 0x7B4 | 0x756 | 0x726);
+        if !here {
+            return Vec::new();
+        }
+        let number = Self::NUMBER;
+        if frame.data[0] & 0xF0 == 0x30 {
+            let part = |sequence: u8, from: usize| {
+                let mut data = [0u8; 8];
+                data[0] = 0x20 | sequence;
+                data[1..8].copy_from_slice(&number[from..from + 7]);
+                data
+            };
+            return vec![
+                Self::frame(0x72E, part(1, 3)),
+                Self::frame(0x72E, part(2, 10)),
+            ];
+        }
+        assert_eq!(frame.data[..4], [0x03, 0x22, 0xF1, 0x90]);
+        self.requests.lock().unwrap().push(id);
+        vec![match id {
+            0x7B4 => Self::frame(0x7BC, [0x03, 0x7F, 0x22, 0x31, 0, 0, 0, 0]),
+            0x756 => Self::frame(0x75E, [0x07, 0x62, 0xF1, 0x90, 0xFF, 0xFF, 0xFF, 0xFF]),
+            _ => Self::frame(
+                0x72E,
+                [
+                    0x10, 0x14, 0x62, 0xF1, 0x90, number[0], number[1], number[2],
+                ],
+            ),
+        }]
+    }
+
+    fn describe(&self) -> String {
+        "SYNTHETIC: a car named by its third address".into()
+    }
+}
+
+/// A refusal and an empty number are no end of the search: the next address
+/// is asked. The number is, and nothing is asked after it.
+#[test]
+fn the_search_goes_on_past_a_refusal_and_ends_at_the_first_number() {
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let core = AppCore {
+        session: Mutex::new(SessionService::with_library(library())),
+        ..AppCore::new()
+    };
+    core.connect_bench(None).unwrap();
+    *core.bench.lock().unwrap() = Box::new(NamedAtTheThird {
+        requests: requests.clone(),
+    });
+    let seen = core.identify_vehicle().unwrap();
+    let outcomes: Vec<_> = seen.asks.iter().map(|ask| ask.outcome).collect();
+    assert_eq!(
+        outcomes,
+        [
+            CarNumberOutcome::Refused,
+            CarNumberOutcome::NoNumber,
+            CarNumberOutcome::Answered,
+        ]
+    );
+    assert_eq!(seen.vin.as_deref(), Some("SYN0001VAAA000000"));
+    assert_eq!(seen.vehicle.unwrap().vehicle_program, "SYNTHA");
+    assert_eq!(*requests.lock().unwrap(), [0x7B4, 0x756, 0x726]);
+}
+
+/// Nothing is asked without an adapter, nothing is guessed of a car that
+/// says nothing, and neither is taken for the other.
+#[test]
+fn a_car_that_says_nothing_is_left_to_the_person() {
+    let core = AppCore {
+        session: Mutex::new(SessionService::with_library(library())),
+        ..AppCore::new()
+    };
+    assert_eq!(
+        core.get_identification_state().unwrap().state,
+        CarIdentificationState::Idle
+    );
+    let refused = core.identify_vehicle().unwrap();
+    assert_eq!(refused.state, CarIdentificationState::Finished);
+    assert_eq!(
+        refused.error.map(|error| error.category),
+        Some(DiagnosticErrorCategory::AdapterNotFound)
+    );
+    assert_eq!(
+        core.get_session_report_state().unwrap().car_identifications,
+        0
+    );
+
+    // The empty bench: the cable is there, the ignition is off.
+    core.connect_bench(None).unwrap();
+    let silent = core.identify_vehicle().unwrap();
+    assert_eq!(silent.asks.len(), 10);
+    assert!(silent
+        .asks
+        .iter()
+        .all(|ask| ask.outcome == CarNumberOutcome::Silent));
+    assert_eq!(silent.vin, None);
+    assert_eq!(silent.vehicle, None);
+    assert_eq!(
+        silent.error.map(|error| error.category),
+        Some(DiagnosticErrorCategory::NoResponseFromEcu)
+    );
+    assert_eq!(
+        core.get_session_report_state().unwrap().car_identifications,
+        1
+    );
+}
+
+/// The digital model of ProwlOne DX (ADR-0049) is an ordinary car: a few
+/// faults and one number of kilometres, where the bench shows all it can.
+#[test]
+fn the_digital_model_is_an_ordinary_car() {
+    let mood = BenchMood {
+        ordinary: true,
+        ..BenchMood::default()
+    };
+    let with_faults = |picture: super::BenchPicture| {
+        let core = core_at(library(), vehicle());
+        core.connect_picture(picture).unwrap();
+        ["SYNTHMOD", "OTHERMOD", "FIXEDMOD"]
+            .into_iter()
+            .filter(|family| {
+                let read = core
+                    .read_module(ModuleReadRequest {
+                        ecu_family: (*family).into(),
+                        kind: ModuleReadKind::FaultCodes,
+                        identifier: None,
+                        context: vehicle(),
+                    })
+                    .unwrap();
+                !read.dtcs.is_empty()
+            })
+            .count()
+    };
+    for scenario in [0, 1, 4, 7] {
+        let bench = with_faults(scenario.into());
+        let model = with_faults(super::BenchPicture { scenario, mood });
+        assert!(
+            model <= bench && model <= 3,
+            "{scenario}: {model} of {bench}"
+        );
+        assert_eq!(model == 0, bench == 0, "{scenario}: {model} of {bench}");
+    }
+}
+
+/// An engine's module that says it is still working is waited for, and its
+/// codes are read: what the digital model shows on scenario 998 (ADR-0049).
+#[test]
+fn a_module_that_is_still_working_is_waited_for() {
+    let library = library_of(&PLATFORM.replace("SYNTHMOD", "PCM"), RUN_PROFILE);
+    let core = core_at(library, vehicle());
+    let takes = Duration::from_millis(1_300);
+    core.connect_model(
+        1,
+        BenchMood {
+            slow_engine: Some(takes),
+            ..BenchMood::default()
+        },
+    )
+    .unwrap();
+    let began = std::time::Instant::now();
+    let read = core
+        .read_module(ModuleReadRequest {
+            ecu_family: "PCM".into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: vehicle(),
+        })
+        .unwrap();
+    assert_eq!(read.state, ModuleReadState::Succeeded, "{read:?}");
+    assert!(read.pending_responses >= 1, "{read:?}");
+    assert!(began.elapsed() >= takes);
 }

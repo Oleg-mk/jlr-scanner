@@ -56,6 +56,8 @@ pub struct SessionReportService {
     /// The modules behind a gateway (ADR-0036, amendment of 2026-12-17), one
     /// record per run with every exchange of it.
     sub_network_reads: Vec<Record>,
+    /// The searches for the car's number (ADR-0049), each with who was asked.
+    car_identifications: Vec<Record>,
     /// The voltage at the connector, each answer the adapter gave
     /// (ADR-0030, amended 2026-11-15). Not a record of the car: it never
     /// makes a report available by itself, and the intake ignores it.
@@ -91,6 +93,7 @@ impl SessionReportService {
             dtc_clears: Vec::new(),
             routine_runs: Vec::new(),
             sub_network_reads: Vec::new(),
+            car_identifications: Vec::new(),
             adapter_voltage_reads: Vec::new(),
             service_events: Vec::new(),
             service_mode: false,
@@ -177,7 +180,8 @@ impl SessionReportService {
             + self.battery_reads.len()
             + self.dtc_clears.len()
             + self.routine_runs.len()
-            + self.sub_network_reads.len();
+            + self.sub_network_reads.len()
+            + self.car_identifications.len();
         SessionReportSnapshot {
             captures: self.captures.len() as u32,
             module_reads: self.module_reads.len() as u32,
@@ -191,6 +195,7 @@ impl SessionReportService {
             dtc_clears: self.dtc_clears.len() as u32,
             routine_runs: self.routine_runs.len() as u32,
             sub_network_reads: self.sub_network_reads.len() as u32,
+            car_identifications: self.car_identifications.len() as u32,
             service_mode: self.service_mode,
             report_available: total > 0,
             mode: self.mode.clone(),
@@ -233,6 +238,13 @@ impl SessionReportService {
     /// One whole configuration read, every block of every module (ADR-0028).
     pub fn add_ccf_read(&mut self, json: &str) -> Result<(), String> {
         self.ccf_reads.push(record(json)?);
+        Ok(())
+    }
+
+    /// One search for the car's number, the silent addresses with it
+    /// (ADR-0049).
+    pub fn add_car_identification(&mut self, json: &str) -> Result<(), String> {
+        self.car_identifications.push(record(json)?);
         Ok(())
     }
 
@@ -310,6 +322,7 @@ impl SessionReportService {
                 ("adapter", one(adapter)?),
                 ("library", one(library)?),
                 ("survey", Field::One(survey.unwrap_or_else(|| "null".into()))),
+                ("car_identifications", many(&self.car_identifications)),
                 ("captures", many(&self.captures)),
                 ("module_reads", many(&self.module_reads)),
                 ("calibration_reads", many(&self.calibration_reads)),
@@ -649,6 +662,7 @@ mod tests {
             SessionReportService::add_dtc_clear,
             SessionReportService::add_routine_run,
             SessionReportService::add_sub_network_read,
+            SessionReportService::add_car_identification,
             SessionReportService::add_adapter_voltage_read,
         ] {
             add(&mut service, "{ \"one\": 1 }").unwrap();
@@ -673,6 +687,7 @@ mod tests {
                 "battery_reads",
                 "calibration_reads",
                 "captures",
+                "car_identifications",
                 "ccf_reads",
                 "dtc_clears",
                 "live_read_runs",

@@ -1,0 +1,21 @@
+[package]
+name = "prowlone-dx-shell"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lib]
+name = "prowlone_dx_shell"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+# The shell is the platform adapter only (ADR-0047): the services and their
+# composition are `app-core`'s, the same that ProwlOne holds.
+[dependencies]
+app-contracts.workspace = true
+app-core.workspace = true
+tauri.workspace = true
+tauri-plugin-dialog = "2"

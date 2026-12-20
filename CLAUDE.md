@@ -100,7 +100,7 @@ Windows host blocks freshly linked unsigned test binaries with error `4551`, so
 prefer running the portable majority under WSL2 or Linux:
 
 ```bash
-cargo test --workspace --exclude prowlone-shell --exclude app-core --exclude transport-serial
+cargo test --workspace --exclude prowlone-shell --exclude prowlone-dx-shell --exclude app-core --exclude transport-serial
 ```
 
 That covers every F4–F8 golden test, including the F8 transport-fake Mongoose
@@ -111,12 +111,20 @@ Windows; `app-core`, the application core that holds the serial transport
 
 The types the interface shares with the shell are declared once, in
 `crates/app-contracts`, and the frontend's copy is generated (`ADR-0045`).
-After changing a contract type, write the file anew and commit it with the
-change; `cargo test` fails until you do, and never write such a type by hand
+After changing a contract type, write the file anew - for both windows at once -
+and commit it with the change; `cargo test` fails until you do, and never write such a type by hand
 in the frontend:
 
 ```bash
 cargo test -p app-contracts write_the_interfaces_contract_types -- --ignored
+```
+
+There are two applications in the repository (`ADR-0047`): ProwlOne in
+`apps/scanner` and ProwlOne DX in `apps/dx`, over one core. The Tauri tool run
+from the root finds ProwlOne; DX is built by name:
+
+```bash
+node scripts/dx.mjs build --no-bundle
 ```
 
 ## Working discipline

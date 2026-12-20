@@ -110,6 +110,14 @@ impl SessionService {
         }
     }
 
+    /// The car a number belongs to, with its own data read in for it: what
+    /// the tables say of the number, and the car as the survey takes it.
+    pub fn car_of(&mut self, vin: &str) -> (VinDecodeSnapshot, Option<VehicleContextInput>) {
+        let decoded = self.decode_vin(vin);
+        let car = self.library.car_of(&decoded);
+        (decoded, car)
+    }
+
     /// Replace the library with the built-in manifests plus those of what was
     /// chosen: the archive a library is sent in, its own file, or its folder.
     /// One that cannot be read yields a `Failed` snapshot that says so; the
@@ -235,7 +243,7 @@ mod tests {
         let mut service = SessionService::new();
         let initial = service.library_snapshot();
         assert_eq!(initial.state, LibraryState::NotLoaded);
-        assert_eq!(initial.sources, 9);
+        assert_eq!(initial.sources, 10);
 
         // The documented fixture directory carries no issue stamp, so the
         // application refuses it (ADR-0019) and keeps its built-in data.
@@ -246,7 +254,7 @@ mod tests {
             Some(app_contracts::LibraryIssueIntegrity::NoStamp)
         );
         assert!(loaded.message.contains("no issue stamp"));
-        assert_eq!(loaded.sources, 9);
+        assert_eq!(loaded.sources, 10);
         assert!(loaded.directory.is_some());
     }
 
@@ -257,7 +265,7 @@ mod tests {
         assert_eq!(snapshot.state, LibraryState::Failed);
         assert_eq!(snapshot.message, diagnostic_session::archive::NOTHING_THERE);
         // Built-in data survives so the adapter bindings are still known.
-        assert_eq!(snapshot.sources, 9);
+        assert_eq!(snapshot.sources, 10);
     }
 
     /// What is wrong with a file chosen as the library is said by the window

@@ -1,0 +1,130 @@
+import { Fragment } from "react";
+import { PAGES, type PageId } from "./pages";
+import { faultWord } from "./sayings";
+import { ANSWER, routeName, type Block, type BlockState, type Fault, type FaultState, type View } from "./view";
+import { T } from "./words";
+
+/** What a page may ask of the application. */
+export interface Go {
+  (page: PageId): void;
+}
+
+/** The page's name; over the pages after the first, the way back and the way on, in the menu's order. */
+export function Head({ page, go, children }: { page: PageId; go: Go; children?: React.ReactNode }) {
+  const at = PAGES.findIndex((one) => one.id === page);
+  const { over, title } = PAGES[at];
+  const before = page === "overview" ? undefined : PAGES[at - 1];
+  const after = page === "overview" ? undefined : PAGES[at + 1];
+  return (
+    <div className="head">
+      <div>
+        <div className="eyebrow">{T(over)}</div>
+        <h2 tabIndex={-1}>{T(title)}</h2>
+      </div>
+      {before || after || children ? (
+        <div className="headbtns">
+          {before ? (
+            <button className="primary" type="button" onClick={() => go(before.id)}>
+              ← {T(before.label)}
+            </button>
+          ) : null}
+          {after ? (
+            <button className="primary" type="button" onClick={() => go(after.id)}>
+              {T(after.label)} →
+            </button>
+          ) : null}
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export const Empty = ({ children }: { children?: React.ReactNode }) => (
+  <div className="empty">{children ?? T("З’явиться після перевірки блоків.")}</div>
+);
+
+/** Words broken between their parts and never inside one. */
+export const Pieces = ({ list }: { list: string[] }) =>
+  list.length < 2 ? (
+    <>{list.join("")}</>
+  ) : (
+    <>
+      {list.map((piece, at) => (
+        <Fragment key={piece}>
+          <span>{piece + (at < list.length - 1 ? " ·" : "")}</span>{" "}
+        </Fragment>
+      ))}
+    </>
+  );
+
+/** A tile of a page's row: its caption, its figure, its words. */
+export function Stat({ label, value, words, tone }: { label: string; value: string | number; words: string[]; tone?: string }) {
+  const shown = String(value);
+  return (
+    <div className="stat">
+      <div className="eyebrow">{T(label)}</div>
+      <strong className={(shown === "—" ? "muted" : tone) || undefined}>{shown}</strong>
+      <small>
+        <Pieces list={words} />
+      </small>
+    </div>
+  );
+}
+
+const LEGEND: readonly BlockState[] = [
+  "ok",
+  "codes",
+  "okout",
+  "mute",
+  "must",
+  "in",
+  "bus",
+  "fail",
+  "out",
+  "unk",
+  "unseen",
+  "gate",
+  "notread",
+  "now",
+  "pending",
+];
+const capital = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** The states this car shows now, in the words of the drawing; `inside` is the copy at the end of a list in a low window. */
+export function Legend({ view, inside }: { view: View; inside?: boolean }) {
+  const there = new Set(view.blocks.map((block) => block.state));
+  return (
+    <div className={inside ? "legend in" : "legend"}>
+      {LEGEND.filter((state) => there.has(state)).map((state) => (
+        <span key={state}>
+          <i className={`sw node st-${state}`} aria-hidden="true">
+            <i className="ndot" />
+          </i>
+          {capital(T(ANSWER[state], { line: view.quiet.map(routeName).join(", ") }))}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+const STATE_TONE: Record<FaultState, string> = { active: "amber", stored: "muted", historic: "muted" };
+
+export const FaultPill = ({ state }: { state: FaultState }) => <span className={`pill ${STATE_TONE[state]}`}>{faultWord(state)}</span>;
+
+/** A code in a narrow list, under its block's name where the list holds several. */
+export const FaultCard = ({ fault, block }: { fault: Fault; block?: Block }) => (
+  <div className="fault">
+    {block ? (
+      <div className="fmod">
+        {fault.block} · <small>{block.name}</small>
+      </div>
+    ) : null}
+    <div className="frow">
+      <span className="code">{fault.code}</span>
+      <FaultPill state={fault.state} />
+    </div>
+    <div className="desc">{fault.text}</div>
+  </div>
+);
+

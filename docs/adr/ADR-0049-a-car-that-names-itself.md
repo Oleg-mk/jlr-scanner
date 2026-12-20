@@ -1,0 +1,104 @@
+# ADR-0049: a car that names itself - ProwlOne DX reads the car from the moment it is plugged in
+
+- Status: **Accepted, 2026-12-20**, on the owner's word: «Так, починаємо», to the
+  plan put to him the same evening - ProwlOne DX made an application over the
+  common core, in which the car is connected, recognised by itself, checked, and
+  shown on three pages first: the overview, the faults, the network. He had
+  decided the reading itself on 2026-12-06 (`ADR-0047`, decision 5).
+- Amends: `docs/SAFETY_BOUNDARIES.md`, the rule that a connection transmits
+  nothing, for ProwlOne DX alone; `ADR-0020`, how the bench's car may be.
+- Scope: one read-only request, where it is sent and who may ask for it; the
+  second application's shell and window. Nothing new is written to a car.
+
+## Context
+
+Every read of this product begins with a car a person has described: its
+programme and year say which module sits where. ProwlOne is for people who know
+their car's programme. ProwlOne DX is for the car's owner, who plugs the cable in
+and should be asked nothing.
+
+The number every module carries, the VIN, says the programme and the year, and
+the VIN tables that read it have been in the library since F13. What was missing
+is the read that comes before the car is known. SDD makes it: it asks for the
+standard identifier `0xF190`, one address after another until one answers with a
+VIN, at addresses most of JLR's cars share.
+
+## Decision
+
+1. **One request, `22 F1 90`, in SDD's order.** `AppCore::identify_vehicle` asks
+   one module after another and ends at the first VIN. Each ask is an ordinary
+   prepared read (`ADR-0012`): the route is resolved from the library's records,
+   the transaction is built by the one builder, and the class is `READ_ONLY`.
+   SDD's last resort, an older request to the modules of the oldest Jaguars, is
+   not built: those cars are chosen from the list, by hand.
+2. **The order is knowledge, not code**: `car_number_addresses.json`, ten steps -
+   the parking brake at `0x7B4` and at `0x756`, the body module at `0x726` on the
+   high-speed bus and on the medium-speed one, the engine's at `0x7E0`, then by
+   29-bit identifiers the parking brake, the body module, the engine's, the audio
+   module and the gateway. The records stand under a programme that is no car
+   (`CAR_NOT_NAMED`): a car that is described never meets them, and the list of
+   cars does not show it. They ship with the application, so a car can be asked
+   before any library is there.
+3. **What the number says is the tables' word.** Programme and year place the car
+   on the list, the engine is taken where the tables' words point at one, and
+   where they name no car of the list the person chooses: nothing is guessed. Of
+   two rules that claim one number, the one that stands wholly inside the other
+   is the car's own - SDD writes the Evoque Convertible's so, beside the Evoque's.
+   A marker of a programme stands until the next begins, so that a Discovery 4 of
+   2011 is one of MY10.
+4. **Only ProwlOne DX asks by itself.** Its window asks once a cable is there and
+   the data are read, again every three seconds for two minutes - the time to plug
+   the cable in and switch the ignition on - and then only when the person asks:
+   a request wakes a sleeping car, and one kept awake all evening empties its
+   battery. In ProwlOne a connection sends nothing, as before; its shell does not
+   offer the request, and the architecture guard holds it to that.
+5. **The consent is the confirmation.** The service mode of `ADR-0036` is a switch
+   of the workshop's application. In ProwlOne DX the person is told what an
+   operation does to which blocks and confirms it; from that moment to the end of
+   that one operation the mode is on, and then off. The operations are the two
+   that a car has answered: the clear of fault codes, and the reading of the
+   blocks behind a gateway. The gates of the core are untouched: a clear needs
+   codes read in this session, and every operation is on the record.
+6. **The digital model is the bench, in the owner's words** («цифрова модель»).
+   Its car calls itself by a number its own tables read, with a serial number of
+   zeros that no car carries. It is an ordinary car, where the bench shows as much
+   as it can at once: what its configuration leaves out is not there, three
+   modules at the most report faults, and all have counted the same kilometres.
+   Its low battery is a switch of its own; the scenarios 998 and 999 show an
+   engine's module that takes its time and a line on which nobody answers. Every
+   page says that it is not the person's car.
+7. **The window is the prototype the owner accepted**, carried into React with its
+   markup and its styles as they stood (`apps/dx/frontend`), in three languages,
+   over the shared look. What a page shows is worked out from the core's answers
+   and decides nothing the core has decided. A page that is not connected to the
+   core yet says so and shows nothing made up.
+
+## Consequences
+
+- `docs/SAFETY_BOUNDARIES.md`: the line that kept every connection silent now says
+  which application asks, what and how long; the table of `READ_ONLY` operations
+  has the row `car_identifications`.
+- `scripts/check-architecture.mjs`: only the second application's shell may offer
+  `identify_vehicle`; the core calls it from one place; DX's shell offers the
+  commands of its pages and no routine run; its window is held to every rule
+  ProwlOne's is.
+- The session's file has a list of its own for it, the silent addresses with the
+  one that answered: a tester's file says which module gave the number.
+- Two applications in one repository: the Tauri tool takes the first project it
+  finds, so `.taurignore` leaves it ProwlOne, and DX is built by
+  `node scripts/dx.mjs build`. The contract types are written for both windows.
+- The years of a marker and the rule inside a rule serve ProwlOne too: its list
+  and its reading of a VIN come from the same core.
+- Left: the six other pages; the cars' data from ProwlOne Cloud in place of a file
+  the person chooses; the first car at the other end of the cable.
+
+## Validation
+
+`IMPLEMENTED`, `FIXTURE_TESTED`. On the bench, with the owner's library: of the 54
+cars of the list that have data, 48 name themselves at once and are placed under
+their own programme and year, and the Freelander 2 of 2011 does once its engine is
+said, for which its body module waits on the bench; the five oldest Jaguars are out
+of the search's reach, as the platform data say, and are chosen by hand. The three
+pages of every car were held against what the core itself answers for it. No car has
+been asked `22 F190` by this product yet. Seven configuration reads of three models
+have each carried the VIN, which says that the modules hold it.

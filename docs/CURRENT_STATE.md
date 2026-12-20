@@ -1,6 +1,6 @@
 # Current State
 
-**As of 2026-12-19.** Where the product is, in one table. What happened and
+**As of 2026-12-20.** Where the product is, in one table. What happened and
 why, day by day, is in `docs/journal/`. What is ahead — the queue of work
 in the owner's order, and his standing decisions — is in `ROADMAP.md`. None
 may live only in a chat session.
@@ -40,6 +40,10 @@ may live only in a chat session.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
+- **ProwlOne DX** (`ADR-0049`) is an application since 2026-12-20, on a branch and
+  on the bench: it meets the car, names it by its VIN, checks it and shows the
+  overview, the faults and the network. Six pages are to be connected. It has met
+  no car and is in nobody's hands.
 - **Cars so far: four.** Three are the first tester's, through a MongoosePro JLR
   on his SDD laptop: a Discovery 4 — L319, MY10, V8NA — in sessions since
   2026-11-14, an F-Type — X152, MY14, V8SC — since 2026-12-16, and an XE —
@@ -97,6 +101,7 @@ left unanswered.
 | --- | --- | --- |
 | Fault codes of one module (UDS `19 02`, mask `0xAF`) and "Check all modules" | `VEHICLE_CONFIRMED` | 28 of 39 modules of the L319 MY10 on both buses; the codes agree with the tester's Autel code for code (2026-12-01, 2026-12-03). The eleven silent modules are the same in every session and all `optional` on SDD's fitment map. An X152 of MY14: 28 of the 32 asked answered, thirteen codes, no other tool beside them yet (2026-12-16); again on 1.2.26 in 13 s instead of 46, and an X760 of MY16, 23 of 38 in 35 s (2026-12-20). A whole bus without an answer is said once and listened to (2026-12-15, `FIXTURE_TESTED`). Since 1.2.20 the detail of the car whose want leaves modules out is asked for above the check, and a check whose cable is gone stops (`FIXTURE_TESTED`). Since 1.2.21 the window and the core take a fifth of the time they took of it, and every read says where its time went (2026-12-17, on the bench). |
 | Fault-code wording and help (the library's text) | `FIXTURE_TESTED` | Shown for the codes the car reported; the text is the library's, not the car's. Since 1.2.20 the help is read when a person opens the code (`ADR-0048`, amended): the first tester's check had stood still over it. Since 1.2.21 the name of a text is not shown as a description, and 381 of the standard's codes have words of our own (`ADR-0034`, amended). Since 2026-12-19 they are looked for under both names SDD gives a module (`ADR-0037`, amended), and a bare number is worded for its own module only. |
+| The car that names itself: its VIN asked at the ten addresses SDD asks (`ADR-0049`) | `FIXTURE_TESTED` | ProwlOne DX alone. 48 of the 54 cars of the list on the bench at once, each under its own programme and year, and one more when its engine is said; the five oldest Jaguars are chosen by hand. No car has been asked; the VIN stood in seven configuration answers of three models. |
 | Survey, network map, fitment, vehicle picker, VIN decoding | `FIXTURE_TESTED` | The map drew the tester's car as his SDD draws it (2026-11-30); the open last breakpoint worked in the second tester's hands (2026-11-28). |
 | Live reading of identifiers (`ADR-0022`, `ADR-0044`) | `VEHICLE_CONFIRMED` | The first tester looked for it on the page for three and a half minutes and did not find it (2026-12-20); since then a key over the map and a step lead to it. A Discovery 4 of 2010: 1,435 rounds in 348 s, 242 ms a round, the supply voltage of two modules between 13.50 and 13.75 V; an identifier refused three times is dropped (2026-12-17, 2026-12-18). On the first car the PCM declined the two identifiers the dials had chosen (2026-11-14); the choice was corrected (2026-11-15). |
 | Car configuration file (`ADR-0028`) | `VEHICLE_CONFIRMED` for the read | One read from the tester's car (2026-11-15) was replayed to correct the decoder (2026-11-23); no state was recorded for the read itself. Read from an X152 of MY14 too, the BCM's copy and the gateway's alike (2026-12-16). Since 2026-12-19 read on the cars of 2014 and later too, seventeen programme-years, where one answer holds the whole of it behind a list of its blocks (`ADR-0028`, amended): read so from an X760 of MY16 (2026-12-20), 1,185 values, the 1,165 the BCM holds too alike, and the engine, the year and the gearbox those of the car. |
@@ -125,7 +130,7 @@ left unanswered.
 
 | Function | State | Where it was earned, and what was not |
 | --- | --- | --- |
-| The bench: a virtual vehicle behind a stand-in adapter (`ADR-0020`) | in use | Never evidence about a car. Its adapter is a model; the replay below is what checks the model. |
+| The bench: a virtual vehicle behind a stand-in adapter (`ADR-0020`) | in use | Never evidence about a car. Its adapter is a model; the replay below is what checks the model. Since 2026-12-20 its car names itself, and may be an ordinary one: ProwlOne DX's digital model. |
 | The interface's contract types generated from the core (`ADR-0045`) | in use | 110 types written by `app-contracts`; a test fails while the committed file differs. The commands' names and arguments are still written on both sides. |
 | A captured session replayed (`fixtures/captured/`) | in use | The first tester's session of 2026-12-03, 42 exchanges, identity removed, with his consent. It holds the modules' answers and the adapter's counts, not the adapter's bytes. `scripts/session_to_fixture.py` makes the next one. |
 | Installers: Windows x64, Windows x86, macOS universal | built by CI, unsigned | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |

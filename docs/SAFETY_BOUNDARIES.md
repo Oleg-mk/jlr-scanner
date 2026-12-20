@@ -14,6 +14,7 @@ record in the session bundle is called:
 | bundle field | record schema | what it is | decided |
 | --- | --- | --- | --- |
 | `captures` | — | a listen on one bus for a stated time; nothing is transmitted | F8 |
+| `car_identifications` | `prowlone.car-identification`, operation `CAR_IDENTIFICATION` | the search for the number of a car nobody has described: one `ReadDataByIdentifier` of `0xF190` to one module after another, at the ten addresses the data name and in their order, until one gives a VIN. Only ProwlOne DX has it | `ADR-0049` |
 | `calibration_reads` | — | SAE J1979 mode 09 calibration identification | F4–F7 |
 | `module_reads` | — | one `ReadDataByIdentifier` or `ReadDTCInformation` to one module | F10, `ADR-0012` |
 | `standard_obd_reads` | `prowlone.standard-obd-read` | the legislated J1979 services | `ADR-0022` §7 |
@@ -89,7 +90,17 @@ never enter the library.
   frontend cannot provide CAN IDs, raw bytes, service numbers, DIDs, routes,
   or bitrates.
 - Automatic adapter detection, USB connection, and board-info never authorize
-  or trigger vehicle CAN transmission.
+  or trigger vehicle CAN transmission - with one exception, ProwlOne DX, the
+  application for the car's owner (`ADR-0049`, 2026-12-20): once its cable is
+  there it asks the car for its number, and of the car that has named itself it
+  reads the configuration, every module's codes and the kilometres. All of it is
+  `READ_ONLY`, by the ordinary prepared reads; a car that says nothing is asked
+  for two minutes and then only when the person asks; nothing that changes a car
+  follows from a connection there either. ProwlOne's own shell does not offer the
+  request, and the architecture check holds it to that.
+- In ProwlOne DX the service mode below is the person's confirmation of one
+  operation: it is on from that confirmation to the end of that operation
+  (`ADR-0049`, decision 5).
 - The K-line protocols (`ADR-0029`) carry the same rule as UDS: beside the
   clear of `ADR-0036`, the `ds2` and `kwp2000` crates have no
   `StartDiagnosticSession`, no `SecurityAccess`, no routine, no write, no

@@ -185,6 +185,7 @@ describe("session flow", () => {
       dtcClears: 0,
       routineRuns: 0,
       subNetworkReads: 0,
+      carIdentifications: 0,
       serviceMode: false,
       ccfReads: 0,
       batteryReads: 0,

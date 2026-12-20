@@ -607,6 +607,20 @@ impl ByteTransport for BenchTransport {
         if self.outbox.is_empty() {
             self.poll_broadcast();
         }
+        // A module that has said it is working on its answer is waited for, as
+        // a car's is, for as long as the reader waits.
+        let until = std::time::Instant::now() + self.read_timeout;
+        while self.outbox.is_empty()
+            && std::time::Instant::now() < until
+            && self
+                .bus
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .answer_is_coming()
+        {
+            std::thread::sleep(Duration::from_millis(20));
+            self.poll_broadcast();
+        }
         if self.outbox.is_empty() {
             // Nothing to say: wait as a silent port would, then time out.
             std::thread::sleep(self.read_timeout.min(Duration::from_millis(200)));

@@ -250,8 +250,12 @@ for (const [path, forbidden] of manifestRules) {
   }
 }
 
-const frontendRoot = fileURLToPath(new URL("apps/scanner/frontend/src/", root));
-for (const file of await sourceFiles(frontendRoot)) {
+// Both windows (ADR-0047): ProwlOne's and ProwlOne DX's, held to the same rules.
+const frontendFiles = [];
+for (const directory of ["apps/scanner/frontend/src/", "apps/dx/frontend/src/"]) {
+  frontendFiles.push(...(await sourceFiles(fileURLToPath(new URL(directory, root)))));
+}
+for (const file of frontendFiles) {
   const source = (await readFile(file, "utf8")).toLowerCase();
   // The contract types the core generates for the interface (ADR-0045). Its
   // text is the core's own - a test in `app-contracts` fails while the file
@@ -539,9 +543,7 @@ if (klineIntents !== 4) {
   failures.push(`kline-execution declares ${klineIntents} read intents, expected 4`);
 }
 
-const frontendSources = await Promise.all(
-  (await sourceFiles(frontendRoot)).map((file) => readFile(file, "utf8")),
-);
+const frontendSources = await Promise.all(frontendFiles.map((file) => readFile(file, "utf8")));
 const combinedFrontend = frontendSources.join("\n");
 for (const forbidden of [
   /send_raw/i,
@@ -897,6 +899,7 @@ for (const path of [
   ...(await rustFiles(fileURLToPath(new URL("crates/app-core/src/", root)))),
   ...(await rustFiles(fileURLToPath(new URL("crates/mongoose-jlr/src/", root)))),
   ...(await rustFiles(fileURLToPath(new URL("apps/scanner/src-tauri/src/", root)))),
+  ...(await rustFiles(fileURLToPath(new URL("apps/dx/src-tauri/src/", root)))),
 ]) {
   const source = await readFile(path, "utf8");
   if (/routine_start_for_node\s*\(/.test(source) || /(?<!-> )\b(SubNetworkNode|PreparedSubNetworkRead)\s*\{/.test(source)) {
@@ -911,6 +914,7 @@ for (const [name, path] of [
   ["app-core", "crates/app-core/src/routine_run_service.rs"],
   ["app-core", "crates/app-core/src/lib.rs"],
   ["prowlone-shell", "apps/scanner/src-tauri/src/lib.rs"],
+  ["prowlone-dx-shell", "apps/dx/src-tauri/src/lib.rs"],
   ["diagnostic-session", "crates/diagnostic-session/src/lib.rs"],
 ]) {
   const source = await readFile(new URL(path, root), "utf8");
@@ -929,10 +933,11 @@ for (const forbidden of [/KnowledgeStore/, /KnowledgeQuery/, /DiagnosticEnvironm
   }
 }
 
-// The shell and the application core (ADR-0047) compose the production crates
+// The shells and the application core (ADR-0047) compose the production crates
 // and hold no protocol or CAN logic of their own.
 const applicationSourceFiles = [
   ...(await rustFiles(fileURLToPath(new URL("apps/scanner/src-tauri/src/", root)))),
+  ...(await rustFiles(fileURLToPath(new URL("apps/dx/src-tauri/src/", root)))),
   ...(await rustFiles(fileURLToPath(new URL("crates/app-core/src/", root)))),
 ];
 for (const path of applicationSourceFiles) {
@@ -951,6 +956,37 @@ for (const path of applicationSourceFiles) {
       failures.push(`${path} contains protocol or CAN logic outside production crates`);
     }
   }
+}
+
+// ADR-0049, decision 4: a car is asked for its number by ProwlOne DX alone. In
+// ProwlOne a connection sends nothing, and its shell does not offer the request;
+// the core makes it in one place, with nothing of the caller's in it, and never
+// on a connection of its own accord.
+const scannerShell = await readFile(new URL("apps/scanner/src-tauri/src/lib.rs", root), "utf8");
+if (/identify_vehicle|identify_vehicle_now/.test(scannerShell)) {
+  failures.push("ProwlOne's shell offers the search for the car's number; only ProwlOne DX's may (ADR-0049)");
+}
+const appCoreSource = (await readFile(new URL("crates/app-core/src/lib.rs", root), "utf8")).replaceAll("\r\n", "\n");
+if ((appCoreSource.match(/\bidentify_vehicle_now\(/g) ?? []).length !== 2 ||
+    !/pub fn identify_vehicle\(&self\) -> Result<CarIdentificationSnapshot, String> \{\n\s*Ok\(identify_vehicle_now\(/.test(appCoreSource)) {
+  failures.push("the core must ask the car for its number in one place, when identify_vehicle asks, and take nothing from the caller (ADR-0049)");
+}
+// What ProwlOne DX's window may ask of the core: the commands of its pages. A
+// routine run, an engine's calibration read, a report written where the caller
+// says - whatever else the core can do - comes with the page that uses it.
+const dxShell = (await readFile(new URL("apps/dx/src-tauri/src/lib.rs", root), "utf8")).replaceAll("\r\n", "\n");
+const dxCommands = (/generate_handler!\[([\s\S]*?)\]/.exec(dxShell)?.[1] ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+const DX_COMMANDS = [
+  "get_data_library", "load_data_library", "pick_library", "get_vehicle_catalogue",
+  "discover_adapters", "connect_adapter", "connect_model", "disconnect_adapter", "read_adapter_voltage",
+  "identify_vehicle", "survey_vehicle", "start_ccf_read", "get_ccf_state", "read_module", "capture_bus",
+  "start_mileage_survey", "get_mileage_state",
+  "set_service_mode", "clear_dtcs", "start_sub_network_read", "get_sub_network_state", "finish_sub_network_read",
+  "begin_session", "autosave_session_report",
+];
+const dxOther = dxCommands.filter((name) => !DX_COMMANDS.includes(name));
+if (dxCommands.length === 0 || dxOther.length > 0) {
+  failures.push(`ProwlOne DX's shell offers what no decision names: ${dxOther.join(", ") || "no command was found"} (ADR-0049)`);
 }
 
 // The public tree says that the library is derived from SDD's own data and

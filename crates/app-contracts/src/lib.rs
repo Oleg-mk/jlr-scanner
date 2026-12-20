@@ -1320,6 +1320,9 @@ pub struct SessionReportSnapshot {
     /// (`ADR-0036`, amendment of 2026-12-17).
     #[serde(default)]
     pub sub_network_reads: u32,
+    /// Searches for the car's number (`ADR-0049`).
+    #[serde(default)]
+    pub car_identifications: u32,
     /// Whether the service mode is on for this session (`ADR-0036`): the
     /// operations of stage 2 exist in the interface only while it is.
     #[serde(default)]
@@ -1369,6 +1372,63 @@ pub struct VinDecodeSnapshot {
     #[serde(default)]
     #[cfg_attr(test, ts(optional = nullable))]
     pub suggested_variant: Option<String>,
+}
+
+// ---------------------------------------------------------------------------
+// The car that names itself (ADR-0049): the search for the number of a car
+// nobody has described yet.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CarIdentificationState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// What one module asked for the car's number came back with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CarNumberOutcome {
+    /// A VIN: the search ended here.
+    Answered,
+    /// The module is there and refused.
+    Refused,
+    /// The module is there and holds no VIN.
+    NoNumber,
+    /// Nobody answered at that address.
+    Silent,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CarNumberAsk {
+    pub ecu_family: String,
+    pub route_id: String,
+    pub request_id: String,
+    pub outcome: CarNumberOutcome,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CarIdentificationSnapshot {
+    pub state: CarIdentificationState,
+    /// How many modules the search may ask, and those it has asked so far.
+    pub planned: u32,
+    pub asks: Vec<CarNumberAsk>,
+    pub vin: Option<String>,
+    pub decoded: Option<VinDecodeSnapshot>,
+    /// The car as the survey takes it. Absent where the number names no car
+    /// of the loaded library: the person chooses then.
+    pub vehicle: Option<VehicleContextInput>,
+    /// The bench's car gave it.
+    pub synthetic: bool,
+    pub error: Option<DiagnosticError>,
 }
 
 /// What the loaded library can describe: the programmes SDD knows, their

@@ -33,6 +33,9 @@ edit("Cargo.toml", /(\[workspace\.package\]\r?\nversion = ")[^"]+(")/, `$1${vers
 edit("package.json", /("version": ")[^"]+(")/, `$1${version}$2`);
 edit("apps/scanner/frontend/package.json", /("version": ")[^"]+(")/, `$1${version}$2`);
 edit("apps/scanner/src-tauri/tauri.conf.json", /("version": ")[^"]+(")/, `$1${version}$2`);
+// ProwlOne DX is built from the same commit and carries the same number (ADR-0047).
+edit("apps/dx/frontend/package.json", /("version": ")[^"]+(")/, `$1${version}$2`);
+edit("apps/dx/src-tauri/tauri.conf.json", /("version": ")[^"]+(")/, `$1${version}$2`);
 
 // Cargo.lock: every workspace member (a package block without a `source`
 // line) carries the workspace version, so the lock file follows the bump

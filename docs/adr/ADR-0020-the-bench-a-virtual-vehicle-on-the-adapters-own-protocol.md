@@ -246,3 +246,18 @@ in a circle on its right, with the scenario named for a reader. Nothing else
 of the decision changes: every value is marked SYNTHETIC, nothing from a
 bench session reaches the disk, and a screenshot still cannot pass for a
 car.
+
+## Amendment, 2026-12-20: the bench's car names itself, and may be an ordinary one
+
+With `ADR-0049`. The car on the bench answers `0xF190` with a number that the
+loaded VIN tables read as the programme and the year described, its serial number
+all zeros; where the tables hold none for it, with the bench's own as before.
+
+How the car is, beside the faults its scenario paints, has a name of its own
+(`BenchMood`): the low battery, which a scenario ending in nine still brings on
+ProwlOne's bench; a medium-speed bus on which nobody answers; an engine's module
+that says for a while that it is still working; and an ordinary car, in which the
+modules its configuration leaves out do not exist, three modules at the most
+report faults, and every one has counted the same kilometres. ProwlOne's bench
+stays the test piece it was, showing as much as it can at once; ProwlOne DX's
+digital model is an ordinary car.

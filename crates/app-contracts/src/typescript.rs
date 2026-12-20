@@ -20,11 +20,18 @@
 use crate::*;
 use ts_rs::TS;
 
-/// Where the frontend keeps the generated file.
-const TARGET: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../../apps/scanner/frontend/src/contracts.generated.ts"
-);
+/// Where the two windows keep the generated file (ADR-0047): ProwlOne's and
+/// ProwlOne DX's, word for word the same.
+const TARGETS: [&str; 2] = [
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/scanner/frontend/src/contracts.generated.ts"
+    ),
+    concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../apps/dx/frontend/src/contracts.generated.ts"
+    ),
+];
 
 const HEADER: &str = "// GENERATED from the core's contract crate, app-contracts - do not edit.
 // The types that cross between the core and the interface, as the core
@@ -145,6 +152,10 @@ fn contracts() -> Vec<Declared> {
         SubNetworkReadState,
         DecodedAttribute,
         VinDecodeSnapshot,
+        CarIdentificationState,
+        CarNumberOutcome,
+        CarNumberAsk,
+        CarIdentificationSnapshot,
         VehicleCatalogueSnapshot,
         ModuleReadSnapshot,
         ReadTiming,
@@ -240,13 +251,15 @@ fn every_public_type_of_the_crate_is_in_the_list() {
 
 #[test]
 fn the_interfaces_contract_types_are_what_the_core_declares() {
-    let committed = std::fs::read_to_string(TARGET)
-        .unwrap_or_else(|error| panic!("cannot read {TARGET}: {error}"))
-        .replace("\r\n", "\n");
-    assert!(
-        committed == generated(),
-        "the contracts changed and {TARGET} did not; write it anew with\n  cargo test -p app-contracts write_the_interfaces_contract_types -- --ignored\nand commit it with the change"
-    );
+    for target in TARGETS {
+        let committed = std::fs::read_to_string(target)
+            .unwrap_or_else(|error| panic!("cannot read {target}: {error}"))
+            .replace("\r\n", "\n");
+        assert!(
+            committed == generated(),
+            "the contracts changed and {target} did not; write it anew with\n  cargo test -p app-contracts write_the_interfaces_contract_types -- --ignored\nand commit it with the change"
+        );
+    }
 }
 
 /// Writes the file. Ignored, so that a test run never changes the tree by
@@ -254,6 +267,8 @@ fn the_interfaces_contract_types_are_what_the_core_declares() {
 #[test]
 #[ignore = "writes the frontend's generated file; run by name"]
 fn write_the_interfaces_contract_types() {
-    std::fs::write(TARGET, generated())
-        .unwrap_or_else(|error| panic!("cannot write {TARGET}: {error}"));
+    for target in TARGETS {
+        std::fs::write(target, generated())
+            .unwrap_or_else(|error| panic!("cannot write {target}: {error}"));
+    }
 }

@@ -1,0 +1,5 @@
+# ProwlOne DX is the second application of this repository (ADR-0047). The
+# Tauri tool takes the first project it finds under the folder it is run from,
+# so ProwlOne is the one it finds here; DX is built by name:
+#   node scripts/dx.mjs build --no-bundle
+/apps/dx/

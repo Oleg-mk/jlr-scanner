@@ -1,0 +1,327 @@
+//! ProwlOne DX's shell: the platform adapter of the application for a car's
+//! owner (ADR-0047). The services and their composition are `app-core`'s, the
+//! same that ProwlOne holds; each command here answers the window with the
+//! core's method of the same name, and the shell keeps what is the platform's
+//! own - the one dialog, the folder of the kept sessions.
+//!
+//! What it offers the window is what its pages use and no more. Beyond
+//! ProwlOne's commands it has one: `identify_vehicle`, by which the connected
+//! car is asked for its number (ADR-0049). It is this application's alone.
+
+use app_contracts::{
+    AdapterSnapshot, AdapterVoltageSnapshot, CaptureSnapshot, CarIdentificationSnapshot,
+    CcfReadRequest, CcfReadSnapshot, DtcClearRequest, DtcClearSnapshot, LibrarySnapshot,
+    MileageSurveyRequest, MileageSurveySnapshot, ModuleReadRequest, ModuleReadSnapshot,
+    SessionReportSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot,
+    VehicleContextInput, VehicleSurveySnapshot,
+};
+use app_core::{AppCore, BenchMood};
+use std::sync::Arc;
+use std::time::Duration;
+use tauri::State;
+
+/// The numbers under which the digital model shows more than faults: an
+/// engine's block that takes its time, and a line on which nobody answers.
+const SLOW_ENGINE: u32 = 998;
+const SILENT_LINE: u32 = 999;
+const SLOW_ANSWER: Duration = Duration::from_secs(12);
+
+/// How the digital model is: an ordinary car, where ProwlOne's bench shows as
+/// much as it can at once. Its battery is low by a switch of its own, and
+/// never by the scenario's number.
+fn mood_of(scenario: u32, low_battery: bool) -> BenchMood {
+    BenchMood {
+        ordinary: true,
+        low_battery,
+        silent_ms_can: scenario == SILENT_LINE,
+        slow_engine: (scenario == SLOW_ENGINE).then_some(SLOW_ANSWER),
+    }
+}
+
+/// What the core answers, waited for on a thread of its own: its methods wait
+/// for the cable, for a file and for each other, and the window has as many
+/// threads for its commands as the computer has cores.
+async fn at_work<T: Send + 'static>(
+    core: &Arc<AppCore>,
+    ask: impl FnOnce(&Arc<AppCore>) -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    let core = Arc::clone(core);
+    tauri::async_runtime::spawn_blocking(move || ask(&core))
+        .await
+        .map_err(|error| error.to_string())?
+}
+
+// ---------------------------------------------------------------- the data
+
+#[tauri::command]
+async fn get_data_library(core: State<'_, Arc<AppCore>>) -> Result<LibrarySnapshot, String> {
+    at_work(&core, move |core| core.get_data_library()).await
+}
+
+#[tauri::command]
+async fn load_data_library(
+    core: State<'_, Arc<AppCore>>,
+    directory: String,
+) -> Result<LibrarySnapshot, String> {
+    at_work(&core, move |core| core.load_data_library(directory)).await
+}
+
+/// The person shows where the data file is: the archive as it was sent, or
+/// the file out of it. Resolves to the path, or `None` when cancelled.
+#[tauri::command]
+async fn pick_library(app: tauri::AppHandle, label: String) -> Result<Option<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let Some(chosen) = app
+        .dialog()
+        .file()
+        .add_filter(label, &["zip", "prowlone"])
+        .blocking_pick_file()
+    else {
+        return Ok(None);
+    };
+    let path = chosen.into_path().map_err(|error| error.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[tauri::command]
+async fn get_vehicle_catalogue(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<VehicleCatalogueSnapshot, String> {
+    at_work(&core, move |core| core.get_vehicle_catalogue()).await
+}
+
+// ---------------------------------------------------------------- the cable, and the model in its place
+
+#[tauri::command]
+async fn discover_adapters(core: State<'_, Arc<AppCore>>) -> Result<AdapterSnapshot, String> {
+    at_work(&core, move |core| core.discover_adapters()).await
+}
+
+#[tauri::command]
+async fn connect_adapter(
+    core: State<'_, Arc<AppCore>>,
+    port: Option<String>,
+) -> Result<AdapterSnapshot, String> {
+    at_work(&core, move |core| core.connect_adapter(port)).await
+}
+
+/// The digital model: the bench of ADR-0020 in the words of this application.
+#[tauri::command]
+async fn connect_model(
+    core: State<'_, Arc<AppCore>>,
+    scenario: u32,
+    low_battery: bool,
+) -> Result<AdapterSnapshot, String> {
+    at_work(&core, move |core| {
+        core.connect_model(scenario, mood_of(scenario, low_battery))
+    })
+    .await
+}
+
+#[tauri::command]
+async fn disconnect_adapter(core: State<'_, Arc<AppCore>>) -> Result<AdapterSnapshot, String> {
+    at_work(&core, move |core| core.disconnect_adapter()).await
+}
+
+#[tauri::command]
+async fn read_adapter_voltage(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<AdapterVoltageSnapshot, String> {
+    at_work(&core, move |core| core.read_adapter_voltage()).await
+}
+
+// ---------------------------------------------------------------- the car
+
+/// Ask the car which car it is (ADR-0049).
+#[tauri::command]
+async fn identify_vehicle(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<CarIdentificationSnapshot, String> {
+    at_work(&core, move |core| core.identify_vehicle()).await
+}
+
+#[tauri::command]
+async fn survey_vehicle(
+    core: State<'_, Arc<AppCore>>,
+    context: VehicleContextInput,
+) -> Result<VehicleSurveySnapshot, String> {
+    at_work(&core, move |core| core.survey_vehicle(context)).await
+}
+
+#[tauri::command]
+async fn start_ccf_read(
+    core: State<'_, Arc<AppCore>>,
+    request: CcfReadRequest,
+) -> Result<CcfReadSnapshot, String> {
+    at_work(&core, move |core| core.start_ccf_read(request)).await
+}
+
+#[tauri::command]
+async fn get_ccf_state(core: State<'_, Arc<AppCore>>) -> Result<CcfReadSnapshot, String> {
+    at_work(&core, move |core| core.get_ccf_state()).await
+}
+
+#[tauri::command]
+async fn read_module(
+    core: State<'_, Arc<AppCore>>,
+    request: ModuleReadRequest,
+) -> Result<ModuleReadSnapshot, String> {
+    at_work(&core, move |core| core.read_module(request)).await
+}
+
+/// Listen to a line that stayed silent; nothing is sent.
+#[tauri::command]
+async fn capture_bus(
+    core: State<'_, Arc<AppCore>>,
+    route_id: String,
+    seconds: u32,
+    context: VehicleContextInput,
+) -> Result<CaptureSnapshot, String> {
+    at_work(&core, move |core| {
+        core.capture_bus(route_id, seconds, context)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn start_mileage_survey(
+    core: State<'_, Arc<AppCore>>,
+    request: MileageSurveyRequest,
+) -> Result<MileageSurveySnapshot, String> {
+    at_work(&core, move |core| core.start_mileage_survey(request)).await
+}
+
+#[tauri::command]
+async fn get_mileage_state(core: State<'_, Arc<AppCore>>) -> Result<MileageSurveySnapshot, String> {
+    at_work(&core, move |core| core.get_mileage_state()).await
+}
+
+// ---------------------------------------------------------------- what a person has confirmed
+
+/// The consent of ADR-0036, decision 2. Here it is the confirmation of one
+/// operation: the window switches it on when the person has confirmed and off
+/// when that operation is over (ADR-0049, decision 5).
+#[tauri::command]
+async fn set_service_mode(
+    core: State<'_, Arc<AppCore>>,
+    on: bool,
+) -> Result<SessionReportSnapshot, String> {
+    at_work(&core, move |core| core.set_service_mode(on)).await
+}
+
+#[tauri::command]
+async fn clear_dtcs(
+    core: State<'_, Arc<AppCore>>,
+    request: DtcClearRequest,
+) -> Result<DtcClearSnapshot, String> {
+    at_work(&core, move |core| core.clear_dtcs(request)).await
+}
+
+#[tauri::command]
+async fn start_sub_network_read(
+    core: State<'_, Arc<AppCore>>,
+    request: SubNetworkReadRequest,
+) -> Result<SubNetworkReadSnapshot, String> {
+    at_work(&core, move |core| core.start_sub_network_read(request)).await
+}
+
+#[tauri::command]
+async fn get_sub_network_state(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<SubNetworkReadSnapshot, String> {
+    at_work(&core, move |core| core.get_sub_network_state()).await
+}
+
+#[tauri::command]
+async fn finish_sub_network_read(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<SubNetworkReadSnapshot, String> {
+    at_work(&core, move |core| core.finish_sub_network_read()).await
+}
+
+// ---------------------------------------------------------------- the session
+
+/// Another car, or the model instead of one: what was read of the last one
+/// goes from the memory, and its own copy stays where it was kept.
+#[tauri::command]
+async fn begin_session(core: State<'_, Arc<AppCore>>) -> Result<(), String> {
+    at_work(&core, move |core| {
+        core.start_new_session();
+        Ok(())
+    })
+    .await
+}
+
+/// The session's own copy on this computer, in the application's own folder.
+/// Resolves to the path, or `None` where there is nothing to keep: an empty
+/// session, or the digital model, which writes nothing (ADR-0020).
+#[tauri::command]
+async fn autosave_session_report(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<AppCore>>,
+) -> Result<Option<String>, String> {
+    use tauri::Manager;
+    at_work(&core, move |core| {
+        core.autosave_session_report(|| {
+            app.path()
+                .app_local_data_dir()
+                .map_err(|error| format!("no folder to keep the session in: {error}"))
+        })
+    })
+    .await
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
+        .manage(Arc::new(AppCore::new()))
+        .invoke_handler(tauri::generate_handler![
+            get_data_library,
+            load_data_library,
+            pick_library,
+            get_vehicle_catalogue,
+            discover_adapters,
+            connect_adapter,
+            connect_model,
+            disconnect_adapter,
+            read_adapter_voltage,
+            identify_vehicle,
+            survey_vehicle,
+            start_ccf_read,
+            get_ccf_state,
+            read_module,
+            capture_bus,
+            start_mileage_survey,
+            get_mileage_state,
+            set_service_mode,
+            clear_dtcs,
+            start_sub_network_read,
+            get_sub_network_state,
+            finish_sub_network_read,
+            begin_session,
+            autosave_session_report
+        ])
+        .run(tauri::generate_context!())
+        .expect("failed to run ProwlOne DX");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A number of the model's is a set of faults; only two of them are more,
+    /// and none of them is a low battery.
+    #[test]
+    fn the_models_numbers_say_what_they_say_and_no_more() {
+        let ordinary = BenchMood {
+            ordinary: true,
+            ..BenchMood::default()
+        };
+        assert_eq!(mood_of(1, false), ordinary);
+        assert_eq!(mood_of(9, false), ordinary);
+        assert!(mood_of(0, true).low_battery);
+        assert!(mood_of(999, false).silent_ms_can && !mood_of(999, false).low_battery);
+        assert_eq!(mood_of(998, false).slow_engine, Some(SLOW_ANSWER));
+    }
+}

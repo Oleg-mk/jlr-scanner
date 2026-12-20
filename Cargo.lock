@@ -2687,6 +2687,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "prowlone-dx-shell"
+version = "1.2.27"
+dependencies = [
+ "app-contracts",
+ "app-core",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-dialog",
+]
+
+[[package]]
 name = "prowlone-shell"
 version = "1.2.27"
 dependencies = [

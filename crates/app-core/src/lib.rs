@@ -9,6 +9,7 @@ mod capture_service;
 mod ccf_service;
 mod diagnostic_service;
 mod dtc_clear_service;
+mod identification_service;
 mod kline_read_service;
 mod live_read_service;
 mod mileage_service;
@@ -28,18 +29,19 @@ use adapter_service::{
 };
 use app_contracts::{
     AdapterSnapshot, AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
-    BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CcfReadRequest, CcfReadSnapshot,
-    CcfReadState, DiagnosticError, DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot,
-    DtcClearState, DtcHelpRequest, DtcHelpSnapshot, LibrarySnapshot, LiveReadRequest,
-    LiveReadSnapshot, LiveReadState, MileageSurveyRequest, MileageSurveySnapshot,
-    MileageSurveyState, ModulePassportRequest, ModulePassportSnapshot, ModulePassportState,
-    ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot, ModuleReadState,
-    ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState, SessionReportSnapshot,
-    StandardObdRequest, StandardObdSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot,
-    SubNetworkReadState, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
-    VinDecodeSnapshot,
+    BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CarIdentificationSnapshot,
+    CcfReadRequest, CcfReadSnapshot, CcfReadState, DiagnosticError, DiagnosticSnapshot,
+    DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest, DtcHelpSnapshot,
+    LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, LiveReadState, MileageSurveyRequest,
+    MileageSurveySnapshot, MileageSurveyState, ModulePassportRequest, ModulePassportSnapshot,
+    ModulePassportState, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot,
+    ModuleReadState, ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState,
+    SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot, SubNetworkReadRequest,
+    SubNetworkReadSnapshot, SubNetworkReadState, VehicleCatalogueSnapshot, VehicleContextInput,
+    VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
+pub use bench_vehicle::BenchMood;
 use bench_vehicle::BenchVehicle;
 use capture_service::CaptureService;
 use ccf_service::{CcfService, CCF_READ_TIMEOUT};
@@ -48,6 +50,7 @@ use diagnostic_session::parameter_text;
 use dtc_clear_service::{
     not_offered, ClearResult, DtcClearService, PreparedDtcClear, DTC_CLEAR_TIMEOUT,
 };
+use identification_service::{IdentificationService, CAR_NUMBER_TIMEOUT};
 use kline_read_service::{KlineReadService, PreparedKlineRead, KLINE_READ_TIMEOUT};
 use live_read_service::{LiveReadService, LIVE_READ_TIMEOUT};
 use mileage_service::{MileageService, MILEAGE_READ_TIMEOUT};
@@ -93,6 +96,8 @@ type SharedCcfService = Mutex<CcfService>;
 
 type SharedBatteryService = Mutex<BatteryService>;
 
+type SharedIdentificationService = Mutex<IdentificationService>;
+
 type SharedDtcClearService = Mutex<DtcClearService>;
 
 type SharedRoutineRunService = Mutex<RoutineRunService>;
@@ -103,6 +108,14 @@ fn lock_battery<'a>(state: &'a SharedBatteryService) -> MutexGuard<'a, BatterySe
     state
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn lock_identification<'a>(
+    state: &'a SharedIdentificationService,
+) -> MutexGuard<'a, IdentificationService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 fn lock_ccf<'a>(state: &'a SharedCcfService) -> MutexGuard<'a, CcfService> {
@@ -146,7 +159,24 @@ type SharedBench = SharedBenchBus;
 /// The scenario the bench answers on (ADR-0020). It outlives any one
 /// connection, because the bench is rebuilt whenever the session describes a
 /// vehicle and has to keep painting the picture the tester asked for.
-struct BenchScenario(Mutex<u32>);
+struct BenchScenario(Mutex<BenchPicture>);
+
+/// What the bench's car shows: the faults of a scenario, and the battery, the
+/// lines and the engine that go with its number or are chosen beside it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct BenchPicture {
+    scenario: u32,
+    mood: BenchMood,
+}
+
+impl From<u32> for BenchPicture {
+    fn from(scenario: u32) -> Self {
+        Self {
+            scenario,
+            mood: BenchMood::of(scenario),
+        }
+    }
+}
 
 /// What the bench now in memory was built from: the vehicle the session had
 /// described and the scenario in force, or `None` for the empty bench.
@@ -158,9 +188,9 @@ struct BenchScenario(Mutex<u32>);
 /// minutes with nothing on screen but the adapter card (the owner,
 /// 2026-09-18). The build is now done when what it is built from changes, and
 /// not otherwise.
-struct BenchBuild(Mutex<Option<(VehicleContextInput, u32)>>);
+struct BenchBuild(Mutex<Option<(VehicleContextInput, BenchPicture)>>);
 
-fn bench_scenario(state: &BenchScenario) -> u32 {
+fn bench_scenario(state: &BenchScenario) -> BenchPicture {
     *state
         .0
         .lock()
@@ -175,9 +205,10 @@ fn refresh_bench(
     bench: &SharedBench,
     built: &BenchBuild,
     session: &SessionService,
-    scenario: u32,
+    picture: impl Into<BenchPicture>,
 ) -> bool {
-    let wanted = session.last_context().map(|context| (context, scenario));
+    let picture = picture.into();
+    let wanted = session.last_context().map(|context| (context, picture));
     let mut built = built
         .0
         .lock()
@@ -188,11 +219,14 @@ fn refresh_bench(
         return false;
     }
     let vehicle: Box<dyn BenchBus> = match wanted.as_ref() {
-        Some((context, scenario)) => Box::new(BenchVehicle::from_library(
+        // The car calls itself by a number its own tables read (ADR-0049);
+        // where they hold none for it, by the bench's own.
+        Some((context, picture)) => Box::new(BenchVehicle::in_a_mood(
             session.library(),
             context,
-            None,
-            *scenario,
+            session.library().example_number(context).as_deref(),
+            picture.scenario,
+            picture.mood,
         )),
         None => Box::new(EmptyBench),
     };
@@ -282,13 +316,13 @@ fn connect_bench_now(
     bench: &SharedBench,
     build_state: &BenchBuild,
     scenario_state: &BenchScenario,
-    scenario: Option<u32>,
+    picture: BenchPicture,
 ) -> AdapterSnapshot {
     let mut service = lock_service(state);
     if !lock_session_report(report_state).accepts(SESSION_MODE_BENCH) {
         return service.refuse_session_switch(SESSION_MODE_BENCH);
     }
-    let scenario = scenario.unwrap_or(bench_vehicle::SCENARIO_DEFAULT);
+    let scenario = picture.scenario;
     /*
      * The bench answers for the vehicle the session describes, so building
      * it needs the session — and the module survey holds the session for as
@@ -307,8 +341,8 @@ fn connect_bench_now(
     *scenario_state
         .0
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner) = scenario;
-    let _ = refresh_bench(bench, build_state, &session, scenario);
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = picture;
+    let _ = refresh_bench(bench, build_state, &session, picture);
     drop(session);
     let snapshot = service.connect_bench(scenario);
     if snapshot.state == AdapterState::Connected {
@@ -570,6 +604,68 @@ fn name_read_failure(
         technical_details: named.technical_details,
         ..adapter_unavailable()
     }
+}
+
+/// Ask the car for its number (ADR-0049): one module after another in the
+/// library's order, until one gives it or the list is over. Read-only, and
+/// the one read made with no car described.
+fn identify_vehicle_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    identification_state: &SharedIdentificationService,
+    report_state: &SharedSessionReportService,
+) -> CarIdentificationSnapshot {
+    let adapter = { lock_service(adapter_state).connected_adapter() };
+    let Some(adapter) = adapter else {
+        return lock_identification(identification_state).refuse(adapter_unavailable());
+    };
+    {
+        let session = lock_session(session_state);
+        let mut identification = lock_identification(identification_state);
+        if let Err(error) = identification.start(session.library(), &adapter) {
+            return identification.refuse(error);
+        }
+    }
+    let mut bench = false;
+    loop {
+        let due = { lock_identification(identification_state).next_due() };
+        let Some(due) = due else {
+            break;
+        };
+        let (result, trace, there) = {
+            let mut service = lock_service(adapter_state);
+            bench = service.is_bench();
+            let result = service.execute_uds_read(&due.transaction, CAR_NUMBER_TIMEOUT);
+            let trace = service.last_exchange_trace();
+            (result, trace, service.connected_adapter().is_some())
+        };
+        let mut identification = lock_identification(identification_state);
+        if let Some(result) = result {
+            identification.record(due.index, result, trace.as_ref(), bench);
+        }
+        if !there {
+            identification.give_up(adapter_unavailable());
+            break;
+        }
+    }
+    // The car's own part of the library is read in with the session held, and
+    // the identification let go: its state can be asked meanwhile.
+    let vin = { lock_identification(identification_state).vin() };
+    let car = vin.map(|vin| lock_session(session_state).car_of(&vin));
+    let (snapshot, report) = {
+        let mut identification = lock_identification(identification_state);
+        (identification.finish(car), identification.report_json())
+    };
+    if let Some(report) = report {
+        let mut session_report = lock_session_report(report_state);
+        session_report.set_mode(if bench {
+            SESSION_MODE_BENCH
+        } else {
+            SESSION_MODE_REAL
+        });
+        let _ = session_report.add_car_identification(&report);
+    }
+    snapshot
 }
 
 fn read_module_now(
@@ -1945,6 +2041,7 @@ pub struct AppCore {
     passport: SharedPassportService,
     ccf: SharedCcfService,
     battery: SharedBatteryService,
+    identification: SharedIdentificationService,
     dtc_clear: SharedDtcClearService,
     routine_run: SharedRoutineRunService,
     sub_network: SharedSubNetworkService,
@@ -1981,6 +2078,7 @@ impl AppCore {
             passport: Mutex::new(PassportService::new()),
             ccf: Mutex::new(CcfService::new()),
             battery: Mutex::new(BatteryService::new()),
+            identification: Mutex::new(IdentificationService::new()),
             dtc_clear: Mutex::new(DtcClearService::new()),
             routine_run: Mutex::new(RoutineRunService::new()),
             sub_network: Mutex::new(SubNetworkService::new()),
@@ -1988,7 +2086,7 @@ impl AppCore {
             copying: Mutex::new(()),
             bench,
             bench_build: BenchBuild(Mutex::new(None)),
-            bench_scenario: BenchScenario(Mutex::new(bench_vehicle::SCENARIO_DEFAULT)),
+            bench_scenario: BenchScenario(Mutex::new(bench_vehicle::SCENARIO_DEFAULT.into())),
             drivers: RunDrivers::default(),
         }
     }
@@ -2055,6 +2153,21 @@ impl AppCore {
         let state = &self.session;
 
         Ok(lock_session(state).decode_vin(&vin))
+    }
+
+    /// Ask the connected car which car it is (ADR-0049). It answers when the
+    /// search is over; how far it has got is the state's to say.
+    pub fn identify_vehicle(&self) -> Result<CarIdentificationSnapshot, String> {
+        Ok(identify_vehicle_now(
+            &self.adapter,
+            &self.session,
+            &self.identification,
+            &self.session_report,
+        ))
+    }
+
+    pub fn get_identification_state(&self) -> Result<CarIdentificationSnapshot, String> {
+        Ok(lock_identification(&self.identification).snapshot())
     }
     // Listen-only capture: opens a route with the listen-only flag, records what
     // the vehicle broadcasts, and never transmits. The saved artifact is a
@@ -2140,21 +2253,25 @@ impl AppCore {
     }
 
     pub fn connect_bench(&self, scenario: Option<u32>) -> Result<AdapterSnapshot, String> {
-        let state = &self.adapter;
-        let session_state = &self.session;
-        let report_state = &self.session_report;
-        let bench = &self.bench;
-        let build_state = &self.bench_build;
-        let scenario_state = &self.bench_scenario;
+        self.connect_picture(scenario.unwrap_or(bench_vehicle::SCENARIO_DEFAULT).into())
+    }
 
+    /// The bench as ProwlOne DX's digital model (ADR-0049): the faults are the
+    /// scenario's, and the battery, the lines and the engine are as `mood`
+    /// says and not as the number would.
+    pub fn connect_model(&self, scenario: u32, mood: BenchMood) -> Result<AdapterSnapshot, String> {
+        self.connect_picture(BenchPicture { scenario, mood })
+    }
+
+    fn connect_picture(&self, picture: BenchPicture) -> Result<AdapterSnapshot, String> {
         Ok(connect_bench_now(
-            state,
-            session_state,
-            report_state,
-            bench,
-            build_state,
-            scenario_state,
-            scenario,
+            &self.adapter,
+            &self.session,
+            &self.session_report,
+            &self.bench,
+            &self.bench_build,
+            &self.bench_scenario,
+            picture,
         ))
     }
 
@@ -2744,6 +2861,8 @@ impl AppCore {
         replace(&self.mileage, MileageService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());
+        // The next car is asked anew (ADR-0049).
+        replace(&self.identification, IdentificationService::new());
         // A clear belongs to the session it was made in; the service mode is
         // off in the new one until the person turns it on again (ADR-0036).
         replace(&self.dtc_clear, DtcClearService::new());

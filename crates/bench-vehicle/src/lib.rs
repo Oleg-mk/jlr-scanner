@@ -33,6 +33,7 @@ use diagnostic_session::ccf::{
     block_bytes, decode, CcfParameter, LIST_ENTRY, LIST_HEADER, LIST_ROOM_UNIT, ROW_LENGTH,
 };
 use diagnostic_session::decode::{is_text, parameters_span, parse_encoding, placed_span, Encoding};
+use diagnostic_session::presence::{evaluate, Verdict};
 use diagnostic_session::{vehicle_context, KnowledgeLibrary, VehicleContext};
 use obd_j1979::bench::{
     current_data_response, cvn_response, dtc_list_response, ecu_name_response,
@@ -42,6 +43,7 @@ use obd_j1979::bench::{
 use obd_j1979::dtc::{dtc_text, DtcKind};
 use obd_j1979::support::is_support_item;
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::{Duration, Instant};
 use transport_api::{BenchBus, BenchRoute, CanFrame, CanId};
 
 /// ISO-TP padding, as the application pads its own requests.
@@ -137,6 +139,55 @@ const FAULT_STATUS: u8 = 0x09;
 const GATEWAY_MODE: [u8; 2] = [0x03, 0x00];
 const OPENED_BY_ROUTINE: &str = "ROUTINE_CONTROL";
 
+/// The kilometres an ordinary car has behind it, and in how many of its
+/// modules it reports faults at the most.
+const ORDINARY_KILOMETRES: f64 = 118_000.0;
+const ORDINARY_FAULTS: usize = 3;
+/// How often a slow module says that it is still working.
+const STILL_WORKING: Duration = Duration::from_secs(1);
+/// "Request correctly received, response pending" (ISO 14229-1).
+const RESPONSE_PENDING: u8 = 0x78;
+/// The families an engine's module answers under.
+const ENGINE_FAMILIES: [&str; 2] = ["PCM", "ECM"];
+
+/// How the car on the bench is, beside the faults its scenario paints. The
+/// scenario's number says it by itself (`of`); ProwlOne DX's digital model
+/// has a hand on each (ADR-0049).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BenchMood {
+    /// The rail stands in SDD's low band (`ADR-0030`).
+    pub low_battery: bool,
+    /// Nobody answers on the medium-speed bus.
+    pub silent_ms_can: bool,
+    /// An ordinary car and not a test piece: what its own configuration
+    /// leaves out is not there, three modules at the most report faults, and
+    /// every module has counted the same kilometres.
+    pub ordinary: bool,
+    /// The engine's module takes so long over its fault codes: one on a
+    /// tester's car kept the application waiting for two minutes.
+    pub slow_engine: Option<Duration>,
+}
+
+impl BenchMood {
+    /// What a scenario's number has always said of the car.
+    pub fn of(scenario: u32) -> Self {
+        Self {
+            low_battery: low_battery_scenario(scenario),
+            ..Self::default()
+        }
+    }
+}
+
+/// An answer a slow module has not given yet.
+struct Held {
+    route: BenchRoute,
+    request_id: u32,
+    service: u8,
+    payload: Vec<u8>,
+    due: Instant,
+    said: Instant,
+}
+
 /// How SDD names the record in which a gateway lists the modules on its
 /// network, and the address the bench's gateways have there themselves.
 const NETWORK_SNAPSHOT: &str = "Snapshot of the sub-network";
@@ -148,6 +199,8 @@ struct ModuleResponder {
     /// amendment of 2026-09-19), so the interface's precondition line can be
     /// run in without a car.
     low_battery: bool,
+    /// The kilometres the whole car has, where it is an ordinary one.
+    kilometres: Option<f64>,
     route: BenchRoute,
     request_id: u32,
     response_id: u32,
@@ -276,8 +329,9 @@ pub struct BenchVehicle {
     modules: Vec<ModuleResponder>,
     /// The modules behind a gateway that passes requests on when told to.
     behind: Vec<SubNetworkResponder>,
-    /// The scenario put the rail in SDD's low band (`ADR-0030`).
-    low_battery: bool,
+    mood: BenchMood,
+    /// The answer a slow module is working on.
+    held: Option<Held>,
 }
 
 impl BenchVehicle {
@@ -291,6 +345,18 @@ impl BenchVehicle {
         vin: Option<&str>,
         scenario: u32,
     ) -> Self {
+        Self::in_a_mood(library, input, vin, scenario, BenchMood::of(scenario))
+    }
+
+    /// The same vehicle, its battery, its lines and its engine as `mood` says
+    /// and not as the scenario's number would.
+    pub fn in_a_mood(
+        library: &KnowledgeLibrary,
+        input: &VehicleContextInput,
+        vin: Option<&str>,
+        scenario: u32,
+        mood: BenchMood,
+    ) -> Self {
         let context = vehicle_context(input);
         let store = library.store();
         let layout = library.ccf_layout(&context);
@@ -301,10 +367,18 @@ impl BenchVehicle {
         // The bench's car is equipped as its own configuration says, and its
         // modules run the routines of a car so equipped: a reset that waits
         // for the configuration finds the module ready for it once read.
-        let survey = library.survey_configured(
-            input,
-            own_configuration(library, &context, &layout, bench_vin).as_ref(),
-        );
+        let equipped = own_configuration(library, &context, &layout, bench_vin);
+        let left_out: BTreeSet<String> = match &equipped {
+            Some(options) if mood.ordinary => {
+                evaluate(&library.presence_rules(&context), &layout, options)
+                    .into_iter()
+                    .filter(|module| module.verdict == Verdict::NotFitted)
+                    .map(|module| module.ecu_family)
+                    .collect()
+            }
+            _ => BTreeSet::new(),
+        };
+        let survey = library.survey_configured(input, equipped.as_ref());
         let responder = |entry: &ModuleSurveyEntry,
                          request: u32,
                          response: u32,
@@ -368,7 +442,8 @@ impl BenchVehicle {
                 network: None,
                 routines: routines_of(entry),
                 self_test: None,
-                low_battery: low_battery_scenario(scenario),
+                low_battery: mood.low_battery,
+                kilometres: mood.ordinary.then_some(ORDINARY_KILOMETRES),
                 protocol: entry.protocol.clone().unwrap_or_default(),
                 route,
                 request_id: request,
@@ -393,7 +468,12 @@ impl BenchVehicle {
             ) else {
                 continue;
             };
-            modules.push(responder(entry, request, response, route));
+            if !left_out.contains(&entry.ecu_family) {
+                modules.push(responder(entry, request, response, route));
+            }
+        }
+        if mood.ordinary {
+            keep_few_faults(&mut modules, scenario);
         }
         // What sits behind a gateway the data opens with a routine command
         // answers through that gateway, where the gateway is on the bench.
@@ -465,7 +545,8 @@ impl BenchVehicle {
                 .to_string(),
             modules,
             behind,
-            low_battery: low_battery_scenario(scenario),
+            mood,
+            held: None,
         }
     }
 
@@ -534,6 +615,7 @@ impl BenchVehicle {
                                     *length,
                                     module.answered,
                                     module.low_battery,
+                                    module.kilometres,
                                 )
                             });
                             match reading {
@@ -1023,6 +1105,9 @@ impl BenchBus for BenchVehicle {
     }
 
     fn on_frame(&mut self, route: BenchRoute, frame: &CanFrame) -> Vec<CanFrame> {
+        if self.mood.silent_ms_can && route == BenchRoute::MsCan {
+            return Vec::new();
+        }
         let vin = self.vin.clone();
         // A frame at the functional request reaches whoever sits at one of
         // the standard's addresses; on the bench that is the first of them.
@@ -1087,6 +1172,22 @@ impl BenchBus for BenchVehicle {
                 let Some(payload) = Self::answer(&vin, module, request) else {
                     return Vec::new();
                 };
+                let slow = self.mood.slow_engine.filter(|_| {
+                    request.first() == Some(&0x19)
+                        && ENGINE_FAMILIES.contains(&module.family.as_str())
+                });
+                if let Some(takes) = slow {
+                    let now = Instant::now();
+                    self.held = Some(Held {
+                        route,
+                        request_id: module.request_id,
+                        service: 0x19,
+                        payload,
+                        due: now + takes,
+                        said: now,
+                    });
+                    return Self::send(module, route, &negative_response(0x19, RESPONSE_PENDING));
+                }
                 Self::send(module, route, &payload)
             }
             // Flow control from the tester: the consecutive frames follow.
@@ -1103,11 +1204,43 @@ impl BenchBus for BenchVehicle {
         }
     }
 
+    fn answer_is_coming(&self) -> bool {
+        self.held.is_some()
+    }
+
+    /// The answer a slow module has been working on, once it is ready; until
+    /// then its word, every second, that it is.
+    fn tick(&mut self, route: BenchRoute) -> Vec<CanFrame> {
+        let now = Instant::now();
+        let Some(held) = self.held.as_mut().filter(|held| held.route == route) else {
+            return Vec::new();
+        };
+        let ready = now >= held.due;
+        if !ready && now < held.said + STILL_WORKING {
+            return Vec::new();
+        }
+        held.said = now;
+        let payload = if ready {
+            std::mem::take(&mut held.payload)
+        } else {
+            negative_response(held.service, RESPONSE_PENDING)
+        };
+        let asked = held.request_id;
+        if ready {
+            self.held = None;
+        }
+        self.modules
+            .iter_mut()
+            .find(|module| module.route == route && module.request_id == asked)
+            .map(|module| Self::send(module, route, &payload))
+            .unwrap_or_default()
+    }
+
     /// The rail at the connector is the rail PID `0x42` reads on the same
     /// bench, 14.0 V, or 11.2 V on a low-battery scenario: one rail, one
     /// number (`ADR-0030`, amended 2026-11-15).
     fn connector_millivolts(&self) -> Option<u32> {
-        Some(if self.low_battery {
+        Some(if self.mood.low_battery {
             CONNECTOR_LOW_BATTERY_MILLIVOLTS
         } else {
             CONNECTOR_MILLIVOLTS
@@ -1225,6 +1358,26 @@ fn failure_type_for(code: &str) -> u8 {
         Some(b'U') => 0x87,
         Some(b'B' | b'C') => 0x11,
         _ => 0x00,
+    }
+}
+
+/// An ordinary car's faults: one to three of the modules the scenario gave
+/// any keep them, the same ones for the same number.
+fn keep_few_faults(modules: &mut [ModuleResponder], scenario: u32) {
+    let mut seed = scenario_seed(scenario, "an ordinary car");
+    let kept = 1 + next_draw(&mut seed) as usize % ORDINARY_FAULTS;
+    let mut drawn: Vec<(u64, usize)> = modules
+        .iter()
+        .enumerate()
+        .filter(|(_, module)| !module.faults.is_empty())
+        .map(|(at, module)| {
+            let mut seed = scenario_seed(scenario, &module.family);
+            (u64::from(next_draw(&mut seed)), at)
+        })
+        .collect();
+    drawn.sort_unstable();
+    for (_, at) in drawn.into_iter().skip(kept) {
+        modules[at].faults.clear();
     }
 }
 
@@ -1663,6 +1816,7 @@ fn synthetic_reading(
     length: usize,
     tick: u32,
     low_battery: bool,
+    kilometres: Option<f64>,
 ) -> Option<Vec<u8>> {
     let mut placed: Vec<(usize, usize, Encoding, &ReadableParameter)> = parameters
         .iter()
@@ -1696,7 +1850,9 @@ fn synthetic_reading(
             let top = converted(capacity as f64, scale, offset, encoding.offset_first);
             match band_for(parameter.unit.as_deref(), scale, top, low_battery) {
                 Some((low, high)) => {
-                    let value = low + wander(&parameter.name, family, tick, high - low);
+                    let driven = kilometres.filter(|_| parameter.unit.as_deref() == Some("km"));
+                    let value = driven
+                        .unwrap_or_else(|| low + wander(&parameter.name, family, tick, high - low));
                     // At least one count: a band under one step of a coarse
                     // converter still reads as something, not as nothing.
                     counts(value, scale, &encoding)
@@ -2061,7 +2217,7 @@ mod tests {
             "V",
         )];
         for tick in [1, 17, 40, 63] {
-            let bytes = synthetic_reading("PCM", &channel, 2, tick, false).unwrap();
+            let bytes = synthetic_reading("PCM", &channel, 2, tick, false, None).unwrap();
             let volts = number(&channel, &bytes);
             assert!((0.5..=4.5).contains(&volts), "tick {tick}: {volts} V");
             assert!(decode_parameters(&channel, &bytes)[0].raw.unwrap() <= 1023);
@@ -2074,7 +2230,7 @@ mod tests {
         )];
         let volts = number(
             &supply,
-            &synthetic_reading("PCM", &supply, 4, 5, false).unwrap(),
+            &synthetic_reading("PCM", &supply, 4, 5, false, None).unwrap(),
         );
         assert!((12.0..=14.5).contains(&volts), "{volts} V");
         // A lambda-sensor channel that cannot hold 6 V: 0.005 V a count.
@@ -2085,7 +2241,7 @@ mod tests {
         )];
         let volts = number(
             &lambda,
-            &synthetic_reading("PCM", &lambda, 1, 5, false).unwrap(),
+            &synthetic_reading("PCM", &lambda, 1, 5, false, None).unwrap(),
         );
         assert!((0.0..=1.275).contains(&volts), "{volts} V");
         // A temperature with the offset first: (raw - 40) x 1.
@@ -2096,7 +2252,7 @@ mod tests {
         )];
         let degrees = number(
             &heat,
-            &synthetic_reading("PCM", &heat, 1, 9, false).unwrap(),
+            &synthetic_reading("PCM", &heat, 1, 9, false, None).unwrap(),
         );
         assert!((20.0..=95.0).contains(&degrees), "{degrees} degC");
         // An estimated oil temperature, 0.625 a count over two bytes.
@@ -2105,7 +2261,10 @@ mod tests {
             "bytes=0..1;size=2;mask=0xffff;scale=0.625;offset=-64;offset_first=true",
             "degC",
         )];
-        let degrees = number(&oil, &synthetic_reading("PCM", &oil, 2, 30, false).unwrap());
+        let degrees = number(
+            &oil,
+            &synthetic_reading("PCM", &oil, 2, 30, false, None).unwrap(),
+        );
         assert!((20.0..=95.0).contains(&degrees), "{degrees} degC");
         // A percentage in one byte, and a percentage with a signed offset.
         let duty = [placed(
@@ -2115,7 +2274,7 @@ mod tests {
         )];
         let percent = number(
             &duty,
-            &synthetic_reading("TCCM", &duty, 1, 2, false).unwrap(),
+            &synthetic_reading("TCCM", &duty, 1, 2, false, None).unwrap(),
         );
         assert!((15.0..=85.0).contains(&percent), "{percent} pct");
         let trim = [placed(
@@ -2125,7 +2284,7 @@ mod tests {
         )];
         let percent = number(
             &trim,
-            &synthetic_reading("PCM", &trim, 1, 2, false).unwrap(),
+            &synthetic_reading("PCM", &trim, 1, 2, false, None).unwrap(),
         );
         assert!((15.0..=85.0).contains(&percent), "{percent} pct");
         // A state is one the catalogue names, never a count outside them.
@@ -2136,7 +2295,7 @@ mod tests {
         )];
         let decoded = decode_parameters(
             &state,
-            &synthetic_reading("BCM", &state, 1, 1, false).unwrap(),
+            &synthetic_reading("BCM", &state, 1, 1, false, None).unwrap(),
         );
         assert!(
             matches!(decoded[0].state.as_deref(), Some("Off") | Some("On")),
@@ -2150,7 +2309,7 @@ mod tests {
         )];
         let counts = number(
             &count,
-            &synthetic_reading("GWM", &count, 2, 1, false).unwrap(),
+            &synthetic_reading("GWM", &count, 2, 1, false, None).unwrap(),
         );
         assert!((3.0..=40.0).contains(&counts), "{counts}");
     }
@@ -2169,7 +2328,7 @@ mod tests {
         let at = |tick| {
             number(
                 &heat,
-                &synthetic_reading("PCM", &heat, 2, tick, false).unwrap(),
+                &synthetic_reading("PCM", &heat, 2, tick, false, None).unwrap(),
             )
         };
         assert_ne!(at(0), at(16));
@@ -2189,7 +2348,7 @@ mod tests {
         ];
         let decoded = decode_parameters(
             &both,
-            &synthetic_reading("PCM", &both, 4, 3, false).unwrap(),
+            &synthetic_reading("PCM", &both, 4, 3, false, None).unwrap(),
         );
         let wide: f64 = decoded[0].value.as_deref().unwrap().parse().unwrap();
         assert!((12.0..=14.5).contains(&wide), "{wide} V");
@@ -2200,10 +2359,17 @@ mod tests {
         );
 
         assert_eq!(
-            synthetic_reading("PCM", &[placed("Part", "text=ascii", "")], 4, 0, false),
+            synthetic_reading(
+                "PCM",
+                &[placed("Part", "text=ascii", "")],
+                4,
+                0,
+                false,
+                None
+            ),
             None
         );
-        assert_eq!(synthetic_reading("PCM", &[], 4, 0, false), None);
+        assert_eq!(synthetic_reading("PCM", &[], 4, 0, false, None), None);
     }
 
     /// The battery reads as the library converts it: 0x402A is
@@ -2308,7 +2474,7 @@ mod tests {
         for tick in [1, 17, 40, 63] {
             let volts = number(
                 &supply,
-                &synthetic_reading("PCM", &supply, 4, tick, true).unwrap(),
+                &synthetic_reading("PCM", &supply, 4, tick, true, None).unwrap(),
             );
             assert!((volts - 11.2).abs() < 1e-6, "tick {tick}: {volts} V");
         }
@@ -2319,7 +2485,7 @@ mod tests {
         )];
         let volts = number(
             &channel,
-            &synthetic_reading("PCM", &channel, 2, 5, true).unwrap(),
+            &synthetic_reading("PCM", &channel, 2, 5, true, None).unwrap(),
         );
         assert!((0.5..=4.5).contains(&volts), "{volts} V");
     }

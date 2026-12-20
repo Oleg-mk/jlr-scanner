@@ -165,7 +165,7 @@ fn built_in_library_holds_the_documented_and_research_manifests() {
     let snapshot = library.snapshot();
     assert_eq!(snapshot.state, LibraryState::NotLoaded);
     assert_eq!(snapshot.directory, None);
-    assert_eq!(snapshot.sources, 9);
+    assert_eq!(snapshot.sources, 10);
     assert_eq!(snapshot.manifests_failed, 0);
     assert_eq!(snapshot.message, diagnostic_session::NO_LIBRARY_YET);
 
@@ -180,11 +180,11 @@ fn exported_manifests_and_bundles_load_and_are_counted_honestly() {
     let library = library();
     let snapshot = library.snapshot();
     assert_eq!(snapshot.state, LibraryState::Loaded);
-    // Nine built-in plus one manifest, one bundle of six and the test-side
+    // Ten built-in plus one manifest, one bundle of six and the test-side
     // binding of the synthetic sub-network.
-    assert_eq!(snapshot.manifests_loaded, 17);
+    assert_eq!(snapshot.manifests_loaded, 18);
     assert_eq!(snapshot.manifests_failed, 0);
-    assert_eq!(snapshot.sources, 17);
+    assert_eq!(snapshot.sources, 18);
     assert!(snapshot.records > 20);
     assert!(snapshot.message.starts_with("Loaded 8 manifests"));
 }
@@ -212,9 +212,9 @@ fn a_broken_manifest_is_reported_and_the_rest_still_load() {
         .collect();
     assert_eq!(files, vec!["broken.json", "wrong-shape.json"]);
     assert!(snapshot.failures[0].message.contains("not valid JSON"));
-    // The good data is still there: nine built-in, one manifest, one bundle
+    // The good data is still there: ten built-in, one manifest, one bundle
     // of six, and this test loads no test-side binding.
-    assert_eq!(snapshot.sources, 16);
+    assert_eq!(snapshot.sources, 17);
 }
 
 #[test]

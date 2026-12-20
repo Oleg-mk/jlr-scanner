@@ -7,12 +7,13 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "pnpm --filter ./apps/scanner/frontend build",
+    "build": "pnpm --filter ./apps/scanner/frontend build && pnpm --filter ./apps/dx/frontend build",
     "check:architecture": "node scripts/check-architecture.mjs",
-    "lint": "pnpm --filter ./apps/scanner/frontend lint && pnpm check:architecture",
+    "lint": "pnpm --filter ./apps/scanner/frontend lint && pnpm --filter ./apps/dx/frontend lint && pnpm check:architecture",
     "preflight": "powershell -File scripts/preflight.ps1",
     "tauri": "tauri",
-    "test": "pnpm --filter ./apps/scanner/frontend test"
+    "tauri:dx": "node scripts/dx.mjs",
+    "test": "pnpm --filter ./apps/scanner/frontend test && pnpm --filter ./apps/dx/frontend test"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2.0.0"

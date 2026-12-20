@@ -3,7 +3,7 @@
 //! application builds a library, read through CAN frames on its routes.
 
 use app_contracts::VehicleContextInput;
-use bench_vehicle::BenchVehicle;
+use bench_vehicle::{BenchMood, BenchVehicle};
 use diagnostic_session::KnowledgeLibrary;
 use knowledge::{
     sha256_bytes, ContentFingerprint, IngestionAdapter, RedistributionStatus, SourceId,
@@ -50,11 +50,16 @@ fn synthetic_source(id: &str, text: &str) -> SourceRecord {
 }
 
 fn library() -> KnowledgeLibrary {
+    library_of(PLATFORM)
+}
+
+/// The same library over another platform document.
+fn library_of(platform_text: &str) -> KnowledgeLibrary {
     let mut timeline = ModelYearTimeline::new();
     for marker in ["MY08", "MY10", "MY12"] {
         timeline.observe("SYNTHA", marker).unwrap();
     }
-    let platform = PlatformAdapter::new(synthetic_source("bench-plat", PLATFORM))
+    let platform = PlatformAdapter::new(synthetic_source("bench-plat", platform_text))
         .unwrap()
         .with_timeline(timeline.clone());
     let mut converters = ConverterCatalogue::new();
@@ -63,7 +68,7 @@ fn library() -> KnowledgeLibrary {
     let dids = DidFormattingAdapter::new(synthetic_source("bench-did", DIDS), converters)
         .unwrap()
         .with_timeline(timeline);
-    let platform_batch = platform.parse(PLATFORM).unwrap();
+    let platform_batch = platform.parse(platform_text).unwrap();
     let did_batch = dids.parse(DIDS).unwrap();
     let text_batch = ModuleTextAdapter::new(synthetic_source("bench-text", MODULE_TEXT))
         .unwrap()
@@ -691,4 +696,74 @@ fn a_gateway_passes_requests_on_only_while_it_is_told_to() {
     assert_eq!(ask(part_number).unwrap(), behind);
     assert_eq!(ask(&[0x02, 0x10, 0x01]).unwrap()[1..3], [0x50, 0x01]);
     assert_eq!(ask(part_number).unwrap(), own);
+}
+
+/// The digital model's hand on the battery, the lines and the engine
+/// (ADR-0049): each as it is set, whatever the scenario's number would say.
+#[test]
+fn a_mood_is_the_cars_whatever_its_scenarios_number_says() {
+    let library = library();
+    let millivolts = |scenario, mood| {
+        BenchVehicle::in_a_mood(&library, &vehicle(), None, scenario, mood).connector_millivolts()
+    };
+    let calm = BenchMood::default();
+    let low = BenchMood {
+        low_battery: true,
+        ..calm
+    };
+    assert_eq!(millivolts(9, calm), Some(14_000), "nine and no low battery");
+    assert_eq!(millivolts(1, low), Some(11_200), "one and a low battery");
+    assert_eq!(BenchMood::of(9), low, "the number alone says it as before");
+    assert_eq!(BenchMood::of(0), calm);
+}
+
+#[test]
+fn nobody_answers_on_a_line_that_is_silent() {
+    let library = library();
+    // OTHERMOD on the medium-speed bus, SYNTHMOD on the high-speed one.
+    let answers = |mood| {
+        let mut bench = BenchVehicle::in_a_mood(&library, &vehicle(), None, 1, mood);
+        [(BenchRoute::MsCan, 0x760), (BenchRoute::HsCan, 0x7E0)].map(|(route, id)| {
+            bench
+                .on_frame(route, &request(route, id, &[0x03, 0x19, 0x02, 0xFF]))
+                .len()
+        })
+    };
+    assert_eq!(answers(BenchMood::default()), [1, 1]);
+    let silent = BenchMood {
+        silent_ms_can: true,
+        ..BenchMood::default()
+    };
+    assert_eq!(answers(silent), [0, 1]);
+}
+
+#[test]
+fn a_slow_engine_says_that_it_is_working_until_it_answers() {
+    // SYNTHMOD by the name an engine's module has.
+    let library = library_of(&PLATFORM.replace("SYNTHMOD", "PCM"));
+    let takes = std::time::Duration::from_millis(60);
+    let mut bench = BenchVehicle::in_a_mood(
+        &library,
+        &vehicle(),
+        None,
+        0,
+        BenchMood {
+            slow_engine: Some(takes),
+            ..BenchMood::default()
+        },
+    );
+    let route = BenchRoute::HsCan;
+    let first = bench.on_frame(route, &request(route, 0x7E0, &[0x03, 0x19, 0x02, 0xFF]));
+    assert_eq!(first.len(), 1);
+    assert_eq!(first[0].data[..4], [0x03, 0x7F, 0x19, 0x78]);
+    assert!(bench.tick(route).is_empty(), "nothing new to say yet");
+    assert!(bench.tick(BenchRoute::MsCan).is_empty());
+    std::thread::sleep(takes);
+    let answer = bench.tick(route);
+    assert_eq!(answer.len(), 1);
+    assert_eq!(answer[0].data[..4], [0x03, 0x59, 0x02, 0xFF]);
+    assert!(bench.tick(route).is_empty(), "it answers once");
+    // What is no reading of its faults comes at once.
+    let other = bench.on_frame(route, &request(route, 0x7E0, &[0x02, 0x10, 0x01]));
+    assert_eq!(other[0].data[1], 0x50);
 }

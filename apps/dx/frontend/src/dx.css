@@ -1,0 +1,696 @@
+/*
+ * ProwlOne DX's own layout (ADR-0047): the page the owner drew and accepted
+ * between 2026-12-06 and 2026-12-20, taken over as it stood. Colours, sizes of
+ * type, keys, badges and instruments are the shared look's (apps/look/look.css);
+ * here is only where things stand. The pages that are not connected to the core
+ * yet - the live data, the tests, the configuration, the history, the mileage
+ * and the battery - keep their rules here for when they are.
+ */
+*{box-sizing:border-box}
+/* the top bar's height: the side panel's brand stands as high, its underline on the bar's own line
+   (the owner, 2026-12-09: «трохи збільшити висоту, точно на одній лінії зробити підкреслювання назви») */
+/* --under: where the pages come clear of the pinned bar and plates; cutPanels() measures it */
+:root{--toph:88px;--under:100px}
+/* a colour is written in look/look.css and asked for by its name; here stand only the names that are this page's own: the rim of
+   a quiet thing, the line of the chart, the battery's three grades (deep by night and by day alike, the owner, 2026-12-15) and
+   the instruments' ground, which is dark by day too, as in a car */
+:root,.by-night{--rim:var(--key-plain-edge)}
+:root[data-look="day"]{--rim:var(--key-plain-edge)}
+:root{--trace:#338ced;--grade-good:#2c5546;--grade-good-edge:#4b7d69;--grade-good-ink:#e6f1eb;--grade-warn:#6b5228;--grade-warn-edge:#94743f;--grade-warn-ink:#f7ead2;--grade-bad:#6a2e33;--grade-bad-edge:#93484e;--grade-bad-ink:#f8e6e4;--cluster:#101112;--dial-unit:#b7b0a2}
+body{margin:0;background:var(--page);color:var(--ink);font-family:'Segoe UI', Arial, sans-serif;font-size:14px;line-height:1.4;letter-spacing:0.1px}
+h1,h2,h3,h4{font-weight:600}
+b,strong{font-weight:600}
+th{font-weight:400}
+button,select{font-family:inherit;font-size:inherit;color:inherit;cursor:pointer}
+a:focus-visible{outline:2px solid var(--gold);outline-offset:2px}
+/* the field in use is told by its own edge, lighter while one types in it or its list is open */
+.pickq:focus,.scen input:focus,.lvsel:open,.choice select:open{border-color:var(--ink-body)}
+input::placeholder{color:var(--ink-faint);opacity:1}
+.app{display:grid;grid-template-columns:288px minmax(0,1fr);min-height:100vh}
+/* one thin scrollbar for the whole application (2026-12-08, the owner: the default one looked clumsy): look/look.css */
+@supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}}
+/* the side column: three zones that never cover one another (the owner, 2026-12-17: «три окремі зони в лівій колонці: картка
+   авто вгорі, меню або список вибору з власною прокруткою посередині, компактні керування моделлю внизу»). The car above, the
+   digital model and Pro at the foot, always (the owner, 2026-12-10: «прижми до низу, завжди і на великому і на малому екрані»);
+   the middle has what the two leave, and scrolls by itself, as the computer scrolls */
+.side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;align-self:start;height:100vh;overflow:hidden}
+.sidetop{flex:none;padding:0 16px}
+/* a list comes to rest with a whole row at its top, whatever moved it, and its end is a whole row too (2026-12-18, the owner:
+   «щоб рядки під час скролу не були наполовину прикриті, тобто примагнітити їх до положення ячейки»). The room an end needs
+   for that stands on the list itself and never passes to a list inside it */
+@property --endgap{syntax:'<length>';inherits:false;initial-value:0px}
+.sidemid{flex:1 1 0;min-height:0;padding:12px 10px calc(12px + var(--endgap)) 16px;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;scroll-snap-type:y mandatory}
+.sidebottom{flex:none;margin:0 16px;padding:10px 0 12px;border-top:1px solid var(--line);display:grid;gap:10px}
+.brand{display:flex;align-items:center;gap:10px;min-height:var(--toph);margin:0 0 27px;padding:0;border-bottom:1px solid var(--line)}
+/* the owner's emblem beside the name (2026-12-09, mock В of brand/preview.html) */
+.brand .emblem{width:52px;height:52px;flex:none;display:block}
+.brand strong{font-size:20px;font-weight:400;letter-spacing:1.4px;white-space:nowrap;position:relative}
+.brand strong b{color:var(--gold);font-weight:600;margin-left:6px}
+.ed{position:absolute;left:100%;top:-10px;margin-left:2px;font-size:12px;font-weight:600;letter-spacing:1.5px;color:var(--ink-quiet)}
+.ed.pro{color:var(--gold)}
+.brand small{display:block;font-size:12px;color:var(--gold);letter-spacing:1.4px;margin-top:5px;line-height:1.3}
+.eyebrow{font-size:12px;color:var(--ink-quiet);letter-spacing:1.5px;text-transform:uppercase}
+.navlabel{margin:0 12px 4px}
+/* the side panel's rows 34 px (36 until the battery's page came, 2026-12-15) and 2 px apart, so that the whole panel stands in a 1440×900 window (the owner, 2026-12-10: «можливо для того щоб в 1440×900 все влазло зменшити відступи між назвами сторінок») */
+.nav{display:grid;gap:2px}
+.nav button{border:1px solid transparent;background:transparent;text-align:left;min-height:34px;padding:6px 12px;border-radius:5px;color:var(--ink-quiet);display:flex;gap:12px;align-items:center}
+.nav button:hover{background:var(--row-hover)}
+.nav button.active{background:var(--row-on);border-color:var(--row-on-edge);color:var(--ink);border-left:2px solid var(--gold)}
+.ico{display:inline-flex;width:19px;flex:none;justify-content:center;color:var(--gold)}
+.ico svg{width:19px;height:19px}
+.navcount{margin-left:auto;font-size:12px;color:var(--amber);font-variant-numeric:tabular-nums}
+.sidefoot{margin-top:auto;border-top:1px solid var(--line);padding:10px 8px 0;color:var(--ink-quiet);font-size:12px;line-height:1.6;display:grid;gap:8px}
+.sidefoot .primary{width:100%}
+/* a low window: the menu first (2026-12-17; a window of 1280 x 720 hid four of its nine pages). The line of words at the foot
+   goes first, then the model's controls fold into one row that opens them, then the rows draw closer: all nine pages are in
+   sight from a window 640 px high, and below that the middle zone scrolls */
+.mdl > .mdlfold{display:none}
+.mdlfold > span:last-child{transition:transform .15s}
+.mdl.open > .mdlfold > span:last-child{transform:rotate(180deg)}
+@media (min-width:701px) and (max-height:880px){.sidefoot > div{display:none}}
+@media (min-width:701px) and (max-height:835px){
+.mdl.on > .navlabel,.mdl.on:not(.open) > .modelbox{display:none}
+.mdl.on > .mdlfold{display:flex;min-height:30px;padding:3px 10px}
+.mdl.on.open > .modelbox{margin-top:2px}
+}
+@media (min-width:701px) and (max-height:735px){
+.brand{margin-bottom:12px}
+.sidemid{padding-top:6px;padding-bottom:calc(6px + var(--endgap))}.sidemenu > :first-child > .navlabel{scroll-margin-top:6px}
+.sidemenu{gap:6px}
+.navlabel{margin-bottom:2px}
+.nav button{min-height:28px;padding:3px 12px}
+.carcard{padding:4px 12px}
+.change{margin-top:0}
+.sidebottom{padding:8px 0;gap:8px}
+.sidefoot{padding-top:8px}
+.sidefoot .primary{min-height:36px;padding:6px 20px}
+}
+.main{min-width:0;display:flex;flex-direction:column}
+.top{min-height:var(--toph);position:sticky;top:0;z-index:30;box-shadow:0 12px 0 var(--page);display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:var(--bar);gap:16px}
+/* the bar's underline runs inside the bar's own padding, as the name's does inside the panel's: it does not run into the panel's edge (the owner, 2026-12-10) */
+.top::after{content:"";position:absolute;left:12px;right:12px;bottom:0;border-bottom:1px solid var(--line);pointer-events:none}
+.top h1{font-size:20px;font-weight:600;margin:0}
+/* ProwlOne's precondition: one amber line under the bar, pinned with it, while the battery reads low */
+/* under the bar and pinned with it, inside the pages' own 12 px: the digital model's plate and the low battery's, plates with a rounded edge (the owner, 2026-12-10: «пропоную оформити їх як плашки, з радіусним бордюром») */
+.plates{position:sticky;top:var(--toph);z-index:29;background:var(--page);padding:12px 12px 0;display:grid;gap:8px}
+.plates[hidden],.plate[hidden]{display:none}
+/* the pages pass under the plates, and under the bar, 12 px clear of them (the owner, 2026-12-10: «при скролі додай гап, зараз зображення заходи під плашку, не гарно») */
+.plates::after{content:"";position:absolute;left:0;right:0;top:100%;height:12px;background:var(--page)}
+.plate{margin:0;padding:10px 16px;border:1px solid var(--row-on-edge);border-radius:7px;background:var(--note);color:var(--ink-body);font-size:14px}
+.plate b{color:var(--gold)}
+.battwarn{background:var(--note-low);border-color:var(--note-low-edge);color:var(--amber)}
+.top .sub{font-size:14px;color:var(--ink-quiet);margin-top:4px;display:flex;align-items:center;flex-wrap:wrap;gap:0 6px}
+/* the first field of the side panel: the model (2026-12-08, the owner) */
+.sidemenu{display:grid;gap:12px}
+/* a grid item takes its content's width unless told otherwise: on a phone the menu strip scrolls inside, the page does not */
+.sidemenu > div{min-width:0}
+.sidemenu[hidden],.picker[hidden],.picker [hidden]{display:none}
+.pickbtn{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--row-on-edge);border-radius:5px;background:var(--note);color:var(--ink);text-align:left}
+.pickbtn:hover{background:var(--row-hover)}
+.carcard{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:10px;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:radial-gradient(ellipse at 22% 60%,var(--row-on) 0,var(--note) 60%,var(--plate) 90%);color:inherit;text-align:left}
+.carcard:hover{border-color:var(--row-on-edge)}
+.carcard img{display:block;width:88px;height:auto}
+.cname{display:block;font-size:14px;line-height:1.3;color:var(--ink)}
+.cmeta{display:block;font-size:12px;color:var(--ink-quiet)}
+.change{display:block;font-size:12px;color:var(--gold);margin-top:2px}
+/* the list one chooses from stands in the menu's zone: its title, its cross and its search stay, the cars scroll under them */
+.picker{display:flex;flex-direction:column;gap:10px;height:100%;min-height:0}
+.pickhead{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.pickhead h2{font-size:16px;font-weight:600;margin:0 0 0 4px}
+.pickclose{min-width:44px;min-height:44px;border:0;background:transparent;color:var(--ink-quiet);font-size:20px}
+.pickclose:hover{color:var(--ink)}
+.pickq{width:100%;min-height:44px;padding:0 12px;border:1px solid var(--line-strong);border-radius:5px;background:var(--well);color:var(--ink);font-size:14px}
+.picklist{flex:1;min-height:0;overflow-y:auto;padding-right:4px;padding-bottom:var(--endgap);scroll-snap-type:y mandatory}
+.pickmake .eyebrow{margin:14px 4px 4px}
+.pickmodel{font-size:14px;font-weight:600;color:var(--ink-body);margin:10px 4px 2px}
+.pickopt{display:block;width:100%;min-height:44px;text-align:left;padding:8px 12px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--ink-quiet);font-size:14px}
+.pickopt:hover{background:var(--row-hover)}
+.pickopt[aria-current="true"]{background:var(--row-on);border-color:var(--row-on-edge);border-left:2px solid var(--gold);color:var(--ink)}
+.picknone{color:var(--ink-quiet);padding:6px 4px}
+.status{display:flex;gap:20px;align-items:center;font-size:14px;color:var(--ink-quiet);white-space:nowrap}
+.status b{color:var(--ink);font-weight:600}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:7px}
+.dot.off{background:var(--rim)}
+.workspace{padding:25px 12px 20px;max-width:1700px;width:100%;margin:auto;flex:1}
+.head{display:flex;justify-content:space-between;align-items:end;margin-bottom:17px;gap:15px;flex-wrap:wrap}
+.head h2{font-size:28px;font-weight:400;letter-spacing:-0.5px;margin:5px 0 0}
+.headbtns{display:flex;gap:10px;flex-wrap:wrap}
+/* the keys of the one look (2026-12-20, the owner: «твоє бачення стилю кнопок - краще»): what is pressed is metal with volume,
+   gold for the one step a plate is for, plain for the rest, and goes in under the finger; what is switched lies flat */
+.primary{background:var(--key-gold);border:1px solid var(--key-gold-edge);box-shadow:var(--key-gold-lip);color:var(--key-gold-ink);border-radius:5px;font-weight:600;min-height:44px;padding:10px 20px}
+:is(.primary,.clearall):hover:not(:disabled){background:var(--key-gold-hover)}
+:is(.primary,.clearall):active:not(:disabled){background:var(--key-gold-down);box-shadow:var(--key-lip-down)}
+.secondary{background:var(--key-plain);border:1px solid var(--key-plain-edge);box-shadow:var(--key-plain-lip);border-radius:5px;min-height:44px;padding:10px 14px;color:var(--key-plain-ink)}
+.secondary:hover:not(:disabled){background:var(--key-plain-hover)}
+.secondary:active:not(:disabled){background:var(--key-plain-down);box-shadow:var(--key-lip-down)}
+:is(.primary,.secondary,.clearall):disabled{border-color:var(--line);background:transparent;box-shadow:none;color:var(--ink-faint);cursor:not-allowed}
+/* «Деталі» of the row that is open: the same key, held down */
+.detbtn[aria-pressed="true"],.detbtn[aria-pressed="true"]:hover{border-color:var(--gold);background:var(--row-on);box-shadow:none;color:var(--ink)}
+.hero{display:grid;grid-template-columns:1fr 1fr;gap:12px;min-height:185px}
+/* once the car is known: its words with the engine's choice, the engine, the car - three equal plates (the owner, 2026-12-16) */
+.hero.three{grid-template-columns:repeat(3,minmax(0,1fr));container:hero / inline-size}
+.hero.three .car{padding:14px 18px}
+/* the engine's list stands on the right, empty side of its plate and never leaves the plate: its rows share the height
+   there is, and its type follows the width - 14 px on a wide plate, 12 px on a narrower one; on a plate with no such
+   side it takes the whole of it, again 14 px while a row fits (the owner, 2026-12-16: «переносимо в праву сторону
+   розділу, там абсолютно пусто і автоматично розмір шрифта вписуємо в існуючий розмір») */
+.hero.three .vehicle{position:relative}
+.hero.three .englist{position:absolute;top:8px;right:8px;left:8px;max-height:calc(100% - 16px);margin:0;padding:2px 6px 6px;display:flex;flex-direction:column}
+.hero.three .englist .pickhead{flex:none}
+.hero.three .englist .pickhead h3{font-size:14px;margin:0 0 0 8px}
+.hero.three .englist .pickclose{min-width:36px;min-height:36px}
+.hero.three .englist .pickopt{flex:0 1 40px;min-height:0;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hero.three .englist .pickopt:focus-visible{outline-offset:-2px}
+@container hero (max-width:850px){.hero.three .englist .pickopt{font-size:12px}}
+@container hero (min-width:1410px){
+  .hero.three .englist{left:auto;width:232px}
+  .hero.three .englist .pickopt{font-size:12px}
+  /* while the list is open the words keep to the left of it, each on its line */
+  .hero.three .vehicle:has(.englist){padding-right:252px}
+  .hero.three .vehicle:has(.englist) > :is(.eyebrow,.vin),.hero.three .vehicle:has(.englist) :is(h3,.model,.asking,.engbtn > span:first-child){min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  /* a long name steps down a size on the same line, so that it is read whole and nothing moves; what is beside it and has no
+     room there waits until the list is closed */
+  .hero.three .vehicle:has(.englist) .nameline{max-height:39.2px;overflow:hidden}
+  .hero.three .vehicle:has(.englist) h3.long{font-size:20px;line-height:39.2px}
+}
+@container hero (min-width:1524px){
+  .hero.three .englist{width:258px}
+  .hero.three .englist .pickopt{font-size:14px}
+  .hero.three .vehicle:has(.englist){padding-right:278px}
+}
+.vehicle{padding:24px 24px 21px;min-width:0;border:1px solid var(--line);border-radius:7px;background:var(--plate)}
+.vehicle h3{font-size:28px;font-weight:400;letter-spacing:-0.5px;margin:7px 0 3px}
+.vehicle .model{color:var(--ink-quiet);font-size:14px}
+.herostep{margin-top:16px}
+/* the programme and the year stand at the right of the name, on its line, and the VIN in their old place under it, so that the
+   plate is two lines lower and the drawing has their room (the owner, 2026-12-17); where the line is too short for both, the
+   two go under the name, as before */
+.nameline{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:12px;margin:7px 0 3px}
+.nameline h3{margin:0;min-width:0}
+.nameline h3.longest{font-size:20px;line-height:39.2px}
+.vin{font-size:12px;font-variant-numeric:tabular-nums;letter-spacing:1.5px;color:var(--ink-body);margin:4px 0 0}
+.engfield{max-width:300px;margin:10px 0 2px}
+.rtpanel .engfield{margin:4px 0 0}
+.englist{margin-top:6px;padding:4px 8px 8px;border:1px solid var(--row-on-edge);border-radius:7px;background:var(--side)}
+.englist .pickhead h3{font-size:16px;font-weight:600;margin:0 0 0 4px}
+.herolink{display:inline-flex;align-items:center;gap:8px;min-height:44px;margin-top:6px;padding:0;border:0;background:transparent;color:var(--gold);font-size:14px;text-align:left}
+.herolink:hover{color:var(--gold-light)}
+.car{display:flex;align-items:center;justify-content:center;padding:12px 16px;min-width:0;border:1px solid var(--line);border-radius:7px;background:radial-gradient(ellipse at 50% 72%,var(--row-on) 0,var(--note) 50%,var(--plate) 82%);overflow:hidden}
+.car img{display:block;width:100%;max-width:500px;height:auto}
+.car .emblem{width:160px;height:160px}
+/* the engine's plate: the owner's original on the plate's own ground (2026-12-10, «оригінали»), its name and words under
+   it; a picture cut from his gallery keeps the gallery's ground. Where no engine is known, a quiet outline and no picture */
+.car.engine{flex-direction:column;gap:8px}
+.car.engine img{width:auto;height:auto;max-width:88%;max-height:200px}
+.car.engine.ground{background:var(--note)}
+.car.engine.ground img{max-width:100%}
+.car.engine svg{width:96px;height:96px;color:var(--rim)}
+.engcap{display:grid;gap:2px;text-align:center}
+.engcap b{font-size:14px;font-weight:600;color:var(--ink)}
+.engcap span{font-size:12px;color:var(--ink-quiet)}
+.breathe{animation:breathe 4s ease-in-out infinite}
+@keyframes breathe{0%,100%{opacity:.45}50%{opacity:1}}
+/* the DX emblem is a full picture, not a thin line: it breathes in light, not in and out of sight */
+.car img.emblem.breathe{animation-name:breathe-light}
+@keyframes breathe-light{0%,100%{opacity:.82;filter:brightness(.9)}50%{opacity:1;filter:brightness(1.08)}}
+@media (prefers-reduced-motion:reduce){.breathe{animation:none}}
+.progress{margin-top:14px}
+.progress .bar{height:4px;background:var(--line-soft);border-radius:2px;overflow:hidden;margin-top:8px;max-width:420px}
+.progress .bar i{display:block;height:100%;background:var(--gold)}
+/* the block being asked, under the count: its line keeps its height when there is none (2026-12-15) */
+.progress .asking{min-height:22px;margin-top:4px;font-size:14px;line-height:22px;color:var(--ink-quiet)}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:12px 0}
+.stat{background:var(--plate);border:1px solid var(--line);border-radius:7px;padding:15px 17px;min-width:0}
+.stat strong{display:block;font-size:28px;line-height:1.15;font-weight:400;margin:8px 0 5px;font-variant-numeric:tabular-nums}
+.stat small{color:var(--ink-quiet);font-size:12px;display:block}
+/* a row of tiles is two lines high on every page: the words right under the caption, the figure at the right, level with the two
+   (the owner, 2026-12-17: the number to the right and the words into its place on the overview, then «доцільно зробити до всіх
+   сторінок, там теж нераціонально використана висота»). Words break between their counts, never inside one. A row in which a
+   caption finds no room beside its figure - a date, a distance, a laptop's window - is `snug`, all four alike (fitTiles): the
+   figures step down a size to the words' first line, the captions run above them and the words' other lines under them */
+.stats > .stat:not(.lvtile){display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:12px;align-content:start}
+.stats > .stat > .eyebrow{grid-column:1;grid-row:1;line-height:17px}
+.stats > .stat > small{grid-column:1;grid-row:2;margin-top:4px;line-height:17px}
+.stats > .stat > small > span{display:inline-block}
+.stats > .stat > strong{grid-column:2;grid-row:1 / span 2;align-self:start;min-width:32px;margin:0;line-height:38px;text-align:right;white-space:nowrap}
+.stats > .stat > strong.word{font-size:20px}
+.stats.snug > .stat{display:block}
+.stats.snug > .stat > strong{float:right;min-width:0;margin:1px 0 0 12px;font-size:20px;line-height:17px}
+/* a tile's link stands among its words, and can be pressed above and below them */
+.stat .tilelink{min-height:0;margin:-10px 0;padding:10px 0;font-size:12px;line-height:17px}
+.green{color:var(--green)}.amber{color:var(--amber)}.red{color:var(--red)}.muted{color:var(--ink-quiet)}
+.split{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.split > .panel:first-child{grid-column:span 3}
+.split > .panel:last-child{grid-column:span 1}
+.faultpanel{display:flex;flex-direction:column}
+.faultlist{position:relative;flex:1;min-height:220px}
+/* a list's end is its own: what is left of a push does not run on into the page (2026-12-15) */
+html{overscroll-behavior-y:none}.picklist,.lvlist,.dialog,.faultlist > .scroll{overscroll-behavior:contain}
+.faultlist > .scroll{position:absolute;inset:0;overflow-y:auto;padding-right:4px;padding-bottom:var(--endgap);scroll-snap-type:y mandatory}
+/* the rows the lists the computer scrolls rest on, each with the room above it that is its own (2026-12-18) */
+.sidemid :is(.navlabel,.nav button),.picklist :is(.pickmake > .eyebrow,.pickmodel,.pickopt,.picknone),.lvlist > *,.faultlist > .scroll > *{scroll-snap-align:start}
+.sidemenu > :first-child > .navlabel{scroll-margin-top:12px}.picklist .pickmake > .eyebrow{scroll-margin-top:14px}.picklist .pickmodel{scroll-margin-top:10px}.lvlist > .lvgroup{scroll-margin-top:12px}
+.panel{border:1px solid var(--line);border-radius:7px;background:var(--plate);padding:18px 20px;min-width:0}
+.panel + .panel{margin-top:14px}
+.split > .panel + .panel{margin-top:0}
+.panelhead{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:15px;flex-wrap:wrap}
+.panelhead h3{font-size:16px;font-weight:600;margin:0}
+.panelhead button{border:0;background:transparent;box-shadow:none;color:var(--gold);min-height:44px;padding:0 2px;font-size:12px;white-space:nowrap}
+/* the closing cross stands at the right of its title, level with the title's first line, however long the title is, and
+   is the same cross as in the lists (the owner, 2026-12-16) */
+.panelhead:has(> .pickclose){flex-wrap:nowrap;align-items:flex-start;gap:4px}
+.panelhead:has(> .pickclose) > h3{min-width:0;padding:11px 0}
+.panelhead > .pickclose{flex:none;margin-right:-14px;color:var(--ink-quiet);font-size:20px}
+.panelhead > .pickclose:hover{color:var(--ink)}
+/* the legend in the plates' font, spread over the panel's full width (2026-12-08, the owner) */
+.legend{display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px 18px;color:var(--ink);font-size:12px;font-weight:600;margin-top:14px}
+.legend > span{display:flex;align-items:center;white-space:nowrap}
+.strips{display:grid;gap:14px}
+.strip .lbl{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--ink-quiet);margin-bottom:7px}
+.strip .lbl b{color:var(--ink-body);font-weight:600;letter-spacing:1.5px}
+/* the overview's blocks: his nodes in small, acronym and state, filling the panel's width (2026-12-07, the owner: the 14 px squares left half the panel empty and were hard to read) */
+.strips{container-type:inline-size}
+.minis{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));grid-template-columns:repeat(auto-fill,minmax(clamp(76px,15cqi,140px),1fr));gap:6px}
+.node.mini{padding:0 9px;min-height:32px;align-items:center;gap:7px;white-space:nowrap;overflow:hidden}
+.node.mini .ndot{margin-top:0}
+/* the legend's sample of each state: the same node in miniature */
+.sw.node{display:inline-flex;width:20px;height:14px;padding:0;gap:0;align-items:center;justify-content:center;border-radius:3px;margin-right:7px;vertical-align:-2px}
+.sw.node .ndot{width:6px;height:6px;margin:0}
+.fault{padding:12px 0;border-bottom:1px solid var(--line-soft)}
+.fault:last-child{border-bottom:0}
+.fault .fmod{font-size:12px;color:var(--ink-body)}
+.fault .fmod small{font-size:12px;color:var(--ink-quiet)}
+.fault .frow{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:4px 0 3px}
+.fault .code{font-size:14px;color:var(--ink);font-variant-numeric:tabular-nums}
+.fault .desc{font-size:12px;color:var(--ink-quiet)}
+.pill{font-size:12px;padding:3px 7px;border-radius:3px;border:1px solid currentColor;white-space:nowrap}
+.screen{display:none}.screen.visible{display:block}
+.tablewrap{overflow-x:auto;position:relative}
+.data{border-collapse:collapse;width:100%;font-size:14px}
+.data td,.data th{padding:12px 13px;text-align:left;border-bottom:1px solid var(--line);vertical-align:top}
+.data th{color:var(--ink-quiet);font-size:12px;text-transform:uppercase;letter-spacing:1.5px}
+.data td small{display:block;color:var(--ink-quiet);font-size:12px;margin-top:3px}
+.data .num{font-variant-numeric:tabular-nums;white-space:nowrap}
+.rowbtn{display:block;width:100%;min-height:44px;border:0;background:transparent;text-align:left;margin:-12px 0;padding:12px 0;color:inherit}
+.data td.line{white-space:nowrap}
+.data tr.open td{border-bottom:0}
+@media(max-width:600px){.data.stack thead{display:none}.data.stack tr{display:grid;padding:8px 0;border-bottom:1px solid var(--line)}.data.stack tr.open{border-bottom:0}.data.stack td{display:flow-root;border:0;padding:4px 0 4px 112px;text-align:left}.data.stack td::before{content:attr(data-l);float:left;width:100px;margin-left:-112px;color:var(--ink-quiet);font-size:12px;letter-spacing:1.5px;text-transform:uppercase}.data.stack td:empty{display:none}.data.stack td[data-l=""]{padding-left:0}.data.stack td[data-l=""]::before{display:none}.data.stack .rowbtn{margin:0;padding:0}}
+.explain td{padding-top:0;color:var(--ink-body)}
+.explain h4{font-size:12px;font-weight:600;color:var(--gold);letter-spacing:1.5px;text-transform:uppercase;margin:6px 0 4px}
+.explain p{margin:0 0 6px;line-height:1.6}
+.notice{border-left:2px solid var(--gold);padding:12px 16px;background:var(--notice);color:var(--ink-body);margin:14px 0;line-height:1.6}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.tile{padding:20px;border:1px solid var(--line);border-radius:6px;background:var(--plate)}
+.tile h3{font-size:16px;font-weight:600;margin:0 0 8px}
+.tile p{color:var(--ink-quiet);line-height:1.5;margin:0 0 12px}
+.state{font-size:12px;padding:3px 8px;border-radius:3px;border:1px solid currentColor;white-space:nowrap}
+.state.now{color:var(--green)}.state.soon{color:var(--amber)}.state.plan{color:var(--ink-quiet)}
+.tilelink{border:0;background:transparent;color:var(--gold);min-height:44px;padding:0;font-size:14px}
+.empty{color:var(--ink-quiet);padding:6px 0}
+.net{display:grid;gap:16px}
+.port{justify-self:center;border:1px solid var(--gold);background:var(--gold-ground);color:var(--gold-light);border-radius:4px;padding:8px 18px;font-size:12px;letter-spacing:1.5px;text-transform:uppercase}
+.bus{border-left:1px solid var(--edge);padding-left:14px}
+.bus .lbl{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;font-size:12px;color:var(--ink-quiet);margin-bottom:8px}
+.bus .lbl b{color:var(--ink-body);letter-spacing:1.5px;font-weight:600}
+.nodes{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+/* the owner, 2026-12-09: a block that answered is filled in its colour, the rest only outlined, a block
+   not read yet blurred (sharp again under the pointer, in focus or chosen) */
+.node{display:flex;gap:9px;align-items:flex-start;padding:8px 10px;border:1px solid var(--line-strong);border-radius:4px;background:transparent;min-width:0}
+.node .ndot{width:8px;height:8px;border-radius:50%;flex:none;margin-top:5px;background:var(--rim)}
+.node b{display:block;font-size:12px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.node span{display:block;font-size:12px;color:var(--ink-quiet);line-height:1.35;overflow-wrap:anywhere}
+.node.st-ok{border-color:var(--green);background:var(--green-wash)}.node.st-ok .ndot{background:var(--green)}
+.node.st-codes,.node.st-okout{border-color:var(--amber);background:var(--amber-wash)}.node.st-codes .ndot,.node.st-okout .ndot{background:var(--amber)}
+.node.st-must{border-color:var(--red)}.node.st-must .ndot{background:var(--red)}
+/* two states only a car has: a block that answers and will not show its codes, and one whose reading came to nothing */
+.node.st-mute{border-color:var(--green)}.node.st-mute .ndot{background:transparent;border:1px solid var(--green)}
+.node.st-fail{border:1px dotted var(--amber)}.node.st-fail .ndot{background:transparent;border:1px solid var(--amber)}
+.node.st-in{border:1px dashed var(--amber)}.node.st-in .ndot{background:transparent;border:1px solid var(--amber)}
+/* a block on a line that is silent as a whole: the plate's amber, outlined, its dot hollow (2026-12-15) */
+.node.st-bus{border-color:var(--amber-edge)}.node.st-bus .ndot{background:transparent;border:1px solid var(--amber)}
+.lbl .quiet{color:var(--amber)}
+.node.st-out,.node.st-unseen{border:1px dashed var(--rim);background:transparent}
+.node.st-unk{border-color:var(--rim)}
+.node.st-notread{border:1px dotted var(--rim);background:transparent;filter:blur(1px);opacity:.55}.node.st-notread .ndot{background:transparent;border:1px solid var(--rim)}
+.node.st-notread:hover,.node.st-notread:focus-visible,.node.st-notread[aria-pressed="true"]{filter:none;opacity:1}
+/* a block behind a gateway the data opens with a routine: read apart from the check, by its lane's button (2026-12-18) */
+.node.st-gate{border:1px dashed var(--rim);background:transparent}.node.st-gate .ndot{background:transparent;border:1px solid var(--ink-faint)}
+.gateop{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin-top:10px}
+.gateop .lanenote{flex:1 1 100%;margin:0;font-size:12px;color:var(--ink-quiet)}
+.gateop .gatesay{font-size:12px;color:var(--ink-quiet)}
+.gatenote{margin:12px 0 0;font-size:12px}
+/* the block being asked now: the one whose dot breathes */
+.node.st-now{border-color:var(--gold)}.node.st-now .ndot{background:var(--gold);animation:breathe 1.2s ease-in-out infinite}
+@media (prefers-reduced-motion:reduce){.node.st-now .ndot{animation:none}}
+.node.st-pending{border-color:var(--line-soft);background:transparent}.node.st-pending .ndot{background:var(--line)}
+/* the drawing's blocks: one height, the name on one line (2026-12-08, the owner); a click chooses the block */
+.nodes .node{width:100%;height:50px;align-items:center;text-align:left;color:inherit;cursor:pointer}
+.nodes .node .ndot{margin-top:0}
+.nodes .node .ntext{display:block;min-width:0;flex:1}
+.nodes .node .nname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;overflow-wrap:normal}
+.nodes .node:hover{border-color:var(--edge)}
+.nodes .node[aria-pressed="true"]{box-shadow:0 0 0 2px var(--gold)}
+/* «Обраний блок»: the quarter beside the drawing, staying in view */
+.netsplit{align-items:start}
+.blockpanel{position:sticky;top:var(--under)}
+.bname{color:var(--ink-body);margin:-8px 0 12px}
+.bfacts{display:grid;gap:4px;margin:0 0 12px}
+.bfacts dt{font-size:12px;color:var(--ink-quiet);letter-spacing:1.5px;text-transform:uppercase;margin-top:8px}
+.bfacts dd{margin:0;color:var(--ink);line-height:1.5}
+.bfacts dd.green{color:var(--green)}.bfacts dd.amber{color:var(--amber)}.bfacts dd.red{color:var(--red)}.bfacts dd.muted{color:var(--ink-quiet)}
+.bcodes .eyebrow{margin:6px 0 2px}
+/* «Історія сесій» (2026-12-08, the owner): the sessions on three quarters, the chosen one on one quarter */
+.sstable tr.sel td{background:var(--row-hover)}
+.sstable td:last-child{width:120px;text-align:right}
+.sstable .cur{color:var(--gold);font-size:12px;letter-spacing:1.5px;text-transform:uppercase;margin-left:8px}
+.sspanel{position:sticky;top:var(--under)}
+.sspanel .primary,.sspanel .secondary{width:100%;margin-top:8px}
+/* two sessions side by side (2026-12-15) */
+.cmptable td:nth-child(3),.cmptable td:nth-child(4){width:134px}.cmptable td:last-child{width:176px}
+.cmptable td b{font-weight:600;font-variant-numeric:tabular-nums}
+.cmpsum{list-style:none;margin:0 0 12px;padding:0}
+.cmpsum li{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid var(--line-soft);font-size:14px}
+.cmpsum b{font-weight:600;font-variant-numeric:tabular-nums}
+.sscodes{list-style:none;margin:0 0 12px;padding:0}
+.sscodes li{padding:6px 0;border-bottom:1px solid var(--line-soft);color:var(--ink-body)}
+.report h4{font-size:12px;font-weight:600;color:var(--gold);letter-spacing:1.5px;text-transform:uppercase;margin:14px 0 6px}
+.report .data td,.report .data th{padding:7px 8px}
+/* a code is read whole, never broken at its dash */
+.report .data td:nth-child(2){white-space:nowrap}
+/* «Конфігурація і програми блоків» («Програмування та конфігурація» from 2026-12-08 to 12-18): the configuration and the blocks' software
+   on three quarters, one switch between them; the chosen item on one quarter */
+.seg{display:inline-flex;gap:8px}
+.panelhead .seg button{border:1px solid var(--edge);border-radius:5px;padding:0 14px;color:var(--ink-body);font-size:14px}
+.panelhead .seg button:hover{background:var(--row-hover)}
+.panelhead .seg button[aria-pressed="true"]{background:var(--row-on);border-color:var(--gold);color:var(--ink)}
+.pgtable tr.grp th{padding:18px 13px 8px;color:var(--gold)}
+.pgtable tr.sel td{background:var(--row-hover)}
+.pgtable td:last-child{width:120px;text-align:right}
+.pgpanel{position:sticky;top:var(--under)}
+.optlist{list-style:none;margin:0 0 12px;padding:0}
+.optlist li{padding:6px 0;border-bottom:1px solid var(--line-soft);color:var(--ink-body)}
+.optlist li.cur{color:var(--ink);font-weight:600}
+.optlist li.cur::before{content:"✓ ";color:var(--gold)}
+.pgnote{color:var(--ink-quiet);margin:10px 0 6px}
+/* «Тести та сервіс» (2026-12-08, the owner): the car's procedures on three quarters, grouped by what
+   they do; the chosen one on one quarter; Pro's procedures marked */
+.rttable tr.grp th{padding:18px 13px 8px;color:var(--gold)}
+.rttable tr.sel td{background:var(--row-hover)}
+.rttable tr.plan td{color:var(--ink-quiet)}
+.rttable td:last-child{width:120px;text-align:right}
+/* a planned row's plate as wide as «Деталі» beside it: plates of one kind keep one width (the owner, 2026-12-08) */
+.rttable .state{width:108px;justify-content:center}
+.promark{display:inline-block;margin-left:8px;font-size:12px;font-weight:600;letter-spacing:1.5px;color:var(--gold)}
+.rtsplit{align-items:start}
+/* the language (2026-12-08, the owner): the two letters in the top bar, the three names under them */
+.langwrap{position:relative;display:inline-flex}
+.langbtn{border:0;background:transparent;color:inherit;min-height:44px;padding:0 4px;cursor:pointer}
+.langbtn:hover{color:var(--ink)}
+.langmenu{position:absolute;right:0;top:100%;z-index:30;display:grid;gap:2px;min-width:170px;padding:6px;background:var(--plate);border:1px solid var(--line);border-radius:7px;box-shadow:var(--lifted)}
+.langmenu button{border:0;background:transparent;color:var(--ink-body);text-align:left;min-height:44px;padding:0 12px;border-radius:5px;font-size:14px;cursor:pointer}
+.langmenu button:hover{background:var(--row-on)}
+.langmenu button[aria-current="true"]{color:var(--gold)}
+.langmenu button[aria-current="true"]::after{content:" ✓"}
+/* «Пробіг по блоках» (2026-12-08, the owner): every block that keeps a running total on three
+   quarters, the cluster's row first and marked; the chosen block on one quarter; no verdict in colour */
+.mltable tr.sel td{background:var(--row-hover)}
+.mltable tr.none td,.mltable tr.none td small{color:var(--ink-quiet)}
+.mltable td:last-child{width:120px;text-align:right}
+.state.dash{color:var(--gold);width:108px;justify-content:center;margin-left:8px;vertical-align:middle}
+.panelhead .state.dash{margin-left:0}
+.mlpanel{position:sticky;top:var(--under)}
+/* «Акумулятор» (2026-12-15, the owner): as the mileage page, its rows in groups; unlike it, with our own grade, in a word
+   and a colour, on the three values that bear one */
+.bttable tr.sel td{background:var(--row-hover)}
+.bttable tr.grp th{padding:20px 13px 8px;border-bottom:1px solid var(--line);font-size:12px;letter-spacing:1.5px;text-transform:uppercase;color:var(--ink-quiet);text-align:left}
+.bttable tr.grp:first-child th{padding-top:4px}
+.bttable td:last-child{width:120px;text-align:right}
+.bttable td.grade{width:134px}
+/* the battery's grade: a plate as large as «Деталі» beside it, filled in a deep green, bronze or wine red (the owner,
+   2026-12-15: «добре залити зеленим, погано - червоним, але спокійних благородних окрасів») */
+.state.good,.state.warn,.state.bad{height:44px;min-height:44px;padding:0;border-radius:5px;font-size:14px}
+.state.good{background:var(--grade-good);border-color:var(--grade-good-edge);color:var(--grade-good-ink)}
+.state.warn{background:var(--grade-warn);border-color:var(--grade-warn-edge);color:var(--grade-warn-ink)}
+.state.bad{background:var(--grade-bad);border-color:var(--grade-bad-edge);color:var(--grade-bad-ink)}
+.bttable .state,.btpanel .panelhead .state{width:108px;justify-content:center}
+.btreset{width:100%;margin-top:12px}
+.mlsay{color:var(--ink-body);line-height:1.5;margin:0}
+.mlmore{color:var(--ink-quiet);margin:12px 0 0}
+.rtpanel{position:sticky;top:var(--under)}
+.rtpanel .primary{width:100%;margin-top:6px}
+.rtpanel .pronote{color:var(--ink-quiet);margin:4px 0 8px}
+/* «Поточні дані» (2026-12-08, the owner): the table is the master view, the tiles and the chart are
+   marks on its rows; the choice of parameters on the quarter beside them */
+.stats:empty{display:none}
+/* a live tile: its caption, a parameter's full name, has the whole line; under it the lowest and the highest, and at the right,
+   on their line, the value with its unit (the owner, 2026-12-17, as on every page) */
+.lvtile .eyebrow{line-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.stat.lvtile > strong{float:right;margin:-4px 0 0 12px;line-height:28px;white-space:nowrap}
+.stat.lvtile > small{min-height:17px;margin-top:8px;line-height:17px}
+/* the instrument panel stands over the chart, as wide as it, and the choice of parameters beside both from the top (the
+   owner, 2026-12-15: «зараз вона занадто розтягнута, якщо її довжину зробити як у нижній а параметри підняти»); what
+   follows goes by this column's own width, not the window's */
+.lvsplit{margin-top:12px}
+.split > .lvmain{grid-column:span 3;min-width:0;container:lv / inline-size}
+.lvmain > .cluster,.lvmain > .stats{margin:0 0 12px}
+#lvmain > .panel + .panel{margin-top:12px}
+.lvwin{font-size:12px}
+.lvstatus{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--ink-quiet);flex-wrap:wrap}
+.panelhead .lvrunbtn{border:1px solid var(--key-plain-edge);border-radius:5px;padding:0 14px;background:var(--key-plain);box-shadow:var(--key-plain-lip);color:var(--key-plain-ink);font-size:14px}
+.panelhead .lvrunbtn:hover{background:var(--key-plain-hover)}
+.panelhead .lvrunbtn:active{background:var(--key-plain-down);box-shadow:var(--key-lip-down)}
+.lvtable td.mark,.lvtable th.mark{width:64px;text-align:center}
+.lvtable td.val{color:var(--ink)}
+.lvmark{width:18px;height:18px;margin:0;accent-color:var(--gold);cursor:pointer}
+.lvmark:disabled{cursor:default}
+.lvtable .rm{min-width:44px;min-height:44px;margin:-12px 0;border:0;background:transparent;color:var(--ink-quiet);font-size:20px}
+.lvtable .rm:hover{color:var(--ink)}
+.lvpick{display:flex;flex-direction:column}
+.lvlabel{display:block;margin:0 0 6px}
+.lvsel{width:100%;min-height:44px;padding:0 10px;border:1px solid var(--line-strong);border-radius:5px;background:var(--well);color:var(--ink);font-size:14px}
+.lvq{margin:10px 0 6px}
+.lvlistwrap{position:relative;flex:1;min-height:220px;margin:0 -6px;overflow:hidden}
+.lvlist{position:absolute;inset:0;overflow-y:auto;padding:0 6px var(--endgap);scroll-snap-type:y mandatory}
+.lvgroup{margin:12px 0 4px}
+.lvopt{display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:9px 6px;border-radius:5px;cursor:pointer;color:var(--ink-body);font-size:14px;line-height:1.35}
+.lvopt:hover{background:var(--row-hover)}
+.lvopt input{width:18px;height:18px;margin:0;flex:none;accent-color:var(--gold);cursor:pointer}
+.lvopt small{margin-left:auto;padding-left:8px;color:var(--ink-quiet);font-size:12px;white-space:nowrap}
+.lvopt.off{opacity:.5;cursor:default}
+.lvopt.off input{cursor:default}
+.lvcount{font-size:12px;color:var(--ink-quiet);margin-top:10px}
+.lvmore{font-size:12px;color:var(--ink-quiet);padding:10px 6px}
+/* the instrument panel of «Поточні дані»: the speedometer and the tachometer - our own faces since
+   2026-12-09, drawn in the page in the spirit of the XF X260 theme the owner chose (no file of JLR's) -
+   up to 320 px each, and between them the tiles and under the tiles the mileage, as on the car's
+   cluster; no caption under a dial (the owner, 2026-12-09) */
+.cluster{position:relative;overflow:hidden;display:grid;grid-template-columns:min(320px,34%) minmax(0,1fr) min(320px,34%);gap:12px;align-items:center;padding:16px;border:1px solid var(--line);border-radius:7px;background:var(--cluster)}
+.cluster > .cl-bg{position:absolute;inset:0;width:100%;height:100%;z-index:0}
+.cluster > .cl-dial,.cluster > .cl-screen{position:relative;z-index:1}
+.cl-dial{display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0}
+.dial{position:relative;width:min(100%,var(--dsz,320px));aspect-ratio:1}
+.dial > svg{position:absolute;inset:0;width:100%;height:100%}
+.dial .figs{font-variant-numeric:tabular-nums}
+.dial .comet{position:absolute;inset:0;border-radius:50%;background:conic-gradient(from 225deg,rgba(209,165,125,.04) 0deg,rgba(209,165,125,.95) var(--a),transparent var(--a));-webkit-mask:radial-gradient(circle closest-side,transparent 88.6%,#000 89%,#000 92.4%,transparent 92.8%);mask:radial-gradient(circle closest-side,transparent 88.6%,#000 89%,#000 92.4%,transparent 92.8%)}
+.dial .arm{transition:transform .35s ease-out;filter:drop-shadow(0 0 3px rgba(0,0,0,.85));pointer-events:none}
+.dial .mid{position:absolute;left:22.2%;top:31%;width:55.6%;height:37.9%;display:flex;flex-direction:column;align-items:center;justify-content:center;color:var(--ink)}
+.dial .mid b{font-size:28px;font-weight:400;line-height:1;font-variant-numeric:tabular-nums}
+.dial .mid i{margin-top:6px;font-style:normal;font-size:12px;color:var(--dial-unit)}
+/* between the dials the tiles stand one under another; three or four of them closer */
+.cl-screen{display:grid;grid-template-columns:minmax(0,1fr);gap:12px;align-content:center}
+.cl-screen .eyebrow{white-space:normal}
+.cl-screen.many{gap:8px}
+.cl-screen.many .stat{padding:7px 14px}
+.cl-screen.many .stat .eyebrow{white-space:nowrap}
+.cl-screen.many .stat strong{font-size:20px;line-height:20px;margin-top:-1px}
+.cl-screen.many .stat small{margin-top:4px}
+@container lv (max-width:1000px){.cl-screen .stat{padding:10px 14px}.cl-screen:not(.many) .stat strong,.stats > .stat.lvtile > strong{font-size:20px;line-height:20px;margin-top:3px}}
+@container lv (max-width:680px){.cluster{grid-template-columns:repeat(2,minmax(0,1fr))}.cluster .dial{width:min(100%,260px)}.cl-screen{grid-column:1 / -1;order:3;grid-template-columns:repeat(2,minmax(0,1fr))}}
+.cl-screen .stat{background:var(--screen-tile);border-color:var(--screen-line)}
+.cl-empty{grid-column:1 / -1;text-align:center}
+.cl-odo{grid-column:1 / -1;display:flex;align-items:baseline;justify-content:center;gap:10px}
+.cl-odo b{font-size:20px;font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
+.cl-odo b.muted{color:var(--ink-quiet)}
+@media (prefers-reduced-motion:reduce){.dial .arm{transition:none}}
+/* the chart: a lane per parameter over one axis of time, each to its own span - never a second
+   y-axis; one line colour, since a lane holds one parameter (the status colours stay the blocks') */
+/* by day the chart stays dark, as the dials do: its ground is drawn round it and moves nothing */
+.lvchart{position:relative;outline-offset:6px;border-radius:3px;background:var(--plate);box-shadow:0 0 0 8px var(--plate)}
+.lane{display:grid;grid-template-columns:minmax(0,220px) 64px minmax(0,1fr);gap:0 12px;padding:8px 0;border-bottom:1px solid var(--line-soft)}
+.lname{display:flex;flex-direction:column;justify-content:center;min-width:0}
+.lname span{font-size:12px;color:var(--ink-quiet);overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+.lname strong{font-size:16px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;margin-top:2px}
+.lspan{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;height:64px;font-size:12px;color:var(--ink-quiet);font-variant-numeric:tabular-nums}
+.lplot{position:relative;height:64px}
+.lplot svg{display:block;width:100%;height:100%;overflow:visible}
+.lgrid{fill:none;stroke:var(--line);stroke-width:1;vector-effect:non-scaling-stroke}
+.lline{fill:none;stroke:var(--trace);stroke-width:2;stroke-linejoin:round;stroke-linecap:round;vector-effect:non-scaling-stroke}
+.ldot{position:absolute;right:0;width:12px;height:12px;border-radius:50%;background:var(--trace);border:2px solid var(--plate);transform:translate(50%,-50%)}
+.laxis{display:grid;grid-template-columns:minmax(0,220px) 64px minmax(0,1fr);gap:0 12px;height:30px}
+.laxis .ticks{position:relative;font-size:12px;color:var(--ink-quiet)}
+.laxis .ticks span{position:absolute;top:9px;transform:translateX(-50%);white-space:nowrap}
+.laxis .ticks span:first-child{transform:none}
+.laxis .ticks span:last-child{transform:translateX(-100%)}
+.xhair{position:absolute;width:1px;background:var(--ink-faint);pointer-events:none}
+.xtip{position:absolute;z-index:2;min-width:180px;max-width:320px;padding:10px 12px;border:1px solid var(--row-on-edge);border-radius:6px;background:var(--note);box-shadow:var(--lifted);pointer-events:none}
+.xtime{font-size:12px;color:var(--ink-quiet);margin-bottom:4px}
+.xrow{display:grid;grid-template-columns:14px minmax(0,1fr);column-gap:8px;align-items:center;margin-top:6px}
+.xkey{grid-row:span 2;width:14px;height:2px;border-radius:1px;background:var(--trace)}
+.xrow strong{font-size:14px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
+.xrow span{grid-column:2;font-size:12px;color:var(--ink-quiet)}
+/* the digital model in the side panel (the owner, 2026-12-10: «розділ прототипу перенести в наві панель … з функціональностю материнського проулоне»): its field is as `Вибрати модель` is, its switches are the car's own hands */
+.modelbox{display:grid;gap:2px}
+.modelbox .pickbtn{min-height:28px;padding:2px 10px}
+/* the scenario: a number as ProwlOne's bench takes it, 0 to 999, stepped or typed */
+.modelbox .scenrow{padding:1px 4px 1px 10px;cursor:default}
+.modelbox .scenrow:hover{background:var(--note)}
+.scen{display:flex;align-items:center;gap:4px}
+.scen button{min-width:24px;min-height:24px;padding:0;border:1px solid var(--key-plain-edge);border-radius:5px;background:var(--key-plain);box-shadow:var(--key-plain-lip);color:var(--key-plain-ink);font-size:14px;line-height:1}
+.scen button:hover:not(:disabled){background:var(--key-plain-hover)}
+.scen button:active:not(:disabled){background:var(--key-plain-down);box-shadow:var(--key-lip-down)}
+.scen button:disabled{opacity:.4;cursor:default}
+.scen input{width:44px;min-height:24px;padding:0 4px;border:1px solid var(--line-strong);border-radius:5px;background:var(--well);color:var(--ink);font-size:14px;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.scen input::-webkit-inner-spin-button,.scen input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+
+.track{flex:none;position:relative;width:30px;height:16px;border-radius:8px;border:1px solid var(--rim);background:var(--row-hover)}
+.track::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--ink-quiet);transition:left .15s}
+[aria-pressed="true"] > .track{border-color:var(--amber);background:var(--note-low)}
+[aria-pressed="true"] > .track::after{left:16px;background:var(--amber)}
+[aria-pressed="true"] > .track.green{border-color:var(--green);background:var(--notice)}
+[aria-pressed="true"] > .track.green::after{background:var(--green)}
+.modelnote{margin:0 12px;color:var(--ink-quiet);font-size:12px;line-height:1.6}
+/* over everything, the top bar (30) and the plates (29) too: under them a tall window lost its title (2026-12-15) */
+.overlay{position:fixed;inset:0;background:var(--veil);display:none;align-items:center;justify-content:center;padding:20px;z-index:60}
+.overlay.open{display:flex}
+.dialog{width:min(560px,100%);max-height:100%;overflow:auto;background:var(--plate);border:1px solid var(--row-on-edge);border-radius:8px;padding:22px 24px}
+.dialog h3{font-size:20px;font-weight:400;margin:0 0 14px}
+.dialog p{color:var(--ink-body);line-height:1.6;margin:10px 0}
+.choice{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0}
+.choice input{width:18px;height:18px;accent-color:var(--gold)}
+.choice select{min-height:44px;background:var(--well);border:1px solid var(--line-strong);border-radius:5px;color:var(--ink-body);padding:0 10px;max-width:100%}
+.dialogbtns{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+.protable td,.protable th{padding:7px 10px}
+.protable td.mark{text-align:center;white-space:nowrap}
+.protable td.pro{color:var(--gold)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+/* one plate for the whole application (2026-12-08, the owner): the block chips, the state of a code, the state of a function - one height, one type, one corner */
+.node.mini,.pill,.state{display:inline-flex;align-items:center;gap:7px;height:28px;min-height:28px;padding:0 10px;border-radius:4px;font-size:12px;font-weight:600;line-height:1;white-space:nowrap}
+/* plates of one kind keep one width, not the word's (2026-12-08, the owner): the state of a code
+   and the «Деталі» beside it one width; the states of one function, the width of the longest */
+.pill,.detbtn{width:108px;justify-content:center}
+.detbtn{padding-left:0;padding-right:0}
+.pills{display:grid;grid-template-columns:minmax(0,max-content);justify-content:start;gap:8px}
+.pills .state{justify-content:center}
+/* the codes by block: one tick per block, the rows of a ticked block marked; the clear at the bottom */
+.faulttable th.pick,.faulttable td.pick{width:44px;padding-left:4px;padding-right:4px;text-align:center}
+.pickwrap{display:flex;align-items:center;justify-content:center;min-width:44px;min-height:44px;margin:-12px 0;cursor:pointer}
+.pickblock{width:18px;height:18px;margin:0;accent-color:var(--gold);cursor:pointer}
+.faulttable tr.sel td{background:var(--row-hover)}
+/* the gold, the height and the size of the buttons at the page's head, under the table's right edge (the owner, 2026-12-15) */
+.clearall{display:block;min-height:44px;margin:16px 0 0 auto;padding:10px 20px;border:1px solid var(--key-gold-edge);border-radius:5px;background:var(--key-gold);box-shadow:var(--key-gold-lip);color:var(--key-gold-ink);font-weight:600}
+.blocklist{color:var(--ink)}
+@media(max-width:1050px){.app{grid-template-columns:244px 1fr}.brand .emblem{width:40px;height:40px}.brand strong{font-size:16px;letter-spacing:0}.brand small{letter-spacing:0}.workspace{padding:20px 12px}.top{padding:8px 12px;flex-wrap:wrap;row-gap:8px}.top>div:first-child{flex:1 1 260px;min-width:0}.split{grid-template-columns:1fr}.split > .panel:first-child,.split > .panel:last-child{grid-column:auto}.faultlist{min-height:0}.faultlist > .scroll{position:static;max-height:420px}.blockpanel{position:static}.split > .lvmain{grid-column:auto}.rtpanel{position:static}.pgpanel{position:static}.sspanel{position:static}.mlpanel{position:static}.lvlistwrap{min-height:0}.lvlist{position:static;max-height:420px}.status{gap:9px}.hero{min-height:160px}.stats{grid-template-columns:1fr 1fr}.tiles{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.app{display:block}.side{padding:12px;gap:8px;position:static;height:auto;overflow:visible}.sidetop,.sidemid{padding:0;overflow:visible;flex:none}.sidebottom{margin:0}.picker{height:auto;max-height:70vh}.brand{margin:0}.nav{display:flex;overflow-x:auto;padding:4px 2px}.nav button{white-space:nowrap}.navlabel,.sidefoot{display:none}.top{min-height:0;padding:12px;flex-wrap:wrap}.status{flex-wrap:wrap}.workspace{padding:14px 12px}.hero,.hero.three{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.tiles{grid-template-columns:1fr}}
+@media(max-width:600px){.nodes{grid-template-columns:repeat(auto-fill,minmax(126px,1fr))}.bus{padding-left:10px}.lane,.laxis{grid-template-columns:minmax(0,120px) 48px minmax(0,1fr);gap:0 8px}}
+/* the page stands and only its sections scroll, as the choice of parameters did already (the owner, 2026-12-16: «чи можемо
+   ми відмовитись від загальних скролів сторінок а застосувати їх за потреби лише до розділів?»): the page's head, its tiles,
+   a section's title, its columns' names and the name of the group being read stay where they are, and the rows pass under
+   them. In a window too low or too narrow for that the page scrolls as a whole, as before */
+.notice.in,.legend.in{display:none}
+@media screen and (min-width:1280px) and (min-height:768px){
+html,body{height:100%;overflow:hidden}
+.app,.main{height:100vh;min-height:0}
+.workspace{flex:1 1 0;min-height:0;display:flex;flex-direction:column;padding-bottom:12px}
+.screen.visible{flex:1 1 0;min-height:0;display:flex;flex-direction:column}
+.screen > *{flex:none}
+.screen > .head + *,.screen > .notice + .stats{margin-top:0}
+.screen > .notice:last-child{margin-bottom:0}
+.screen > .split,.screen > .panel{flex:0 1 auto;min-height:0}
+.split{grid-template-rows:minmax(0,1fr)}
+.screen > .panel,.split > .panel{display:flex;flex-direction:column;min-height:0;position:static}
+.panel > *{flex:none}
+.rtsplit > .panel,.netsplit > .panel{align-self:start;max-height:100%}
+/* what scrolls: its bar stands in the panel's own edge, and the room for it is kept, so that nothing shifts when it comes */
+.panel > .tablewrap,.panel > .net,.panel > .strips{position:relative;flex:0 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;margin-right:-12px;padding-right:6px;padding-bottom:var(--endgap);overscroll-behavior:contain;scroll-padding:90px 0 8px}
+.tablewrap .data{border-collapse:separate;border-spacing:0}
+.tablewrap .data thead th{position:sticky;top:0;z-index:3;background:var(--plate)}
+.tablewrap .data tr.grp th{position:sticky;top:var(--thh,42px);z-index:2;padding-top:12px;background:var(--plate)}
+.bus .lbl,.strip .lbl{position:sticky;top:0;z-index:1;margin-bottom:0;padding-bottom:8px;background:var(--plate)}
+/* the details beside a list: their own title stays, and they scroll only when they are longer than the page */
+.rtsplit > .panel:last-child,.netsplit > .panel:last-child{overflow-y:auto;overscroll-behavior:contain}
+.rtsplit > .panel:last-child > .panelhead,.netsplit > .panel:last-child > .panelhead{position:sticky;top:-18px;z-index:2;margin:-18px -20px 0;padding:18px 20px 15px;background:var(--plate)}
+.split > .panel:last-child > .panelhead:has(+ .bname){padding-bottom:7px}
+.split > .panel:last-child > .bname{margin-top:0}
+/* the overview's codes take the height the drawing beside them has */
+.faultlist{flex:1 1 220px;min-height:0}
+/* «Поточні дані»: the dials stand, the chart and the parameters pass under them, each with its title */
+#live > .lvsplit{flex:1 1 0}
+.lvsplit > .lvmain{display:flex;flex-direction:column;min-height:0}
+.lvmain > #lvtiles{flex:none}
+.cluster{grid-template-columns:var(--dcol,min(320px,34%,34vh)) minmax(0,1fr) var(--dcol,min(320px,34%,34vh))}
+#lvmain{flex:0 1 auto;min-height:0;overflow-y:auto;scrollbar-gutter:stable;margin-right:-9px;padding-right:3px;padding-bottom:var(--endgap);border-radius:7px;overscroll-behavior:contain;scroll-padding:120px 0 8px}
+#lvmain > .panel > .panelhead{position:sticky;top:0;z-index:4;margin:-18px -20px 0;padding:18px 20px 12px;border-radius:7px 7px 0 0;background:var(--plate)}
+#lvmain > .panel > .tablewrap{overflow:visible;margin-right:0;padding-right:0;scrollbar-gutter:auto}
+#lvmain > .panel:last-child{min-height:var(--lvfill,0px)}
+#lvmain .data thead th{top:var(--lvh,74px)}
+.lvpick > .lvlistwrap{flex:1 1 0;min-height:0}
+}
+/* a lower window: the tiles give their spare height to the sections */
+@media screen and (min-width:1280px) and (min-height:768px) and (max-height:1100px){.screen > .stats > .stat{padding:12px 17px}}
+/* the overview, in the window of a full HD monitor and lower: the drawing of the network takes the height it needs, and what it
+   leaves goes back to the car's plates (the owner, 2026-12-17: «для того щоб більшу площу віддати плашці-топологія мережі»).
+   Their lowest height, here and in a laptop's window, is the one at which no car's drawing has less room than it had */
+@media screen and (min-width:1280px) and (min-height:768px) and (max-height:1100px){
+.hero.three{flex:1 0 auto;min-height:170px;max-height:272px}
+.hero.three .vehicle{padding:16px 24px 8px}
+.hero.three .herolink{min-height:40px;margin-top:0}
+.hero.three .progress{margin-top:8px}
+.hero.three .car{position:relative;padding:8px 18px}
+.hero.three .car.engine img{flex:1 1 0;min-height:0;max-height:200px;object-fit:contain}
+.hero.three .car.engine svg{flex:1 1 0;min-height:0;max-height:96px}
+.hero.three .car:not(.engine) img:not(.emblem){position:absolute;inset:8px 18px;width:calc(100% - 36px);max-width:none;height:calc(100% - 16px);object-fit:contain}
+#overview .panel{padding-top:14px;padding-bottom:14px}
+#overview .panelhead{margin-bottom:10px}
+#overview .panelhead button{min-height:28px}
+#overview .strips{gap:10px}
+#overview .strip .lbl{padding-bottom:6px}
+#overview .legend{margin-top:12px}
+}
+/* a laptop's window: the tiles are lower still, and what explains a list stands at its end */
+@media screen and (min-width:1280px) and (min-height:768px) and (max-height:940px){
+.screen > .stats > .stat{padding:9px 17px 10px}
+.screen > .notice{display:none}
+.notice.in{display:block;margin:14px 0 4px}
+#overview .legend{display:none}
+#overview .legend.in{display:flex;margin-top:0}
+#overview .faultpanel > :last-child:not(.faultlist){display:none !important}
+.panel{padding:14px 20px}
+.panelhead{margin-bottom:10px}
+.rtsplit > .panel:last-child > .panelhead,.netsplit > .panel:last-child > .panelhead{top:-14px;margin:-14px -20px 0;padding:14px 20px 10px}
+.split > .panel:last-child > .panelhead:has(+ .bname){padding-bottom:5px}
+.bfacts{margin-bottom:8px}
+.mlmore{margin-top:9px}
+/* the name steps down a size, on every car alike, and the year keeps its place beside it; where the engine is chosen here, the
+   field says by itself what it is for, and its list may hang a little below the low plate, over the tiles */
+.hero.three{min-height:140px}
+.hero.three .nameline{column-gap:10px;margin:3px 0 1px}
+.hero.three .nameline > h3,.hero.three .vehicle:has(.englist) .nameline > h3.long{font-size:20px;line-height:28px}
+.hero.three .vehicle:has(.englist) .nameline{max-height:28px}
+.hero.three .engfield{margin:8px 0 0}
+.hero.three .engfield > .lvlabel{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+.hero.three .engbtn{min-height:36px;padding:6px 12px}
+.hero.three .englist{max-height:none}
+.hero.three .englist .pickopt{flex:0 0 31px}
+#lvmain > .panel > .panelhead{margin:-14px -20px 0;padding:14px 20px 10px}
+}
+/* the narrowest window that stands: a table's cells draw closer before a row runs out of its panel */
+@media screen and (min-width:1280px) and (max-width:1340px) and (min-height:768px){.tablewrap .data td,.tablewrap .data th{padding-left:8px;padding-right:8px}}
+/* a narrow window: the tiles give their captions the room to stay on one line */
+@media screen and (max-width:1400px){.screen > .stats > .stat{padding-left:12px;padding-right:12px;column-gap:8px}}
+/* on paper the report alone, as long as it is: the page under its window stays on the screen */
+@media print{
+body:has(.overlay.open) .app{display:none}
+.overlay.open{position:static;display:block;background:none;padding:0}
+.overlay.open .dialog{width:auto;max-height:none;overflow:visible;border:0;padding:0}
+.dialogbtns{display:none}
+}

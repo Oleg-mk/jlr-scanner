@@ -11,6 +11,7 @@
 //! repository are built in.
 
 pub mod archive;
+pub mod car_number;
 pub mod ccf;
 pub mod conditions;
 pub mod decode;
@@ -140,12 +141,13 @@ pub const CCF_SCHEME_PAGED: &str = "vdf";
 /// buses of 2014 and later (ADR-0015), the K-line routes of the legacy buses
 /// and the way each of their DS2 modules gives its fault memory (ADR-0029),
 /// the route of the network-addressed MOST sub-network of the L319, L320 and
-/// L322 of MY10 (ADR-0039), and the two facts a normal-fixed identifier is
-/// composed by (ADR-0017). They describe the adapter, public wiring
+/// L322 of MY10 (ADR-0039), the two facts a normal-fixed identifier is
+/// composed by (ADR-0017), and whom a car not named yet is asked for its
+/// number (ADR-0049). They describe the adapter, public wiring
 /// documentation and what SDD does on these buses, never SDD's content. Four
 /// of them were this project's assumptions until 2026-12-19, when SDD's own
 /// way settled them.
-const BUILT_IN_MANIFESTS: [(&str, &str); 9] = [
+const BUILT_IN_MANIFESTS: [(&str, &str); 10] = [
     (
         "built-in:mongoose_jlr_route_bindings.json",
         include_str!("../../../fixtures/knowledge/documented/mongoose_jlr_route_bindings.json"),
@@ -185,6 +187,10 @@ const BUILT_IN_MANIFESTS: [(&str, &str); 9] = [
     (
         "built-in:module_second_names.json",
         include_str!("../../../fixtures/knowledge/documented/module_second_names.json"),
+    ),
+    (
+        "built-in:car_number_addresses.json",
+        include_str!("../../../fixtures/knowledge/documented/car_number_addresses.json"),
     ),
 ];
 
@@ -932,6 +938,9 @@ impl KnowledgeLibrary {
         if let Some(overview) = overview.as_mut() {
             let programmes = std::mem::take(&mut overview.catalogue.programmes);
             overview.catalogue.programmes = one_entry_per_programme(programmes);
+            for entry in &mut overview.catalogue.programmes {
+                entry.markers = without_gaps(std::mem::take(&mut entry.markers));
+            }
             words_only(&mut overview.descriptions);
             overview.descriptions_in.retain(|_, languages| {
                 words_only(languages);
@@ -1118,8 +1127,18 @@ impl KnowledgeLibrary {
     /// qualifies that programme by, the code is suggested for the person to
     /// confirm — and its variant, where the data splits that engine by the
     /// displacement the words carry.
+    ///
+    /// The programme is the list's name for it, where the tables have
+    /// another (`car_number::listed_programme`): the S-Type.
     pub fn decode_vin(&self, vin: &str) -> VinDecodeSnapshot {
         let mut decoded = self.indexes.vin_tables.decode(vin);
+        if let Some(entry) = decoded
+            .program
+            .as_deref()
+            .and_then(|program| car_number::listed_programme(&self.indexes.catalogue, program))
+        {
+            decoded.program = Some(entry.program.clone());
+        }
         // A row SDD wrote for two programmes that has no part for this one
         // (`vin::programme_parts`) speaks of other cars: nothing is
         // suggested from it.
@@ -1152,6 +1171,58 @@ impl KnowledgeLibrary {
             }
         }
         decoded
+    }
+
+    /// Whom to ask for the number of a car nobody has named, in SDD's order
+    /// (ADR-0049). The list ships with the application: it is there before
+    /// any library is.
+    pub fn car_number_steps(&self) -> Vec<car_number::CarNumberStep> {
+        car_number::steps(&self.store)
+    }
+
+    /// The car a decoded number belongs to, as the survey takes it.
+    pub fn car_of(&self, decoded: &VinDecodeSnapshot) -> Option<VehicleContextInput> {
+        car_number::car_on_the_list(&self.indexes.catalogue, decoded)
+    }
+
+    /// The number the bench's car answers with: one the loaded tables read
+    /// as the car described, or `None` where they hold none for it.
+    pub fn example_number(&self, car: &VehicleContextInput) -> Option<String> {
+        let entry =
+            car_number::listed_programme(&self.indexes.catalogue, car.vehicle_program.trim())?;
+        let marker = entry
+            .markers
+            .iter()
+            .find(|marker| Some(&marker.marker) == car.year_breakpoint.as_ref())?;
+        let from = marker.model_year_from?;
+        // The tables may begin a programme a year after its platform does.
+        let to = marker.model_year_to.unwrap_or(from.saturating_add(2));
+        self.indexes.vin_tables.example(
+            car_number::name_in_the_tables(&entry.program),
+            from..=to,
+            &self.engines_of(car),
+        )
+    }
+
+    /// The engines the data qualify anything by on this car in these years: an
+    /// XF of 2008 has none of those the programme was given later.
+    fn engines_of(&self, car: &VehicleContextInput) -> Vec<String> {
+        let mut context = vehicle_context(car);
+        context.powertrain = None;
+        let result = self
+            .store
+            .query(&KnowledgeQuery::for_vehicle(context).include_indeterminate(true));
+        let engines: BTreeSet<&String> = result
+            .records
+            .iter()
+            .filter(|entry| entry.record.entity.kind == EntityKind::EcuFamily)
+            .filter_map(|entry| match &entry.record.applicability.powertrain {
+                DimensionConstraint::OneOf { values } => Some(values),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        engines.into_iter().cloned().collect()
     }
 
     /// SDD's wording for a fault code as read from `module`: the module-scoped
@@ -2373,6 +2444,26 @@ fn one_entry_per_programme(programmes: Vec<ProgrammeEntry>) -> Vec<ProgrammeEntr
     found.into_values().collect()
 }
 
+/// A marker stands until the next one of its programme begins. SDD counts a
+/// marker it has no platform document for among them - the Discovery 4 of
+/// MY10 ended with 2010, the next it describes begins with 2012, and a car of
+/// 2011 was in none of the two - so the years between go to the one before.
+fn without_gaps(mut markers: Vec<MarkerEntry>) -> Vec<MarkerEntry> {
+    let begins: BTreeSet<u16> = markers
+        .iter()
+        .filter_map(|marker| marker.model_year_from)
+        .collect();
+    for marker in &mut markers {
+        let (Some(from), Some(to)) = (marker.model_year_from, marker.model_year_to) else {
+            continue;
+        };
+        if let Some(next) = begins.range(from.saturating_add(1)..).next() {
+            marker.model_year_to = Some(to.max(next - 1));
+        }
+    }
+    markers
+}
+
 /// One pass over the store for what the UI needs to offer before any vehicle
 /// is described: the programmes, their markers with derived model years and
 /// their engines; and the fault-code wording a read will be joined to.
@@ -2580,14 +2671,16 @@ fn build_indexes(store: &KnowledgeStore) -> Indexes {
             .map(
                 |(program, (markers, powertrains, variants, pairs))| ProgrammeEntry {
                     program,
-                    markers: markers
-                        .into_iter()
-                        .map(|(marker, (from, to))| MarkerEntry {
-                            marker,
-                            model_year_from: from,
-                            model_year_to: to,
-                        })
-                        .collect(),
+                    markers: without_gaps(
+                        markers
+                            .into_iter()
+                            .map(|(marker, (from, to))| MarkerEntry {
+                                marker,
+                                model_year_from: from,
+                                model_year_to: to,
+                            })
+                            .collect(),
+                    ),
                     variants_by_powertrain: powertrains
                         .iter()
                         .map(|powertrain| PowertrainVariants {
@@ -4094,6 +4187,40 @@ fn refusal_message(issue: &LibraryIssue) -> String {
 #[cfg(test)]
 mod programme_tests {
     use super::*;
+
+    #[test]
+    fn a_marker_stands_until_the_next_of_its_programme_begins() {
+        let marker = |name: &str, from, to| MarkerEntry {
+            marker: name.into(),
+            model_year_from: Some(from),
+            model_year_to: to,
+        };
+        let ends = |markers: Vec<MarkerEntry>| -> Vec<Option<u16>> {
+            without_gaps(markers)
+                .into_iter()
+                .map(|marker| marker.model_year_to)
+                .collect()
+        };
+        assert_eq!(
+            ends(vec![
+                marker("MY05", 2005, Some(2009)),
+                marker("MY10", 2010, Some(2010)),
+                marker("MY12", 2012, Some(2013)),
+                marker("MY14", 2014, None),
+            ]),
+            [Some(2009), Some(2011), Some(2013), None]
+        );
+        // Two names for one year end together; a marker of one year stays one.
+        assert_eq!(
+            ends(vec![
+                marker("MY02.5", 2002, Some(2002)),
+                marker("MY02_5", 2002, Some(2003)),
+                marker("MY04", 2004, Some(2004)),
+                marker("MY05", 2005, None),
+            ]),
+            [Some(2003), Some(2003), Some(2004), None]
+        );
+    }
 
     fn entry(
         program: &str,

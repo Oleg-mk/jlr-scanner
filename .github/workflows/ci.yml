@@ -47,7 +47,7 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace
-      - run: cargo check -p prowlone-shell
+      - run: cargo check -p prowlone-shell -p prowlone-dx-shell
 
   # One installer per Windows architecture (ADR-0040): x64 as before, and
   # since 2026-11-08 an x86 one for the 32-bit machines SDD left behind,

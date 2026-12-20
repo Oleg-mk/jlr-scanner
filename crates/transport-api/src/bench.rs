@@ -56,6 +56,13 @@ pub trait BenchBus: Send {
         Vec::new()
     }
 
+    /// Whether a module has said that it is still working on its answer, so
+    /// that the stand-in adapter waits for it as long as its reader does. A
+    /// silence is cut short on the bench; a promise is not.
+    fn answer_is_coming(&self) -> bool {
+        false
+    }
+
     /// Bytes the tester put on a serial line; the bytes the vehicle answers
     /// with (`ADR-0029` slice B). A K-line echoes what the tester sends, so
     /// an answer begins with the request itself — that is the line's own

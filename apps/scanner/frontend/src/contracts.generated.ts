@@ -845,6 +845,10 @@ routineRuns: number,
  */
 subNetworkReads: number, 
 /**
+ * Searches for the car's number (`ADR-0049`).
+ */
+carIdentifications: number, 
+/**
  * Whether the service mode is on for this session (`ADR-0036`): the
  * operations of stage 2 exist in the interface only while it is.
  */
@@ -949,6 +953,30 @@ suggestedPowertrain?: string | null,
  * text names the displacement.
  */
 suggestedVariant?: string | null, };
+
+export type CarIdentificationState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * What one module asked for the car's number came back with.
+ */
+export type CarNumberOutcome = "ANSWERED" | "REFUSED" | "NO_NUMBER" | "SILENT";
+
+export type CarNumberAsk = { ecuFamily: string, routeId: string, requestId: string, outcome: CarNumberOutcome, };
+
+export type CarIdentificationSnapshot = { state: CarIdentificationState, 
+/**
+ * How many modules the search may ask, and those it has asked so far.
+ */
+planned: number, asks: Array<CarNumberAsk>, vin: string | null, decoded: VinDecodeSnapshot | null, 
+/**
+ * The car as the survey takes it. Absent where the number names no car
+ * of the loaded library: the person chooses then.
+ */
+vehicle: VehicleContextInput | null, 
+/**
+ * The bench's car gave it.
+ */
+synthetic: boolean, error: DiagnosticError | null, };
 
 /**
  * What the loaded library can describe: the programmes SDD knows, their

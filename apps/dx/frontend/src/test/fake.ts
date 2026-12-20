@@ -1,0 +1,430 @@
+import type {
+  AdapterSnapshot,
+  CarIdentificationSnapshot,
+  CcfReadSnapshot,
+  ConfigurationPresence,
+  DtcClearSnapshot,
+  DtcSummary,
+  LibrarySnapshot,
+  MileageSurveySnapshot,
+  ModuleReadSnapshot,
+  ModuleSurveyEntry,
+  RouteSummary,
+  SubNetworkModuleRead,
+  SubNetworkReadSnapshot,
+  VehicleContextInput,
+} from "../contracts.generated";
+import type { Core } from "../core";
+
+/** A core for the tests: a Discovery 4 of five blocks, a telephone behind a gateway, and a person's hands on all of it. */
+
+export const VIN = "SALLAAA43AA000000";
+
+const reached: RouteSummary = { status: "REACHABLE", reasons: [] };
+const away: RouteSummary = { status: "NOT_APPLICABLE", reasons: [] };
+
+export function block(id: string, more: Partial<ModuleSurveyEntry> = {}): ModuleSurveyEntry {
+  return {
+    ecuFamily: id,
+    name: id,
+    names: {},
+    applicability: "APPLICABLE",
+    logicalNetwork: "CAN_HS",
+    requestId: "0x700",
+    responseId: "0x708",
+    backendRoute: "hs-can",
+    pins: "6/14",
+    bitrateBps: 500_000,
+    protocol: "ISO14229",
+    routeValidation: "SOURCE_BACKED",
+    identifierRead: reached,
+    dtcRead: reached,
+    readableIdentifiers: [],
+    selfTests: [],
+    fitment: "mandatory",
+    ...more,
+  };
+}
+
+export const code = (name: string, status = "09", more: Partial<DtcSummary> = {}): DtcSummary => ({
+  code: name.split("-")[0],
+  failureType: name.split("-")[1] ?? "00",
+  status,
+  description: `${name} in English`,
+  descriptionScope: null,
+  failureTypeText: null,
+  failureTypeTexts: {},
+  descriptionTexts: {},
+  descriptionDataTexts: {},
+  help: [],
+  helpTexts: {},
+  helpNote: null,
+  helpPending: false,
+  ...more,
+});
+
+export const read = (id: string, more: Partial<ModuleReadSnapshot> = {}): ModuleReadSnapshot => ({
+  state: "SUCCEEDED",
+  ecuFamily: id,
+  operation: "Read fault codes",
+  routeId: "hs-can",
+  routeValidation: "SOURCE_BACKED",
+  requestHex: "19 02 FF",
+  responder: "0x708",
+  rawResponseHex: "59 02 FF",
+  dataHex: null,
+  parameters: [],
+  dtcs: [],
+  negativeResponse: null,
+  pendingResponses: 0,
+  requestReachedBus: true,
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
+
+const failed = (category: "NO_RESPONSE_FROM_ECU" | "ADAPTER_NOT_FOUND" | "INTERNAL_FAILURE") => ({
+  category,
+  message: category,
+  technicalDetails: null,
+  stage: "COMPLETED" as const,
+});
+export const silent = (id: string): ModuleReadSnapshot =>
+  read(id, { state: "FAILED", responder: null, rawResponseHex: null, error: failed("NO_RESPONSE_FROM_ECU") });
+export const gone = (id: string): ModuleReadSnapshot =>
+  read(id, { state: "FAILED", responder: null, rawResponseHex: null, error: failed("ADAPTER_NOT_FOUND") });
+export const broken = (id: string): ModuleReadSnapshot =>
+  read(id, { state: "FAILED", responder: null, rawResponseHex: null, error: failed("INTERNAL_FAILURE") });
+
+const adapter = (state: AdapterSnapshot["state"]): AdapterSnapshot => ({
+  state,
+  adapters: state === "NO_ADAPTER" ? [] : [{ port: "COM7" } as AdapterSnapshot["adapters"][number]],
+  selectedAdapterPort: state === "NO_ADAPTER" ? null : "COM7",
+  adapter: null,
+  boardCommunication: "PENDING",
+  capabilities: [],
+  selectionRequired: false,
+  error: null,
+  vehicleMessage: "",
+});
+
+const library = (state: LibrarySnapshot["state"], directory: string | null): LibrarySnapshot => ({
+  state,
+  directory,
+  manifestsLoaded: 1,
+  manifestsFailed: 0,
+  sources: 1,
+  records: 1,
+  failures: [],
+  message: state,
+  issue: null,
+});
+
+export const CONFIGURATION: CcfReadSnapshot = {
+  state: "FINISHED",
+  scheme: "did",
+  masterModule: "BCM",
+  reads: [
+    {
+      ecuFamily: "BCM",
+      role: "sync",
+      identifier: "0xEE00",
+      blocks: ["CCF"],
+      state: "SUCCEEDED",
+      bytes: 22,
+      routeValidation: "SOURCE_BACKED",
+      rawResponseHex: null,
+      negativeResponse: null,
+      reason: null,
+    },
+  ],
+  readings: [],
+  differences: [],
+  presence: [],
+  planned: 1,
+  asked: 1,
+  answered: 1,
+  hidden: 0,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+};
+
+const MILEAGE: MileageSurveySnapshot = {
+  state: "FINISHED",
+  readings: [],
+  planned: 0,
+  asked: 0,
+  answered: 0,
+  highest: null,
+  highestModule: null,
+  unit: null,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: false,
+};
+
+export const kilometres = (held: Record<string, number>): MileageSurveySnapshot => ({
+  ...MILEAGE,
+  readings: Object.entries(held).map(([ecuFamily, number]) => ({
+    ecuFamily,
+    identifier: "0xDD01",
+    parameter: "Total distance",
+    kind: "CURRENT",
+    state: "SUCCEEDED",
+    value: String(number),
+    unit: "km",
+    number,
+    raw: number,
+    difference: 0,
+    routeId: "hs-can",
+    routeValidation: "SOURCE_BACKED",
+    rawResponseHex: null,
+    negativeResponse: null,
+    note: null,
+    reason: null,
+  })),
+});
+
+export const named = (vin: string | null, vehicle: VehicleContextInput | null): CarIdentificationSnapshot => ({
+  state: "FINISHED",
+  planned: 10,
+  asks: [],
+  vin,
+  decoded:
+    vin === null
+      ? null
+      : {
+          vin,
+          valid: true,
+          message: "",
+          decodeModel: 1,
+          candidates: [1],
+          program: vehicle?.vehicleProgram ?? null,
+          modelYear: vehicle === null ? null : 2011,
+          attributes: [{ name: "Engine", value: "508PN - V8 5.0 NA Petrol" }],
+          tableVersion: null,
+          suggestedPowertrain: "V8NA",
+          suggestedVariant: null,
+        },
+  vehicle,
+  synthetic: false,
+  error: vin === null ? failed("NO_RESPONSE_FROM_ECU") : null,
+});
+
+export const DISCOVERY: VehicleContextInput = {
+  vehicleProgram: "L319",
+  modelYear: 2010,
+  powertrain: "V8NA",
+  variant: null,
+  market: null,
+  yearBreakpoint: "MY10",
+};
+
+export const BLOCKS: ModuleSurveyEntry[] = [
+  block("TEL", {
+    logicalNetwork: "SUB_MOST",
+    backendRoute: null,
+    dtcRead: away,
+    fitment: "optional",
+    gateway: {
+      mainNet: "CAN_MS",
+      subNet: "SUB_MOST",
+      module: "FCDIM",
+      accessMethod: "ROUTINE_CONTROL",
+      layout: null,
+      gatewayFamily: "FCDIM",
+      nodeAddress: "0x0181",
+    },
+  }),
+  block("ABS"),
+  block("PCM"),
+  block("RLM", { fitment: "optional" }),
+  block("VIM", { wake: { module: "BCM", method: "VIM_CONNECT_01" } }),
+];
+
+export const behind = (ecuFamily: string, outcome: SubNetworkModuleRead["outcome"], dtcs: DtcSummary[] = []): SubNetworkModuleRead => ({
+  ecuFamily,
+  gateway: "FCDIM",
+  nodeAddress: "0x0181",
+  outcome,
+  refusal: null,
+  partNumber: null,
+  gatewayPartNumber: null,
+  toldApart: true,
+  read: read(ecuFamily, { dtcs }),
+});
+
+const through = (state: SubNetworkReadSnapshot["state"], modules: SubNetworkModuleRead[]): SubNetworkReadSnapshot => ({
+  state,
+  subNetwork: "SUB_MOST",
+  operation: "SUB_NETWORK_READ",
+  safetyClass: "SERVICE_ROUTINE",
+  routeValidation: "SOURCE_BACKED",
+  planned: 1,
+  asked: modules.length,
+  answered: modules.length,
+  current: null,
+  modules,
+  error: null,
+  reportAvailable: true,
+});
+
+const presence = (ecuFamily: string, verdict: ConfigurationPresence["verdict"]): ConfigurationPresence => ({
+  ecuFamily,
+  verdict,
+  causes: [],
+});
+
+/** What the fake car is, and what was asked of it. */
+export interface Fake {
+  core: Core;
+  asked: string[];
+  set: (more: Partial<Car>) => void;
+}
+
+interface Car {
+  data: LibrarySnapshot["state"];
+  cable: AdapterSnapshot["state"];
+  identity: () => CarIdentificationSnapshot;
+  blocks: ModuleSurveyEntry[];
+  configuration: CcfReadSnapshot;
+  answers: Record<string, ModuleReadSnapshot>;
+  mileage: MileageSurveySnapshot;
+  millivolts: number;
+  clear: (id: string) => Partial<DtcClearSnapshot>;
+  behind: SubNetworkModuleRead[];
+}
+
+export function fake(more: Partial<Car> = {}): Fake {
+  let car: Car = {
+    data: "LOADED",
+    cable: "NO_ADAPTER",
+    identity: () => named(VIN, DISCOVERY),
+    blocks: BLOCKS,
+    configuration: { ...CONFIGURATION, presence: [presence("RLM", "FITTED")] },
+    answers: { PCM: read("PCM", { dtcs: [code("P0171-00")] }) },
+    mileage: kilometres({ ABS: 150_134, PCM: 150_134 }),
+    millivolts: 12_600,
+    clear: () => ({}),
+    behind: [behind("TEL", "ANSWERED")],
+    ...more,
+  };
+  const asked: string[] = [];
+  const did = <T>(what: string, answer: () => T): Promise<T> => {
+    asked.push(what);
+    return Promise.resolve().then(answer);
+  };
+  const core: Core = {
+    data: () => did("data", () => library(car.data, car.data === "LOADED" ? "C:/data.zip" : null)),
+    loadData: (path) => did(`load ${path}`, () => library(car.data, path)),
+    pickData: () => did("pick", () => "C:/chosen.zip"),
+    cars: () =>
+      did("cars", () => ({
+        programmes: [
+          {
+            program: "L319",
+            markers: [
+              { marker: "MY05", modelYearFrom: 2005, modelYearTo: 2009 },
+              { marker: "MY10", modelYearFrom: 2010, modelYearTo: 2011 },
+              { marker: "MY12", modelYearFrom: 2012, modelYearTo: 2013 },
+              { marker: "MY14", modelYearFrom: 2014, modelYearTo: null },
+            ],
+            powertrains: ["V6DIESEL", "V8NA"],
+            variants: ["2.7L", "3L"],
+            variantsByPowertrain: [
+              { powertrain: "V6DIESEL", variants: ["2.7L", "3L"] },
+              { powertrain: "V8NA", variants: [] },
+            ],
+          },
+        ],
+      })),
+    lookForCable: () => did("look", () => adapter(car.cable)),
+    connect: () =>
+      did("connect", () => {
+        car = { ...car, cable: "CONNECTED" };
+        return adapter("CONNECTED");
+      }),
+    connectModel: (scenario, low) => did(`model ${scenario}${low ? " low" : ""}`, () => adapter("CONNECTED")),
+    disconnect: () => did("disconnect", () => adapter("NO_ADAPTER")),
+    voltage: () =>
+      Promise.resolve({
+        state: "MEASURED",
+        millivolts: car.millivolts,
+        status: null,
+        statusName: null,
+        message: null,
+        word: null,
+        readUnixMs: 1,
+        synthetic: false,
+      }),
+    identify: () => did("identify", () => car.identity()),
+    survey: (context) =>
+      did(`survey ${context.vehicleProgram} ${context.yearBreakpoint} ${context.powertrain ?? "?"} ${context.variant ?? "-"}`, () => ({
+        context,
+        modules: car.blocks,
+        reachable: 0,
+        hypothesis: 0,
+        unreachable: 0,
+        message: "",
+      })),
+    startConfiguration: () => did("configuration", () => car.configuration),
+    configuration: () => did("configuration?", () => car.configuration),
+    readCodes: (id) => did(`codes ${id}`, () => car.answers[id] ?? read(id)),
+    listen: (line, seconds) =>
+      did(`listen ${line} ${seconds}`, () => ({
+        state: "COMPLETED",
+        routeId: line,
+        pins: "",
+        bitrateBps: null,
+        requestedSeconds: seconds,
+        listenedMs: seconds * 1000,
+        frames: 0,
+        framesPerSecond: 0,
+        distinctIds: 0,
+        standardFrames: 0,
+        extendedFrames: 0,
+        droppedFrames: 0,
+        truncated: false,
+        topIds: [],
+        verdict: "",
+        error: null,
+        captureAvailable: true,
+        synthetic: false,
+      })),
+    startMileage: () => did("mileage", () => car.mileage),
+    mileage: () => did("mileage?", () => car.mileage),
+    consent: (on) => did(`consent ${on ? "on" : "off"}`, () => ({}) as never),
+    clearCodes: (id) =>
+      did(`clear ${id}`, () => ({
+        state: "CLEARED",
+        ecuFamily: id,
+        operation: "DTC_CLEAR",
+        safetyClass: "SERVICE_ROUTINE",
+        routeId: "hs-can",
+        routeValidation: "SOURCE_BACKED",
+        protocol: "ISO14229",
+        session: null,
+        requestHex: "14 FF FF FF",
+        rawResponseHex: "54",
+        refusal: null,
+        codesBefore: [],
+        codesAfter: [],
+        error: null,
+        reportAvailable: true,
+        ...car.clear(id),
+      })),
+    startBehindGateway: (subNetwork) => did(`behind ${subNetwork}`, () => through("RUNNING", [])),
+    behindGateway: () => did("behind?", () => through("FINISHED", car.behind)),
+    finishBehindGateway: () => did("behind, enough", () => through("RUNNING", [])),
+    beginSession: () => did("new session", () => undefined),
+    keepSession: () => did("keep", () => null),
+  };
+  return {
+    core,
+    asked,
+    set: (next) => {
+      car = { ...car, ...next };
+    },
+  };
+}

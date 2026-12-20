@@ -1,0 +1,190 @@
+import { useEffect, useRef, useState } from "react";
+import { changeLook, storedLook } from "../../../look/day";
+import { yearsOf } from "./cars";
+import { Sun } from "./icons";
+import { canBeSilent, canBeSlow, SILENT_LINE, SLOW_ENGINE, voltsText } from "./sayings";
+import { LISTEN_SECONDS, type SessionState } from "./session";
+import { lowBattery, LOW_VOLTS, routeName, type View } from "./view";
+import { day, decimal, language, LANGUAGES, T, type Language } from "./words";
+
+export function TopBar({ state, view, onLanguage }: { state: SessionState; view: View | null; onLanguage: (language: Language) => void }) {
+  const { stage, named, model, connected } = state;
+  const car = named?.car ?? model?.car ?? null;
+  const says =
+    stage === 3 && state.readAt !== null
+      ? ` · ${T("прочитано {date}", { date: day(state.readAt) })}`
+      : stage === 2 && view !== null
+        ? ` · ${T("перевірка {i} з {n}", { i: view.asked, n: view.known })}`
+        : "";
+  // A car that has not answered yet has not said how its ignition stands.
+  const ignition = !connected || (model === null && stage < 2) ? "—" : T(stage >= 2 || model?.ignition ? "увімкнено" : "вимкнено");
+  return (
+    <header className="top">
+      <div>
+        <h1>{T("Діагностична сесія")}</h1>
+        <div className="sub">
+          {car === null
+            ? T("Авто ще не впізнано")
+            : `${car.make} ${car.model} · ${stage >= 2 ? (named?.year ?? car.from) : yearsOf(car)} · ${car.programme}${says}`}
+        </div>
+      </div>
+      <div className="status">
+        <span>
+          <i className={connected ? "dot" : "dot off"} />
+          {model === null ? T("Кабель") : T("Модель")}{" "}
+          <b>{model !== null ? T(connected ? "під’єднано" : "під’єднується") : T(connected ? "підключено" : "не знайдено")}</b>
+        </span>
+        <span>
+          {T("Запалювання")} <b>{ignition}</b>
+        </span>
+        <span>
+          {T("АКБ")} <b>{voltsText(state.volts.at(-1))}</b>
+        </span>
+        <DaySwitch />
+        <LanguageSwitch onLanguage={onLanguage} />
+      </div>
+    </header>
+  );
+}
+
+function DaySwitch() {
+  const [look, setLook] = useState(storedLook);
+  const name = T("Денний вигляд, для яскравого світла");
+  return (
+    <button
+      className="day-switch"
+      type="button"
+      aria-pressed={look === "day"}
+      aria-label={name}
+      title={name}
+      onClick={() => {
+        const next = look === "day" ? "night" : "day";
+        changeLook(next, () => setLook(next));
+      }}
+    >
+      <Sun />
+    </button>
+  );
+}
+
+function LanguageSwitch({ onLanguage }: { onLanguage: (language: Language) => void }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLSpanElement>(null);
+  const button = useRef<HTMLButtonElement>(null);
+  const current = LANGUAGES.find((one) => one.id === language()) ?? LANGUAGES[0];
+  useEffect(() => {
+    if (!open) return;
+    box.current?.querySelector<HTMLElement>('[aria-current="true"]')?.focus();
+    const outside = (event: Event) => {
+      if (!(event.target instanceof Node) || !box.current?.contains(event.target)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", outside);
+    return () => document.removeEventListener("pointerdown", outside);
+  }, [open]);
+  return (
+    <span
+      className="langwrap"
+      ref={box}
+      onKeyDown={(event) => {
+        if (!open || event.key !== "Escape") return;
+        event.preventDefault();
+        setOpen(false);
+        button.current?.focus();
+      }}
+    >
+      <button
+        className="langbtn"
+        type="button"
+        ref={button}
+        aria-haspopup="true"
+        aria-expanded={open}
+        aria-label={T("Мова: {name}", { name: current.name })}
+        onClick={() => setOpen(!open)}
+      >
+        {current.short} <span aria-hidden="true">▾</span>
+      </button>
+      {open ? (
+        <span className="langmenu" role="group" aria-label={T("Мова")}>
+          {LANGUAGES.map((one) => (
+            <button
+              key={one.id}
+              type="button"
+              lang={one.id}
+              aria-current={one.id === current.id ? "true" : undefined}
+              onClick={() => {
+                onLanguage(one.id);
+                setOpen(false);
+                button.current?.focus();
+              }}
+            >
+              {one.name}
+            </button>
+          ))}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+/** The model's scenario in words, as its plate and its report name it. */
+export function ModelPlate({ state }: { state: SessionState }) {
+  const { model } = state;
+  if (model === null) return null;
+  const more =
+    model.scenario === 0
+      ? T("справне авто")
+      : model.scenario === SILENT_LINE && canBeSilent(state)
+        ? T("мовчить {line}", { line: "MS-CAN" })
+        : model.scenario === SLOW_ENGINE && canBeSlow(state)
+          ? T("блок двигуна відповідає довго")
+          : null;
+  return (
+    <>
+      <b>{T("Цифрова модель")}</b> — {T("не ваше авто")} · {T("сценарій {n}", { n: model.scenario })}
+      {more === null ? "" : ` · ${more}`}
+    </>
+  );
+}
+
+/** What stands over every page: whose car this is not, a low battery, a line that is silent. */
+export function Plates({ state, view }: { state: SessionState; view: View | null }) {
+  const low = lowBattery(state.volts);
+  const quiet = view !== null && state.stage === 3 ? state.quiet : [];
+  const model = state.model !== null && state.connected;
+  if (!model && low === null && quiet.length === 0) return null;
+  return (
+    <div className="plates" id="plates">
+      {model ? (
+        <div className="plate" role="status">
+          <ModelPlate state={state} />
+        </div>
+      ) : null}
+      {low !== null ? (
+        <div className="plate battwarn" role="status">
+          {T("Низька напруга акумулятора: опустилася до {volts} В, нижче {limit} В. Підключіть зовнішнє живлення, перш ніж читати блоки.", {
+            volts: decimal(low.toFixed(1)),
+            limit: decimal(LOW_VOLTS.toFixed(1)),
+          })}
+        </div>
+      ) : null}
+      {quiet.length > 0 ? (
+        <div className="plate battwarn" role="status">
+          {quiet
+            .map(({ route, asked, heard }) =>
+              heard !== null && heard.frames > 0
+                ? T("Лінія {line}: не відповів жоден блок із {n}, хоча розмова на ній чутна. Перевірте, чи щільно вставлено кабель, і ввімкніть запалювання ще раз.", {
+                    line: routeName(route),
+                    n: asked,
+                  })
+                : T("Лінія {line} мовчить: не відповів жоден блок із {n}, за {s} с на ній нічого не чути. Перевірте, чи щільно вставлено кабель, і ввімкніть запалювання ще раз.", {
+                    line: routeName(route),
+                    n: asked,
+                    s: LISTEN_SECONDS,
+                  }),
+            )
+            .join(" ")}
+        </div>
+      ) : null}
+    </div>
+  );
+}

@@ -11,6 +11,7 @@ Thumbs.db
 .vscode/
 .claude/
 apps/scanner/src-tauri/gen/
+apps/dx/src-tauri/gen/
 
 # Python probe caches
 __pycache__/

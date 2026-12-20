@@ -82,6 +82,7 @@ class BrowserServiceClient implements ServiceClient {
       dtcClears: this.last.state === "IDLE" ? 0 : 1,
       routineRuns: 0,
       subNetworkReads: 0,
+      carIdentifications: 0,
       serviceMode: on,
       reportAvailable: this.last.state !== "IDLE",
       mode: null,

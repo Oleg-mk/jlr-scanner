@@ -1,0 +1,732 @@
+import { carsOf, type Car } from "./cars";
+import type {
+  AdapterSnapshot,
+  CaptureSnapshot,
+  CarIdentificationSnapshot,
+  CcfReadSnapshot,
+  DtcClearSnapshot,
+  LibrarySnapshot,
+  MileageSurveySnapshot,
+  ModuleReadSnapshot,
+  ModuleSurveyEntry,
+  ProgrammeEntry,
+  SubNetworkModuleRead,
+  SubNetworkReadSnapshot,
+  VehicleContextInput,
+  VehicleSurveySnapshot,
+  VinDecodeSnapshot,
+} from "./contracts.generated";
+import type { Core } from "./core";
+import { engineByNumber, variantOf, type Engine } from "./engines";
+import { LINES } from "./lines";
+
+/**
+ * The session of one car, from the cable to the results (ADR-0049). The order
+ * is the owner's: the cable, the car's own number, its configuration, its
+ * blocks one by one, the lines that stayed silent, the kilometres - and all of
+ * it by itself. What changes a car is asked of a person first, every time.
+ */
+
+/** 0 nothing, 1 connected and not named yet, 2 being checked, 3 read. */
+export type Stage = 0 | 1 | 2 | 3;
+
+/** What of the check is going on. */
+export type Doing = "configuration" | "blocks" | "listening" | "mileage";
+
+/** The digital model: which car it stands for, and the hands a person has on it. */
+export interface Model {
+  car: Car;
+  ignition: boolean;
+  scenario: number;
+  lowBattery: boolean;
+}
+
+/** The car of the session. */
+export interface Named {
+  car: Car;
+  year: number;
+  vin: string | null;
+  decoded: VinDecodeSnapshot | null;
+  /** The engine the number leaves alone, or the one the person chose. */
+  engine: Engine | null;
+  /** Whether the person settled the engine, "not known" among it. */
+  chosen: boolean;
+}
+
+export interface Cleared {
+  result: DtcClearSnapshot;
+  /** The codes the check had found in the block. */
+  found: ModuleReadSnapshot["dtcs"];
+}
+
+export interface SessionState {
+  data: { state: "reading" | "absent" | "refused" | "ready"; message: string | null };
+  cars: Car[];
+  programmes: ProgrammeEntry[];
+  /** A cable is there, or the model in place of one. */
+  connected: boolean;
+  /** What the cable said when it could not be used, in the core's words. */
+  trouble: string | null;
+  model: Model | null;
+  stage: Stage;
+  named: Named | null;
+  /** How the search for the car's number stands: it named no car of the data, or nobody answered. */
+  naming: "asking" | "silent" | "stranger" | null;
+  stranger: string | null;
+  /** The voltage at the connector, millivolts, newest last. */
+  volts: number[];
+  /** The voltage the check began with. */
+  checkVolts: number | null;
+  survey: VehicleSurveySnapshot | null;
+  /** The blocks in the order they are asked. */
+  order: ModuleSurveyEntry[];
+  asked: number;
+  doing: Doing | null;
+  now: { block: string; since: number } | null;
+  answers: ReadonlyMap<string, ModuleReadSnapshot>;
+  configuration: CcfReadSnapshot | null;
+  /** The lines on which nobody answered, and what listening to them heard. */
+  quiet: ReadonlyArray<{ route: string; asked: number; heard: CaptureSnapshot | null }>;
+  mileage: MileageSurveySnapshot | null;
+  behind: ReadonlyMap<string, SubNetworkModuleRead>;
+  gateway: { subNetwork: string; snapshot: SubNetworkReadSnapshot | null; stopping: boolean } | null;
+  cleared: ReadonlyMap<string, Cleared>;
+  clearing: string | null;
+  readAt: Date | null;
+}
+
+const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "trouble" | "model" | "volts"> = {
+  stage: 0,
+  named: null,
+  naming: null,
+  stranger: null,
+  checkVolts: null,
+  survey: null,
+  order: [],
+  asked: 0,
+  doing: null,
+  now: null,
+  answers: new Map(),
+  configuration: null,
+  quiet: [],
+  mileage: null,
+  behind: new Map(),
+  gateway: null,
+  cleared: new Map(),
+  clearing: null,
+  readAt: null,
+};
+
+export const FIRST_STATE: SessionState = {
+  ...EMPTY,
+  data: { state: "reading", message: null },
+  cars: [],
+  programmes: [],
+  connected: false,
+  trouble: null,
+  model: null,
+  volts: [],
+};
+
+export interface Pace {
+  /** Between two looks for the cable, ms. */
+  watch: number;
+  /** Between two looks at a run the core is making. */
+  follow: number;
+  /** Between two searches for the number, and how long they are repeated by themselves. */
+  askAgain: number;
+  askFor: number;
+  /** Between two readings of the voltage. */
+  volts: number;
+}
+
+/**
+ * A car that says nothing is asked again for two minutes, the time it takes to
+ * plug the cable in and switch the ignition on, and then only when the person
+ * asks: requests wake a sleeping car, and one kept awake all evening empties
+ * its battery.
+ */
+export const PACE: Pace = { watch: 1_500, follow: 250, askAgain: 3_000, askFor: 120_000, volts: 5_000 };
+
+/** How long a silent line is listened to, seconds; fewer blocks than three on one are those blocks and not the line. */
+export const LISTEN_SECONDS = 3;
+const LINE_BLOCKS = 3;
+const ROUTES = ["hs-can", "ms-can"];
+
+const KEY = "prowlone-dx.data";
+const remembered = (): string | null => {
+  try {
+    return window.localStorage.getItem(KEY);
+  } catch {
+    return null;
+  }
+};
+const remember = (path: string): void => {
+  try {
+    window.localStorage.setItem(KEY, path);
+  } catch {
+    // Asked for again at the next start.
+  }
+};
+
+const wait = (ms: number) => new Promise<void>((go) => setTimeout(go, ms));
+
+/** A block the check asks: its route is there, and nothing has to be done in another block first. */
+export const isAsked = (block: ModuleSurveyEntry): boolean =>
+  (block.dtcRead.status === "REACHABLE" || block.dtcRead.status === "HYPOTHESIS") && (block.wake ?? null) === null;
+
+/** A block behind a gateway that passes requests on only when told to: no check reaches it, its own button reads it. */
+export const isBehindGateway = (block: ModuleSurveyEntry): boolean =>
+  !isAsked(block) &&
+  block.gateway?.accessMethod === "ROUTINE_CONTROL" &&
+  (block.gateway.gatewayFamily ?? null) !== null &&
+  (block.gateway.nodeAddress ?? null) !== null;
+
+export const lineOf = (block: ModuleSurveyEntry): string => block.logicalNetwork ?? "";
+
+/** The blocks by the lines they stand on, as the drawing has them. */
+function inOrder(modules: ModuleSurveyEntry[]): ModuleSurveyEntry[] {
+  const lines = Object.keys(LINES);
+  const place = (block: ModuleSurveyEntry) => {
+    const at = lines.indexOf(lineOf(block));
+    return at < 0 ? lines.length : at;
+  };
+  return modules
+    .map((block, at) => ({ block, at }))
+    .sort((a, b) => place(a.block) - place(b.block) || a.at - b.at)
+    .map(({ block }) => block);
+}
+
+/** The cable went while something was being read. */
+class CableGone extends Error {}
+
+export class CarSession {
+  private state: SessionState = FIRST_STATE;
+  private readonly listeners = new Set<() => void>();
+  /** What is running is the newest of these; an older one stops at its next step. */
+  private run = 0;
+  /** The engines a person has settled, by the car's number or, where it gave none, by the car. */
+  private readonly settled = new Map<string, Engine | null>();
+  /** The loops that watch the cable and the voltage belong to the newest of these; none runs while it is even. */
+  private life = 0;
+
+  constructor(
+    private readonly core: Core,
+    private readonly pace: Pace = PACE,
+  ) {}
+
+  readonly subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+  readonly getState = (): SessionState => this.state;
+
+  private set(next: Partial<SessionState>): void {
+    this.state = { ...this.state, ...next };
+    for (const listener of this.listeners) listener();
+  }
+
+  // ---------------------------------------------------------------- start
+
+  /** Begin: the data, then the cable, watched for as long as the window is open. */
+  start(): void {
+    if (this.life % 2 === 1) return;
+    const mine = (this.life += 1);
+    void this.readData().then(() => this.watch(mine));
+    void this.watchVoltage(mine);
+  }
+
+  stop(): void {
+    if (this.life % 2 === 1) this.life += 1;
+    this.run += 1;
+  }
+
+  private async readData(): Promise<void> {
+    try {
+      const there = await this.core.data();
+      if (isReady(there)) return await this.dataIs(there);
+      const path = remembered();
+      if (path === null) return this.set({ data: { state: "absent", message: null } });
+      await this.dataIs(await this.core.loadData(path));
+    } catch (error) {
+      this.set({ data: { state: "refused", message: String(error) } });
+    }
+  }
+
+  private async dataIs(data: LibrarySnapshot): Promise<void> {
+    if (!isReady(data)) {
+      this.set({ data: { state: "refused", message: data.message }, cars: [], programmes: [] });
+      return;
+    }
+    if (data.directory !== null) remember(data.directory);
+    const catalogue = await this.core.cars();
+    this.set({ data: { state: "ready", message: null }, cars: carsOf(catalogue), programmes: catalogue.programmes });
+  }
+
+  /** The person shows where the data file is. */
+  async chooseData(label: string): Promise<void> {
+    const path = await this.core.pickData(label);
+    if (path === null) return;
+    this.run += 1;
+    this.set({ ...EMPTY, data: { state: "reading", message: null }, stage: this.state.connected ? 1 : 0 });
+    try {
+      await this.dataIs(await this.core.loadData(path));
+    } catch (error) {
+      this.set({ data: { state: "refused", message: String(error) } });
+    }
+    if (this.state.connected && this.state.model === null) void this.meet();
+  }
+
+  // ---------------------------------------------------------------- the cable
+
+  private async watch(mine: number): Promise<void> {
+    while (this.life === mine) {
+      if (this.state.model === null) {
+        try {
+          await this.look(mine);
+        } catch (error) {
+          this.set({ trouble: String(error) });
+        }
+      }
+      await wait(this.pace.watch);
+    }
+  }
+
+  private async look(mine: number): Promise<void> {
+    const nobodysNow = () => this.state.model !== null || this.life !== mine;
+    let seen: AdapterSnapshot = await this.core.lookForCable();
+    if (nobodysNow()) return;
+    if (seen.state === "ADAPTER_DETECTED") {
+      seen = await this.core.connect(seen.selectedAdapterPort ?? seen.adapters[0]?.port ?? null);
+      if (nobodysNow()) return;
+    }
+    const connected = seen.state === "CONNECTED";
+    const trouble = seen.state === "ERROR" ? (seen.error?.message ?? null) : null;
+    if (trouble !== this.state.trouble) this.set({ trouble });
+    if (connected && !this.state.connected) {
+      this.set({ connected: true, volts: [] });
+      void this.meet();
+    } else if (!connected && this.state.connected) this.cableGone();
+  }
+
+  /** The cable is out. What was read stays on the screen; what was being read is not a result. */
+  private cableGone(): void {
+    this.run += 1;
+    const read = this.state.stage === 3;
+    this.set({ connected: false, volts: [], gateway: null, clearing: null, ...(read ? {} : EMPTY) });
+  }
+
+  private async watchVoltage(mine: number): Promise<void> {
+    while (this.life === mine) {
+      if (this.state.connected) await this.readVoltage();
+      await wait(this.pace.volts);
+    }
+  }
+
+  private async readVoltage(): Promise<void> {
+    try {
+      const answer = await this.core.voltage();
+      if (answer.state !== "MEASURED" || answer.millivolts === null || !this.state.connected) return;
+      this.set({ volts: [...this.state.volts.slice(-59), answer.millivolts] });
+    } catch {
+      // The next reading comes by itself.
+    }
+  }
+
+  // ---------------------------------------------------------------- the car's own number
+
+  /** A car at the other end of the cable: who is it? */
+  private async meet(): Promise<void> {
+    if (this.state.data.state !== "ready") {
+      if (this.state.stage === 0) this.set({ stage: 1 });
+      return;
+    }
+    const mine = ++this.run;
+    const read = this.state.stage === 3 ? this.state.named : null;
+    if (read === null) this.set({ ...EMPTY, stage: 1, naming: "asking" });
+    void this.readVoltage();
+    const seen = await this.search(mine);
+    if (mine !== this.run || seen === null) return;
+    const named = this.nameOf(seen);
+    // The same car back on the cable: what was read of it stands.
+    if (read !== null && (seen.vin === null || seen.vin === read.vin)) return;
+    if (seen.vin === null) return this.set({ naming: "silent" });
+    if (named === null) return this.set({ ...EMPTY, stage: 1, naming: "stranger", stranger: seen.vin });
+    await this.core.beginSession();
+    if (mine === this.run) await this.check(mine, named);
+  }
+
+  private async search(mine: number): Promise<CarIdentificationSnapshot | null> {
+    const began = Date.now();
+    for (;;) {
+      let seen: CarIdentificationSnapshot;
+      try {
+        seen = await this.core.identify();
+      } catch {
+        return null;
+      }
+      if (mine !== this.run) return null;
+      // The watch sees that the cable is gone and says so.
+      if (seen.error?.category === "ADAPTER_NOT_FOUND") return null;
+      if (seen.vin !== null || this.state.model !== null || Date.now() - began >= this.pace.askFor) return seen;
+      await wait(this.pace.askAgain);
+      if (mine !== this.run) return null;
+    }
+  }
+
+  private nameOf(seen: CarIdentificationSnapshot): Named | null {
+    const { vehicle, vin, decoded } = seen;
+    if (vehicle === null) return null;
+    const car = this.state.cars.find(
+      (one) => one.programme === vehicle.vehicleProgram && one.marker === vehicle.yearBreakpoint,
+    );
+    if (car === undefined) return null;
+    return {
+      car,
+      year: decoded?.modelYear ?? car.from,
+      vin,
+      decoded,
+      engine: engineByNumber(car, decoded),
+      chosen: false,
+    };
+  }
+
+  /** Ask once more, on the person's word. */
+  askAgain(): void {
+    if (this.state.connected && this.state.model === null && this.state.stage === 1) void this.meet();
+  }
+
+  /** The car chosen from the list, where it could not name itself. */
+  async choose(car: Car): Promise<void> {
+    if (!this.state.connected || this.state.model !== null) return;
+    const mine = ++this.run;
+    // The number it gave stays the car's, whatever the data know of it.
+    const vin = this.state.stranger;
+    this.set({ ...EMPTY, stage: 1 });
+    await this.core.beginSession();
+    if (mine !== this.run) return;
+    await this.check(mine, { car, year: car.from, vin, decoded: null, engine: engineByNumber(car, null), chosen: false });
+  }
+
+  // ---------------------------------------------------------------- the check
+
+  /** The car as the core's survey takes it. */
+  contextOf({ car, decoded, engine, chosen }: Named): VehicleContextInput {
+    const programme = this.state.programmes.find((one) => one.program === car.programme);
+    const only = programme?.powertrains.length === 1 ? programme.powertrains[0] : null;
+    const byNumber = chosen ? null : (decoded?.suggestedPowertrain ?? null);
+    const powertrain = engine?.kind ?? byNumber ?? only;
+    const variants =
+      programme?.variantsByPowertrain?.find((one) => one.powertrain === powertrain)?.variants ?? [];
+    return {
+      vehicleProgram: car.programme,
+      modelYear: car.from,
+      powertrain,
+      variant: variantOf(engine?.litres ?? null, variants) ?? (chosen ? null : (decoded?.suggestedVariant ?? null)),
+      market: null,
+      yearBreakpoint: car.marker,
+    };
+  }
+
+  private async check(mine: number, met: Named): Promise<void> {
+    const over = () => mine !== this.run;
+    const engine = this.settled.get(nameOfEngines(met));
+    const named = engine === undefined ? met : { ...met, engine, chosen: true };
+    const context = this.contextOf(named);
+    this.set({ ...EMPTY, named, stage: 2, checkVolts: this.state.volts.at(-1) ?? null });
+    try {
+      const survey = await this.core.survey(context);
+      if (over()) return;
+      const order = inOrder(survey.modules);
+      this.set({ survey, order, doing: "configuration" });
+      await this.readConfiguration(context, over);
+      if (over()) return;
+      this.set({ doing: "blocks" });
+      await this.ask(order, context, over);
+      if (over()) return;
+      await this.listen(context, over);
+      if (over()) return;
+      this.set({ doing: "mileage" });
+      await this.readMileage(context, over);
+      if (over()) return;
+      this.set({ stage: 3, doing: null, now: null, readAt: new Date() });
+      await this.keep();
+    } catch (error) {
+      if (over()) return;
+      if (error instanceof CableGone) return this.cableGone();
+      this.set({ ...EMPTY, stage: 1, naming: "silent", trouble: String(error) });
+    }
+  }
+
+  private async readConfiguration(context: VehicleContextInput, over: () => boolean): Promise<void> {
+    let seen = await this.core.startConfiguration(context);
+    while (seen.state === "RUNNING") {
+      await wait(this.pace.follow);
+      if (over()) return;
+      seen = await this.core.configuration();
+    }
+    if (over()) return;
+    if (seen.error?.category === "ADAPTER_NOT_FOUND") throw new CableGone();
+    this.set({ configuration: seen });
+  }
+
+  private async ask(blocks: ModuleSurveyEntry[], context: VehicleContextInput, over: () => boolean): Promise<void> {
+    for (const block of blocks) {
+      if (isAsked(block)) {
+        this.set({ now: { block: block.ecuFamily, since: performance.now() } });
+        const answer = await this.core.readCodes(block.ecuFamily, context);
+        if (over()) return;
+        if (answer.error?.category === "ADAPTER_NOT_FOUND") throw new CableGone();
+        this.set({ answers: new Map(this.state.answers).set(block.ecuFamily, answer) });
+      }
+      this.set({ asked: Math.min(this.state.asked + 1, this.state.order.length), now: null });
+    }
+  }
+
+  /** A line on which a whole check got no answer is listened to; nothing is sent. */
+  private async listen(context: VehicleContextInput, over: () => boolean): Promise<void> {
+    const quiet = ROUTES.flatMap((route) => {
+      const on = this.state.order.filter((block) => isAsked(block) && block.backendRoute === route);
+      const silent = on.every(
+        (block) => this.state.answers.get(block.ecuFamily)?.error?.category === "NO_RESPONSE_FROM_ECU",
+      );
+      return on.length >= LINE_BLOCKS && silent ? [{ route, asked: on.length, heard: null as CaptureSnapshot | null }] : [];
+    });
+    if (quiet.length === 0) return;
+    this.set({ quiet, doing: "listening" });
+    for (const line of quiet) {
+      const heard = await this.core.listen(line.route, LISTEN_SECONDS, context);
+      if (over()) return;
+      this.set({ quiet: this.state.quiet.map((one) => (one.route === line.route ? { ...one, heard } : one)) });
+    }
+  }
+
+  private async readMileage(context: VehicleContextInput, over: () => boolean): Promise<void> {
+    let seen = await this.core.startMileage(context);
+    while (seen.state === "RUNNING") {
+      await wait(this.pace.follow);
+      if (over()) return;
+      seen = await this.core.mileage();
+    }
+    if (over()) return;
+    if (seen.error?.category === "ADAPTER_NOT_FOUND") throw new CableGone();
+    this.set({ mileage: seen });
+  }
+
+  /** Read the car again; on a cable, whichever car it is now. */
+  async recheck(): Promise<void> {
+    const { model, named, connected } = this.state;
+    if (!connected) return;
+    if (model === null && named?.vin != null && named.decoded !== null) {
+      this.set({ stage: 1 });
+      return this.meet();
+    }
+    if (named !== null) await this.check(++this.run, named);
+  }
+
+  /**
+   * The engine, where the number does not settle it. What it opens - the
+   * engine's own block, for one - is asked, and nothing that has answered is
+   * asked again; a check that is running begins anew.
+   */
+  async chooseEngine(engine: Engine | null): Promise<void> {
+    const { named, stage } = this.state;
+    if (named === null) return;
+    const next = { ...named, engine, chosen: true };
+    this.settled.set(nameOfEngines(named), engine);
+    if (JSON.stringify(this.contextOf(next)) === JSON.stringify(this.contextOf(named)) || !this.state.connected) {
+      return this.set({ named: next });
+    }
+    const mine = ++this.run;
+    if (stage !== 3) return this.check(mine, next);
+    const over = () => mine !== this.run;
+    const context = this.contextOf(next);
+    this.set({ named: next, stage: 2, doing: "blocks", gateway: null });
+    try {
+      const survey = await this.core.survey(context);
+      if (over()) return;
+      const order = inOrder(survey.modules);
+      const routes = new Map(this.state.order.map((block) => [block.ecuFamily, block.requestId]));
+      const kept = new Map(
+        [...this.state.answers].filter(([id]) =>
+          order.some((block) => block.ecuFamily === id && isAsked(block) && block.requestId === routes.get(id)),
+        ),
+      );
+      const left = order.filter((block) => isAsked(block) && !kept.has(block.ecuFamily));
+      this.set({ survey, order, answers: kept, asked: order.length - left.length });
+      // The block that keeps the configuration may be one of those that waited; its copies in others decide nothing.
+      if (!isConfigurationTold(this.state.configuration)) {
+        this.set({ doing: "configuration" });
+        await this.readConfiguration(context, over);
+        if (over()) return;
+        this.set({ doing: "blocks" });
+      }
+      await this.ask(left, context, over);
+      if (over()) return;
+      this.set({ doing: "mileage" });
+      await this.readMileage(context, over);
+      if (over()) return;
+      this.set({ stage: 3, doing: null, now: null });
+      await this.keep();
+    } catch (error) {
+      if (over()) return;
+      if (error instanceof CableGone) return this.cableGone();
+      this.set({ stage: 3, doing: null, now: null, trouble: String(error) });
+    }
+  }
+
+  /** The session's own copy. What was read stands on the screen whether or not it could be kept. */
+  private async keep(): Promise<void> {
+    try {
+      await this.core.keepSession();
+    } catch {
+      // The next one tries again.
+    }
+  }
+
+  // ---------------------------------------------------------------- what a person asks for
+
+  /** Clear the codes of these blocks, each read again at once. The confirmation was the person's consent, and it ends here. */
+  async clear(blocks: string[]): Promise<DtcClearSnapshot[]> {
+    const { named, stage, connected } = this.state;
+    if (named === null || stage !== 3 || !connected) return [];
+    const mine = this.run;
+    const context = this.contextOf(named);
+    const results: DtcClearSnapshot[] = [];
+    await this.core.consent(true);
+    try {
+      for (const block of blocks) {
+        this.set({ clearing: block });
+        const result = await this.core.clearCodes(block, context);
+        if (mine !== this.run) break;
+        results.push(result);
+        if (result.state !== "CLEARED") continue;
+        const was = this.state.answers.get(block);
+        const before = this.state.cleared.get(block);
+        this.set({
+          answers: was ? new Map(this.state.answers).set(block, { ...was, dtcs: result.codesAfter ?? [] }) : this.state.answers,
+          cleared: new Map(this.state.cleared).set(block, { result, found: before?.found ?? was?.dtcs ?? [] }),
+        });
+      }
+    } finally {
+      await this.core.consent(false);
+      if (mine === this.run) this.set({ clearing: null });
+    }
+    await this.keep();
+    return results;
+  }
+
+  /** Read the blocks behind a gateway, one at a time. The confirmation was the person's consent, and it ends with the run. */
+  async readBehindGateway(subNetwork: string): Promise<void> {
+    const { named, stage, connected, gateway } = this.state;
+    if (named === null || stage !== 3 || !connected || gateway !== null) return;
+    const mine = this.run;
+    const context = this.contextOf(named);
+    this.set({ gateway: { subNetwork, snapshot: null, stopping: false } });
+    await this.core.consent(true);
+    try {
+      let seen = await this.core.startBehindGateway(subNetwork, context);
+      for (;;) {
+        if (mine !== this.run) return;
+        const behind = new Map(this.state.behind);
+        for (const block of seen.modules) behind.set(block.ecuFamily, block);
+        this.set({ behind, gateway: { subNetwork, snapshot: seen, stopping: this.state.gateway?.stopping ?? false } });
+        if (seen.state !== "RUNNING") break;
+        await wait(this.pace.follow);
+        seen = await this.core.behindGateway();
+      }
+    } finally {
+      await this.core.consent(false);
+      if (mine === this.run) this.set({ gateway: null });
+    }
+    await this.keep();
+  }
+
+  /** Let the block being read be the last. */
+  async stopBehindGateway(): Promise<void> {
+    const { gateway } = this.state;
+    if (gateway === null || gateway.stopping) return;
+    this.set({ gateway: { ...gateway, stopping: true } });
+    await this.core.finishBehindGateway();
+  }
+
+  // ---------------------------------------------------------------- the digital model
+
+  /** The model in place of a cable, its ignition off. */
+  async connectModel(car: Car): Promise<void> {
+    const mine = ++this.run;
+    const model: Model = { car, ignition: false, scenario: 1, lowBattery: false };
+    this.set({ ...EMPTY, model, volts: [], connected: false });
+    await this.core.disconnect();
+    await this.core.beginSession();
+    if (mine !== this.run) return;
+    // What stands on the bench is the car the session describes last.
+    await this.core.survey(this.contextOf(this.asChosen(car)));
+    await this.putModelOn(mine, model);
+    if (mine === this.run) this.set({ stage: 1 });
+  }
+
+  private asChosen = (car: Car): Named => ({
+    car,
+    year: car.from,
+    vin: null,
+    decoded: null,
+    engine: engineByNumber(car, null),
+    chosen: false,
+  });
+
+  private async putModelOn(mine: number, model: Model): Promise<void> {
+    const seen = await this.core.connectModel(model.scenario, model.lowBattery);
+    if (mine !== this.run) return;
+    const connected = seen.state === "CONNECTED";
+    this.set({ model, connected, volts: [], trouble: connected ? null : (seen.error?.message ?? null) });
+    if (connected) await this.readVoltage();
+    if (connected && mine === this.run) await this.readVoltage();
+  }
+
+  /** The model's ignition: on, it is met as a car is; off, what was read of it goes. */
+  async switchIgnition(on: boolean): Promise<void> {
+    const { model } = this.state;
+    if (model === null || !this.state.connected) return;
+    const mine = ++this.run;
+    this.set({ ...EMPTY, stage: 1, model: { ...model, ignition: on } });
+    if (!on) return this.core.beginSession();
+    await this.core.beginSession();
+    if (mine !== this.run) return;
+    await this.core.survey(this.contextOf(this.asChosen(model.car)));
+    const seen = await this.search(mine);
+    if (mine !== this.run) return;
+    const named = seen === null ? null : this.nameOf(seen);
+    // One of the oldest cars does not name itself; the model is the car that was chosen all the same.
+    await this.check(mine, named?.car.key === model.car.key ? named : this.asChosen(model.car));
+  }
+
+  async setScenario(scenario: number): Promise<void> {
+    const { model } = this.state;
+    const next = Math.max(0, Math.min(999, scenario));
+    if (model === null || !Number.isInteger(scenario) || next === model.scenario) return;
+    const mine = ++this.run;
+    await this.putModelOn(mine, { ...model, scenario: next });
+    if (mine === this.run && model.ignition) await this.switchIgnition(true);
+  }
+
+  async setLowBattery(lowBattery: boolean): Promise<void> {
+    const { model } = this.state;
+    if (model !== null) await this.putModelOn(this.run, { ...model, lowBattery });
+  }
+
+  async disconnectModel(): Promise<void> {
+    this.run += 1;
+    this.set({ ...EMPTY, connected: false, volts: [], trouble: null });
+    await this.core.disconnect();
+    await this.core.beginSession();
+    this.set({ model: null });
+  }
+}
+
+/** Whether the block that keeps the configuration has given it, and so what is fitted can be said. */
+export const isConfigurationTold = (configuration: CcfReadSnapshot | null): boolean =>
+  configuration?.reads.some((one) => one.role === "sync" && one.state === "SUCCEEDED") ?? false;
+
+const nameOfEngines = ({ vin, car }: Named): string => vin ?? car.key;
+const isReady = (data: LibrarySnapshot): boolean => data.state === "LOADED" || data.state === "PARTIALLY_LOADED";

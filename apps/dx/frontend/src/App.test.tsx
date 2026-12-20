@@ -1,0 +1,183 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it } from "vitest";
+import { App } from "./App";
+import { CarSession, type Pace } from "./session";
+import { behind, code, fake, named, read, silent, type Fake } from "./test/fake";
+import { setLanguage } from "./words";
+
+const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5 };
+const open = (car: Fake) => render(<App session={new CarSession(car.core, QUICK)} />);
+const checked = () => screen.findByText(/прочитано \d+/);
+const key = (name: string | RegExp) => screen.getByRole("button", { name });
+const tile = (label: string) => screen.getByText(label, { selector: ".stat .eyebrow" }).closest(".stat") as HTMLElement;
+
+beforeEach(() => {
+  window.localStorage.clear();
+  act(() => setLanguage("uk"));
+});
+
+describe("the overview", () => {
+  it("says what the person does, step by step, until the car speaks", async () => {
+    const car = fake({ identity: () => named(null, null) });
+    open(car);
+    expect(await screen.findByRole("heading", { name: "Під’єднайте кабель" })).toBeVisible();
+    expect(tile("Блоків відомо")).toHaveTextContent("—");
+    car.set({ cable: "ADAPTER_DETECTED" });
+    expect(await screen.findByRole("heading", { name: "Увімкніть запалювання" })).toBeVisible();
+    expect(await screen.findByRole("button", { name: "Спробувати ще раз" })).toBeVisible();
+    expect(screen.getByText("підключено")).toBeVisible();
+  });
+
+  it("shows the car that named itself, its blocks, its codes and its kilometres", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    expect(screen.getByRole("heading", { name: "Discovery 4 5,0 V8" })).toBeVisible();
+    expect(screen.getByText("L319 · 2011")).toBeVisible();
+    expect(screen.getByText("VIN: SALLAAA43AA000000")).toBeVisible();
+    expect(tile("Блоків відомо")).toHaveTextContent(/5.*3 відповідають · 1 за шлюзом · 1 поки не читаємо/);
+    expect(tile("Без кодів")).toHaveTextContent(/2.*з 3 блоків, що відповіли/);
+    expect(tile("Коди несправностей")).toHaveTextContent(/1.*у 1 блоці/);
+    expect(tile("Не відповідають")).toHaveTextContent(/0.*усі опитані відповіли/);
+    expect(key(/Пробіг 150 134 км · однаковий у 2 блоках/)).toBeVisible();
+    // The number settled the engine: there is nothing to choose.
+    expect(screen.queryByText("Двигун", { selector: ".eyebrow" })).toBeNull();
+    fireEvent.click(key("До кодів несправностей →"));
+    expect(screen.getByRole("heading", { name: "Коди несправностей", level: 2 })).toBeVisible();
+  });
+
+  it("asks for the reading again where a whole line was silent, and says what is known of it", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", answers: { ABS: silent("ABS"), PCM: silent("PCM"), RLM: silent("RLM") } });
+    open(car);
+    await checked();
+    expect(screen.getByText(/Лінія HS-CAN мовчить: не відповів жоден блок із 3, за 3 с на ній нічого не чути/)).toBeVisible();
+    expect(tile("Не відповідають")).toHaveTextContent(/3.*3 на лінії HS-CAN/);
+    car.set({ answers: {} });
+    fireEvent.click(key("Перевірити ще раз"));
+    await waitFor(() => expect(tile("Без кодів")).toHaveTextContent(/^Без кодів3/));
+  });
+
+  it("warns of a low battery after two readings", async () => {
+    open(fake({ cable: "ADAPTER_DETECTED", millivolts: 11_300 }));
+    expect(await screen.findByText(/Низька напруга акумулятора: опустилася до 11,3 В, нижче 11,6 В/)).toBeVisible();
+  });
+
+  it("asks for the data file when there is none", async () => {
+    const car = fake({ data: "NOT_LOADED" });
+    open(car);
+    fireEvent.click(await screen.findByRole("button", { name: "Вибрати файл" }));
+    await waitFor(() => expect(car.asked).toContain("load C:/chosen.zip"));
+  });
+});
+
+describe("the faults", () => {
+  it("are cleared by block, after a person has read what will be done and said yes", async () => {
+    const car = fake({
+      cable: "ADAPTER_DETECTED",
+      answers: { PCM: read("PCM", { dtcs: [code("P0171-00"), code("P0100-00", "08")] }), ABS: read("ABS", { dtcs: [code("C0030-00", "50")] }) },
+    });
+    open(car);
+    await checked();
+    fireEvent.click(key(/Несправності 3/));
+    expect(screen.getByRole("heading", { name: "3 коди у 2 блоках" })).toBeVisible();
+    expect(key("Стерти коди в 2 блоках")).toBeVisible();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Вибрати блок PCM" }));
+    const clear = key("Стерти коди у вибраних блоках (1)");
+    fireEvent.click(clear);
+    const window_ = screen.getByRole("dialog", { name: "Стерти коди несправностей" });
+    expect(within(window_).getByText("PCM — Двигун")).toBeVisible();
+    expect(within(window_).getByText("Дія виконується на ваш власний ризик.")).toBeVisible();
+    expect(within(window_).getByRole("button", { name: "Скасувати" })).toHaveFocus();
+    expect(car.asked).not.toContain("consent on");
+    fireEvent.click(within(window_).getByRole("button", { name: "Стерти" }));
+    expect(await screen.findByText("Коди стерто, блок PCM прочитано знову. У цьому блоці кодів не лишилося.")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Закрити" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("heading", { name: "1 код у 1 блоці" })).toBeVisible();
+    expect(car.asked.filter((what) => what.startsWith("clear"))).toEqual(["clear PCM"]);
+  });
+
+  it("are explained where there are words of ours for them", async () => {
+    open(fake({ cable: "ADAPTER_DETECTED" }));
+    await checked();
+    fireEvent.click(key(/Несправності 1/));
+    expect(screen.queryByText("Що це означає")).toBeNull();
+    expect(screen.getByText("P0171-00")).toBeVisible();
+  });
+
+  it("none of them: what is known is said, and of how many blocks", async () => {
+    open(fake({ cable: "ADAPTER_DETECTED", answers: {} }));
+    await checked();
+    expect(screen.getByRole("button", { name: "Звіт перевірки" })).toBeVisible();
+    fireEvent.click(key("Несправності"));
+    expect(screen.getByText(/У блоках, що відповіли, кодів немає\. Відповіли 3.з.5\./)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Стерти/ })).toBeNull();
+  });
+});
+
+describe("the network", () => {
+  it("tells of the block that is chosen, and reads those behind a gateway by a button of their own", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", behind: [behind("TEL", "ANSWERED", [code("B1A11-13")])] });
+    open(car);
+    await checked();
+    fireEvent.click(key("Модулі / мережа"));
+    expect(screen.getByText("Оберіть блок на схемі, щоб побачити подробиці.")).toBeVisible();
+    fireEvent.click(key(/^PCM/));
+    const details = document.querySelector(".blockpanel") as HTMLElement;
+    expect(within(details).getByRole("heading", { name: "PCM" })).toBeVisible();
+    expect(details).toHaveTextContent("обов’язковий");
+    expect(details).toHaveTextContent("відповідає, є коди");
+    expect(details).toHaveTextContent("150 134 км");
+    fireEvent.click(key("Прочитати ці блоки (1)"));
+    expect(screen.getByRole("dialog")).toHaveTextContent("У жоден блок нічого не записується, жоден код не стирається.");
+    expect(car.asked).not.toContain("consent on");
+    fireEvent.click(key("Прочитати блоків: 1"));
+    expect(await screen.findByText("FCDIM бачить у своїй мережі 1 із 1 блоків, відповіли 1.")).toBeVisible();
+    // A code read through the gateway is listed and not cleared.
+    fireEvent.click(key(/Несправності 2/));
+    expect(screen.getByText("Коди блоків за шлюзом тут не стираються: стирання через шлюз поки немає.")).toBeVisible();
+    expect(key("Стерти коди в 1 блоці")).toBeVisible();
+  });
+});
+
+describe("the window", () => {
+  it("is one language at a time", async () => {
+    open(fake({ cable: "ADAPTER_DETECTED" }));
+    await checked();
+    fireEvent.click(key("Мова: Українська"));
+    fireEvent.click(key("English"));
+    expect(screen.getByRole("heading", { name: "Diagnostic session" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Discovery 4 5.0 V8" })).toBeVisible();
+    const left = (document.body.textContent ?? "").match(/[а-яіїєґ]+/gi) ?? [];
+    expect(left).toEqual([]);
+  });
+
+  it("says of a page that is not connected that it is in work, and shows nothing made up", async () => {
+    open(fake());
+    for (const page of ["Поточні дані", "Тести та сервіс", "Конфігурація", "Історія сесій", "Пробіг по блоках", "Акумулятор"]) {
+      fireEvent.click(key(page));
+      expect(screen.getByText("Сторінка в роботі.")).toBeVisible();
+    }
+  });
+
+  it("connects the digital model from its list, and says on every page that it is not the person's car", async () => {
+    const car = fake();
+    open(car);
+    await waitFor(() => expect(key(/Під’єднати модель/)).toBeEnabled());
+    fireEvent.click(key(/Під’єднати модель/));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
+    const rows = within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button");
+    expect(rows.map((row) => row.textContent)).toEqual(["2010–2011 · L319"]);
+    fireEvent.click(rows[0]);
+    expect(await screen.findByText(/не ваше авто/)).toBeVisible();
+    const ignition = await screen.findByRole("button", { name: "Запалювання" });
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Увімкніть запалювання" })).toBeVisible());
+    fireEvent.click(ignition);
+    await checked();
+    fireEvent.click(key("Модулі / мережа"));
+    expect(screen.getByText(/не ваше авто/)).toBeVisible();
+    fireEvent.click(key("Від’єднати модель"));
+    expect(await screen.findByRole("button", { name: /Під’єднати модель/ })).toBeVisible();
+    expect(screen.queryByText(/не ваше авто/)).toBeNull();
+  });
+});

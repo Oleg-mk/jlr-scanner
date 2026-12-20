@@ -22,6 +22,9 @@
 
 use app_contracts::{DecodedAttribute, VinDecodeSnapshot};
 use std::collections::BTreeMap;
+use std::ops::RangeInclusive;
+
+use crate::engine_suggestion::suggest_powertrain;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct VinTest {
@@ -37,6 +40,33 @@ pub struct VinRule {
     pub tests: Vec<VinTest>,
 }
 
+impl VinRule {
+    fn claims(&self, vin: &str) -> bool {
+        self.tests
+            .iter()
+            .all(|test| (slice(vin, test.from, test.to) == test.value) == test.equal)
+    }
+
+    /// Whether every VIN this rule claims is claimed by `other` too.
+    fn is_within(&self, other: &Self) -> bool {
+        let fixed = |position: usize| {
+            self.tests
+                .iter()
+                .filter(|test| test.equal && (test.from..=test.to).contains(&position))
+                .find_map(|test| test.value.as_bytes().get(position - test.from).copied())
+        };
+        other.tests.iter().all(|wanted| {
+            let mut places = (wanted.from..=wanted.to).zip(wanted.value.bytes());
+            self.tests.contains(wanted)
+                || if wanted.equal {
+                    places.all(|(position, value)| fixed(position) == Some(value))
+                } else {
+                    places.any(|(position, value)| fixed(position).is_some_and(|it| it != value))
+                }
+        })
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum VinAttribute {
     Constant(String),
@@ -50,7 +80,9 @@ pub enum VinAttribute {
 /// SDD's VIN tables as the library holds them.
 #[derive(Clone, Debug, Default)]
 pub struct VinTables {
-    /// In document order, which is SDD's matching order.
+    /// In document order. Where two claim one VIN, `decode` takes the first
+    /// of them, unless another is wholly inside it: SDD writes the Evoque
+    /// Convertible's rule so, beside the Evoque's.
     pub rules: Vec<VinRule>,
     pub attributes: BTreeMap<u32, BTreeMap<String, VinAttribute>>,
     pub versions: BTreeMap<u32, String>,
@@ -180,17 +212,19 @@ impl VinTables {
         }
 
         let mut candidates: Vec<u32> = Vec::new();
-        for rule in &self.rules {
-            let matches = rule
-                .tests
-                .iter()
-                .all(|test| (slice(&vin, test.from, test.to) == test.value) == test.equal);
-            if matches && !candidates.contains(&rule.model) {
+        let mut chosen: Option<&VinRule> = None;
+        for rule in self.rules.iter().filter(|rule| rule.claims(&vin)) {
+            if !candidates.contains(&rule.model) {
                 candidates.push(rule.model);
+            }
+            if chosen.map_or(true, |so_far| {
+                rule.is_within(so_far) && !so_far.is_within(rule)
+            }) {
+                chosen = Some(rule);
             }
         }
         snapshot.candidates = candidates.clone();
-        let Some(model) = candidates.first().copied() else {
+        let Some(model) = chosen.map(|rule| rule.model) else {
             snapshot.message =
                 "SDD's VIN tables do not describe this VIN; choose the vehicle by hand.".into();
             return snapshot;
@@ -245,7 +279,7 @@ impl VinTables {
         };
         if candidates.len() > 1 {
             message.push_str(&format!(
-                " More than one decode model claims it ({}); the first in SDD's order is used.",
+                " More than one decode model claims it ({}); {model} is used.",
                 candidates
                     .iter()
                     .map(u32::to_string)
@@ -262,6 +296,178 @@ impl VinTables {
         snapshot.message = message;
         snapshot
     }
+}
+
+/// The seventeen characters of a number being made up, each still free until
+/// something claims it.
+#[derive(Clone, Default)]
+struct Draft([Option<char>; 17]);
+
+impl Draft {
+    /// Put `text` at the one-based position `from`; nothing changes where a
+    /// character is taken by another one or cannot stand in a VIN.
+    fn place(&mut self, from: usize, text: &str) -> bool {
+        let places = self.0.iter().skip(from - 1).zip(text.chars());
+        let fits = places.clone().count() == text.chars().count()
+            && places.clone().all(|(taken, character)| {
+                taken.map_or(true, |taken| taken == character)
+                    && (character.is_ascii_digit()
+                        || (character.is_ascii_uppercase()
+                            && !matches!(character, 'I' | 'O' | 'Q')))
+            });
+        if fits {
+            for (place, character) in self.0.iter_mut().skip(from - 1).zip(text.chars()) {
+                *place = Some(character);
+            }
+        }
+        fits
+    }
+
+    /// What nothing claimed: letters in the description, zeros in the
+    /// serial number.
+    fn finish(self) -> String {
+        self.0
+            .iter()
+            .enumerate()
+            .map(|(index, character)| {
+                character.unwrap_or(if index < 8 || index == 9 || index == 10 {
+                    'A'
+                } else {
+                    '0'
+                })
+            })
+            .collect()
+    }
+}
+
+impl VinTables {
+    /// A number these tables read as `programme` in one of `years`: what the
+    /// bench's car calls itself (ADR-0049), so that it is recognised by the
+    /// very tables that recognise a real one. The serial number is zeros, and
+    /// no car carries it. The engine is one SDD's words tie to this programme;
+    /// where none does, the engine's place holds a character the table lacks
+    /// and the number names none. What somebody says of the engine is not
+    /// asked: a car does not change its number for it.
+    pub fn example(
+        &self,
+        programme: &str,
+        years: RangeInclusive<u16>,
+        engines: &[String],
+    ) -> Option<String> {
+        for year in years {
+            for rule in &self.rules {
+                let Some(attributes) = self.attributes.get(&rule.model) else {
+                    continue;
+                };
+                let mut ruled = Draft::default();
+                let stands = rule
+                    .tests
+                    .iter()
+                    .filter(|test| test.equal)
+                    .all(|test| ruled.place(test.from, &test.value));
+                let (Some(model), Some(VinAttribute::Lookup { from, values, .. })) =
+                    (attributes.get("Model"), attributes.get("ModelYear"))
+                else {
+                    continue;
+                };
+                if !stands {
+                    continue;
+                }
+                let models: Vec<Option<(usize, &str)>> = match model {
+                    VinAttribute::Constant(name) if name == programme => vec![None],
+                    VinAttribute::Constant(_) => Vec::new(),
+                    VinAttribute::Lookup { from, values, .. } => values
+                        .iter()
+                        .filter(|(_, name)| name == programme)
+                        .map(|(code, _)| Some((*from, code.as_str())))
+                        .collect(),
+                };
+                let letters = values
+                    .iter()
+                    .filter(|(_, decoded)| decoded.trim().parse() == Ok(year))
+                    .map(|(letter, _)| letter.as_str());
+                for letter in letters {
+                    for place in &models {
+                        let mut draft = ruled.clone();
+                        if place.is_some_and(|(at, code)| !draft.place(at, code))
+                            || !draft.place(*from, letter)
+                        {
+                            continue;
+                        }
+                        for (name, attribute) in attributes {
+                            let VinAttribute::Lookup { from, to, values } = attribute else {
+                                continue;
+                            };
+                            if name == "Engine" {
+                                let code = engine_code(values, programme, engines)
+                                    .unwrap_or_else(|| no_engine(values, to - from + 1));
+                                draft.place(*from, &code);
+                            } else {
+                                // The first row that agrees with what stands already.
+                                let _ = values.iter().any(|(code, _)| draft.place(*from, code));
+                            }
+                        }
+                        let number = draft.finish();
+                        let decoded = self.decode(&number);
+                        if decoded.program.as_deref() == Some(programme)
+                            && decoded.model_year == Some(year)
+                        {
+                            return Some(number);
+                        }
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+/// The table's character for the engine an example number names: a row SDD
+/// wrote for this programme; else a row whose words fit one of its engines, and
+/// only where every row of that engine names one size - the codes do not tell a
+/// 2.7 diesel from a 3.0.
+fn engine_code(rows: &[(String, String)], programme: &str, engines: &[String]) -> Option<String> {
+    let engine_of = |words: &str| suggest_powertrain(engines, words);
+    let size = |words: &str| {
+        words
+            .split(|character: char| !(character.is_ascii_digit() || character == '.'))
+            .find(|part| part.len() == 3 && part.as_bytes()[1] == b'.')
+            .map(str::to_string)
+    };
+    let own: Vec<(&String, String)> = rows
+        .iter()
+        .filter_map(|(code, words)| match programme_parts(words) {
+            Some(_) => programme_part(words, programme).map(|part| (code, part)),
+            None => Some((code, words.clone())),
+        })
+        .collect();
+    let its_own = rows
+        .iter()
+        .find(|(_, words)| programme_part(words, programme).is_some())
+        .map(|(code, _)| code.clone());
+    its_own.or_else(|| {
+        own.iter()
+            .find(|(_, words)| {
+                engine_of(words).is_some_and(|engine| {
+                    let mut sizes = own
+                        .iter()
+                        .filter(|(_, other)| engine_of(other).as_ref() == Some(&engine))
+                        .map(|(_, other)| size(other));
+                    let first = sizes.next();
+                    sizes.all(|other| Some(&other) == first.as_ref())
+                })
+            })
+            .map(|(code, _)| (*code).clone())
+    })
+}
+
+/// A character no row of the engine table begins with.
+fn no_engine(rows: &[(String, String)], length: usize) -> String {
+    "0123456789ABCDEFGHJKLMNPRSTUVWXYZ"
+        .chars()
+        .find(|character| !rows.iter().any(|(code, _)| code.starts_with(*character)))
+        .map(|character| character.to_string().repeat(length))
+        .unwrap_or_default()
 }
 
 /// The parts of a row SDD labelled by programme, `X200(2.5L AJ-V6) or
@@ -370,6 +576,37 @@ mod tests {
         assert_eq!(decoded.model_year, None);
     }
 
+    /// The Evoque Convertible: SDD's rule for it stands after the Evoque's
+    /// and inside it, so that the first in the order would never let it speak.
+    #[test]
+    fn a_rule_wholly_inside_another_is_the_cars_own() {
+        let mut tables = tables();
+        let rule = |model: u32, text: &str| VinRule {
+            model,
+            tests: parse_rule(text).unwrap(),
+        };
+        tables.rules = vec![
+            rule(1, "1..4=SYNV;10..10!=C;10..10!=D"),
+            rule(2, "1..4=SYNV;6..6=5;10..10=G"),
+            // Claims some of the same numbers and others besides: no exception.
+            rule(3, "1..3=SYN;6..7=51"),
+        ];
+        let model = |vin: &str| tables.decode(vin).decode_model;
+        assert_eq!(model("SYNVA1AG0GH000000"), Some(1));
+        assert_eq!(model("SYNVA5AG0GH000000"), Some(2));
+        assert_eq!(model("SYNVA5AG0HH000000"), Some(1), "another year of it");
+        assert_eq!(model("SYNVA51G0HH000000"), Some(1), "the first of the two");
+        let both = tables.decode("SYNVA5AG0GH000000");
+        assert_eq!(both.candidates, [1, 2]);
+        assert!(both
+            .message
+            .contains("More than one decode model claims it (1, 2); 2 is used."));
+        // Two rules that say the same: the first.
+        tables.rules.swap(0, 1);
+        tables.rules.push(rule(4, "1..4=SYNV;6..6=5;10..10=G"));
+        assert_eq!(tables.decode("SYNVA5AG0GH000000").decode_model, Some(2));
+    }
+
     #[test]
     fn a_row_written_for_two_programmes_gives_each_car_its_own_part() {
         // Synthetic programme codes in SDD's shape: X998 shares a row with
@@ -420,6 +657,59 @@ mod tests {
         // A label must be a programme code.
         assert_eq!(programme_parts("SYNTHA(5.0L SC) or X998(2.5L)"), None);
         assert_eq!(programme_part("X998(2.5L) or X999(5.0L SC)", "X997"), None);
+    }
+
+    #[test]
+    fn an_example_number_is_read_back_as_the_car_it_was_made_for() {
+        let mut tables = tables();
+        let one = tables.attributes.get_mut(&1).unwrap();
+        one.insert(
+            "Engine".to_string(),
+            parse_attribute(
+                "chars=8..8;V=508PN - V8 5.0 NA Petrol|D=306DT V6 3.0 Diesel|E=276DT V6 2.7 Diesel",
+            )
+            .unwrap(),
+        );
+        let engines = ["V8NA".to_string(), "V6DIESEL".to_string()];
+        let engine = |number: &str| {
+            tables
+                .decode(number)
+                .attributes
+                .into_iter()
+                .find(|attribute| attribute.name == "Engine")
+                .map(|attribute| attribute.value)
+        };
+        // The first year of the range the tables know, the serial all zeros.
+        let number = tables.example("SYNTHA", 2009..=2011, &engines).unwrap();
+        assert!(number.ends_with("000000"), "{number}");
+        let decoded = tables.decode(&number);
+        assert_eq!(decoded.program.as_deref(), Some("SYNTHA"));
+        assert_eq!(decoded.model_year, Some(2010));
+        // One size of V8 and two of the diesel: only the V8 is told apart.
+        assert_eq!(engine(&number).as_deref(), Some("508PN - V8 5.0 NA Petrol"));
+        // Where no row can be told to be this car's, none is named.
+        let diesels = ["V6DIESEL".to_string()];
+        let unsaid = tables.example("SYNTHA", 2010..=2010, &diesels).unwrap();
+        assert_eq!(engine(&unsaid), None);
+        // A row SDD wrote for this very programme comes before any other.
+        tables.attributes.get_mut(&1).unwrap().insert(
+            "Model".to_string(),
+            parse_attribute("chars=6..7;01=X351|02=X351").unwrap(),
+        );
+        tables.attributes.get_mut(&1).unwrap().insert(
+            "Engine".to_string(),
+            parse_attribute(
+                "chars=8..8;K=4.2L SC AJ-33 V8|J=X200(2.5L AJ-V6) or X351(5.0L SC AJ-133)",
+            )
+            .unwrap(),
+        );
+        let its_own = tables
+            .example("X351", 2010..=2010, &["V8SC".to_string()])
+            .unwrap();
+        assert_eq!(&its_own[7..8], "J");
+        // No such car, or no such year of it: no number.
+        assert_eq!(tables.example("SYNTHZ", 2010..=2011, &engines), None);
+        assert_eq!(tables.example("SYNTHA", 1999..=2001, &engines), None);
     }
 
     #[test]

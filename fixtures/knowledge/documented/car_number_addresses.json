@@ -1,0 +1,3507 @@
+{
+ "schema_version": 1,
+ "source": {
+  "id": "jlr-scanner-car-number-addresses",
+  "title": "Whom SDD asks for a car's number before it knows the car, in its order",
+  "source_type": "documented",
+  "origin": "SDD's own search for the VIN when a car is connected, and ISO 14229-1, which gives the number the identifier 0xF190 (ADR-0049)",
+  "source_locator": "repository:docs/adr/ADR-0049-a-car-that-names-itself.md",
+  "content_fingerprint": {
+   "algorithm": "sha256",
+   "value": "401b260e5b88a5494af45bf1792a73db5989363eed303827763a65ddf7e3ce49"
+  },
+  "acquired_on": "2026-12-20",
+  "declared_vehicle_programs": [],
+  "provenance": "SDD asks one module after another until one gives a number: the parking brake at its two addresses, the body module on each pair of pins, the engine's, then the 29-bit addresses of the Land Rovers of 2004 to 2009. The records stand under CAR_NOT_NAMED, which is no programme of JLR's: they describe no car, and the step a record belongs to is a dimension of its own. The fingerprint is of the records in this file as compact JSON with sorted keys.",
+  "redistribution_status": "permitted",
+  "notes": "Set against the platform data of the 54 programme-years that have addresses, the list reaches 49; the five it does not are the Jaguars X100, X202, X350 and X400. SDD's last resort, its older way of asking, is not here: nothing of it is built."
+ },
+ "evidence": [
+  {
+   "id": "evidence-car-number-addresses-sdd",
+   "source_id": "jlr-scanner-car-number-addresses",
+   "evidence_class": "oem_documentation",
+   "locator": {
+    "description": "docs/adr/ADR-0049: SDD's order of modules, addresses and speeds for reading the VIN of a car it does not know yet",
+    "document_page": null,
+    "document_section": "Decision 2",
+    "record_key": "car_number_step",
+    "capture_timestamp_us": null
+   },
+   "excerpt": "PBM 0x7B4, PBM 0x756, BCM 0x726 (500 and 125 kbit/s), PCM 0x7E0; 29-bit 0x2A, 0x52, 0x10, 0x80, 0xD8",
+   "notes": null
+  }
+ ],
+ "records": [
+  {
+   "id": "car-number-01-pbm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 1972,
+    "response_id": 1980,
+    "functional_request_id": null,
+    "can_id_format": "standard11_bit",
+    "addressing_mode": "normal"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "01"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-01-pbm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_HS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "01"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-01-pbm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_HS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "01"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-01-pbm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "01"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-01-pbm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "01"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-01-pbm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "PBM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "01"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-02-pbm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 1878,
+    "response_id": 1886,
+    "functional_request_id": null,
+    "can_id_format": "standard11_bit",
+    "addressing_mode": "normal"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "02"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-02-pbm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_HS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "02"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-02-pbm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_HS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "02"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-02-pbm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "02"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-02-pbm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "02"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-02-pbm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "PBM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "02"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-03-bcm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 1830,
+    "response_id": 1838,
+    "functional_request_id": null,
+    "can_id_format": "standard11_bit",
+    "addressing_mode": "normal"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "03"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-03-bcm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_HS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "03"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-03-bcm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_HS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "03"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-03-bcm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "03"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-03-bcm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "03"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-03-bcm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "BCM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "03"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-04-bcm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 1830,
+    "response_id": 1838,
+    "functional_request_id": null,
+    "can_id_format": "standard11_bit",
+    "addressing_mode": "normal"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "04"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-04-bcm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_MS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "04"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-04-bcm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_MS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "04"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-04-bcm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "04"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-04-bcm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "04"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-04-bcm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "BCM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "04"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-05-pcm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 2016,
+    "response_id": 2024,
+    "functional_request_id": null,
+    "can_id_format": "standard11_bit",
+    "addressing_mode": "normal"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "05"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-05-pcm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_HS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "05"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-05-pcm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_HS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "05"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-05-pcm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "05"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-05-pcm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "05"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-05-pcm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "PCM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "05"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-06-pbm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 416951025,
+    "response_id": 417001770,
+    "functional_request_id": null,
+    "can_id_format": "extended29_bit",
+    "addressing_mode": "normal_fixed"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "06"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-06-pbm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_HS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "06"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-06-pbm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_HS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "06"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-06-pbm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "06"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-06-pbm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PBM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "06"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-06-pbm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "PBM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "06"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-07-bcm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 416961265,
+    "response_id": 417001810,
+    "functional_request_id": null,
+    "can_id_format": "extended29_bit",
+    "addressing_mode": "normal_fixed"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "07"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-07-bcm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_MS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "07"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-07-bcm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_MS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "07"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-07-bcm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "07"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-07-bcm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "BCM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "07"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-07-bcm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "BCM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "07"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-08-pcm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 416944369,
+    "response_id": 417001744,
+    "functional_request_id": null,
+    "can_id_format": "extended29_bit",
+    "addressing_mode": "normal_fixed"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "08"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-08-pcm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_HS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "08"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-08-pcm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_HS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "08"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-08-pcm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "08"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-08-pcm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "PCM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "08"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-08-pcm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "PCM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "08"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-09-acm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "ACM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 416973041,
+    "response_id": 417001856,
+    "functional_request_id": null,
+    "can_id_format": "extended29_bit",
+    "addressing_mode": "normal_fixed"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "09"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-09-acm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "ACM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_MS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "09"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-09-acm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "ACM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_MS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "09"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-09-acm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "ACM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "09"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-09-acm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "ACM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "09"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-09-acm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "ACM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "09"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-10-gwm.addressing",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "GWM"
+   },
+   "key": {
+    "kind": "diagnostic_addressing"
+   },
+   "value": {
+    "kind": "diagnostic_addressing",
+    "request_id": 416995569,
+    "response_id": 417001944,
+    "functional_request_id": null,
+    "can_id_format": "extended29_bit",
+    "addressing_mode": "normal_fixed"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "10"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-10-gwm.bus",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "GWM"
+   },
+   "key": {
+    "kind": "network_route"
+   },
+   "value": {
+    "kind": "network_route",
+    "logical_name": "CAN_MS",
+    "connector": null,
+    "pins": [],
+    "bitrate_bps": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "10"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-10-gwm.network",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "GWM"
+   },
+   "key": {
+    "kind": "custom",
+    "name": "sdd_network"
+   },
+   "value": {
+    "kind": "text",
+    "value": "CAN_MS"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "10"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-10-gwm.protocol",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "GWM"
+   },
+   "key": {
+    "kind": "uses_protocol_family"
+   },
+   "value": {
+    "kind": "protocol_family",
+    "name": "ISO14229"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "10"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-10-gwm.capability",
+   "entity": {
+    "kind": "ecu_family",
+    "id": "GWM"
+   },
+   "key": {
+    "kind": "supports_capability",
+    "capability": "uds.service22.read_data_by_identifier.read_only"
+   },
+   "value": {
+    "kind": "capability",
+    "name": "uds.service22.read_data_by_identifier.read_only",
+    "supported": true,
+    "safety_class": "read_only"
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "any"
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "10"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  },
+  {
+   "id": "car-number-10-gwm.number",
+   "entity": {
+    "kind": "identifier_parameter",
+    "id": "DID-0xF190"
+   },
+   "key": {
+    "kind": "parameter_definition",
+    "parameter": "Vehicle Identification Number"
+   },
+   "value": {
+    "kind": "identifier_definition",
+    "identifier": "0xF190",
+    "encoding": null,
+    "unit": null
+   },
+   "applicability": {
+    "vehicle_program": {
+     "state": "one_of",
+     "values": [
+      "CAR_NOT_NAMED"
+     ]
+    },
+    "model_year": {
+     "state": "any"
+    },
+    "architecture_generation": {
+     "state": "any"
+    },
+    "ecu_family": {
+     "state": "one_of",
+     "values": [
+      "GWM"
+     ]
+    },
+    "powertrain": {
+     "state": "any"
+    },
+    "variant": {
+     "state": "any"
+    },
+    "market": {
+     "state": "any"
+    },
+    "diagnostic_implementation": {
+     "state": "any"
+    },
+    "other": {
+     "car_number_step": {
+      "state": "one_of",
+      "values": [
+       "10"
+      ]
+     }
+    }
+   },
+   "evidence_ids": [
+    "evidence-car-number-addresses-sdd"
+   ],
+   "validation_state": "source_backed"
+  }
+ ]
+}

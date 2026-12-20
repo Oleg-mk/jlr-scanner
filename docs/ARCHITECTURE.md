@@ -103,7 +103,10 @@ This must never become `knowledge -> protocol hacks`.
   run loops driven by the core itself; no Tauri, React or frontend
   dependency. Every application's shell holds one.
 - Tauri: platform adapter only — the commands, each answered by the core's
-  method of the same name, the windows, the native dialogs, the folders.
+  method of the same name, the windows, the native dialogs, the folders. One shell
+  per application (ADR-0047): `apps/scanner/src-tauri`, ProwlOne's, and
+  `apps/dx/src-tauri`, ProwlOne DX's, which offers the commands its pages use and
+  the one ProwlOne's may not, the search for the car's number (ADR-0049).
 - React: one adaptive presentation layer per application (ADR-0006, amended
   by ADR-0047).
 - apps/look: the one look of the applications - a stylesheet with its night and

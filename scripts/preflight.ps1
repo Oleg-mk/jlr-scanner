@@ -11,11 +11,12 @@
   It runs, in order and stopping for nothing:
 
     1. the architecture boundaries;
-    2. the frontend lint, tests and build (through path filters, so a rename
-       cannot silently match no project again);
+    2. the lint, tests and build of both windows, ProwlOne's and ProwlOne DX's
+       (through path filters, so a rename cannot silently match no project
+       again);
     3. the portable Rust crates in Docker — fmt, clippy, tests;
-    4. the Tauri shell crate and the application core it holds (ADR-0047)
-       in Docker with GTK and WebKit - clippy, tests, including the
+    4. the two Tauri shell crates and the application core they hold
+       (ADR-0047) in Docker with GTK and WebKit - clippy, tests, including the
        end-to-end bench test.
 
   Rust never runs natively on the owner's host, so 3 and 4 need Docker
@@ -88,9 +89,12 @@ if ($uncommitted.Count -gt 0 -and -not $WorkingTree) {
 }
 
 Invoke-Step "architecture boundaries" { node (Join-Path $repo "scripts/check-architecture.mjs") }
-Invoke-Step "frontend lint"  { pnpm --filter ./apps/scanner/frontend lint }
-Invoke-Step "frontend tests" { pnpm --filter ./apps/scanner/frontend test }
-Invoke-Step "frontend build" { pnpm --filter ./apps/scanner/frontend build }
+foreach ($window in @(@("ProwlOne", "./apps/scanner/frontend"), @("ProwlOne DX", "./apps/dx/frontend"))) {
+  $name, $path = $window
+  Invoke-Step "$name window: lint"  { pnpm --filter $path lint }
+  Invoke-Step "$name window: tests" { pnpm --filter $path test }
+  Invoke-Step "$name window: build" { pnpm --filter $path build }
+}
 
 Invoke-Step "rust: fmt, clippy, tests" {
   docker run --rm --cpus $Cpus -e "PREFLIGHT_TREE=$tree" -v "${repo}:/w" -w /w -v "${RegistryVolume}:/usr/local/cargo/registry" `
@@ -98,12 +102,12 @@ Invoke-Step "rust: fmt, clippy, tests" {
 }
 
 if (-not $SkipShell) {
-  Invoke-Step "shell crate: clippy, tests" {
+  Invoke-Step "shell crates: clippy, tests" {
     docker run --rm --cpus $Cpus -e "PREFLIGHT_TREE=$tree" -v "${repo}:/w" -w /w -v "${RegistryVolume}:/usr/local/cargo/registry" `
       rust:1.98-bookworm sh /w/scripts/preflight-shell.sh
   }
 } else {
-  [void]$results.Add([pscustomobject]@{ Step = "shell crate: clippy, tests"; Result = "skipped" })
+  [void]$results.Add([pscustomobject]@{ Step = "shell crates: clippy, tests"; Result = "skipped" })
 }
 
 Write-Host ""

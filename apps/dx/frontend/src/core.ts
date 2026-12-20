@@ -1,0 +1,82 @@
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AdapterSnapshot,
+  AdapterVoltageSnapshot,
+  CaptureSnapshot,
+  CarIdentificationSnapshot,
+  CcfReadSnapshot,
+  DtcClearSnapshot,
+  LibrarySnapshot,
+  MileageSurveySnapshot,
+  ModuleReadSnapshot,
+  SessionReportSnapshot,
+  SubNetworkReadSnapshot,
+  VehicleCatalogueSnapshot,
+  VehicleContextInput,
+  VehicleSurveySnapshot,
+} from "./contracts.generated";
+
+/** What the window asks of the core (ADR-0047): every call answers with the core's own words. */
+export interface Core {
+  data(): Promise<LibrarySnapshot>;
+  loadData(path: string): Promise<LibrarySnapshot>;
+  pickData(label: string): Promise<string | null>;
+  cars(): Promise<VehicleCatalogueSnapshot>;
+
+  lookForCable(): Promise<AdapterSnapshot>;
+  connect(port: string | null): Promise<AdapterSnapshot>;
+  connectModel(scenario: number, lowBattery: boolean): Promise<AdapterSnapshot>;
+  disconnect(): Promise<AdapterSnapshot>;
+  voltage(): Promise<AdapterVoltageSnapshot>;
+
+  /** Ask the car for its number (ADR-0049). */
+  identify(): Promise<CarIdentificationSnapshot>;
+  survey(car: VehicleContextInput): Promise<VehicleSurveySnapshot>;
+  startConfiguration(car: VehicleContextInput): Promise<CcfReadSnapshot>;
+  configuration(): Promise<CcfReadSnapshot>;
+  readCodes(block: string, car: VehicleContextInput): Promise<ModuleReadSnapshot>;
+  /** Listen to a line and send nothing. */
+  listen(line: string, seconds: number, car: VehicleContextInput): Promise<CaptureSnapshot>;
+  startMileage(car: VehicleContextInput): Promise<MileageSurveySnapshot>;
+  mileage(): Promise<MileageSurveySnapshot>;
+
+  /** The consent of ADR-0036: on for one operation a person has confirmed. */
+  consent(given: boolean): Promise<SessionReportSnapshot>;
+  clearCodes(block: string, car: VehicleContextInput): Promise<DtcClearSnapshot>;
+  startBehindGateway(subNetwork: string, car: VehicleContextInput): Promise<SubNetworkReadSnapshot>;
+  behindGateway(): Promise<SubNetworkReadSnapshot>;
+  finishBehindGateway(): Promise<SubNetworkReadSnapshot>;
+
+  /** Another car, or the model instead of one: what was read of the last one goes. */
+  beginSession(): Promise<void>;
+  /** The session's own copy on this computer; nothing for the model. */
+  keepSession(): Promise<string | null>;
+}
+
+export const core: Core = {
+  data: () => invoke("get_data_library"),
+  loadData: (directory) => invoke("load_data_library", { directory }),
+  pickData: (label) => invoke("pick_library", { label }),
+  cars: () => invoke("get_vehicle_catalogue"),
+  lookForCable: () => invoke("discover_adapters"),
+  connect: (port) => invoke("connect_adapter", { port }),
+  connectModel: (scenario, lowBattery) => invoke("connect_model", { scenario, lowBattery }),
+  disconnect: () => invoke("disconnect_adapter"),
+  voltage: () => invoke("read_adapter_voltage"),
+  identify: () => invoke("identify_vehicle"),
+  survey: (context) => invoke("survey_vehicle", { context }),
+  startConfiguration: (context) => invoke("start_ccf_read", { request: { context } }),
+  configuration: () => invoke("get_ccf_state"),
+  readCodes: (ecuFamily, context) =>
+    invoke("read_module", { request: { ecuFamily, kind: "FAULT_CODES", identifier: null, context } }),
+  listen: (routeId, seconds, context) => invoke("capture_bus", { routeId, seconds, context }),
+  startMileage: (context) => invoke("start_mileage_survey", { request: { context } }),
+  mileage: () => invoke("get_mileage_state"),
+  consent: (on) => invoke("set_service_mode", { on }),
+  clearCodes: (ecuFamily, context) => invoke("clear_dtcs", { request: { ecuFamily, context } }),
+  startBehindGateway: (subNetwork, context) => invoke("start_sub_network_read", { request: { subNetwork, context } }),
+  behindGateway: () => invoke("get_sub_network_state"),
+  finishBehindGateway: () => invoke("finish_sub_network_read"),
+  beginSession: () => invoke("begin_session"),
+  keepSession: () => invoke("autosave_session_report"),
+};
