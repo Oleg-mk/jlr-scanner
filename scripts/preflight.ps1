@@ -67,9 +67,12 @@ function Invoke-Step {
   Write-Host ""
   Write-Host "=================== $Name ===================" -ForegroundColor Cyan
   & $Body
-  $ok = ($LASTEXITCODE -eq 0)
+  # Said with the failure: on 2026-12-20 a step ended before its first line, and
+  # without the number nobody could tell a crash from a refusal.
+  $code = $LASTEXITCODE
+  $ok = ($code -eq 0)
   [void]$results.Add([pscustomobject]@{ Step = $Name; Result = $(if ($ok) { "ok" } else { "FAILED" }) })
-  if (-not $ok) { Write-Host "$Name FAILED" -ForegroundColor Red }
+  if (-not $ok) { Write-Host "$Name FAILED, exit code $code" -ForegroundColor Red }
 }
 
 # The mark the pre-push hook looks for (scripts/pre-push.ps1): written only at
