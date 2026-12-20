@@ -27,16 +27,16 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 1.2.26 (2026-12-20), a pre-release on the Releases page —
-  unsigned installers for Windows x64, Windows x86 and macOS (universal): the one
-  look of the three applications over 1.2.25, which had mended a third tester's
-  findings. The data library is never with it; it is issued to each tester by
-  name, since 1.2.19 as one file read by the car (`ADR-0048`): made anew for the
-  owner and four testers on 2026-12-19, whose resets ask it for the steps SDD has
-  around them and whose configuration read asks it where a block of the newer cars
-  stands; the same copies serve 1.2.26. Builds 1.2.22 to 1.2.25 were published
-  and sent to nobody: each took the place of the one before it before the letters
-  went.
+- **Released:** 1.2.27 (2026-12-20), a pre-release on the Releases page —
+  unsigned installers for Windows x64, Windows x86 and macOS (universal): what
+  three cars brought on 1.2.26, the build of the one look, within hours of it. The
+  data library is never with it; it is issued to each tester by name, since 1.2.19
+  as one file read by the car (`ADR-0048`), and opens in its archive since 1.2.27:
+  made anew for the owner and four testers on 2026-12-19, whose resets ask it for
+  the steps SDD has around them and whose configuration read asks it where a block
+  of the newer cars stands; the same copies serve 1.2.27. Builds 1.2.22 to 1.2.25
+  were published and sent to nobody: each took the place of the one before it
+  before the letters went.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
