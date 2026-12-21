@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { ageText, batteryOf, gradeOf, typeOf } from "./batteryView";
+import { configOf, configText, softwareOf } from "./configView";
 import type { MileageReading, MileageSurveySnapshot } from "./contracts.generated";
 import { mileageOf } from "./mileageTable";
-import { batteryRead, block as entry, charge } from "./test/fake";
+import { batteryRead, block as entry, CONFIGURATION, charge, compared, part, passportRead, setting } from "./test/fake";
 import type { Block } from "./view";
-import { setLanguage } from "./words";
+import { setLanguage, type Language } from "./words";
 
 /** A block as the network's drawing has it. */
 const blk = (id: string, state: Block["state"], more: Partial<Block> = {}): Block => ({
@@ -209,5 +210,112 @@ describe("the battery", () => {
     expect([gradeOf("4027", 1826), gradeOf("4027", 1827), gradeOf("4090", 1)]).toEqual(["good", "warn", null]);
     expect(typeOf("Flooded 43Ah 390CCA")).toEqual({ kind: "", ah: 43, cca: 390 });
     expect([ageText(45), ageText(400), ageText(4095)]).toEqual(["1\u00a0міс.", "1\u00a0р. 1\u00a0міс.", "11\u00a0р. 2\u00a0міс."]);
+  });
+});
+
+describe("the configuration", () => {
+  const read = {
+    ...CONFIGURATION,
+    readings: [
+      setting("AUDIO_UNIT", ["Audio player", "Проигрыватель"], ["Audio player", "Проигрыватель"], {
+        options: [
+          { name: "NONE", textEn: "Not fitted", textRu: "Не установлен" },
+          { name: "AUDIO_UNIT_OPTION", textEn: "Audio player", textRu: "Проигрыватель" },
+        ],
+      }),
+      setting("AMP", ["Audible mislock feedback", "Звуковой сигнал"], ["Audio 'premium sound' 5 x 130 watts, 12 speakers", "Премиум, 12 динамиков"], {
+        options: [{ name: "AMP_OPTION", textEn: "Audio 'premium sound' 5 x 130 watts, 12 speakers", textRu: "Премиум" }],
+        group: "SOUND",
+        groupTitleEn: "Audio visual - 2",
+        groupTitleRu: "Аудио и видео — 2",
+      }),
+      // A parameter with no title of its own is named by its group.
+      setting("RADIO", ["", ""], ["Australia", "Австралия"], {
+        options: [{ name: "RADIO_OPTION", textEn: "Australia", textRu: "Австралия" }, { name: "UNDEFINED", textEn: "Undefined", textRu: "" }],
+        group: "SOUND",
+        groupTitleEn: "Audio visual - 2",
+        groupTitleRu: "Аудио и видео — 2",
+      }),
+      // What SDD's editor does not show, a text, the VIN and what is read from it, and a row with no choice are not on the page.
+      setting("HIDDEN", ["Hidden", "Скрытый"], ["x", "x"], { display: false, options: [{ name: "A", textEn: "a", textRu: "a" }] }),
+      setting("PARAM_CCF_VIN_BODY_STYLE", ["Body style", "Кузов"], ["Saloon", "Седан"], { options: [{ name: "SALOON", textEn: "Saloon", textRu: "Седан" }] }),
+      setting("NAME", ["Name", "Имя"], ["x", "x"], { kind: "ASCII", options: [{ name: "A", textEn: "a", textRu: "a" }] }),
+      setting("UNSET", ["Unset", "Не задано"], ["Undefined", "Не определено"], { options: [{ name: "UNDEFINED", textEn: "Undefined", textRu: "Не определено" }] }),
+      setting("PARAM_EUCD_CCF_BATTERY", ["", ""], ["Fitted", "Установлен"], { groupTitleEn: "", groupTitleRu: "", options: [{ name: "A", textEn: "Fitted", textRu: "Установлен" }] }),
+    ],
+  };
+
+  it("shows what SDD's editor shows, by group, in our words, and never the VIN", () => {
+    const groups = configOf(read);
+    expect(groups.map((group) => [group.title, group.solo, group.rows.map((row) => [row.title, row.fitted ? "встановлено" : row.value])])).toEqual([
+      ["Програвач", true, [["Програвач", "встановлено"]]],
+      [
+        "Аудіо й відео — 2",
+        false,
+        [
+          ["Звуковий сигнал незамкнених дверей", "Преміальна аудіосистема, 5 × 130 Вт, 12 динаміків"],
+          ["Аудіо й відео — 2", "Австралія"],
+        ],
+      ],
+    ]);
+    expect(groups[0].rows[0].options).toEqual([
+      { text: "Не встановлено", current: false },
+      { text: "Програвач", current: true },
+    ]);
+  });
+
+  it("says a value SDD gives no words in ours, where the configuration's causes have them", () => {
+    const groups = configOf({
+      ...CONFIGURATION,
+      readings: [
+        setting("PARAM_CCF_EUCD_AIR_CONDITION_REAR", ["Rear air conditioning", "Задний кондиционер"], ["REAR_AIRCON", "REAR_AIRCON"], {
+          optionName: "REAR_AIRCON",
+          options: [
+            { name: "N_REAR_AIRCON", textEn: "", textRu: "" },
+            { name: "REAR_AIRCON", textEn: "", textRu: "" },
+            { name: "AUX", textEn: "", textRu: "" },
+          ],
+        }),
+      ],
+    });
+    const [row] = groups[0].rows;
+    expect(row.value).toBe("без окремого блоку");
+    // The options with no words are left out of the list, but for the one the car holds.
+    expect(row.options).toEqual([{ text: "без окремого блоку", current: true }]);
+  });
+
+  it("says SDD's own English and Russian where those are chosen", () => {
+    const said = (tongue: Language) => {
+      setLanguage(tongue);
+      return configText("Audio player", "Проигрыватель");
+    };
+    expect([said("uk"), said("en"), said("ru")]).toEqual(["Програвач", "Audio player", "Проигрыватель"]);
+    // A text we have no words for stays SDD's English in the Ukrainian window.
+    setLanguage("uk");
+    expect(configText("Amplifier", "Усилитель")).toBe("Amplifier");
+  });
+
+  it("sets each answered block's software against JLR's catalogue, and names the newer assemblies of its base", () => {
+    const passports = passportRead(
+      [
+        part("PCM", "0xF113", "AH22-12A650-AB", { catalogue: compared("AGREES", "AH22-12A650-AB", "Assembly") }),
+        part("PCM", "0xF188", "AH22-14C204-ZZ", { catalogue: compared("DIFFERS", "AH22-14C204-AA", "Strategy") }),
+        part("ABS", "0xF113", "AH22-2C405-AC", { catalogue: compared("AGREES", "AH22-2C405-AC", "Assembly") }),
+        part("TCM", "0xF113", "AH22-7J104-AA"),
+      ],
+      { PCM: ["AH22-12A650-AA", "AH22-12A650-AB", "AH22-12A650-AC", "AH22-12A650-AD", "AH22-12A650-AE", "BH22-12A650-AA"], ABS: ["AH22-2C405-AC"] },
+    );
+    const rows = softwareOf(passports, [blk("ABS", "ok"), blk("PCM", "codes"), blk("TCM", "ok")]);
+    expect(rows).toEqual([
+      { block: "ABS", assembly: "AH22-2C405-AC", software: null, agrees: true, known: 1, later: [] },
+      {
+        block: "PCM",
+        assembly: "AH22-12A650-AB",
+        software: "AH22-14C204-ZZ",
+        agrees: false,
+        known: 6,
+        later: ["AH22-12A650-AC", "AH22-12A650-AD", "AH22-12A650-AE"],
+      },
+    ]);
   });
 });

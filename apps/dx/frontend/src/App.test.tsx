@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import { CarSession, type Pace } from "./session";
-import { behind, code, fake, named, read, silent, type Fake } from "./test/fake";
+import { behind, code, CONFIGURATION, fake, named, read, setting, silent, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5 };
@@ -177,9 +177,48 @@ describe("the window", () => {
     expect(screen.getByText("Напруга на роз’ємі")).toBeVisible();
   });
 
+  it("shows the configuration in our words, and reads what the blocks say they are once the page is open", async () => {
+    const car = fake({
+      cable: "ADAPTER_DETECTED",
+      configuration: {
+        ...CONFIGURATION,
+        readings: [
+          setting("AUDIO_UNIT", ["Audio player", "Проигрыватель"], ["Australia", "Австралия"], {
+            options: [
+              { name: "NONE", textEn: "Not fitted", textRu: "Не установлен" },
+              { name: "AUDIO_UNIT_OPTION", textEn: "Australia", textRu: "Австралия" },
+            ],
+          }),
+        ],
+      },
+    });
+    open(car);
+    await checked();
+    expect(car.asked.filter((what) => what.startsWith("passports"))).toEqual([]);
+    fireEvent.click(key("Конфігурація"));
+    expect(screen.getByRole("heading", { name: "Конфігурація і програми блоків", level: 2 })).toBeVisible();
+    expect(tile("Конфігурація")).toHaveTextContent(/1.*параметрів у 1 групі/);
+    fireEvent.click(within(screen.getByRole("row", { name: /Програвач/ })).getByRole("button", { name: "Деталі" }));
+    expect(screen.getByText("Австралія", { selector: ".optlist li" })).toHaveClass("cur");
+    expect(screen.getByText("Не встановлено", { selector: ".optlist li" })).not.toHaveClass("cur");
+    // What the blocks that answered say they are, read once.
+    await waitFor(() => expect(tile("Програми блоків")).toHaveTextContent(/2.*1 як у каталозі JLR · 1 відрізняється/));
+    expect(car.asked.filter((what) => what.startsWith("passports"))).toEqual(["passports ABS PCM RLM"]);
+    fireEvent.click(key("Програми блоків"));
+    const row = screen.getByRole("row", { name: /PCM/ });
+    expect(within(row).getByText("відрізняється")).toBeVisible();
+    fireEvent.click(within(row).getByRole("button", { name: "Деталі" }));
+    expect(screen.getByText("Прочитане відрізняється від каталогу JLR.")).toBeVisible();
+    // The newer assemblies of its base, and not those of another.
+    expect(screen.getByText("AH22-12A650-AC")).toBeVisible();
+    fireEvent.click(key("Огляд"));
+    fireEvent.click(key("Конфігурація"));
+    expect(car.asked.filter((what) => what.startsWith("passports"))).toHaveLength(1);
+  });
+
   it("says of a page that is not connected that it is in work, and shows nothing made up", async () => {
     open(fake());
-    for (const page of ["Поточні дані", "Тести та сервіс", "Конфігурація", "Історія сесій"]) {
+    for (const page of ["Поточні дані", "Тести та сервіс", "Історія сесій"]) {
       fireEvent.click(key(page));
       expect(screen.getByText("Сторінка в роботі.")).toBeVisible();
     }

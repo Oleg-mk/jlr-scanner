@@ -2,6 +2,8 @@ import type {
   AdapterSnapshot,
   BatteryReading,
   BatteryReadSnapshot,
+  CatalogueComparison,
+  CcfReading,
   CarIdentificationSnapshot,
   CcfReadSnapshot,
   ConfigurationPresence,
@@ -9,8 +11,10 @@ import type {
   DtcSummary,
   LibrarySnapshot,
   MileageSurveySnapshot,
+  ModulePassportSnapshot,
   ModuleReadSnapshot,
   ModuleSurveyEntry,
+  PassportReading,
   RouteSummary,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
@@ -152,6 +156,30 @@ export const CONFIGURATION: CcfReadSnapshot = {
   reportAvailable: true,
 };
 
+/** One parameter of the configuration as the core gives it: SDD's English and Russian texts. */
+export const setting = (parameter: string, title: [string, string], value: [string, string] | null, more: Partial<CcfReading> = {}): CcfReading => ({
+  ecuFamily: "BCM",
+  role: "sync",
+  block: "CCF_DATA_1",
+  parameter,
+  group: "AUDIO",
+  groupTitleEn: "Audio player",
+  groupTitleRu: "Проигрыватель",
+  titleEn: title[0],
+  titleRu: title[1],
+  kind: "ENUM",
+  display: true,
+  scope: "",
+  valueEn: value?.[0] ?? null,
+  valueRu: value?.[1] ?? null,
+  optionName: value === null ? null : parameter + "_OPTION",
+  optionCode: null,
+  raw: 1,
+  hex: "01",
+  note: null,
+  ...more,
+});
+
 const MILEAGE: MileageSurveySnapshot = {
   state: "FINISHED",
   readings: [],
@@ -205,6 +233,44 @@ export const charge = (ecuFamily: string, identifier: string, value: string | nu
   note: null,
   reason: null,
   ...more,
+});
+
+/** What one block says it is on one identifier, as the core gives it. */
+export const part = (ecuFamily: string, identifier: string, value: string | null, more: Partial<PassportReading> = {}): PassportReading => ({
+  ecuFamily,
+  identifier,
+  parameter: identifier === "0xF188" ? "Software part number" : "Assembly part number",
+  state: "SUCCEEDED",
+  value,
+  routeId: "hs-can",
+  routeValidation: "SOURCE_BACKED",
+  rawResponseHex: null,
+  negativeResponse: null,
+  note: null,
+  reason: null,
+  catalogue: null,
+  ...more,
+});
+
+export const compared = (state: string, expected: string, partType: string): CatalogueComparison => ({
+  state,
+  expected,
+  partType,
+  assembly: null,
+  dated: "2016-01-01",
+});
+
+export const passportRead = (readings: PassportReading[], assemblies: Record<string, string[]> = {}): ModulePassportSnapshot => ({
+  state: "FINISHED",
+  readings,
+  assemblies,
+  planned: readings.length,
+  asked: readings.length,
+  answered: readings.length,
+  modules: 2,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
 });
 
 export const batteryRead = (readings: BatteryReading[]): BatteryReadSnapshot => ({
@@ -329,6 +395,7 @@ interface Car {
   answers: Record<string, ModuleReadSnapshot>;
   mileage: MileageSurveySnapshot;
   battery: BatteryReadSnapshot;
+  passports: ModulePassportSnapshot;
   millivolts: number;
   clear: (id: string) => Partial<DtcClearSnapshot>;
   behind: SubNetworkModuleRead[];
@@ -349,6 +416,11 @@ export function fake(more: Partial<Car> = {}): Fake {
       charge("PCM", "0x4027", "900", { parameter: "Vehicle battery - Time in service", role: "HISTORY", unit: "Day" }),
       charge("PCM", "0x4058", "AGM 70Ah 760CCA", { parameter: "Battery Type", role: "CONFIGURATION", unit: null }),
     ]),
+    passports: passportRead([
+      part("PCM", "0xF113", "AH22-12A650-AB", { catalogue: compared("AGREES", "AH22-12A650-AB", "Assembly") }),
+      part("PCM", "0xF188", "AH22-14C204-AB", { catalogue: compared("DIFFERS", "AH22-14C204-AA", "Strategy") }),
+      part("ABS", "0xF113", "AH22-2C405-AC", { catalogue: compared("AGREES", "AH22-2C405-AC", "Assembly") }),
+    ], { PCM: ["AH22-12A650-AA", "AH22-12A650-AB", "AH22-12A650-AC", "BH22-12A650-AA"], ABS: ["AH22-2C405-AC"] }),
     millivolts: 12_600,
     clear: () => ({}),
     behind: [behind("TEL", "ANSWERED")],
@@ -440,6 +512,8 @@ export function fake(more: Partial<Car> = {}): Fake {
     mileage: () => did("mileage?", () => car.mileage),
     startBattery: (_, blocks) => did(`battery ${blocks.join(" ")}`, () => car.battery),
     battery: () => did("battery?", () => car.battery),
+    startPassports: (_, blocks) => did(`passports ${blocks.join(" ")}`, () => car.passports),
+    passports: () => did("passports?", () => car.passports),
     consent: (on) => did(`consent ${on ? "on" : "off"}`, () => ({}) as never),
     clearCodes: (id) =>
       did(`clear ${id}`, () => ({

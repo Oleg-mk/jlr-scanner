@@ -2048,6 +2048,13 @@ pub struct CatalogueComparison {
 pub struct ModulePassportSnapshot {
     pub state: ModulePassportState,
     pub readings: Vec<PassportReading>,
+    /// Every assembly JLR's own catalogue carries for each module of the run
+    /// (`ADR-0033`), as the catalogue writes it: how many there are, and
+    /// which of them came after the one a module carries. Knowledge, never a
+    /// verdict.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<crate::typescript::StringListMap>", optional))]
+    pub assemblies: BTreeMap<String, Vec<String>>,
     /// Reads planned, attempted and answered.
     pub planned: u32,
     pub asked: u32,
@@ -2268,10 +2275,25 @@ pub struct CcfReading {
     pub value_ru: Option<String>,
     pub option_name: Option<String>,
     pub option_code: Option<String>,
+    /// Every value SDD lists for a parameter its editor shows, in its order
+    /// and its words; empty for the rest.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<Vec<CcfOptionText>>", optional))]
+    pub options: Vec<CcfOptionText>,
     #[cfg_attr(test, ts(type = "number | null"))]
     pub raw: Option<u64>,
     pub hex: Option<String>,
     pub note: Option<String>,
+}
+
+/// One value a parameter of the configuration can hold, as SDD names it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CcfOptionText {
+    pub name: String,
+    pub text_en: String,
+    pub text_ru: String,
 }
 
 /// A parameter a copy holds differently from the master: two readings side

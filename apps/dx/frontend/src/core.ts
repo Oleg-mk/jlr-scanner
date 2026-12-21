@@ -9,6 +9,7 @@ import type {
   DtcClearSnapshot,
   LibrarySnapshot,
   MileageSurveySnapshot,
+  ModulePassportSnapshot,
   ModuleReadSnapshot,
   SessionReportSnapshot,
   SubNetworkReadSnapshot,
@@ -43,6 +44,9 @@ export interface Core {
   /** What these blocks' battery monitor keeps (ADR-0030). */
   startBattery(car: VehicleContextInput, blocks: string[]): Promise<BatteryReadSnapshot>;
   battery(): Promise<BatteryReadSnapshot>;
+  /** What these blocks say they are, against JLR's catalogue (ADR-0027, ADR-0033). */
+  startPassports(car: VehicleContextInput, blocks: string[]): Promise<ModulePassportSnapshot>;
+  passports(): Promise<ModulePassportSnapshot>;
 
   /** The consent of ADR-0036: on for one operation a person has confirmed. */
   consent(given: boolean): Promise<SessionReportSnapshot>;
@@ -78,6 +82,8 @@ export const core: Core = {
   mileage: () => invoke("get_mileage_state"),
   startBattery: (context, ecuFamilies) => invoke("start_battery_read", { request: { context, ecuFamilies } }),
   battery: () => invoke("get_battery_state"),
+  startPassports: (context, ecuFamilies) => invoke("start_module_passport", { request: { context, ecuFamilies } }),
+  passports: () => invoke("get_passport_state"),
   consent: (on) => invoke("set_service_mode", { on }),
   clearCodes: (ecuFamily, context) => invoke("clear_dtcs", { request: { ecuFamily, context } }),
   startBehindGateway: (subNetwork, context) => invoke("start_sub_network_read", { request: { subNetwork, context } }),

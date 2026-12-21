@@ -12,8 +12,9 @@ use app_contracts::{
     AdapterSnapshot, AdapterVoltageSnapshot, BatteryReadRequest, BatteryReadSnapshot,
     CaptureSnapshot, CarIdentificationSnapshot, CcfReadRequest, CcfReadSnapshot, DtcClearRequest,
     DtcClearSnapshot, LibrarySnapshot, MileageSurveyRequest, MileageSurveySnapshot,
-    ModuleReadRequest, ModuleReadSnapshot, SessionReportSnapshot, SubNetworkReadRequest,
-    SubNetworkReadSnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
+    ModulePassportRequest, ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot,
+    SessionReportSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot,
+    VehicleContextInput, VehicleSurveySnapshot,
 };
 use app_core::{AppCore, BenchMood};
 use std::sync::Arc;
@@ -211,6 +212,23 @@ async fn get_battery_state(core: State<'_, Arc<AppCore>>) -> Result<BatteryReadS
     at_work(&core, move |core| core.get_battery_state()).await
 }
 
+/// What each block says it is, set against JLR's catalogue (ADR-0027,
+/// ADR-0033), for the configuration's page: read when the page asks.
+#[tauri::command]
+async fn start_module_passport(
+    core: State<'_, Arc<AppCore>>,
+    request: ModulePassportRequest,
+) -> Result<ModulePassportSnapshot, String> {
+    at_work(&core, move |core| core.start_module_passport(request)).await
+}
+
+#[tauri::command]
+async fn get_passport_state(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<ModulePassportSnapshot, String> {
+    at_work(&core, move |core| core.get_passport_state()).await
+}
+
 // ---------------------------------------------------------------- what a person has confirmed
 
 /// The consent of ADR-0036, decision 2. Here it is the confirmation of one
@@ -311,6 +329,8 @@ pub fn run() {
             get_mileage_state,
             start_battery_read,
             get_battery_state,
+            start_module_passport,
+            get_passport_state,
             set_service_mode,
             clear_dtcs,
             start_sub_network_read,

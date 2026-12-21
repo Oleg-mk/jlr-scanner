@@ -190,6 +190,7 @@ fn contracts() -> Vec<Declared> {
         CcfReadState,
         CcfReadRequest,
         CcfReading,
+        CcfOptionText,
         CcfDifference,
         CcfBlockRead,
         ConfigurationPresenceVerdict,

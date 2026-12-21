@@ -131,3 +131,23 @@ from the prototype as they stood: «Пробіг по блоках» and «Ак�
 
 `IMPLEMENTED`, `FIXTURE_TESTED`: both pages of every car of the list were held on
 the bench against what the core answered for it.
+
+## Amendment, 2026-12-21 (later): the configuration
+
+On the owner's «робимо сторінку Конфігурацію», «Конфігурація і програми блоків»,
+carried over from the prototype as it stood.
+
+- **The configuration is the check's own read.** The page shows the parameters by
+  the prototype's rule, in our words for SDD's texts; the core hands over, with a
+  parameter SDD's editor shows, every value SDD lists for it.
+- **The software is read when the page asks**, once a car, from the blocks that
+  answered: `ADR-0027`'s passport and `ADR-0033`'s comparison. DX's shell offers the
+  read and its state, and the guard's list has them. The core hands over the
+  assemblies the catalogue carries for each block. Writing either - the configuration
+  or a block's software - is in plans.
+- **The digital model's blocks carry the catalogue's parts** (one in nine on another
+  scenario a strategy the catalogue does not name), and its configuration says what its
+  VIN and build say, with no undefined value and no error.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the page of every car of the list held on the bench
+against what the core answered for it.

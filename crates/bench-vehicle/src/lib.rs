@@ -34,7 +34,7 @@ use diagnostic_session::ccf::{
 };
 use diagnostic_session::decode::{is_text, parameters_span, parse_encoding, placed_span, Encoding};
 use diagnostic_session::presence::{evaluate, Verdict};
-use diagnostic_session::{vehicle_context, KnowledgeLibrary, VehicleContext};
+use diagnostic_session::{vehicle_context, CatalogueAssembly, KnowledgeLibrary, VehicleContext};
 use obd_j1979::bench::{
     current_data_response, cvn_response, dtc_list_response, ecu_name_response,
     freeze_frame_response, in_use_performance_response, monitor_result_response, negative_response,
@@ -216,6 +216,9 @@ struct ModuleResponder {
     /// Identifiers whose payload is a text (ADR-0027): answered with a
     /// part-number-shaped string rather than walking bytes.
     texts: BTreeSet<u16>,
+    /// The numbers an ordinary car's module carries, from JLR's own
+    /// catalogue (ADR-0033): answered in place of the made-up ones.
+    part_numbers: BTreeMap<u16, String>,
     /// Identifiers that answer a block of the car configuration (ADR-0028):
     /// a deterministic block in which every option is one SDD lists and the
     /// VIN field holds the bench's VIN, built from the same layout the
@@ -366,10 +369,31 @@ impl BenchVehicle {
             .map(str::trim)
             .filter(|vin| vin.len() == 17)
             .unwrap_or(BENCH_VIN);
+        // An ordinary car's configuration says what its VIN and its build say:
+        // its brand, model year, fuel and gearbox.
+        let fixed = if mood.ordinary {
+            let decoded = library.decode_vin(bench_vin);
+            let words = decoded
+                .attributes
+                .iter()
+                .map(|attribute| attribute.value.as_str())
+                .chain(input.powertrain.as_deref())
+                .collect::<Vec<_>>()
+                .join(" ");
+            fixed_by_the_car(
+                &layout,
+                &words,
+                &input.vehicle_program,
+                input.model_year,
+                input.powertrain.as_deref(),
+            )
+        } else {
+            BTreeMap::new()
+        };
         // The bench's car is equipped as its own configuration says, and its
         // modules run the routines of a car so equipped: a reset that waits
         // for the configuration finds the module ready for it once read.
-        let equipped = own_configuration(library, &context, &layout, bench_vin);
+        let equipped = own_configuration(library, &context, &layout, bench_vin, &fixed);
         let left_out: BTreeSet<String> = match &equipped {
             Some(options) if mood.ordinary => {
                 evaluate(&library.presence_rules(&context), &layout, options)
@@ -434,7 +458,13 @@ impl BenchVehicle {
                 .map(|(identifier, blocks)| {
                     (
                         identifier,
-                        synthetic_configuration(&entry.ecu_family, &blocks, &layout, bench_vin),
+                        configuration_as_fixed(
+                            &entry.ecu_family,
+                            &blocks,
+                            &layout,
+                            bench_vin,
+                            &fixed,
+                        ),
                     )
                 })
                 .collect();
@@ -457,6 +487,22 @@ impl BenchVehicle {
                 identifiers,
                 readings,
                 texts,
+                part_numbers: if mood.ordinary {
+                    carried_parts(
+                        &library.catalogue_assemblies(&context, &entry.ecu_family),
+                        input.model_year,
+                        &format!(
+                            "{}|{}|{}",
+                            entry.ecu_family,
+                            input.vehicle_program,
+                            input.model_year.unwrap_or_default()
+                        ),
+                        scenario != SCENARIO_HEALTHY
+                            && mixed(&format!("{}|{scenario}|software", entry.ecu_family)) % 9 == 0,
+                    )
+                } else {
+                    BTreeMap::new()
+                },
                 configuration,
                 faults: choose_faults(library, &entry.ecu_family, scenario),
                 session: DEFAULT_SESSION,
@@ -589,9 +635,12 @@ impl BenchVehicle {
                         } else if let Some(block) = module.configuration.get(&identifier) {
                             payload.extend_from_slice(block);
                         } else if module.texts.contains(&identifier) {
-                            payload.extend_from_slice(
-                                synthetic_text(&module.family, identifier).as_bytes(),
-                            );
+                            let text = module
+                                .part_numbers
+                                .get(&identifier)
+                                .cloned()
+                                .unwrap_or_else(|| synthetic_text(&module.family, identifier));
+                            payload.extend_from_slice(text.as_bytes());
                         } else if let Some(bytes) = synthetic_battery(
                             identifier,
                             module
@@ -1472,11 +1521,24 @@ fn fault_bytes(code: &str, failure_type: u8) -> Option<[u8; 3]> {
 /// read twice agrees with itself and a copy on another module differs. The
 /// answer of a newer car opens with the list of its blocks, and a block in
 /// rows stands there in its numbered rows.
+#[cfg(test)]
 fn synthetic_configuration(
     family: &str,
     blocks: &[diagnostic_session::ccf::CcfBlockRef],
     layout: &[diagnostic_session::ccf::CcfParameter],
     vin: &str,
+) -> Vec<u8> {
+    configuration_as_fixed(family, blocks, layout, vin, &BTreeMap::new())
+}
+
+/// The bench's configuration with the options `fixed` names in place of the
+/// drawn ones.
+fn configuration_as_fixed(
+    family: &str,
+    blocks: &[diagnostic_session::ccf::CcfBlockRef],
+    layout: &[diagnostic_session::ccf::CcfParameter],
+    vin: &str,
+    fixed: &BTreeMap<String, u64>,
 ) -> Vec<u8> {
     let length = blocks
         .iter()
@@ -1504,12 +1566,28 @@ fn synthetic_configuration(
             let seed = fnv(&format!("{family}/{}/{}", parameter.block, parameter.name));
             match parameter.kind.as_str() {
                 "ENUM" | "BOOL" if !parameter.options.is_empty() => {
+                    // An ordinary car holds no undefined value and no error.
+                    let choices: Vec<&diagnostic_session::ccf::CcfOption> = if fixed.is_empty() {
+                        parameter.options.iter().collect()
+                    } else {
+                        parameter
+                            .options
+                            .iter()
+                            .filter(|option| is_a_choice(option))
+                            .collect()
+                    };
+                    let drawn = if choices.is_empty() {
+                        &parameter.options[(seed as usize) % parameter.options.len()]
+                    } else {
+                        choices[(seed as usize) % choices.len()]
+                    };
                     let option = parameter
                         .options
                         .iter()
                         .find(|option| is_automatic_gearbox(option))
-                        .unwrap_or(&parameter.options[(seed as usize) % parameter.options.len()]);
-                    write_number(span, parameter.mask, option.value);
+                        .unwrap_or(drawn);
+                    let value = fixed.get(&parameter.name).copied().unwrap_or(option.value);
+                    write_number(span, parameter.mask, value);
                 }
                 "BIN" => write_number(span, parameter.mask, u64::from(seed % 200)),
                 "ASCII" => {
@@ -1558,6 +1636,7 @@ fn own_configuration(
     context: &VehicleContext,
     layout: &[CcfParameter],
     vin: &str,
+    fixed: &BTreeMap<String, u64>,
 ) -> Option<BTreeMap<String, String>> {
     let (master, _) = library
         .ccf_sources(context)
@@ -1565,7 +1644,7 @@ fn own_configuration(
         .find(|(_, role)| role == "sync")?;
     let mut options = BTreeMap::new();
     for (_, blocks) in library.ccf_blocks(context, &master) {
-        let payload = synthetic_configuration(&master, &blocks, layout, vin);
+        let payload = configuration_as_fixed(&master, &blocks, layout, vin, fixed);
         for block in &blocks {
             let Ok(bytes) = block_bytes(&payload, block) else {
                 continue;
@@ -1584,6 +1663,109 @@ fn own_configuration(
         }
     }
     (!options.is_empty()).then_some(options)
+}
+
+/// What ProwlOne DX's prototype took from a car's VIN for its configuration
+/// (2026-12-08): the brand, the model year, the fuel, the gearbox, the engine
+/// and the side the wheel is on, where the car's own words name exactly one
+/// of the options SDD lists for a parameter of that kind. Nothing is fixed
+/// where they name none or two.
+fn fixed_by_the_car(
+    layout: &[CcfParameter],
+    words: &str,
+    programme: &str,
+    model_year: Option<u16>,
+    powertrain: Option<&str>,
+) -> BTreeMap<String, u64> {
+    let words = words.to_uppercase();
+    // The catalogue's Jaguars are the X programmes, its Land Rovers the L
+    // ones; SDD names the brand JAG and LR, and says it in words.
+    let make = if programme.starts_with('X') {
+        "JAGUAR"
+    } else {
+        "LAND ROVER"
+    };
+    let engine = powertrain.map(str::to_uppercase);
+    let kinds = [
+        "MODEL_YEAR",
+        "BRAND",
+        "FUEL",
+        "GEARBOX",
+        "TRANSMISSION",
+        "ENGINE",
+        "STEERING_WHEEL_POS",
+        "HAND_DRIVE",
+        "HAND_OF_DRIVE",
+        "DRIVE_SIDE",
+    ];
+    let titles = [
+        "model year",
+        "brand",
+        "fuel",
+        "gearbox",
+        "transmission",
+        "engine",
+        "steering wheel",
+        "drive type",
+    ];
+    let mut fixed = BTreeMap::new();
+    for parameter in layout {
+        let name = parameter.name.to_uppercase();
+        let title = parameter.title_en.to_lowercase();
+        if !kinds.iter().any(|kind| name.contains(kind))
+            && !titles.iter().any(|kind| title.contains(kind))
+        {
+            continue;
+        }
+        let fits: Vec<&diagnostic_session::ccf::CcfOption> = parameter
+            .options
+            .iter()
+            .filter(|option| {
+                let n = option.name.to_uppercase();
+                if !is_a_choice(option) {
+                    return false;
+                }
+                let year = model_year.map(|year| year.to_string());
+                ((n == "PETROL" || n == "DIESEL")
+                    && words.contains(&n)
+                    && !(n == "PETROL" && words.contains("DIESEL")))
+                    || ((n == "AUTO" || n == "AUTOMATIC") && words.contains("AUTO"))
+                    || (n == "MANUAL" && words.contains("MANUAL"))
+                    || (n == "LHD" && (words.contains("LHD") || words.contains("LEFT HAND")))
+                    || (n == "RHD" && (words.contains("RHD") || words.contains("RIGHT HAND")))
+                    || option.text_en.to_uppercase() == make
+                    || engine.as_deref() == Some(n.as_str())
+                    || year.as_deref().is_some_and(|year| {
+                        n == year
+                            || n == format!("MY{year}")
+                            || option.text_en.starts_with(&format!("{year} model year"))
+                    })
+            })
+            .collect();
+        if let [one] = fits.as_slice() {
+            fixed.insert(parameter.name.clone(), one.value);
+        }
+    }
+    fixed
+}
+
+/// Whether an option is one a person could have chosen: not undefined,
+/// reserved, not used or an error.
+fn is_a_choice(option: &diagnostic_session::ccf::CcfOption) -> bool {
+    let name = option.name.to_uppercase();
+    !name.is_empty()
+        && ![
+            "UNDEF",
+            "ERR",
+            "RESERVED",
+            "INVALID",
+            "NOT_USED",
+            "UNUSED",
+            "NOT_DEF",
+            "NA_RESERVED",
+        ]
+        .iter()
+        .any(|word| name.starts_with(word))
 }
 
 /// The option that says the car has an automatic gearbox. The bench's car
@@ -1655,6 +1837,64 @@ fn fnv(text: &str) -> u32 {
     text.bytes().fold(0x811C_9DC5u32, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
     })
+}
+
+/// A hash mixed to the last bit: one car to the next differs in a few
+/// letters, and a draw of one in eight came out one in four (2026-12-21).
+fn mixed(text: &str) -> u32 {
+    let mut hash = fnv(text);
+    hash ^= hash >> 16;
+    hash = hash.wrapping_mul(0x85EB_CA6B);
+    hash ^= hash >> 13;
+    hash = hash.wrapping_mul(0xC2B2_AE35);
+    hash ^ (hash >> 16)
+}
+
+/// The first character of a Ford or JLR part number is the year it was
+/// released: 8 for 2008, A for 2010, B for 2011, and so on.
+const PART_YEARS: &str = "0123456789ABCDEFGHJKLMNPRSTV";
+
+/// The numbers an ordinary car's module carries (ADR-0033, ADR-0049): one of
+/// the assemblies JLR's catalogue carries for it - one of the car's model year
+/// where its number says one - on the identifier the catalogue says it answers
+/// on, and each part the catalogue names on its own. One `reprogrammed` carries
+/// a strategy the catalogue does not name for it, as a module reprogrammed
+/// since would. None where the catalogue carries the module not at all.
+fn carried_parts(
+    known: &[CatalogueAssembly],
+    model_year: Option<u16>,
+    key: &str,
+    reprogrammed: bool,
+) -> BTreeMap<u16, String> {
+    let identifier = |name: &str| u16::from_str_radix(name.trim_start_matches("0x"), 16).ok();
+    let year = model_year
+        .and_then(|year| year.checked_sub(2000))
+        .and_then(|index| PART_YEARS.chars().nth(usize::from(index)));
+    let of_the_year: Vec<&CatalogueAssembly> = known
+        .iter()
+        .filter(|entry| year.is_some_and(|year| entry.assembly.starts_with(year)))
+        .collect();
+    let pool: Vec<&CatalogueAssembly> = if of_the_year.is_empty() {
+        known.iter().collect()
+    } else {
+        of_the_year
+    };
+    let Some(carried) = (!pool.is_empty()).then(|| pool[mixed(key) as usize % pool.len()]) else {
+        return BTreeMap::new();
+    };
+    let mut parts = BTreeMap::new();
+    if let Some(at) = carried.as_delivered.as_deref().and_then(identifier) {
+        parts.insert(at, carried.assembly.clone());
+    }
+    for (at, number, kind) in &carried.parts {
+        let Some(at) = identifier(at) else { continue };
+        let number = match number.rsplit_once('-') {
+            Some((base, _)) if reprogrammed && kind == "Strategy" => format!("{base}-ZZ"),
+            _ => number.clone(),
+        };
+        parts.entry(at).or_insert(number);
+    }
+    parts
 }
 
 /// A part-number-shaped text for an identification identifier (ADR-0027),
@@ -1866,15 +2106,8 @@ fn ordinary_battery(
         input.year_breakpoint.as_deref().unwrap_or_default(),
         input.model_year.unwrap_or_default()
     );
-    // One car to the next differs in a few letters: the hash is mixed to the
-    // last bit, or one case in eight came out one in four (2026-12-21).
     let draw = |what: &str, span: u32| {
-        let mut hash = fnv(&format!("{car}|{scenario}|battery|{what}"));
-        hash ^= hash >> 16;
-        hash = hash.wrapping_mul(0x85EB_CA6B);
-        hash ^= hash >> 13;
-        hash = hash.wrapping_mul(0xC2B2_AE35);
-        f64::from((hash ^ (hash >> 16)) % span)
+        f64::from(mixed(&format!("{car}|{scenario}|battery|{what}")) % span)
     };
     let case = if low_battery {
         "flat"
@@ -2527,6 +2760,136 @@ mod tests {
         assert_eq!(bytes, [132]);
         let volts = number(&voltage, &bytes);
         assert!((volts - 12.6).abs() < 1e-9, "{volts} V");
+    }
+
+    /// An ordinary car's configuration says the brand, the model year and the
+    /// fuel its VIN says, where one option fits; nothing else is fixed.
+    #[test]
+    fn an_ordinary_cars_configuration_says_what_its_vin_says() {
+        use diagnostic_session::ccf::CcfOption;
+        let option = |value: u64, name: &str, text: &str| CcfOption {
+            value,
+            name: name.into(),
+            code: String::new(),
+            text_en: text.into(),
+            text_ru: String::new(),
+            qualifiers: Vec::new(),
+        };
+        let parameter = |name: &str, title: &str, options: Vec<CcfOption>| CcfParameter {
+            block: "B".into(),
+            name: name.into(),
+            start_byte: 0,
+            stop_byte: 0,
+            start_bit: 0,
+            stop_bit: 7,
+            mask: 0xFF,
+            kind: "ENUM".into(),
+            display: true,
+            edit: true,
+            scope: String::new(),
+            group: String::new(),
+            group_title_en: String::new(),
+            group_title_ru: String::new(),
+            title_en: title.into(),
+            title_ru: String::new(),
+            options,
+        };
+        let layout = [
+            parameter(
+                "PARAM_CCF_BRAND",
+                "Brand",
+                vec![
+                    option(0, "UNDEF", "Undefined"),
+                    option(1, "LR", "Land Rover"),
+                    option(2, "JAG", "Jaguar"),
+                ],
+            ),
+            parameter(
+                "PARAM_CCF_MODEL_YEAR",
+                "Model year",
+                vec![
+                    option(0, "MY2007_5", "2007.5 model year"),
+                    option(1, "MY2013", "2013 model year"),
+                ],
+            ),
+            parameter(
+                "PARAM_CCF_FUEL_TYPE",
+                "Fuel type",
+                vec![option(0, "PETROL", "Petrol"), option(1, "DIESEL", "Diesel")],
+            ),
+            parameter(
+                "PARAM_CCF_HEATED_SEATS",
+                "Heated seats",
+                vec![
+                    option(0, "FALSE", "Not fitted"),
+                    option(1, "TRUE", "Fitted"),
+                ],
+            ),
+            parameter(
+                "PARAM_CCF_ENGINE_TYPE_FAMILY",
+                "Engine type",
+                vec![
+                    option(0, "UNDEF", "Undefined"),
+                    option(1, "V8SC", "Supercharged V8"),
+                    option(2, "V6DIESEL", "Diesel V6."),
+                ],
+            ),
+        ];
+        let fixed = fixed_by_the_car(
+            &layout,
+            "3.0L V6 DIESEL TURBO",
+            "X250",
+            Some(2013),
+            Some("V6DIESEL"),
+        );
+        assert_eq!(fixed.get("PARAM_CCF_BRAND"), Some(&2));
+        assert_eq!(fixed.get("PARAM_CCF_MODEL_YEAR"), Some(&1));
+        assert_eq!(fixed.get("PARAM_CCF_FUEL_TYPE"), Some(&1));
+        assert_eq!(fixed.get("PARAM_CCF_HEATED_SEATS"), None);
+        assert_eq!(fixed.get("PARAM_CCF_ENGINE_TYPE_FAMILY"), Some(&2));
+        // Words that name no fuel fix none; the brand is the programme's.
+        let none = fixed_by_the_car(&layout, "", "L405", None, None);
+        assert_eq!(
+            (none.get("PARAM_CCF_FUEL_TYPE"), none.get("PARAM_CCF_BRAND")),
+            (None, Some(&1))
+        );
+    }
+
+    /// An ordinary car's module carries an assembly of JLR's catalogue, one of
+    /// its model year where there is one, with its parts on their identifiers;
+    /// one reprogrammed carries a strategy the catalogue does not name.
+    #[test]
+    fn an_ordinary_cars_module_carries_what_the_catalogue_names() {
+        let assembly = |number: &str, strategy: &str| CatalogueAssembly {
+            assembly: number.into(),
+            as_delivered: Some("F113".into()),
+            dated: None,
+            parts: vec![
+                ("F188".into(), strategy.into(), "Strategy".into()),
+                ("F17C".into(), "AB12-34-CA".into(), "Calibration".into()),
+            ],
+        };
+        let known = [
+            assembly("9X23-14C184-AA", "9X23-14C184-SA"),
+            assembly("CX23-14C184-AB", "CX23-14C184-SB"),
+        ];
+        let parts = carried_parts(&known, Some(2012), "BCM|X250|2012", false);
+        assert_eq!(
+            parts.get(&0xF113).map(String::as_str),
+            Some("CX23-14C184-AB")
+        );
+        assert_eq!(
+            parts.get(&0xF188).map(String::as_str),
+            Some("CX23-14C184-SB")
+        );
+        assert_eq!(parts.get(&0xF17C).map(String::as_str), Some("AB12-34-CA"));
+        let again = carried_parts(&known, Some(2012), "BCM|X250|2012", true);
+        assert_eq!(
+            again.get(&0xF188).map(String::as_str),
+            Some("CX23-14C184-ZZ")
+        );
+        assert_eq!(again.get(&0xF113), parts.get(&0xF113));
+        assert!(carried_parts(&[], Some(2012), "BCM", false).is_empty());
     }
 
     /// An ordinary car's battery is in good order in scenario 0, flat with a

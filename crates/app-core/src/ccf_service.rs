@@ -24,8 +24,8 @@
 use crate::module_read_service::{ModuleReadService, PreparedModuleRead};
 use crate::read_record::{read_record, ReadIdentity, ReadOutcome};
 use app_contracts::{
-    AdapterInfo, CcfBlockRead, CcfDifference, CcfReadSnapshot, CcfReadState, CcfReading,
-    ConfigurationPresence, ConfigurationPresenceCause, ConfigurationPresenceStatement,
+    AdapterInfo, CcfBlockRead, CcfDifference, CcfOptionText, CcfReadSnapshot, CcfReadState,
+    CcfReading, ConfigurationPresence, ConfigurationPresenceCause, ConfigurationPresenceStatement,
     ConfigurationPresenceVerdict, ConfiguredRoutines, DiagnosticError, DiagnosticErrorCategory,
     DiagnosticExecutionStage, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadState,
     VehicleContextInput,
@@ -671,6 +671,19 @@ fn reading(module: &str, role: &str, parameter: &CcfParameter, value: &CcfValue)
         value_ru: value.text_ru.clone(),
         option_name: value.option_name.clone(),
         option_code: value.option_code.clone(),
+        options: if parameter.display {
+            parameter
+                .options
+                .iter()
+                .map(|option| CcfOptionText {
+                    name: option.name.clone(),
+                    text_en: option.text_en.clone(),
+                    text_ru: option.text_ru.clone(),
+                })
+                .collect()
+        } else {
+            Vec::new()
+        },
         raw: value.raw,
         hex: value.hex.clone(),
         note: value.note.clone(),

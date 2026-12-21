@@ -1243,6 +1243,13 @@ dated: string | null, };
 
 export type ModulePassportSnapshot = { state: ModulePassportState, readings: Array<PassportReading>, 
 /**
+ * Every assembly JLR's own catalogue carries for each module of the run
+ * (`ADR-0033`), as the catalogue writes it: how many there are, and
+ * which of them came after the one a module carries. Knowledge, never a
+ * verdict.
+ */
+assemblies?: Record<string, Array<string>>, 
+/**
  * Reads planned, attempted and answered.
  */
 planned: number, asked: number, answered: number, 
@@ -1415,7 +1422,17 @@ kind: string,
 /**
  * Whether SDD's editor shows this row.
  */
-display: boolean, scope: string, valueEn: string | null, valueRu: string | null, optionName: string | null, optionCode: string | null, raw: number | null, hex: string | null, note: string | null, };
+display: boolean, scope: string, valueEn: string | null, valueRu: string | null, optionName: string | null, optionCode: string | null, 
+/**
+ * Every value SDD lists for a parameter its editor shows, in its order
+ * and its words; empty for the rest.
+ */
+options?: Array<CcfOptionText>, raw: number | null, hex: string | null, note: string | null, };
+
+/**
+ * One value a parameter of the configuration can hold, as SDD names it.
+ */
+export type CcfOptionText = { name: string, textEn: string, textRu: string, };
 
 /**
  * A parameter a copy holds differently from the master: two readings side

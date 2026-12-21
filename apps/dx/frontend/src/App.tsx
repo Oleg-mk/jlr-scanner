@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Battery } from "./Battery";
 import type { Car } from "./cars";
+import { Configuration, type ConfigTab } from "./Configuration";
 import { DialogWindow, type Dialog } from "./Dialogs";
 import type { Engine } from "./engines";
 import { Faults } from "./Faults";
@@ -26,6 +27,8 @@ export function App({ session }: { session: CarSession }) {
   const [block, setBlock] = useState<string | null>(null);
   const [mileageBlock, setMileageBlock] = useState<string | null>(null);
   const [batteryValue, setBatteryValue] = useState<string | null>(null);
+  const [configTab, setConfigTab] = useState<ConfigTab>("cfg");
+  const [configRow, setConfigRow] = useState<string | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [openFault, setOpenFault] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -59,6 +62,7 @@ export function App({ session }: { session: CarSession }) {
     setBlock(null);
     setMileageBlock(null);
     setBatteryValue(null);
+    setConfigRow(null);
     setTicked(new Set());
     setOpenFault(null);
     setChoosing(false);
@@ -83,6 +87,8 @@ export function App({ session }: { session: CarSession }) {
   useLayoutEffect(() => {
     scroll.current?.fit([page, car].join("|"), page === "overview");
   });
+
+  const readSoftware = useCallback(() => void session.readPassports(), [session]);
 
   const go = useCallback((to: PageId) => {
     setPage(to);
@@ -226,6 +232,20 @@ export function App({ session }: { session: CarSession }) {
                 />
               ) : page === "mileage" ? (
                 <Mileage state={state} view={view} go={go} chosen={mileageBlock} onChoose={setMileageBlock} />
+              ) : page === "configuration" ? (
+                <Configuration
+                  state={state}
+                  view={view}
+                  go={go}
+                  tab={configTab}
+                  onTab={(next) => {
+                    setConfigTab(next);
+                    setConfigRow(null);
+                  }}
+                  chosen={configRow}
+                  onChoose={setConfigRow}
+                  onOpen={readSoftware}
+                />
               ) : page === "battery" ? (
                 <Battery state={state} view={view} go={go} chosen={batteryValue} onChoose={setBatteryValue} />
               ) : (

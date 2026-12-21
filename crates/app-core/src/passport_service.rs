@@ -435,6 +435,16 @@ impl Run {
                     row
                 })
                 .collect(),
+            assemblies: self
+                .catalogue
+                .iter()
+                .map(|(family, known)| {
+                    (
+                        family.clone(),
+                        known.iter().map(|entry| entry.assembly.clone()).collect(),
+                    )
+                })
+                .collect(),
             planned: self.entries.len() as u32,
             asked: self.asked,
             answered: self.answered,
@@ -496,6 +506,7 @@ fn idle(report_available: bool) -> ModulePassportSnapshot {
     ModulePassportSnapshot {
         state: ModulePassportState::Idle,
         readings: Vec::new(),
+        assemblies: BTreeMap::new(),
         planned: 0,
         asked: 0,
         answered: 0,

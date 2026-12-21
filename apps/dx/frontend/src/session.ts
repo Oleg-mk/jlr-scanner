@@ -8,6 +8,7 @@ import type {
   DtcClearSnapshot,
   LibrarySnapshot,
   MileageSurveySnapshot,
+  ModulePassportSnapshot,
   ModuleReadSnapshot,
   ModuleSurveyEntry,
   ProgrammeEntry,
@@ -93,6 +94,9 @@ export interface SessionState {
   /** What the car's own battery monitor keeps, and the voltage the cable read at that hour. */
   battery: BatteryReadSnapshot | null;
   batteryVolts: number | null;
+  /** What each block that answered says it is: read when the configuration's page asks, once a car. */
+  software: "idle" | "reading" | "done";
+  passports: ModulePassportSnapshot | null;
   behind: ReadonlyMap<string, SubNetworkModuleRead>;
   gateway: { subNetwork: string; snapshot: SubNetworkReadSnapshot | null; stopping: boolean } | null;
   cleared: ReadonlyMap<string, Cleared>;
@@ -117,6 +121,8 @@ const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "
   mileage: null,
   battery: null,
   batteryVolts: null,
+  software: "idle",
+  passports: null,
   behind: new Map(),
   gateway: null,
   cleared: new Map(),
@@ -544,6 +550,38 @@ export class CarSession {
     if (over()) return;
     if (seen.error?.category === "ADAPTER_NOT_FOUND") throw new CableGone();
     this.set({ battery: seen, batteryVolts: this.state.volts.at(-1) ?? null });
+  }
+
+  /**
+   * What each block that answered says it is - its assembly, its software -
+   * set against JLR's catalogue: asked once a car, when the configuration's
+   * page is opened, and not as part of every check.
+   */
+  async readPassports(): Promise<void> {
+    const { named, stage, connected, software } = this.state;
+    if (named === null || stage !== 3 || !connected || software !== "idle") return;
+    const mine = this.run;
+    const over = () => mine !== this.run;
+    const blocks = this.state.order
+      .filter((entry) => this.state.answers.get(entry.ecuFamily)?.state === "SUCCEEDED")
+      .map((entry) => entry.ecuFamily);
+    if (blocks.length === 0) return this.set({ software: "done" });
+    this.set({ software: "reading" });
+    try {
+      let seen = await this.core.startPassports(this.contextOf(named), blocks);
+      while (seen.state === "RUNNING") {
+        if (over()) return;
+        this.set({ passports: seen });
+        await wait(this.pace.follow);
+        if (over()) return;
+        seen = await this.core.passports();
+      }
+      if (over()) return;
+      this.set({ passports: seen, software: "done" });
+      await this.keep();
+    } catch {
+      if (!over()) this.set({ software: "done" });
+    }
   }
 
   /** Read the car again; on a cable, whichever car it is now. */
