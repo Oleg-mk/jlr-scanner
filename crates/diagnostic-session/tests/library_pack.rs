@@ -466,6 +466,49 @@ fn a_library_file_is_read_by_the_car_and_answers_as_the_folder_does() {
     assert_eq!(from_file, from_folder);
 }
 
+/// Only the car in hand stays in (the owner, 2026-12-21, «Так, лише поточне»):
+/// another car described lets the last one's part of the file go, and the
+/// library is then what a fresh opening with that car alone would be.
+#[test]
+fn another_car_described_lets_the_last_ones_part_go() {
+    let (source, out) = packed();
+    let mut file = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    let alone = |programme: &str| {
+        let mut fresh = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+        assert!(fresh.ensure_programme(programme));
+        fresh
+    };
+
+    assert!(file.keep_only_programme("PROGRAM-A"));
+    assert_eq!(file.snapshot(), alone("PROGRAM-A").snapshot());
+    // The same car again: nothing is read, nothing let go.
+    assert!(!file.keep_only_programme("program-a"));
+
+    // Another car: the first one's part goes, and the answers are the second's.
+    assert!(file.keep_only_programme("PROGRAM-B"));
+    let b = alone("PROGRAM-B");
+    assert_eq!(file.snapshot(), b.snapshot());
+    assert_eq!(
+        file.describe_dtc_with_help(CODE, 0, MODULE, &context("PROGRAM-B")),
+        b.describe_dtc_with_help(CODE, 0, MODULE, &context("PROGRAM-B"))
+    );
+
+    // A part read in beside it - a number decoded, say - goes at the next car described.
+    assert!(file.ensure_programme("PROGRAM-A"));
+    assert!(file.keep_only_programme("PROGRAM-B"));
+    assert_eq!(file.snapshot(), b.snapshot());
+    // A car the file holds nothing of lets the others go all the same.
+    assert!(file.keep_only_programme("NO-SUCH-PROGRAMME"));
+    let none = KnowledgeLibrary::load_directory_with(&out, TODAY, &[], false);
+    assert_eq!(file.snapshot().records, none.snapshot().records);
+
+    // A folder has it all, and nothing is let go.
+    let mut folder = KnowledgeLibrary::load_directory_with(&source, TODAY, &[], false);
+    let whole = folder.snapshot().clone();
+    assert!(!folder.keep_only_programme("PROGRAM-B"));
+    assert_eq!(folder.snapshot(), &whole);
+}
+
 /// A route once worked out is kept (2026-12-17), and what was loaded is part
 /// of the answer: asked for before the car's part of the file was read, it is
 /// worked out again after.

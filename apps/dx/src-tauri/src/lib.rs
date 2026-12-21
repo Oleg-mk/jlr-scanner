@@ -11,10 +11,10 @@
 use app_contracts::{
     AdapterSnapshot, AdapterVoltageSnapshot, BatteryReadRequest, BatteryReadSnapshot,
     CaptureSnapshot, CarIdentificationSnapshot, CcfReadRequest, CcfReadSnapshot, DtcClearRequest,
-    DtcClearSnapshot, LibrarySnapshot, MileageSurveyRequest, MileageSurveySnapshot,
-    ModulePassportRequest, ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot,
-    SessionReportSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot,
-    VehicleContextInput, VehicleSurveySnapshot,
+    DtcClearSnapshot, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, MileageSurveyRequest,
+    MileageSurveySnapshot, ModulePassportRequest, ModulePassportSnapshot, ModuleReadRequest,
+    ModuleReadSnapshot, ReadableIdentifierSummary, SessionReportSnapshot, SubNetworkReadRequest,
+    SubNetworkReadSnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
 };
 use app_core::{AppCore, BenchMood};
 use std::sync::Arc;
@@ -212,6 +212,44 @@ async fn get_battery_state(core: State<'_, Arc<AppCore>>) -> Result<BatteryReadS
     at_work(&core, move |core| core.get_battery_state()).await
 }
 
+/// The live values (ADR-0022): the same reads, repeated until stopped. The
+/// set is blocks and identifiers the data lists; the core keeps the pace,
+/// the floor and the ten-minute cap, and the window only looks.
+#[tauri::command]
+async fn start_live_read(
+    core: State<'_, Arc<AppCore>>,
+    request: LiveReadRequest,
+) -> Result<LiveReadSnapshot, String> {
+    at_work(&core, move |core| core.start_live_read(request)).await
+}
+
+#[tauri::command]
+async fn get_live_read_state(core: State<'_, Arc<AppCore>>) -> Result<LiveReadSnapshot, String> {
+    at_work(&core, move |core| core.get_live_read_state()).await
+}
+
+#[tauri::command]
+async fn stop_live_read(core: State<'_, Arc<AppCore>>) -> Result<LiveReadSnapshot, String> {
+    at_work(&core, move |core| core.stop_live_read()).await
+}
+
+/// SDD's general list (ADR-0044), offered behind the search for every block.
+#[tauri::command]
+async fn get_generic_identifiers(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<Vec<ReadableIdentifierSummary>, String> {
+    at_work(&core, move |core| core.get_generic_identifiers()).await
+}
+
+/// The parameters' names in our words (ADR-0025): `ukr` or `rus`.
+#[tauri::command]
+async fn get_parameter_names(
+    core: State<'_, Arc<AppCore>>,
+    language: String,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    at_work(&core, move |core| core.get_parameter_names(language)).await
+}
+
 /// What each block says it is, set against JLR's catalogue (ADR-0027,
 /// ADR-0033), for the configuration's page: read when the page asks.
 #[tauri::command]
@@ -329,6 +367,11 @@ pub fn run() {
             get_mileage_state,
             start_battery_read,
             get_battery_state,
+            start_live_read,
+            get_live_read_state,
+            stop_live_read,
+            get_generic_identifiers,
+            get_parameter_names,
             start_module_passport,
             get_passport_state,
             set_service_mode,

@@ -152,3 +152,28 @@ choice to the library open, and as soon by itself at the next start; the same
 car answers with the same modules as from the folder.
 
 `IMPLEMENTED` / `FIXTURE_TESTED`.
+
+## Amendment, 2026-12-21: only the car in hand stays in
+
+A car's piece, once read, stayed until the window closed. In ProwlOne DX,
+measured on the digital model: 417 MB with one car, each further model 75 to
+175 MB more, 1,330 MB after ten and 1.8 GB after all 54 of the list. A
+workshop that meets many cars in a day without closing the window would carry
+them all, and a weak or 32-bit computer could run out of memory.
+
+**Decision 5, amended** (the owner, «Так, лише поточне»). When a car is
+described for a session - a survey - the pieces other programmes brought are
+let go: the store is made again from the built-in data and the global and
+common pieces, and the car's own piece is read into it. Between two surveys a
+piece is still read in when something asks for it, a VIN decoded for one, and
+goes at the next survey. A folder's library has everything in and lets nothing
+go.
+
+Measured the same way: 407 to 501 MB through eleven models in turn, and 506 MB
+after all 54 cars of the list, where it had been 1,777 MB; the live page gave
+the same answers on every car as before the change. A car described again costs
+what its first description did, about 2 s on this computer, a quarter of a
+second of it the base read again. The library after the change is what a fresh
+opening with that car alone gives, which a test holds.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`.

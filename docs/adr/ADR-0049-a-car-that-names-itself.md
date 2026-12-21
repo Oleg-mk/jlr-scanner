@@ -151,3 +151,23 @@ carried over from the prototype as it stood.
 
 `IMPLEMENTED`, `FIXTURE_TESTED`: the page of every car of the list held on the bench
 against what the core answered for it.
+
+## Amendment, 2026-12-21 (evening): the live data
+
+On the owner's «далі Поточні дані», «Поточні параметри» carried over from the
+prototype as it stood.
+
+- **The reading is `ADR-0022`'s**: DX's shell offers the live read, its state and its
+  stop, SDD's general list (`ADR-0044`) and the parameters' names in our words
+  (`ADR-0025`); the guard's list has them. The window reads while the page is open.
+- **The page opens on the engine block's two speeds, coolant and load**: what SDD names
+  for the car where it does, else the general list's standard parameter (`0xF4..`),
+  never one SDD names for the block type alone (`ADR-0022`, amended 2026-11-15).
+- **What a block is, is not watched**: the core marks an identifier that holds a text or
+  a block of the configuration (`passport`), and gives each parameter's unit; neither
+  changes ProwlOne.
+- **The digital model's engine block holds the standard engine parameters** of the
+  general list - a choice of the model, not evidence of a car.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the page of every car of the list held on the bench
+against what the core read.

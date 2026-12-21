@@ -226,7 +226,18 @@ quantity?: boolean,
  * Who SDD qualified it to: the car, or the module type alone
  * (ADR-0022, amended 2026-11-15).
  */
-qualification?: IdentifierQualification, };
+qualification?: IdentifierQualification, 
+/**
+ * Whether it holds what the module is rather than what it measures: a
+ * text such as a part number or a version, or a block of the car's
+ * configuration. Read once, on a page of its own; not a value to watch.
+ */
+passport?: boolean, 
+/**
+ * Each parameter's unit, SDD's code (`kph`), in the order of
+ * `parameters`; empty where the catalogue states none.
+ */
+units?: Array<string>, };
 
 export type ModuleSurveyEntry = { ecuFamily: string, 
 /**

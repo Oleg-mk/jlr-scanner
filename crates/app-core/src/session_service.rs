@@ -145,7 +145,9 @@ impl SessionService {
     /// The survey of the car described, its routines settled with the
     /// configuration read out of it in this session, if one was.
     pub fn survey(&mut self, context: &VehicleContextInput) -> VehicleSurveySnapshot {
-        self.library.ensure_programme(&context.vehicle_program);
+        // The car described is the car in hand: only its part of a library
+        // file stays in (the owner, 2026-12-21).
+        self.library.keep_only_programme(&context.vehicle_program);
         let programme = context.vehicle_program.trim();
         let configuration = self
             .configuration

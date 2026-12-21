@@ -418,7 +418,8 @@ impl BenchVehicle {
             // A seeded few of SDD's generic identifiers (ADR-0044) - the
             // lowest, and one in forty of the rest - so asking a bench module
             // finds something, as asking a car's does; the same few every
-            // time for the same module.
+            // time for the same module. The engine block holds the standard
+            // engine parameters among them as well (`holds_engine_standard`).
             let own: BTreeSet<u16> = readable.iter().map(|item| item.identifier).collect();
             let generic = library.generic_identifiers();
             let first = generic.iter().map(|item| item.identifier).min();
@@ -428,6 +429,7 @@ impl BenchVehicle {
                     .filter(|item| {
                         !own.contains(&item.identifier)
                             && (Some(item.identifier) == first
+                                || holds_engine_standard(&entry.ecu_family, item.identifier)
                                 || bench_holds_generic(&entry.ecu_family, item.identifier))
                     })
                     .cloned(),
@@ -2141,6 +2143,15 @@ fn ordinary_battery(
     }
 }
 
+/// Whether the model's engine block holds an identifier of SDD's general
+/// list in `0xF400`-`0xF4FF`, the range ISO 14229 gives the parameters
+/// SAE J1979 numbers - engine speed, road speed, coolant, load. A choice of
+/// the model, so that its engine can be watched; how a car's engine block
+/// answers them is the car's to show.
+fn holds_engine_standard(family: &str, identifier: u16) -> bool {
+    matches!(family, "PCM" | "ECM") && identifier >> 8 == 0xF4
+}
+
 /// One generic identifier in this many a bench module holds (ADR-0044).
 const BENCH_GENERIC_ONE_IN: u64 = 40;
 
@@ -2517,6 +2528,19 @@ mod tests {
             block_bytes(&paged, &newer[1]).as_deref(),
             Ok(&payload[21..23])
         );
+    }
+
+    /// The model's engine block holds the standard engine parameters of the
+    /// general list; another block does not, and nothing outside the range.
+    #[test]
+    fn the_models_engine_block_holds_the_standard_engine_parameters() {
+        for family in ["PCM", "ECM"] {
+            assert!(holds_engine_standard(family, 0xF40C), "{family}");
+            assert!(holds_engine_standard(family, 0xF40D), "{family}");
+            assert!(!holds_engine_standard(family, 0xF50C), "{family}");
+            assert!(!holds_engine_standard(family, 0x0301), "{family}");
+        }
+        assert!(!holds_engine_standard("TCM", 0xF40C));
     }
 
     #[test]

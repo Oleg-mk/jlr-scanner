@@ -10,11 +10,16 @@ import type {
   DtcClearSnapshot,
   DtcSummary,
   LibrarySnapshot,
+  LiveReadEntryRequest,
+  LiveReadSnapshot,
+  LiveReadState,
+  LiveReadValue,
   MileageSurveySnapshot,
   ModulePassportSnapshot,
   ModuleReadSnapshot,
   ModuleSurveyEntry,
   PassportReading,
+  ReadableIdentifierSummary,
   RouteSummary,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
@@ -340,11 +345,45 @@ export const BLOCKS: ModuleSurveyEntry[] = [
     },
   }),
   block("ABS"),
-  // The block that keeps the battery's values, as the data name them.
-  block("PCM", { readableIdentifiers: [{ identifier: "0x4028", parameters: ["Vehicle battery state of charge - Estimated"] }] }),
+  // The block that keeps the battery's values, as the data name them; what it measures, and what it is.
+  block("PCM", {
+    readableIdentifiers: [
+      { identifier: "0x4028", parameters: ["Vehicle battery state of charge - Estimated"], units: ["pct"] },
+      { identifier: "0xDD01", parameters: ["Total distance"], units: ["km"], qualification: "vehicle" },
+      { identifier: "0x1E1C", parameters: ["Engine control module voltage"], units: ["V"] },
+      { identifier: "0xF111", parameters: ["Part number"], passport: true },
+    ],
+  }),
   block("RLM", { fitment: "optional" }),
   block("VIM", { wake: { module: "BCM", method: "VIM_CONNECT_01" } }),
 ];
+
+/** SDD's general list: the standard engine parameters, and one more. */
+export const GENERAL: ReadableIdentifierSummary[] = [
+  { identifier: "0xF40C", parameters: ["Engine speed"], units: ["rpm"], qualification: "generic" },
+  { identifier: "0xF40D", parameters: ["Vehicle speed"], units: ["kph"], qualification: "generic" },
+  { identifier: "0xF405", parameters: ["Engine coolant temperature"], units: ["degC"], qualification: "generic" },
+  { identifier: "0xF404", parameters: ["Calculated load value"], units: ["pct"], qualification: "generic" },
+  { identifier: "0x0301", parameters: ["Ambient air temperature"], units: ["degC"], qualification: "generic" },
+];
+
+/** What a block answers an identifier with, by step: a number that moves, or a state. */
+export interface Reading {
+  name: string;
+  unit: string | null;
+  value: (step: number) => string;
+  state?: string;
+}
+export const READINGS: Record<string, Reading[]> = {
+  "0xF40C": [{ name: "Engine speed", unit: "rpm", value: (step) => String(750 + step * 10) }],
+  "0xF40D": [{ name: "Vehicle speed", unit: "kph", value: (step) => String(step) }],
+  "0xF405": [{ name: "Engine coolant temperature", unit: "degC", value: (step) => (89 + step / 2).toFixed(1) }],
+  "0xF404": [{ name: "Calculated load value", unit: "pct", value: () => "21" }],
+  "0x4028": [{ name: "Vehicle battery state of charge - Estimated", unit: "pct", value: () => "81" }],
+  "0xDD01": [{ name: "Total distance", unit: "km", value: () => "150134" }],
+  "0x1E1C": [{ name: "Engine control module voltage", unit: "V", value: () => "13.90" }],
+  "0x0301": [{ name: "Ambient air temperature", unit: "degC", value: () => "1", state: "On" }],
+};
 
 export const behind = (ecuFamily: string, outcome: SubNetworkModuleRead["outcome"], dtcs: DtcSummary[] = []): SubNetworkModuleRead => ({
   ecuFamily,
@@ -399,6 +438,8 @@ interface Car {
   millivolts: number;
   clear: (id: string) => Partial<DtcClearSnapshot>;
   behind: SubNetworkModuleRead[];
+  /** The identifiers a block refuses when they are read again and again. */
+  refused: string[];
 }
 
 export function fake(more: Partial<Car> = {}): Fake {
@@ -424,7 +465,63 @@ export function fake(more: Partial<Car> = {}): Fake {
     millivolts: 12_600,
     clear: () => ({}),
     behind: [behind("TEL", "ANSWERED")],
+    refused: [],
     ...more,
+  };
+  // The live reading: each look at it is one more round.
+  let live: { state: LiveReadState; set: LiveReadEntryRequest[]; step: number } = { state: "IDLE", set: [], step: 0 };
+  const liveSnapshot = (): LiveReadSnapshot => {
+    const { state, set, step } = live;
+    const refused = (entry: LiveReadEntryRequest) => car.refused.includes(entry.identifier);
+    const values: LiveReadValue[] = set
+      .filter((entry) => !refused(entry))
+      .flatMap((entry) =>
+        (READINGS[entry.identifier] ?? []).map((reading): LiveReadValue => {
+          const series = Array.from({ length: step + 1 }, (_, at) => ({ atMs: at * 250, value: Number(reading.value(at)) }));
+          const numbers = series.map((point) => point.value);
+          return {
+            ecuFamily: entry.ecuFamily,
+            identifier: entry.identifier,
+            name: reading.name,
+            value: reading.value(step),
+            unit: reading.unit,
+            state: reading.state ?? null,
+            note: null,
+            raw: null,
+            minimum: Math.min(...numbers),
+            maximum: Math.max(...numbers),
+            samples: step + 1,
+            atMs: step * 250,
+            series,
+          };
+        }),
+      );
+    return {
+      state,
+      entries: set.map((entry) => ({
+        ecuFamily: entry.ecuFamily,
+        identifier: entry.identifier,
+        routeId: "hs-can",
+        routeValidation: "SOURCE_BACKED",
+        reads: refused(entry) ? 0 : step + 1,
+        failures: refused(entry) ? 3 : 0,
+        dropped: refused(entry),
+        reason: refused(entry) ? "the module declined: RequestOutOfRange" : null,
+        lastResponseHex: null,
+        negativeResponse: refused(entry) ? "RequestOutOfRange" : null,
+      })),
+      values,
+      rounds: step,
+      samples: step + 1,
+      elapsedMs: step * 250,
+      roundMs: 250,
+      cadenceFloorMs: 100,
+      timeCapMs: 600_000,
+      routeValidation: "SOURCE_BACKED",
+      stoppedReason: state === "STOPPED" ? (set.every(refused) ? "every entry of the set was dropped" : "stopped") : null,
+      error: null,
+      reportAvailable: false,
+    };
   };
   const asked: string[] = [];
   const did = <T>(what: string, answer: () => T): Promise<T> => {
@@ -514,6 +611,29 @@ export function fake(more: Partial<Car> = {}): Fake {
     battery: () => did("battery?", () => car.battery),
     startPassports: (_, blocks) => did(`passports ${blocks.join(" ")}`, () => car.passports),
     passports: () => did("passports?", () => car.passports),
+    startLive: (_, entries) =>
+      did(`live ${entries.map((entry) => `${entry.ecuFamily} ${entry.identifier}`).join(", ")}`, () => {
+        const all = entries.every((entry) => car.refused.includes(entry.identifier));
+        live = { state: all ? "STOPPED" : "RUNNING", set: entries, step: 0 };
+        return liveSnapshot();
+      }),
+    live: () =>
+      Promise.resolve().then(() => {
+        if (live.state === "RUNNING") live = { ...live, step: live.step + 1 };
+        return liveSnapshot();
+      }),
+    stopLive: () =>
+      did("live stop", () => {
+        live = { ...live, state: "STOPPED" };
+        return liveSnapshot();
+      }),
+    general: () => did("general", () => GENERAL),
+    names: (language) =>
+      did(`names ${language}`, (): Record<string, string> =>
+        language === "ukr"
+          ? { "Engine speed": "Частота обертання двигуна", "Vehicle speed": "Швидкість автомобіля", "Engine control module voltage": "Напруга модуля керування двигуном" }
+          : { "Engine speed": "Частота вращения двигателя" },
+      ),
     consent: (on) => did(`consent ${on ? "on" : "off"}`, () => ({}) as never),
     clearCodes: (id) =>
       did(`clear ${id}`, () => ({

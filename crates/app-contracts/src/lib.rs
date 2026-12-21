@@ -542,6 +542,17 @@ pub struct ReadableIdentifierSummary {
     #[serde(default)]
     #[cfg_attr(test, ts(as = "Option<_>", optional))]
     pub qualification: IdentifierQualification,
+    /// Whether it holds what the module is rather than what it measures: a
+    /// text such as a part number or a version, or a block of the car's
+    /// configuration. Read once, on a page of its own; not a value to watch.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
+    pub passport: bool,
+    /// Each parameter's unit, SDD's code (`kph`), in the order of
+    /// `parameters`; empty where the catalogue states none.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<_>", optional))]
+    pub units: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

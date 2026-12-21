@@ -501,9 +501,68 @@ export function startScroll(root: HTMLElement): Scroll {
       }
     }
   };
+  /**
+   * On a page that stands, the instrument panel and the parameters under it are as tall together as
+   * «Додати параметри» beside them, and both grow in proportion: the dials by what the panel gains (never
+   * wider than a third of it), the parameters' plate by the rest, in whole pixels (the owner, 2026-12-18).
+   * Measured again only when its shape changes - not at every reading.
+   */
+  let liveShape = "";
+  const fitLive = () => {
+    const panel = document.querySelector<HTMLElement>("#live.visible #lvtiles");
+    const main = document.getElementById("lvmain");
+    const pick = document.getElementById("lvpick");
+    if (panel === null || main === null || pick === null) {
+      liveShape = "";
+      return;
+    }
+    // The parameters' column names stand under their section's title.
+    const heads = main.querySelectorAll<HTMLElement>(":scope > .panel > .panelhead");
+    const title = heads[heads.length - 1];
+    if (title !== undefined) main.style.setProperty("--lvh", `${title.offsetHeight}px`);
+    const shape = [
+      window.innerWidth,
+      window.innerHeight,
+      stands.matches,
+      main.querySelectorAll("tr").length,
+      main.querySelectorAll(".lane").length,
+      main.children.length,
+      panel.querySelectorAll(".lvtile").length,
+    ].join("|");
+    if (shape === liveShape) return;
+    liveShape = shape;
+    panel.style.removeProperty("--dcol");
+    panel.style.removeProperty("--dsz");
+    main.style.removeProperty("--lvfill");
+    if (!stands.matches) return;
+    // The room at the parameters' end is not theirs: measured without it.
+    const gap0 = pixels(main.style.getPropertyValue("--endgap"));
+    const beside = pick.getBoundingClientRect();
+    const panelHeight = panel.getBoundingClientRect().height;
+    const listHeight = main.scrollHeight - gap0;
+    const gap = main.getBoundingClientRect().top - beside.top - panelHeight;
+    if (beside.height - gap - panelHeight - listHeight < 1) return;
+    const grow = (beside.height - gap) / (panelHeight + listHeight);
+    const dial = panel.querySelector(".dial");
+    if (dial !== null && panel.classList.contains("cluster")) {
+      const now = dial.getBoundingClientRect().width;
+      const most = (panel.clientWidth - 32) * 0.34;
+      const next = Math.min(most, now + panelHeight * (grow - 1));
+      if (next > now + 1) {
+        panel.style.setProperty("--dcol", `${next.toFixed(1)}px`);
+        panel.style.setProperty("--dsz", `${next.toFixed(1)}px`);
+      }
+    }
+    // The parameters take what is left, down to the foot of «Додати параметри»: whole pixels, rounded down.
+    const last = main.lastElementChild;
+    const rest = beside.bottom - main.getBoundingClientRect().top - (main.scrollHeight - gap0);
+    if (last !== null && rest >= 1) main.style.setProperty("--lvfill", `${Math.floor(last.getBoundingClientRect().height + rest)}px`);
+  };
+
   let figures = false;
   const onResize = () => {
     fitTiles(figures);
+    fitLive();
     cut();
     fitRows();
   };
@@ -526,6 +585,7 @@ export function startScroll(root: HTMLElement): Scroll {
     fit(place, keepFigures) {
       figures = keepFigures;
       fitTiles(keepFigures);
+      fitLive();
       cut();
       toTheTop(place);
       fitRows();

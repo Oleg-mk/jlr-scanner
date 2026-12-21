@@ -17,7 +17,7 @@ export const WORKSPACE: readonly PageName[] = [
   { id: "overview", label: W("Огляд"), over: W("01 / Стан автомобіля"), title: W("Огляд систем"), ready: true },
   { id: "faults", label: W("Несправності"), over: W("02 / Несправності"), title: W("Коди несправностей"), ready: true },
   { id: "network", label: W("Модулі / мережа"), over: W("03 / Блоки"), title: W("Мережа автомобіля"), ready: true },
-  { id: "live", label: W("Поточні дані"), over: W("04 / Поточні дані"), title: W("Поточні параметри"), ready: false },
+  { id: "live", label: W("Поточні дані"), over: W("04 / Поточні дані"), title: W("Поточні параметри"), ready: true },
   { id: "tests", label: W("Тести та сервіс"), over: W("05 / Тести та сервіс"), title: W("Тести та сервіс"), ready: false },
   { id: "configuration", label: W("Конфігурація"), over: W("06 / Конфігурація"), title: W("Конфігурація і програми блоків"), ready: true },
   { id: "sessions", label: W("Історія сесій"), over: W("07 / Історія"), title: W("Історія сесій"), ready: false },

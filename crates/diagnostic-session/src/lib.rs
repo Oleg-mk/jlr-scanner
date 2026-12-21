@@ -472,6 +472,13 @@ struct DtcWording {
     failure_type_texts: BTreeMap<String, BTreeMap<String, String>>,
 }
 
+/// The name a library file gives a programme's piece (`ADR-0048`).
+const PROGRAMME_PIECE: &str = "programme/";
+
+fn programme_piece(programme: &str) -> String {
+    format!("{PROGRAMME_PIECE}{}", programme.trim().to_ascii_uppercase())
+}
+
 /// The help of a library file, taken off it a code at a time (`ADR-0048`,
 /// amended 2026-12-16). It is most of the library, and until then the first
 /// code of a check had all of it read and held: on the first tester's laptop
@@ -1006,7 +1013,7 @@ impl KnowledgeLibrary {
     /// A piece that is not the one the contents name is recorded as a
     /// failure, and the car is described from what is in.
     pub fn ensure_programme(&mut self, programme: &str) -> bool {
-        let name = format!("programme/{}", programme.trim().to_ascii_uppercase());
+        let name = programme_piece(programme);
         let Some(state) = self.pack.as_mut() else {
             return false;
         };
@@ -1025,6 +1032,72 @@ impl KnowledgeLibrary {
         }
         self.refresh_counts();
         true
+    }
+
+    /// Only the described car's part of a library file stays in (the owner,
+    /// 2026-12-21, «Так, лише поточне»): what other programmes brought is let
+    /// go and this one read in, so that a session of many cars holds one
+    /// car's part and not all of theirs - 417 MB for the first car and up to
+    /// 175 MB more for each further one until then. For a folder, and for a
+    /// file holding nothing but this car's part, it is `ensure_programme`.
+    /// `true` when the store changed.
+    pub fn keep_only_programme(&mut self, programme: &str) -> bool {
+        let name = programme_piece(programme);
+        let others = self.pack.as_ref().is_some_and(|state| {
+            state.loaded.iter().any(|loaded| {
+                loaded.starts_with(PROGRAMME_PIECE)
+                    && *loaded != name
+                    && state.file.piece(loaded).is_some()
+            })
+        });
+        if others {
+            self.release_programmes();
+        }
+        let read = self.ensure_programme(programme);
+        if others && !read {
+            // Nothing of this car's in the file: the counts and the routes are
+            // the store's as it stands now.
+            self.refresh_counts();
+        }
+        read || others
+    }
+
+    /// The store as the file's opening left it: the built-in data, then the
+    /// pieces no programme is tied to, read again. Every programme's part
+    /// goes with the store it was read into.
+    fn release_programmes(&mut self) {
+        let Some(state) = self.pack.as_mut() else {
+            return;
+        };
+        state
+            .loaded
+            .retain(|name| !name.starts_with(PROGRAMME_PIECE));
+        let file = state.file.clone();
+        let fresh = Self::built_in();
+        self.store = fresh.store;
+        self.snapshot.manifests_loaded = fresh.snapshot.manifests_loaded;
+        self.snapshot.manifests_failed = fresh.snapshot.manifests_failed;
+        self.snapshot.failures = fresh.snapshot.failures;
+        let base: Vec<pack::Piece> = file
+            .contents
+            .pieces
+            .iter()
+            .filter(|piece| {
+                matches!(
+                    piece.kind,
+                    pack::PieceKind::Global | pack::PieceKind::Common
+                )
+            })
+            .cloned()
+            .collect();
+        for piece in &base {
+            if !self.read_piece(&file, piece) {
+                self.record_failure(
+                    &piece.name,
+                    "this part of the library file is not the one its contents name; the car is described without it",
+                );
+            }
+        }
     }
 
     /// The overview the packer writes into a library file (`ADR-0048`): the
@@ -3773,6 +3846,12 @@ pub fn identifier_summary(identifier: ReadableIdentifier) -> ReadableIdentifierS
     ReadableIdentifierSummary {
         identifier: format!("0x{:04X}", identifier.identifier),
         quantity: reads_as_quantity(&identifier.parameters),
+        passport: holds_passport(&identifier.parameters),
+        units: identifier
+            .parameters
+            .iter()
+            .map(|parameter| parameter.unit.clone().unwrap_or_default())
+            .collect(),
         qualification: match identifier.qualification {
             diagnostic_environment::ReadableQualification::Vehicle => {
                 app_contracts::IdentifierQualification::Vehicle
@@ -4087,6 +4166,16 @@ pub fn reads_as_quantity(parameters: &[ReadableParameter]) -> bool {
     })
 }
 
+/// Whether an identifier holds what the module is: a text (a part number,
+/// a version) or a block of the configuration, read once and not watched.
+pub fn holds_passport(parameters: &[ReadableParameter]) -> bool {
+    decode::is_text(parameters)
+        || parameters
+            .iter()
+            .filter_map(|parameter| parameter.encoding.as_deref())
+            .any(|text| decode::parse_encoding(text).ccf.is_some())
+}
+
 fn fill_from_plan(entry: &mut ModuleSurveyEntry, plan: &DiagnosticEnvironmentPlan) {
     entry.logical_network = Some(plan.logical_network.value.clone());
     entry.request_id = Some(format!("0x{:X}", plan.physical_request_id.value));
@@ -4181,6 +4270,43 @@ fn refusal_message(issue: &LibraryIssue) -> String {
         LibraryIssueIntegrity::StampRemoved => format!("The stamp file is missing; the data carries copy {}. The library was not loaded; ask for a new copy.", issue.issue_code),
         LibraryIssueIntegrity::Expired => format!("This copy, issued to {} until {}, has expired. The library was not loaded; ask for a new copy.", issue.issued_to, issue.valid_until),
         LibraryIssueIntegrity::Matches => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod passport_tests {
+    use super::*;
+
+    fn parameter(encoding: &str, unit: &str) -> ReadableParameter {
+        ReadableParameter {
+            name: "a parameter".into(),
+            encoding: Some(encoding.into()),
+            unit: Some(unit.into()),
+            name_texts: BTreeMap::new(),
+            encoding_texts: BTreeMap::new(),
+        }
+    }
+
+    /// A part number, a version or a block of the configuration is what the
+    /// module is, read once; a number or a state is a value to watch.
+    #[test]
+    fn a_text_or_a_configuration_block_is_the_modules_passport() {
+        assert!(holds_passport(&[parameter(
+            "bytes=0..23;size=24;text=ascii",
+            "int"
+        )]));
+        assert!(holds_passport(&[parameter(
+            "ccf=CCF_BLOCK;offset=0;length=8",
+            "int"
+        )]));
+        assert!(!holds_passport(&[parameter(
+            "bytes=0..1;size=2;converter=X;scale=0.25;offset=0",
+            "rpm"
+        )]));
+        assert!(!holds_passport(&[parameter(
+            "bytes=0..0;size=1;states=0-0:Off,1-1:On",
+            "int"
+        )]));
     }
 }
 

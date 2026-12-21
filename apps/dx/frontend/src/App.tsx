@@ -6,6 +6,7 @@ import { DialogWindow, type Dialog } from "./Dialogs";
 import type { Engine } from "./engines";
 import { Faults } from "./Faults";
 import { InWork } from "./InWork";
+import { Live } from "./Live";
 import { Mileage } from "./Mileage";
 import { Network } from "./Network";
 import { Overview } from "./Overview";
@@ -29,6 +30,8 @@ export function App({ session }: { session: CarSession }) {
   const [batteryValue, setBatteryValue] = useState<string | null>(null);
   const [configTab, setConfigTab] = useState<ConfigTab>("cfg");
   const [configRow, setConfigRow] = useState<string | null>(null);
+  const [liveBlock, setLiveBlock] = useState<string | null>(null);
+  const [liveQuery, setLiveQuery] = useState("");
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [openFault, setOpenFault] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -63,6 +66,8 @@ export function App({ session }: { session: CarSession }) {
     setMileageBlock(null);
     setBatteryValue(null);
     setConfigRow(null);
+    setLiveBlock(null);
+    setLiveQuery("");
     setTicked(new Set());
     setOpenFault(null);
     setChoosing(false);
@@ -89,6 +94,16 @@ export function App({ session }: { session: CarSession }) {
   });
 
   const readSoftware = useCallback(() => void session.readPassports(), [session]);
+
+  // The live values are read while their page is open on a car that has been read, and stop when it closes.
+  const { connected } = state;
+  useEffect(() => {
+    if (page === "live" && stage === 3 && connected) void session.openLive();
+    else session.closeLive();
+  }, [page, stage, car, connected, session]);
+  const liveChoose = useCallback((key: string, on: boolean) => session.liveChoose(key, on), [session]);
+  const liveMark = useCallback((kind: "tiles" | "chart", key: string, on: boolean) => session.liveMark(kind, key, on), [session]);
+  const liveToggle = useCallback(() => session.liveToggle(), [session]);
 
   const go = useCallback((to: PageId) => {
     setPage(to);
@@ -248,6 +263,19 @@ export function App({ session }: { session: CarSession }) {
                 />
               ) : page === "battery" ? (
                 <Battery state={state} view={view} go={go} chosen={batteryValue} onChoose={setBatteryValue} />
+              ) : page === "live" ? (
+                <Live
+                  state={state}
+                  view={view}
+                  go={go}
+                  block={liveBlock}
+                  onBlock={setLiveBlock}
+                  query={liveQuery}
+                  onQuery={setLiveQuery}
+                  onChoose={liveChoose}
+                  onMark={liveMark}
+                  onToggle={liveToggle}
+                />
               ) : (
                 <InWork page={page} go={go} />
               )}

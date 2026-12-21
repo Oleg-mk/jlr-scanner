@@ -981,6 +981,7 @@ const DX_COMMANDS = [
   "discover_adapters", "connect_adapter", "connect_model", "disconnect_adapter", "read_adapter_voltage",
   "identify_vehicle", "survey_vehicle", "start_ccf_read", "get_ccf_state", "read_module", "capture_bus",
   "start_mileage_survey", "get_mileage_state", "start_battery_read", "get_battery_state", "start_module_passport", "get_passport_state",
+  "start_live_read", "get_live_read_state", "stop_live_read", "get_generic_identifiers", "get_parameter_names",
   "set_service_mode", "clear_dtcs", "start_sub_network_read", "get_sub_network_state", "finish_sub_network_read",
   "begin_session", "autosave_session_report",
 ];

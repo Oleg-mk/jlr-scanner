@@ -5,7 +5,7 @@ import { CarSession, type Pace } from "./session";
 import { behind, code, CONFIGURATION, fake, named, read, setting, silent, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
 
-const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5 };
+const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5, restart: 1 };
 const open = (car: Fake) => render(<App session={new CarSession(car.core, QUICK)} />);
 const checked = () => screen.findByText(/прочитано \d+/);
 const key = (name: string | RegExp) => screen.getByRole("button", { name });
@@ -216,9 +216,44 @@ describe("the window", () => {
     expect(car.asked.filter((what) => what.startsWith("passports"))).toHaveLength(1);
   });
 
+  it("reads the live values while their page is open: the engine's two speeds and tiles first, then what is added", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key("Поточні дані"));
+    expect(screen.getByRole("heading", { name: "Поточні параметри", level: 2 })).toBeVisible();
+    // The engine block's own list names no speed: the standard ones of the general list, coolant and load beside.
+    await waitFor(() => expect(car.asked).toContain("live PCM 0xF40C, PCM 0xF40D, PCM 0xF405, PCM 0xF404"));
+    await waitFor(() => expect(screen.getByRole("img", { name: /^Частота обертання двигуна: \d[\d ]* об\/хв$/ })).toBeVisible());
+    expect(screen.getByRole("img", { name: /^Швидкість автомобіля: \d+ км\/год$/ })).toBeVisible();
+    const names = () =>
+      within(screen.getByRole("table"))
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) => within(row).getAllByRole("cell")[0].textContent);
+    expect(names()).toEqual(["Частота обертання двигуна", "Швидкість автомобіля", "Engine coolant temperature", "Calculated load value"]);
+    // What the block is - its part number - is not watched; what it measures is offered.
+    const list = screen.getByRole("group", { name: "Параметри блоку PCM" });
+    expect(within(list).queryByText("Part number")).toBeNull();
+    fireEvent.click(within(list).getByRole("checkbox", { name: /Total distance/ }));
+    await waitFor(() => expect(car.asked).toContain("live PCM 0xF40C, PCM 0xF40D, PCM 0xF405, PCM 0xF404, PCM 0xDD01"));
+    await waitFor(() => expect(within(screen.getByRole("table")).getByText("150 134 км")).toBeVisible());
+    // Marked for the chart, a row is drawn; a state is not.
+    fireEvent.click(screen.getByRole("checkbox", { name: "Графік: Частота обертання двигуна" }));
+    expect(await screen.findByRole("group", { name: /^Графік за останні 60 секунд: Частота обертання двигуна$/ })).toBeVisible();
+    fireEvent.click(key("Зупинити"));
+    await waitFor(() => expect(car.asked).toContain("live stop"));
+    expect(await screen.findByText("Зупинено")).toBeVisible();
+    fireEvent.click(key("Продовжити"));
+    await waitFor(() => expect(car.asked.filter((what) => what.startsWith("live PCM"))).toHaveLength(3));
+    // Another page: the reading stops, and what it read stays.
+    fireEvent.click(key("Огляд"));
+    await waitFor(() => expect(car.asked.filter((what) => what === "live stop")).toHaveLength(2));
+  });
+
   it("says of a page that is not connected that it is in work, and shows nothing made up", async () => {
     open(fake());
-    for (const page of ["Поточні дані", "Тести та сервіс", "Історія сесій"]) {
+    for (const page of ["Тести та сервіс", "Історія сесій"]) {
       fireEvent.click(key(page));
       expect(screen.getByText("Сторінка в роботі.")).toBeVisible();
     }

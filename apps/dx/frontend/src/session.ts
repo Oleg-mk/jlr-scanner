@@ -7,11 +7,14 @@ import type {
   CcfReadSnapshot,
   DtcClearSnapshot,
   LibrarySnapshot,
+  LiveReadEntryRequest,
+  LiveReadSnapshot,
   MileageSurveySnapshot,
   ModulePassportSnapshot,
   ModuleReadSnapshot,
   ModuleSurveyEntry,
   ProgrammeEntry,
+  ReadableIdentifierSummary,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
   VehicleContextInput,
@@ -21,6 +24,7 @@ import type {
 import type { Core } from "./core";
 import { engineByNumber, variantOf, type Engine } from "./engines";
 import { LINES } from "./lines";
+import { entriesOf, keyOf, MARKS, MOST, numberOf, opening, WINDOW, type Kept, type LiveState, type NameTables } from "./liveView";
 import { FIRST_KEEPER, keepsBattery } from "./monitor";
 
 /**
@@ -102,9 +106,14 @@ export interface SessionState {
   cleared: ReadonlyMap<string, Cleared>;
   clearing: string | null;
   readAt: Date | null;
+  /** «Поточні дані»: the set, its marks and what the reading has made of it, for this car. */
+  live: LiveState | null;
+  /** SDD's general list, once a data file; the names of the parameters in our words, once a window. */
+  general: ReadableIdentifierSummary[] | null;
+  names: NameTables;
 }
 
-const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "trouble" | "model" | "volts"> = {
+const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "trouble" | "model" | "volts" | "general" | "names"> = {
   stage: 0,
   named: null,
   naming: null,
@@ -128,6 +137,7 @@ const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "
   cleared: new Map(),
   clearing: null,
   readAt: null,
+  live: null,
 };
 
 export const FIRST_STATE: SessionState = {
@@ -139,6 +149,8 @@ export const FIRST_STATE: SessionState = {
   trouble: null,
   model: null,
   volts: [],
+  general: null,
+  names: {},
 };
 
 export interface Pace {
@@ -151,6 +163,8 @@ export interface Pace {
   askFor: number;
   /** Between two readings of the voltage. */
   volts: number;
+  /** How long a changed set waits before the reading starts again with it: one start for several ticks. */
+  restart: number;
 }
 
 /**
@@ -159,7 +173,7 @@ export interface Pace {
  * asks: requests wake a sleeping car, and one kept awake all evening empties
  * its battery.
  */
-export const PACE: Pace = { watch: 1_500, follow: 250, askAgain: 3_000, askFor: 120_000, volts: 5_000 };
+export const PACE: Pace = { watch: 1_500, follow: 250, askAgain: 3_000, askFor: 120_000, volts: 5_000, restart: 400 };
 
 /** How long a silent line is listened to, seconds; fewer blocks than three on one are those blocks and not the line. */
 export const LISTEN_SECONDS = 3;
@@ -222,6 +236,17 @@ export class CarSession {
   private readonly settled = new Map<string, Engine | null>();
   /** The loops that watch the cable and the voltage belong to the newest of these; none runs while it is even. */
   private life = 0;
+  /** «Поточні дані» is open; the reading that follows it is the newest of these. */
+  private liveOn = false;
+  private liveRun = 0;
+  /** The blocks and identifiers the core is reading, as one text; empty while it reads nothing. */
+  private liveReading = "";
+  private liveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The run's own time is counted from its start: its moments are placed after the reading's seconds so far. */
+  private liveBase = 0;
+  private readonly liveSeen = new Map<string, number>();
+  /** A start and a stop reach the core in the order they were made. */
+  private liveCalls: Promise<unknown> = Promise.resolve();
 
   constructor(
     private readonly core: Core,
@@ -252,6 +277,8 @@ export class CarSession {
   stop(): void {
     if (this.life % 2 === 1) this.life += 1;
     this.run += 1;
+    this.liveOn = false;
+    this.liveSync();
   }
 
   private async readData(): Promise<void> {
@@ -281,7 +308,7 @@ export class CarSession {
     const path = await this.core.pickData(label);
     if (path === null) return;
     this.run += 1;
-    this.set({ ...EMPTY, data: { state: "reading", message: null }, stage: this.state.connected ? 1 : 0 });
+    this.set({ ...EMPTY, data: { state: "reading", message: null }, stage: this.state.connected ? 1 : 0, general: null });
     try {
       await this.dataIs(await this.core.loadData(path));
     } catch (error) {
@@ -584,6 +611,195 @@ export class CarSession {
     }
   }
 
+  // ---------------------------------------------------------------- the live values
+
+  /** The page is open: its set is made for the car the first time, and the reading runs while the page stays open. */
+  async openLive(): Promise<void> {
+    this.liveOn = true;
+    const { named, stage } = this.state;
+    if (named === null || stage !== 3) return this.liveSync();
+    if (this.state.general === null) {
+      let general: ReadableIdentifierSummary[] = [];
+      try {
+        general = await this.core.general();
+      } catch {
+        // Then the page offers what the data names for the blocks alone.
+      }
+      this.set({ general });
+    }
+    if (this.state.names.ukr === undefined) {
+      const names: NameTables = {};
+      for (const code of ["ukr", "rus"] as const) {
+        try {
+          names[code] = await this.core.names(code);
+        } catch {
+          names[code] = {};
+        }
+      }
+      this.set({ names });
+    }
+    const now = this.state.named;
+    if (!this.liveOn || now === null || this.state.stage !== 3) return this.liveSync();
+    if (this.state.live?.car !== now.car.key) {
+      const answered = this.state.order.filter((entry) => this.state.answers.get(entry.ecuFamily)?.state === "SUCCEEDED");
+      this.set({ live: opening(now.car.key, answered, this.state.general ?? []) });
+    }
+    this.liveSync();
+  }
+
+  /** The page is closed, or the car is no longer read: the reading stops, and what it showed stays. */
+  closeLive(): void {
+    this.liveOn = false;
+    this.liveSync();
+  }
+
+  /** A parameter put in the set or taken out; sixteen at most. */
+  liveChoose(key: string, on: boolean): void {
+    const live = this.state.live;
+    if (live === null || on === live.set.includes(key)) return;
+    if (on) {
+      if (live.set.length >= MOST) return;
+      // What is added is asked anew, even where every block refused the last set.
+      this.set({ live: { ...live, set: [...live.set, key], halt: live.halt === "refused" ? null : live.halt } });
+    } else {
+      const kept = { ...live.kept };
+      delete kept[key];
+      this.liveSeen.delete(key);
+      const out = (list: string[]) => list.filter((one) => one !== key);
+      this.set({ live: { ...live, set: out(live.set), tiles: out(live.tiles), chart: out(live.chart), kept } });
+    }
+    this.liveSync();
+  }
+
+  /** A row marked for a tile or for the chart; four of each at most. */
+  liveMark(kind: "tiles" | "chart", key: string, on: boolean): void {
+    const live = this.state.live;
+    if (live === null || !live.set.includes(key)) return;
+    const list = live[kind];
+    if (on === list.includes(key)) return;
+    if (on && list.filter((one) => live.set.includes(one)).length >= MARKS) return;
+    this.set({ live: { ...live, [kind]: on ? [...list, key] : list.filter((one) => one !== key) } });
+  }
+
+  /** «Зупинити» and «Продовжити». */
+  liveToggle(): void {
+    const live = this.state.live;
+    if (live === null) return;
+    const reading = live.run && live.halt === null;
+    this.set({ live: { ...live, run: !reading, halt: null } });
+    this.liveSync();
+  }
+
+  private inTurn<T>(call: () => Promise<T>): Promise<T> {
+    const next = this.liveCalls.then(call, call);
+    this.liveCalls = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Whether the core should be reading, and what: started, started again with another set, or stopped. */
+  private liveSync(): void {
+    const { live, named, stage, connected } = this.state;
+    const want =
+      this.liveOn &&
+      live !== null &&
+      stage === 3 &&
+      connected &&
+      live.car === named?.car.key &&
+      live.run &&
+      live.halt === null &&
+      live.set.length > 0;
+    const entries = want && live !== null ? entriesOf(live.set) : [];
+    const what = entries.map((entry) => `${entry.ecuFamily} ${entry.identifier}`).join(",");
+    if (this.liveTimer !== null) {
+      clearTimeout(this.liveTimer);
+      this.liveTimer = null;
+    }
+    if (what === this.liveReading) return;
+    if (!want) return void this.liveStop();
+    // A set that changes while it is read starts again a moment later.
+    const delay = this.liveReading === "" ? 0 : this.pace.restart;
+    this.liveTimer = setTimeout(() => {
+      this.liveTimer = null;
+      void this.liveStart(entries, what);
+    }, delay);
+  }
+
+  private async liveStart(entries: LiveReadEntryRequest[], what: string): Promise<void> {
+    const named = this.state.named;
+    if (named === null) return;
+    const mine = ++this.liveRun;
+    this.liveReading = what;
+    let seen: LiveReadSnapshot;
+    try {
+      seen = await this.inTurn(() => this.core.startLive(this.contextOf(named), entries));
+    } catch {
+      if (mine === this.liveRun) this.liveEnded("lost");
+      return;
+    }
+    if (mine !== this.liveRun) return;
+    this.liveBase = this.state.live?.t ?? 0;
+    this.liveSeen.clear();
+    this.take(seen);
+    while (seen.state === "RUNNING") {
+      await wait(this.pace.follow);
+      if (mine !== this.liveRun) return;
+      try {
+        seen = await this.core.live();
+      } catch {
+        break;
+      }
+      if (mine !== this.liveRun) return;
+      this.take(seen);
+    }
+    if (mine !== this.liveRun) return;
+    // It stopped by itself: at ten minutes, with every block refusing, or with the cable gone.
+    const why = seen.stoppedReason ?? "";
+    this.liveEnded(/ten-minute cap/.test(why) ? "cap" : /every entry/.test(why) ? "refused" : "lost");
+  }
+
+  private liveEnded(halt: "cap" | "refused" | "lost"): void {
+    this.liveReading = "";
+    const live = this.state.live;
+    if (live !== null) this.set({ live: { ...live, halt } });
+  }
+
+  private async liveStop(): Promise<void> {
+    this.liveRun += 1;
+    if (this.liveReading === "") return;
+    this.liveReading = "";
+    try {
+      this.take(await this.inTurn(() => this.core.stopLive()));
+    } catch {
+      // Stopped or gone: nothing is read either way.
+    }
+  }
+
+  /** What a look at the run brought: the newest reading of each parameter of the set, and its new moments. */
+  private take(seen: LiveReadSnapshot): void {
+    const live = this.state.live;
+    if (live === null) return;
+    const t = Math.max(live.t, this.liveBase + seen.elapsedMs / 1000);
+    const chosen = new Set(live.set);
+    const kept: Record<string, Kept> = { ...live.kept };
+    for (const value of seen.values) {
+      const key = keyOf(value.ecuFamily, value.identifier, value.name);
+      if (!chosen.has(key)) continue;
+      const had = kept[key] ?? { value: null, hist: [], min: null, max: null };
+      const number = numberOf(value);
+      const series = value.series ?? [];
+      const from = this.liveSeen.get(key) ?? -1;
+      const fresh = series.filter((point) => point.atMs > from).map((point): [number, number] => [this.liveBase + point.atMs / 1000, point.value]);
+      if (series.length > 0) this.liveSeen.set(key, series[series.length - 1].atMs);
+      kept[key] = {
+        value,
+        hist: number === null ? [] : [...had.hist, ...fresh].filter(([at]) => at >= t - WINDOW - 1),
+        min: number === null || value.minimum === null ? had.min : Math.min(had.min ?? value.minimum, value.minimum),
+        max: number === null || value.maximum === null ? had.max : Math.max(had.max ?? value.maximum, value.maximum),
+      };
+    }
+    this.set({ live: { ...live, t, kept, entries: seen.entries, roundMs: seen.roundMs } });
+  }
+
   /** Read the car again; on a cable, whichever car it is now. */
   async recheck(): Promise<void> {
     const { model, named, connected } = this.state;
@@ -612,7 +828,8 @@ export class CarSession {
     if (stage !== 3) return this.check(mine, next);
     const over = () => mine !== this.run;
     const context = this.contextOf(next);
-    this.set({ named: next, stage: 2, doing: "blocks", gateway: null });
+    // The engine gives the engine block its list: the live page's set is made anew, as at a new check.
+    this.set({ named: next, stage: 2, doing: "blocks", gateway: null, live: null });
     try {
       const survey = await this.core.survey(context);
       if (over()) return;

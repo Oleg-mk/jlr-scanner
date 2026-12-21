@@ -3,7 +3,7 @@ import { enginesOf } from "./engines";
 import { CarSession, type Pace, type SessionState } from "./session";
 import { BLOCKS, block, code, CONFIGURATION, DISCOVERY, fake, gone, named, read, silent, VIN, type Fake } from "./test/fake";
 
-const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 60, volts: 5 };
+const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 60, volts: 5, restart: 1 };
 let session: CarSession;
 const begin = (car: Fake) => {
   session = new CarSession(car.core, QUICK);
@@ -175,14 +175,22 @@ describe("the engine", () => {
     const state = await when(read3);
     expect(state.named?.engine).toBeNull();
     expect(car.asked).not.toContain("codes PCM");
+    // Without its engine the engine block gave nothing: the live page opens with nothing chosen.
+    await session.openLive();
+    expect(session.getState().live?.set).toEqual([]);
+    session.closeLive();
     // The configuration is kept by a block that waited too: it is read now, and once.
-    car.set({ blocks: [block("ABS"), block("PCM")], configuration: CONFIGURATION });
+    car.set({ blocks: [block("ABS"), BLOCKS.find((one) => one.ecuFamily === "PCM")!], configuration: CONFIGURATION });
     const diesel = enginesOf(state.named!.car).find((one) => one.id === "306DT")!;
     await session.chooseEngine(diesel);
     expect(car.asked).toContain("survey L319 MY10 V6DIESEL 3L");
     expect(car.asked.filter((what) => what.startsWith("codes"))).toEqual(["codes ABS", "codes PCM"]);
     expect(car.asked.filter((what) => what === "configuration")).toHaveLength(2);
     expect(session.getState()).toMatchObject({ stage: 3, named: { engine: { id: "306DT" }, chosen: true } });
+    // With the engine its block answered: the live page's set is made anew, on the engine's two speeds.
+    await session.openLive();
+    expect(session.getState().live?.dial).toEqual({ rpm: "PCM|0xF40C|Engine speed", speed: "PCM|0xF40D|Vehicle speed" });
+    session.closeLive();
     // The car read again keeps the engine the person has settled.
     await session.recheck();
     await when(read3);
@@ -229,6 +237,49 @@ describe("what a person has confirmed", () => {
     expect(car.asked.slice(from).filter((what) => what !== "look")).toEqual(["consent on", "behind SUB_MOST", "behind?", "consent off", "keep"]);
     expect(session.getState().behind.get("TEL")?.outcome).toBe("ANSWERED");
     expect(session.getState().gateway).toBeNull();
+  });
+});
+
+describe("the live values", () => {
+  it("stop by themselves where every block refuses, and ask anew what is added", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", refused: ["0xF40C", "0xF40D", "0xF405", "0xF404"] });
+    begin(car);
+    await when(read3);
+    await session.openLive();
+    const refused = await when((state) => state.live?.halt === "refused");
+    expect(refused.live?.entries.every((entry) => entry.dropped)).toBe(true);
+    session.liveChoose("PCM|0xDD01|Total distance", true);
+    const read = await when((state) => state.live?.kept["PCM|0xDD01|Total distance"]?.value?.value === "150134");
+    expect(read.live?.halt).toBeNull();
+    expect(car.asked.filter((what) => what.startsWith("live"))).toEqual([
+      "live PCM 0xF40C, PCM 0xF40D, PCM 0xF405, PCM 0xF404",
+      "live PCM 0xF40C, PCM 0xF40D, PCM 0xF405, PCM 0xF404, PCM 0xDD01",
+    ]);
+    // Taken out again, the set is read anew; every block refuses it, so it stops by itself, and closing the page asks nothing more.
+    session.liveChoose("PCM|0xDD01|Total distance", false);
+    await when((state) => car.asked.filter((what) => what.startsWith("live PCM")).length === 3 && state.live?.halt === "refused");
+    session.closeLive();
+    await new Promise((go) => setTimeout(go, 20));
+    expect(car.asked.filter((what) => what.startsWith("live"))).toHaveLength(3);
+  });
+
+  it("keeps the last minute and the smallest and largest of a parameter across a new start", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    begin(car);
+    await when(read3);
+    await session.openLive();
+    const rpm = "PCM|0xF40C|Engine speed";
+    await when((state) => (state.live?.kept[rpm]?.hist.length ?? 0) >= 5);
+    session.liveChoose("PCM|0xDD01|Total distance", true);
+    await when(() => car.asked.filter((what) => what.startsWith("live PCM")).length === 2);
+    const after = await when((state) => (state.live?.kept["PCM|0xDD01|Total distance"]?.hist.length ?? 0) >= 2);
+    const kept = after.live?.kept[rpm];
+    // The engine speed grew by ten each round; the new start began at 750 again, and the largest of the first stands.
+    expect(kept?.min).toBe(750);
+    expect(kept?.max).toBeGreaterThanOrEqual(790);
+    const times = kept?.hist.map(([at]) => at) ?? [];
+    expect(times).toEqual([...times].sort((a, b) => a - b));
+    session.closeLive();
   });
 });
 
