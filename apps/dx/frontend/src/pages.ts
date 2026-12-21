@@ -23,7 +23,7 @@ export const WORKSPACE: readonly PageName[] = [
   { id: "sessions", label: W("Історія сесій"), over: W("07 / Історія"), title: W("Історія сесій"), ready: false },
 ];
 export const CHECKS: readonly PageName[] = [
-  { id: "mileage", label: W("Пробіг по блоках"), over: W("08 / Перевірки"), title: W("Пробіг по блоках"), ready: false },
-  { id: "battery", label: W("Акумулятор"), over: W("09 / Перевірки"), title: W("Акумулятор"), ready: false },
+  { id: "mileage", label: W("Пробіг по блоках"), over: W("08 / Перевірки"), title: W("Пробіг по блоках"), ready: true },
+  { id: "battery", label: W("Акумулятор"), over: W("09 / Перевірки"), title: W("Акумулятор"), ready: true },
 ];
 export const PAGES: readonly PageName[] = [...WORKSPACE, ...CHECKS];

@@ -17,7 +17,10 @@ use super::session_report_service::{SessionReportService, SESSION_MODE_BENCH, SE
 use super::session_service::SessionService;
 use super::standard_obd_service::{StandardObdService, STANDARD_OBD_TIMEOUT};
 use super::sub_network_service::{SubNetworkDue, SubNetworkService};
-use super::{lock_session_report, lock_sub_network, refresh_bench, unix_ms, AppCore, BenchBuild};
+use super::{
+    lock_battery, lock_session_report, lock_sub_network, refresh_bench, unix_ms, AppCore,
+    BenchBuild,
+};
 use app_contracts::{
     AdapterErrorCode, AdapterInfo, AdapterState, BatteryReadState, CarIdentificationState,
     CarNumberOutcome, CcfReadState, DiagnosticErrorCategory, LiveReadEntryRequest, LiveReadRequest,
@@ -2803,6 +2806,26 @@ fn the_sessions_own_copy_is_written_with_nothing_held() {
     assert_eq!(written["module_reads"].as_array().unwrap().len(), 1);
     assert_eq!(written["module_reads"][0]["session"], "read-1");
     let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A new session forgets every read of the last car, its battery with them:
+/// ProwlOne DX's battery page was given the numbers of the car before
+/// (2026-12-21).
+#[test]
+fn a_new_session_forgets_the_last_cars_battery() {
+    let core = AppCore::new();
+    let families: Vec<String> = SessionService::with_library(library())
+        .survey(&vehicle())
+        .modules
+        .iter()
+        .map(|module| module.ecu_family.clone())
+        .collect();
+    let started = lock_battery(&core.battery).start(&library(), None, &vehicle(), &families);
+    assert_ne!(started.state, BatteryReadState::Idle, "{started:?}");
+    core.start_new_session();
+    let next = lock_battery(&core.battery).snapshot();
+    assert_eq!(next.state, BatteryReadState::Idle);
+    assert!(next.readings.is_empty() && next.error.is_none());
 }
 
 /// Every read of a module says when it was asked for, when its request was

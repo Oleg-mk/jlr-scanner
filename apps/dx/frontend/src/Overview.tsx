@@ -188,6 +188,8 @@ function Progress({ state, view }: { state: SessionState; view: View }) {
       ? T("Слухаю лінію {line}: {s} с", { line: view.quiet.map(routeName).join(", "), s: LISTEN_SECONDS })
       : doing === "mileage"
         ? T("Читаю пробіг по блоках")
+        : doing === "battery"
+          ? T("Читаю дані акумулятора")
         : doing === "blocks"
           ? T("Перевіряю блоки: {i} з {n}", { i: view.asked, n: view.known })
           : T("Читаю конфігурацію авто");

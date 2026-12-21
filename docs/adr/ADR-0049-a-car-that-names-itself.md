@@ -102,3 +102,32 @@ of the search's reach, as the platform data say, and are chosen by hand. The thr
 pages of every car were held against what the core itself answers for it. No car has
 been asked `22 F190` by this product yet. Seven configuration reads of three models
 have each carried the VIN, which says that the modules hold it.
+
+## Amendment, 2026-12-21: the mileage and the battery
+
+On the owner's «продовжимо, далі», the next two pages of the plan, carried over
+from the prototype as they stood: «Пробіг по блоках» and «Акумулятор».
+
+- **The check ends with the battery.** The blocks the data say keep the battery
+  monitor's values, of those that answered the check, are asked through
+  `ADR-0030`'s read, the gateway's first: on the first car read it gave every one
+  and the body block refused them. A block that stayed silent is not asked again,
+  and nothing is asked of a car whose blocks keep none. DX's shell offers the read
+  and its state, and the guard's list has them.
+- **The core says what it could not ask.** The mileage survey names the modules
+  whose data name a mileage and that it could not plan, so the page counts the
+  blocks not read yet instead of leaving them out. A battery value carries the name
+  its data give it beside the number: a battery type is «AGM 70Ah 760CCA», not 1.
+- **A new session forgets the battery** with every other read of the last car.
+- **The grade is the prototype's** (accepted 2026-12-15): charge, drain and age,
+  each by its own limits, the worst of them the whole. A state of a relay's record
+  is a fault where it is not zero and its name, where it has one, says a fault; a
+  position is none.
+- **The digital model's battery is the prototype's model**: in good order in
+  scenario 0; in any other, by the car and the number, one car in eight draws too
+  much asleep, one is half charged and one has served more than five years; with the
+  low battery's switch a flat one, read anew at once; its relay box has found
+  nothing; its type is one JLR's own list for the block names.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: both pages of every car of the list were held on
+the bench against what the core answered for it.

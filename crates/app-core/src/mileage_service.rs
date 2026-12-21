@@ -19,7 +19,7 @@ use crate::read_record::{read_record, ReadIdentity, ReadOutcome};
 use app_contracts::{
     AdapterInfo, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage, MileageKind,
     MileageReading, MileageSurveySnapshot, MileageSurveyState, ModuleReadKind, ModuleReadReport,
-    ModuleReadRequest, ModuleReadState, VehicleContextInput,
+    ModuleReadRequest, ModuleReadState, ModuleRefusal, VehicleContextInput,
 };
 use diagnostic_session::decode::decode_parameters;
 use diagnostic_session::{mileage, vehicle_context, KnowledgeLibrary};
@@ -551,6 +551,21 @@ impl Run {
                     .map(|entry| entry.route_validation.clone())
                     .unwrap_or_default()
             },
+            refused: self
+                .refused
+                .iter()
+                .fold(Vec::new(), |mut once, (family, reason)| {
+                    if !once
+                        .iter()
+                        .any(|known: &ModuleRefusal| &known.ecu_family == family)
+                    {
+                        once.push(ModuleRefusal {
+                            ecu_family: family.clone(),
+                            reason: reason.clone(),
+                        });
+                    }
+                    once
+                }),
             error: self.error.clone(),
             report_available,
         }
@@ -837,6 +852,7 @@ fn idle(report_available: bool) -> MileageSurveySnapshot {
         highest_module: None,
         unit: None,
         route_validation: String::new(),
+        refused: Vec::new(),
         error: None,
         report_available,
     }

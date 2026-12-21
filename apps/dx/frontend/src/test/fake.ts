@@ -1,5 +1,7 @@
 import type {
   AdapterSnapshot,
+  BatteryReading,
+  BatteryReadSnapshot,
   CarIdentificationSnapshot,
   CcfReadSnapshot,
   ConfigurationPresence,
@@ -186,6 +188,40 @@ export const kilometres = (held: Record<string, number>): MileageSurveySnapshot 
   })),
 });
 
+/** One value of the battery monitor, as the core gives it. */
+export const charge = (ecuFamily: string, identifier: string, value: string | null, more: Partial<BatteryReading> = {}): BatteryReading => ({
+  ecuFamily,
+  identifier,
+  parameter: "Vehicle battery state of charge - Estimated",
+  role: "CHARGE",
+  headline: true,
+  state: "SUCCEEDED",
+  value,
+  unit: "pct",
+  routeId: "hs-can",
+  routeValidation: "SOURCE_BACKED",
+  rawResponseHex: null,
+  negativeResponse: null,
+  note: null,
+  reason: null,
+  ...more,
+});
+
+export const batteryRead = (readings: BatteryReading[]): BatteryReadSnapshot => ({
+  state: "FINISHED",
+  readings,
+  planned: readings.length,
+  asked: readings.length,
+  answered: readings.length,
+  modules: 1,
+  routeValidation: "SOURCE_BACKED",
+  readUnixMs: 0,
+  sddLowVoltageMaxMv: 0,
+  refused: [],
+  error: null,
+  reportAvailable: true,
+});
+
 export const named = (vin: string | null, vehicle: VehicleContextInput | null): CarIdentificationSnapshot => ({
   state: "FINISHED",
   planned: 10,
@@ -238,7 +274,8 @@ export const BLOCKS: ModuleSurveyEntry[] = [
     },
   }),
   block("ABS"),
-  block("PCM"),
+  // The block that keeps the battery's values, as the data name them.
+  block("PCM", { readableIdentifiers: [{ identifier: "0x4028", parameters: ["Vehicle battery state of charge - Estimated"] }] }),
   block("RLM", { fitment: "optional" }),
   block("VIM", { wake: { module: "BCM", method: "VIM_CONNECT_01" } }),
 ];
@@ -291,6 +328,7 @@ interface Car {
   configuration: CcfReadSnapshot;
   answers: Record<string, ModuleReadSnapshot>;
   mileage: MileageSurveySnapshot;
+  battery: BatteryReadSnapshot;
   millivolts: number;
   clear: (id: string) => Partial<DtcClearSnapshot>;
   behind: SubNetworkModuleRead[];
@@ -305,6 +343,12 @@ export function fake(more: Partial<Car> = {}): Fake {
     configuration: { ...CONFIGURATION, presence: [presence("RLM", "FITTED")] },
     answers: { PCM: read("PCM", { dtcs: [code("P0171-00")] }) },
     mileage: kilometres({ ABS: 150_134, PCM: 150_134 }),
+    battery: batteryRead([
+      charge("PCM", "0x4028", "81"),
+      charge("PCM", "0x4025", "-14.0", { parameter: "Battery Quiesent Current - Low Range", role: "DRAIN", unit: "mA" }),
+      charge("PCM", "0x4027", "900", { parameter: "Vehicle battery - Time in service", role: "HISTORY", unit: "Day" }),
+      charge("PCM", "0x4058", "AGM 70Ah 760CCA", { parameter: "Battery Type", role: "CONFIGURATION", unit: null }),
+    ]),
     millivolts: 12_600,
     clear: () => ({}),
     behind: [behind("TEL", "ANSWERED")],
@@ -394,6 +438,8 @@ export function fake(more: Partial<Car> = {}): Fake {
       })),
     startMileage: () => did("mileage", () => car.mileage),
     mileage: () => did("mileage?", () => car.mileage),
+    startBattery: (_, blocks) => did(`battery ${blocks.join(" ")}`, () => car.battery),
+    battery: () => did("battery?", () => car.battery),
     consent: (on) => did(`consent ${on ? "on" : "off"}`, () => ({}) as never),
     clearCodes: (id) =>
       did(`clear ${id}`, () => ({

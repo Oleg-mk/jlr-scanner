@@ -9,11 +9,11 @@
 //! car is asked for its number (ADR-0049). It is this application's alone.
 
 use app_contracts::{
-    AdapterSnapshot, AdapterVoltageSnapshot, CaptureSnapshot, CarIdentificationSnapshot,
-    CcfReadRequest, CcfReadSnapshot, DtcClearRequest, DtcClearSnapshot, LibrarySnapshot,
-    MileageSurveyRequest, MileageSurveySnapshot, ModuleReadRequest, ModuleReadSnapshot,
-    SessionReportSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot,
-    VehicleContextInput, VehicleSurveySnapshot,
+    AdapterSnapshot, AdapterVoltageSnapshot, BatteryReadRequest, BatteryReadSnapshot,
+    CaptureSnapshot, CarIdentificationSnapshot, CcfReadRequest, CcfReadSnapshot, DtcClearRequest,
+    DtcClearSnapshot, LibrarySnapshot, MileageSurveyRequest, MileageSurveySnapshot,
+    ModuleReadRequest, ModuleReadSnapshot, SessionReportSnapshot, SubNetworkReadRequest,
+    SubNetworkReadSnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
 };
 use app_core::{AppCore, BenchMood};
 use std::sync::Arc;
@@ -196,6 +196,21 @@ async fn get_mileage_state(core: State<'_, Arc<AppCore>>) -> Result<MileageSurve
     at_work(&core, move |core| core.get_mileage_state()).await
 }
 
+/// What the car's own battery monitor keeps (ADR-0030), for the battery's page:
+/// the blocks that answered the check are asked, one read each.
+#[tauri::command]
+async fn start_battery_read(
+    core: State<'_, Arc<AppCore>>,
+    request: BatteryReadRequest,
+) -> Result<BatteryReadSnapshot, String> {
+    at_work(&core, move |core| core.start_battery_read(request)).await
+}
+
+#[tauri::command]
+async fn get_battery_state(core: State<'_, Arc<AppCore>>) -> Result<BatteryReadSnapshot, String> {
+    at_work(&core, move |core| core.get_battery_state()).await
+}
+
 // ---------------------------------------------------------------- what a person has confirmed
 
 /// The consent of ADR-0036, decision 2. Here it is the confirmation of one
@@ -294,6 +309,8 @@ pub fn run() {
             capture_bus,
             start_mileage_survey,
             get_mileage_state,
+            start_battery_read,
+            get_battery_state,
             set_service_mode,
             clear_dtcs,
             start_sub_network_read,

@@ -43,10 +43,13 @@ describe("a car on the cable", () => {
       "codes PCM",
       "codes RLM",
       "mileage",
+      // Of the blocks that answered, the one the data say keeps the battery's values.
+      "battery PCM",
       "keep",
     ]);
     expect(state.asked).toBe(BLOCKS.length);
     expect(state.mileage?.readings).toHaveLength(2);
+    expect(state.battery?.readings).toHaveLength(4);
     // Nothing that changes a car, and no consent to it, followed from the cable.
     expect(car.asked.filter((what) => /clear|consent|behind/.test(what))).toEqual([]);
   });

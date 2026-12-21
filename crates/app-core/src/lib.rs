@@ -2861,6 +2861,9 @@ impl AppCore {
         replace(&self.mileage, MileageService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());
+        // The battery read belongs to the car it was made of: the next car's
+        // page was given the numbers of the car before (2026-12-21).
+        replace(&self.battery, BatteryService::new());
         // The next car is asked anew (ADR-0049).
         replace(&self.identification, IdentificationService::new());
         // A clear belongs to the session it was made in; the service mode is

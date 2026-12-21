@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Battery } from "./Battery";
 import type { Car } from "./cars";
 import { DialogWindow, type Dialog } from "./Dialogs";
 import type { Engine } from "./engines";
 import { Faults } from "./Faults";
 import { InWork } from "./InWork";
+import { Mileage } from "./Mileage";
 import { Network } from "./Network";
 import { Overview } from "./Overview";
 import type { PageId } from "./pages";
@@ -22,6 +24,8 @@ export function App({ session }: { session: CarSession }) {
   const [picking, setPicking] = useState<Picking>(null);
   const [unfolded, setUnfolded] = useState(false);
   const [block, setBlock] = useState<string | null>(null);
+  const [mileageBlock, setMileageBlock] = useState<string | null>(null);
+  const [batteryValue, setBatteryValue] = useState<string | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [openFault, setOpenFault] = useState<string | null>(null);
   const [choosing, setChoosing] = useState(false);
@@ -53,6 +57,8 @@ export function App({ session }: { session: CarSession }) {
   const { stage } = state;
   useEffect(() => {
     setBlock(null);
+    setMileageBlock(null);
+    setBatteryValue(null);
     setTicked(new Set());
     setOpenFault(null);
     setChoosing(false);
@@ -218,6 +224,10 @@ export function App({ session }: { session: CarSession }) {
                   onReadBehind={(by, line) => open({ kind: "behind", line }, by)}
                   onStopBehind={() => void session.stopBehindGateway()}
                 />
+              ) : page === "mileage" ? (
+                <Mileage state={state} view={view} go={go} chosen={mileageBlock} onChoose={setMileageBlock} />
+              ) : page === "battery" ? (
+                <Battery state={state} view={view} go={go} chosen={batteryValue} onChoose={setBatteryValue} />
               ) : (
                 <InWork page={page} go={go} />
               )}

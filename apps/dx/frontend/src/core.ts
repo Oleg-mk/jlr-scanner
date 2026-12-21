@@ -2,6 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AdapterSnapshot,
   AdapterVoltageSnapshot,
+  BatteryReadSnapshot,
   CaptureSnapshot,
   CarIdentificationSnapshot,
   CcfReadSnapshot,
@@ -39,6 +40,9 @@ export interface Core {
   listen(line: string, seconds: number, car: VehicleContextInput): Promise<CaptureSnapshot>;
   startMileage(car: VehicleContextInput): Promise<MileageSurveySnapshot>;
   mileage(): Promise<MileageSurveySnapshot>;
+  /** What these blocks' battery monitor keeps (ADR-0030). */
+  startBattery(car: VehicleContextInput, blocks: string[]): Promise<BatteryReadSnapshot>;
+  battery(): Promise<BatteryReadSnapshot>;
 
   /** The consent of ADR-0036: on for one operation a person has confirmed. */
   consent(given: boolean): Promise<SessionReportSnapshot>;
@@ -72,6 +76,8 @@ export const core: Core = {
   listen: (routeId, seconds, context) => invoke("capture_bus", { routeId, seconds, context }),
   startMileage: (context) => invoke("start_mileage_survey", { request: { context } }),
   mileage: () => invoke("get_mileage_state"),
+  startBattery: (context, ecuFamilies) => invoke("start_battery_read", { request: { context, ecuFamilies } }),
+  battery: () => invoke("get_battery_state"),
   consent: (on) => invoke("set_service_mode", { on }),
   clearCodes: (ecuFamily, context) => invoke("clear_dtcs", { request: { ecuFamily, context } }),
   startBehindGateway: (subNetwork, context) => invoke("start_sub_network_read", { request: { subNetwork, context } }),

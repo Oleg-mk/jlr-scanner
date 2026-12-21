@@ -201,6 +201,8 @@ struct ModuleResponder {
     low_battery: bool,
     /// The kilometres the whole car has, where it is an ordinary one.
     kilometres: Option<f64>,
+    /// What an ordinary car's battery monitor counts of its battery.
+    battery: Option<OrdinaryBattery>,
     route: BenchRoute,
     request_id: u32,
     response_id: u32,
@@ -444,6 +446,9 @@ impl BenchVehicle {
                 self_test: None,
                 low_battery: mood.low_battery,
                 kilometres: mood.ordinary.then_some(ORDINARY_KILOMETRES),
+                battery: mood
+                    .ordinary
+                    .then(|| ordinary_battery(input, scenario, mood.low_battery)),
                 protocol: entry.protocol.clone().unwrap_or_default(),
                 route,
                 request_id: request,
@@ -596,6 +601,7 @@ impl BenchVehicle {
                                 .unwrap_or_default(),
                             *length,
                             module.low_battery,
+                            module.battery.as_ref(),
                         ) {
                             // A battery the card can draw, and every row of
                             // it marked SYNTHETIC (ADR-0030, ADR-0020).
@@ -1705,8 +1711,33 @@ fn synthetic_battery(
     parameters: &[ReadableParameter],
     length: usize,
     low_battery: bool,
+    ordinary: Option<&OrdinaryBattery>,
 ) -> Option<Vec<u8>> {
-    let value: f64 = match identifier {
+    let value: f64 = match (identifier, ordinary) {
+        // An ordinary car's charge, its drain asleep and its days in
+        // service, as its scenario has them.
+        (0x4028, Some(battery)) => battery.charge,
+        (0x4025, Some(battery)) => battery.drain_ma,
+        (0x4027, Some(battery)) => battery.days,
+        // Its relay box and its second battery have found nothing.
+        (0x41F6 | 0x41DA, Some(_)) => return Some(vec![0u8; length.max(1)]),
+        // Its battery is one of the types JLR's own list for the block names,
+        // of 70 A·h or more, as the car has it.
+        (0x4058, Some(battery)) => {
+            return listed_battery_type(parameters, battery.pick)
+                .map(|raw| placed_raw(raw, parameters, length))
+        }
+        _ => {
+            return synthetic_battery_value(identifier, low_battery)
+                .map(|value| battery_bytes(value, parameters, length))
+        }
+    };
+    Some(battery_bytes(value, parameters, length))
+}
+
+/// What the bench's battery reads where nothing of the car's own says otherwise.
+fn synthetic_battery_value(identifier: u16, low_battery: bool) -> Option<f64> {
+    Some(match identifier {
         // 78 % full, and 61 % the lowest it has been.
         0x4028 => 78.0,
         0x4035 | 0x41C3 => 61.0,
@@ -1739,7 +1770,11 @@ fn synthetic_battery(
         0x402E => 3.2,
         0x4047 => 1.4,
         _ => return None,
-    };
+    })
+}
+
+/// A battery value written back through the converter the loaded data gives it.
+fn battery_bytes(value: f64, parameters: &[ReadableParameter], length: usize) -> Vec<u8> {
     let mut bytes = vec![0u8; length.max(1)];
     let described = parameters.iter().find_map(|parameter| {
         let encoding = parse_encoding(parameter.encoding.as_deref()?);
@@ -1763,7 +1798,114 @@ fn synthetic_battery(
         // Bytes nothing describes are shown as bytes: the number itself.
         None => write_number(&mut bytes, 0, value.round().max(0.0) as u64),
     }
-    Some(bytes)
+    bytes
+}
+
+/// What an ordinary car's battery monitor counts of its battery (ADR-0049),
+/// as ProwlOne DX's prototype showed it to the owner on 2026-12-15: a
+/// battery in good order in scenario 0; in any other, by the car and the
+/// number, one car in eight draws too much while it sleeps, one in eight is
+/// half charged and one in eight has served more than five years, so that
+/// the same number shows the same battery again. A low battery is a flat
+/// one. Bench values, every one of them `SYNTHETIC`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct OrdinaryBattery {
+    /// How full it is, per cent.
+    charge: f64,
+    /// What the sleeping car draws, milliamperes.
+    drain_ma: f64,
+    /// Days in service.
+    days: f64,
+    /// Which of the types the block's list names it is.
+    pick: u32,
+}
+
+/// The raw count of one battery type the data name for this block - "AGM
+/// 70Ah 760CCA" - of 70 A·h or more, the `pick`th of them; none where the
+/// data name none.
+fn listed_battery_type(parameters: &[ReadableParameter], pick: u32) -> Option<u64> {
+    let ampere_hours = |name: &str| {
+        name.split_whitespace()
+            .find_map(|word| word.strip_suffix("Ah")?.parse::<u32>().ok())
+    };
+    let listed: Vec<u64> = parameters
+        .iter()
+        .filter_map(|parameter| parameter.encoding.as_deref())
+        .flat_map(|encoding| parse_encoding(encoding).states)
+        .filter(|(_, _, name)| {
+            name.contains("CCA") && ampere_hours(name).is_some_and(|ah| ah >= 70)
+        })
+        .map(|(low, _, _)| low)
+        .collect();
+    (!listed.is_empty()).then(|| listed[pick as usize % listed.len()])
+}
+
+/// A raw count written where the data place the parameter.
+fn placed_raw(raw: u64, parameters: &[ReadableParameter], length: usize) -> Vec<u8> {
+    let mut bytes = vec![0u8; length.max(1)];
+    let placed = parameters.iter().find_map(|parameter| {
+        let encoding = parse_encoding(parameter.encoding.as_deref()?);
+        let (from, to) = placed_span(&encoding, bytes.len())?;
+        (from <= to && to < bytes.len()).then_some((from, to, encoding.mask.unwrap_or(0)))
+    });
+    match placed {
+        Some((from, to, mask)) => write_number(&mut bytes[from..=to], mask, raw),
+        None => write_number(&mut bytes, 0, raw),
+    }
+    bytes
+}
+
+fn ordinary_battery(
+    input: &VehicleContextInput,
+    scenario: u32,
+    low_battery: bool,
+) -> OrdinaryBattery {
+    let car = format!(
+        "{}|{}|{}",
+        input.vehicle_program,
+        input.year_breakpoint.as_deref().unwrap_or_default(),
+        input.model_year.unwrap_or_default()
+    );
+    // One car to the next differs in a few letters: the hash is mixed to the
+    // last bit, or one case in eight came out one in four (2026-12-21).
+    let draw = |what: &str, span: u32| {
+        let mut hash = fnv(&format!("{car}|{scenario}|battery|{what}"));
+        hash ^= hash >> 16;
+        hash = hash.wrapping_mul(0x85EB_CA6B);
+        hash ^= hash >> 13;
+        hash = hash.wrapping_mul(0xC2B2_AE35);
+        f64::from((hash ^ (hash >> 16)) % span)
+    };
+    let case = if low_battery {
+        "flat"
+    } else if scenario == SCENARIO_HEALTHY {
+        ""
+    } else {
+        match draw("case", 8) as u32 {
+            0 => "drain",
+            1 => "charge",
+            2 => "age",
+            _ => "",
+        }
+    };
+    OrdinaryBattery {
+        charge: match case {
+            "flat" => 26.0 + draw("charge", 14),
+            "charge" => 56.0 + draw("charge", 11),
+            _ => 74.0 + draw("charge", 19),
+        },
+        drain_ma: if case == "drain" {
+            46.0 + draw("drain", 95)
+        } else {
+            9.0 + draw("drain", 18)
+        },
+        days: if case == "age" {
+            1_870.0 + draw("days", 800)
+        } else {
+            90.0 + draw("days", 1_500)
+        },
+        pick: draw("type", 1_000) as u32,
+    }
 }
 
 /// One generic identifier in this many a bench module holds (ADR-0044).
@@ -2381,10 +2523,97 @@ mod tests {
             "size=1;mask=0xff;converter=CVT_N_VOLT_OFF_6_RES_0PT05;scale=0.05;offset=120;offset_first=true",
             "V",
         )];
-        let bytes = synthetic_battery(0x402A, &voltage, 1, false).unwrap();
+        let bytes = synthetic_battery(0x402A, &voltage, 1, false, None).unwrap();
         assert_eq!(bytes, [132]);
         let volts = number(&voltage, &bytes);
         assert!((volts - 12.6).abs() < 1e-9, "{volts} V");
+    }
+
+    /// An ordinary car's battery is in good order in scenario 0, flat with a
+    /// low battery, and otherwise as its number has it: five cars in eight
+    /// well, the others drawing too much, half charged or old.
+    #[test]
+    fn an_ordinary_car_has_a_battery_of_its_own() {
+        let car = VehicleContextInput {
+            vehicle_program: "X250".into(),
+            model_year: Some(2013),
+            powertrain: None,
+            variant: None,
+            market: None,
+            year_breakpoint: Some("MY13".into()),
+        };
+        let good = ordinary_battery(&car, SCENARIO_HEALTHY, false);
+        assert!(
+            good.charge >= 74.0 && good.drain_ma <= 26.0 && good.days < 1_590.0,
+            "{good:?}"
+        );
+        assert_eq!(
+            ordinary_battery(&car, 7, false),
+            ordinary_battery(&car, 7, false)
+        );
+        assert!(ordinary_battery(&car, 7, true).charge < 40.0);
+        let years = 5.0 * 365.25;
+        let all: Vec<OrdinaryBattery> = (1..=400)
+            .map(|number| ordinary_battery(&car, number, false))
+            .collect();
+        assert!(all.iter().any(|battery| battery.drain_ma > 30.0));
+        assert!(all
+            .iter()
+            .any(|battery| battery.charge < 70.0 && battery.charge >= 50.0));
+        assert!(all.iter().any(|battery| battery.days > years));
+        let well = all
+            .iter()
+            .filter(|battery| {
+                battery.charge >= 70.0 && battery.drain_ma <= 30.0 && battery.days < years
+            })
+            .count();
+        assert!((200..=300).contains(&well), "{well} of 400 well");
+        // The same of many cars on one number.
+        let cars: Vec<OrdinaryBattery> = [
+            "X150", "X152", "X250", "X260", "X351", "X760", "L319", "L320", "L322", "L359", "L405",
+            "L494", "L538", "L550",
+        ]
+        .iter()
+        .flat_map(|programme| {
+            (2010..=2015).map(move |year| VehicleContextInput {
+                vehicle_program: (*programme).into(),
+                model_year: Some(year),
+                powertrain: None,
+                variant: None,
+                market: None,
+                year_breakpoint: Some(format!("MY{}", year % 100)),
+            })
+        })
+        .map(|car| ordinary_battery(&car, 1, false))
+        .collect();
+        let well = cars
+            .iter()
+            .filter(|battery| {
+                battery.charge >= 70.0 && battery.drain_ma <= 30.0 && battery.days < years
+            })
+            .count();
+        assert!(
+            (40..=65).contains(&well),
+            "{well} of {} cars well",
+            cars.len()
+        );
+        // What the monitor answers is that battery.
+        let charge = [placed("State of charge", "size=1;mask=0xff;scale=1", "pct")];
+        let bytes = synthetic_battery(0x4028, &charge, 1, false, Some(&good)).unwrap();
+        assert!((number(&charge, &bytes) - good.charge).abs() < 1e-9);
+        // A type JLR's list names, of 70 A·h or more, and a relay box with nothing found.
+        let kind = [placed(
+            "Battery Type",
+            "bytes=0..0;mask=all;scale=1;offset=0;offset_first=true;states=0..0=Flooded 43Ah 390CCA|1..1=AGM 70Ah 760CCA|2..2=AGM 80Ah 800CCA",
+            "",
+        )];
+        let bytes = synthetic_battery(0x4058, &kind, 1, false, Some(&good)).unwrap();
+        let named = decode_parameters(&kind, &bytes)[0].state.clone().unwrap();
+        assert!(named.starts_with("AGM "), "{named}");
+        assert_eq!(
+            synthetic_battery(0x41F6, &[], 2, false, Some(&good)),
+            Some(vec![0, 0])
+        );
     }
 
     /// The same battery whatever the layout: the quiescent current starts at
@@ -2395,7 +2624,7 @@ mod tests {
     fn the_bench_battery_reads_the_same_through_any_layout() {
         let read = |identifier: u16, size: usize, encoding: &str| {
             let parameter = [placed("Battery value", encoding, "")];
-            let bytes = synthetic_battery(identifier, &parameter, size, false).unwrap();
+            let bytes = synthetic_battery(identifier, &parameter, size, false, None).unwrap();
             assert_eq!(bytes.len(), size);
             number(&parameter, &bytes)
         };
@@ -2419,11 +2648,11 @@ mod tests {
         );
         assert!((-2.0..=-1.0).contains(&amperes), "{amperes} A");
         assert_eq!(
-            synthetic_battery(0x4027, &[], 2, false),
+            synthetic_battery(0x4027, &[], 2, false, None),
             Some(vec![0x05, 0x07]),
             "1287 in two bytes"
         );
-        assert_eq!(synthetic_battery(0x1945, &[], 2, false), None);
+        assert_eq!(synthetic_battery(0x1945, &[], 2, false, None), None);
     }
 
     /// A scenario ending in nine puts the battery in SDD's low band: 104
@@ -2437,7 +2666,7 @@ mod tests {
         )];
         let volts = number(
             &voltage,
-            &synthetic_battery(0x402A, &voltage, 1, true).unwrap(),
+            &synthetic_battery(0x402A, &voltage, 1, true, None).unwrap(),
         );
         assert!((volts - 11.2).abs() < 1e-9, "{volts} V");
         assert!(low_battery_scenario(9));

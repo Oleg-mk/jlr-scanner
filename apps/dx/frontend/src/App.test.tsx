@@ -152,9 +152,34 @@ describe("the window", () => {
     expect(left).toEqual([]);
   });
 
+  it("shows the kilometres of every block, and the battery as the car's own monitor keeps it", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key(/Пробіг 150 134 км · однаковий у 2 блоках/));
+    expect(screen.getByRole("heading", { name: "Пробіг по блоках", level: 2 })).toBeVisible();
+    expect(tile("Пробіг")).toHaveTextContent(/150 134 км.*найбільше число серед блоків/);
+    expect(tile("Збігаються")).toHaveTextContent("2 з 2");
+    expect(tile("На панелі приладів")).toHaveTextContent("пробіг панелі приладів поки не читаємо");
+    const rows = screen.getAllByRole("row").slice(1);
+    expect(rows.map((row) => row.querySelector("td")?.firstChild?.textContent)).toEqual(["ABS", "PCM"]);
+    fireEvent.click(within(rows[1]).getByRole("button", { name: "Деталі" }));
+    expect(screen.getByText("Таке саме число зберігає ще 1 блок.")).toBeVisible();
+
+    fireEvent.click(key("Акумулятор"));
+    expect(screen.getByRole("heading", { name: "Акумулятор", level: 2 })).toBeVisible();
+    expect(tile("Оцінка")).toHaveTextContent(/Добра.*у нормі: заряд, витік, вік/);
+    expect(tile("Заряд")).toHaveTextContent(/81 %.*близько 57 з 70 А·год/);
+    expect(tile("Витік на стоянці")).toHaveTextContent(/14 мА.*до половини заряду — 64 дні/);
+    expect(tile("Вік")).toHaveTextContent(/2 р. 5 міс.*900 днів у роботі/);
+    expect(screen.getByText("AGM · 70 А·год · 760 CCA")).toBeVisible();
+    // The voltage at the connector stands among them, measured by the cable.
+    expect(screen.getByText("Напруга на роз’ємі")).toBeVisible();
+  });
+
   it("says of a page that is not connected that it is in work, and shows nothing made up", async () => {
     open(fake());
-    for (const page of ["Поточні дані", "Тести та сервіс", "Конфігурація", "Історія сесій", "Пробіг по блоках", "Акумулятор"]) {
+    for (const page of ["Поточні дані", "Тести та сервіс", "Конфігурація", "Історія сесій"]) {
       fireEvent.click(key(page));
       expect(screen.getByText("Сторінка в роботі.")).toBeVisible();
     }

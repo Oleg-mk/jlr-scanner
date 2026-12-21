@@ -414,6 +414,7 @@ impl Run {
                 headline: parameter.headline,
                 state: ModuleReadState::Failed,
                 value: None,
+                named: None,
                 unit: parameter.unit.clone(),
                 route_id: entry.route_id.clone(),
                 route_validation: entry.route_validation.clone(),
@@ -431,6 +432,7 @@ impl Run {
                         Some(value) => {
                             row.state = ModuleReadState::Succeeded;
                             row.value = value.value.clone();
+                            row.named = value.state.clone();
                             row.note = said_of_the_count(entry.identifier, value.raw)
                                 .or_else(|| value.note.clone());
                             answered_this_read = true;

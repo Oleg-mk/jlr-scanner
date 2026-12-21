@@ -1,6 +1,6 @@
 # Current State
 
-**As of 2026-12-20.** Where the product is, in one table. What happened and
+**As of 2026-12-21.** Where the product is, in one table. What happened and
 why, day by day, is in `docs/journal/`. What is ahead — the queue of work
 in the owner's order, and his standing decisions — is in `ROADMAP.md`. None
 may live only in a chat session.
@@ -42,8 +42,9 @@ may live only in a chat session.
   started. **Stage 3:** declared direction only.
 - **ProwlOne DX** (`ADR-0049`) is an application since 2026-12-20, on a branch and
   on the bench: it meets the car, names it by its VIN, checks it and shows the
-  overview, the faults and the network. Six pages are to be connected. It has met
-  no car and is in nobody's hands.
+  overview, the faults, the network, the mileage by block and the battery (since
+  2026-12-21). Four pages are to be connected. It has met no car and is in nobody's
+  hands.
 - **Cars so far: four.** Three are the first tester's, through a MongoosePro JLR
   on his SDD laptop: a Discovery 4 — L319, MY10, V8NA — in sessions since
   2026-11-14, an F-Type — X152, MY14, V8SC — since 2026-12-16, and an XE —
@@ -108,7 +109,7 @@ left unanswered.
 | Which optional module the car carries, from its configuration (`ADR-0046`) | `FIXTURE_TESTED` | Built 2026-12-06: the configuration read says of every optional module not fitted, fitted or undetermined, in SDD's qualifiers; the check reads the configuration first. Replayed offline on the first tester's L319 MY10 configuration of 2026-11-15: the nine it rules out are nine of his silent modules, the seven it selects answered; the session of 2026-12-10 on the same car said the same. On an X152 of MY14 three of the four silent modules are ruled out and none that answered is (2026-12-16). Whether the nine are truly absent is the tester's to say. Since 2026-12-19 a condition SDD's menu turns round is read as turned round (95 of them on the module items): replayed on the same configuration, the FCDIM, silent in every session of his, is ruled out as well - ten of his eleven silent modules. On an X760 of MY16 fourteen of the fifteen silent modules are ruled out and none that answered is (2026-12-20). |
 | Mileage from every module (`ADR-0024`) | `FIXTURE_TESTED` | Read from the tester's car once (2026-11-15): 20 running totals, eighteen modules on the same count. Not promoted — his own odometer was not recorded beside it. Since 2026-12-05 the survey sets its readings against the car's own counts (decision 10), tested on that survey's numbers; no session has run it. Since 2026-12-19 the odometer the cluster itself keeps is asked on every car whose cluster declares it, 41 programme-years instead of 23, and an empty store is not taken for a mileage. On the X152 of MY14 26 modules hold one count (2026-12-20); the cluster's own store holds it with its three bytes the other way round, which 1.2.26 took for 14,523,648 km, and is read since by the count the others hold (decision 13). |
 | Module passport (`ADR-0027`, `ADR-0033`) | `FIXTURE_TESTED` | Bench only. |
-| Battery read (`ADR-0030`) | `VEHICLE_CONFIRMED` on the gateway module | The X152 of MY14 (2026-12-20): 32 of 54 answered by the GWM, the charge, the current, the temperature, the quiet drain and the counters among them; its BCM refused all nineteen asked of it. Asked of another car before (2026-12-18): nineteen values of the BCM, all silent, the state of the ignition not recorded. Since 2026-12-15 400 more values have their bytes described, from the modules' own indexes (in the libraries issued that day). The connector voltage above is a separate source. |
+| Battery read (`ADR-0030`) | `VEHICLE_CONFIRMED` on the gateway module | The X152 of MY14 (2026-12-20): 32 of 54 answered by the GWM, the charge, the current, the temperature, the quiet drain and the counters among them; its BCM refused all nineteen asked of it. Asked of another car before (2026-12-18): nineteen values of the BCM, all silent, the state of the ignition not recorded. Since 2026-12-15 400 more values have their bytes described, from the modules' own indexes (in the libraries issued that day). Since 2026-12-21 a value carries the name its data give it, a battery type among them, and a new session forgets the last car's read, which it had kept. The connector voltage above is a separate source. |
 | Legislated OBD-II (J1979) | `VEHICLE_CONFIRMED` for the current data | Mode 01 of the engine controller of a Discovery 4 diesel: what it supports and the values behind it (2026-12-17). Modes 06 and 09 were left unanswered by the same controller, every time; since 2026-12-19 the window says that the module did not answer, and no longer that the read failed. |
 | Session report: saved, printed, kept by the shell as the session goes | `FIXTURE_TESTED` | Every car session arrived as this report. The autosave of 1.2.15 has not yet come back in a tester's file. Since 1.2.20 it is written every ten seconds during a check and at its end. Since 2026-12-15 it also holds the service mode and what was refused. Since 2026-12-19 the document hides the VIN and the serial wherever they stand, tried on 25 recorded sessions, the first print and the first save have the document in them, and the session is counted, and its copy written, after every kind of read. |
 | Report intake (`ADR-0016`) | `FIXTURE_TESTED` | Run on the session of 2026-11-14; the capture manifest of that day was copied into the libraries re-issued on 2026-11-23. |

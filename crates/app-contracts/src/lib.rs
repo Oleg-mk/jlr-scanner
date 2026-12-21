@@ -2110,6 +2110,12 @@ pub struct BatteryReading {
     /// The decoded value where the loaded data describes the bytes, the
     /// bytes themselves where it does not.
     pub value: Option<String>,
+    /// The name the data give the range the value falls in, where they name
+    /// one: a battery type, a relay's state (ADR-0034). The value stays the
+    /// number it is.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub named: Option<String>,
     /// The unit the data states, never one inferred from a name.
     pub unit: Option<String>,
     pub route_id: String,
@@ -2480,6 +2486,12 @@ pub struct MileageSurveySnapshot {
     pub unit: Option<String>,
     /// `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
     pub route_validation: String,
+    /// Modules whose data name a mileage and that the survey could not
+    /// plan, each once, with the resolver's reason: what is not read yet is
+    /// said, not left out.
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<Vec<ModuleRefusal>>", optional))]
+    pub refused: Vec<ModuleRefusal>,
     pub error: Option<DiagnosticError>,
     pub report_available: bool,
 }

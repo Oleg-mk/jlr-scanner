@@ -90,9 +90,18 @@ export const inBlocks = (count: number): string => counts(count, "блоці", "
 export const whole = (value: number): string =>
   String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, current === "en" ? "," : " ");
 export const decimal = (value: number | string): string => String(value).replace(/[.,]/, current === "en" ? "." : ",");
+/** A number to so many places, grouped and signed as the language writes it: «−10,2», «4 041,3», «4,041.3». */
+export function fixed(value: number, digits: number): string {
+  const [entire, part] = Math.abs(value).toFixed(digits).split(".");
+  const sign = value < 0 && Number(Math.abs(value).toFixed(digits)) !== 0 ? "−" : "";
+  return `${sign}${whole(Number(entire))}${part === undefined ? "" : (current === "en" ? "." : ",") + part}`;
+}
 
 const UNITS = {
   V: ["В", "V", "В"],
+  A: ["А", "A", "А"],
+  mA: ["мА", "mA", "мА"],
+  W: ["Вт", "W", "Вт"],
   km: ["км", "km", "км"],
   L: ["л", "l", "л"],
 } as const satisfies Record<string, Wording>;

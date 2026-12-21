@@ -1,6 +1,7 @@
 import { carsOf, type Car } from "./cars";
 import type {
   AdapterSnapshot,
+  BatteryReadSnapshot,
   CaptureSnapshot,
   CarIdentificationSnapshot,
   CcfReadSnapshot,
@@ -19,6 +20,7 @@ import type {
 import type { Core } from "./core";
 import { engineByNumber, variantOf, type Engine } from "./engines";
 import { LINES } from "./lines";
+import { FIRST_KEEPER, keepsBattery } from "./monitor";
 
 /**
  * The session of one car, from the cable to the results (ADR-0049). The order
@@ -31,7 +33,7 @@ import { LINES } from "./lines";
 export type Stage = 0 | 1 | 2 | 3;
 
 /** What of the check is going on. */
-export type Doing = "configuration" | "blocks" | "listening" | "mileage";
+export type Doing = "configuration" | "blocks" | "listening" | "mileage" | "battery";
 
 /** The digital model: which car it stands for, and the hands a person has on it. */
 export interface Model {
@@ -88,6 +90,9 @@ export interface SessionState {
   /** The lines on which nobody answered, and what listening to them heard. */
   quiet: ReadonlyArray<{ route: string; asked: number; heard: CaptureSnapshot | null }>;
   mileage: MileageSurveySnapshot | null;
+  /** What the car's own battery monitor keeps, and the voltage the cable read at that hour. */
+  battery: BatteryReadSnapshot | null;
+  batteryVolts: number | null;
   behind: ReadonlyMap<string, SubNetworkModuleRead>;
   gateway: { subNetwork: string; snapshot: SubNetworkReadSnapshot | null; stopping: boolean } | null;
   cleared: ReadonlyMap<string, Cleared>;
@@ -110,6 +115,8 @@ const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "
   configuration: null,
   quiet: [],
   mileage: null,
+  battery: null,
+  batteryVolts: null,
   behind: new Map(),
   gateway: null,
   cleared: new Map(),
@@ -449,6 +456,9 @@ export class CarSession {
       this.set({ doing: "mileage" });
       await this.readMileage(context, over);
       if (over()) return;
+      this.set({ doing: "battery" });
+      await this.readBattery(context, over);
+      if (over()) return;
       this.set({ stage: 3, doing: null, now: null, readAt: new Date() });
       await this.keep();
     } catch (error) {
@@ -513,6 +523,29 @@ export class CarSession {
     this.set({ mileage: seen });
   }
 
+  /**
+   * What the battery monitor keeps, asked of the blocks that keep it and
+   * answered the check, the gateway first: on the first car read it gave
+   * every value and the body block refused them. A block that stayed silent
+   * is not asked again, and nothing is asked where no block keeps it.
+   */
+  private async readBattery(context: VehicleContextInput, over: () => boolean): Promise<void> {
+    const keepers = this.state.order
+      .filter((entry) => keepsBattery(entry) && this.state.answers.get(entry.ecuFamily)?.state === "SUCCEEDED")
+      .map((entry) => entry.ecuFamily)
+      .sort((a, b) => Number(b === FIRST_KEEPER) - Number(a === FIRST_KEEPER));
+    if (keepers.length === 0) return this.set({ battery: null, batteryVolts: null });
+    let seen = await this.core.startBattery(context, keepers);
+    while (seen.state === "RUNNING") {
+      await wait(this.pace.follow);
+      if (over()) return;
+      seen = await this.core.battery();
+    }
+    if (over()) return;
+    if (seen.error?.category === "ADAPTER_NOT_FOUND") throw new CableGone();
+    this.set({ battery: seen, batteryVolts: this.state.volts.at(-1) ?? null });
+  }
+
   /** Read the car again; on a cable, whichever car it is now. */
   async recheck(): Promise<void> {
     const { model, named, connected } = this.state;
@@ -565,6 +598,9 @@ export class CarSession {
       if (over()) return;
       this.set({ doing: "mileage" });
       await this.readMileage(context, over);
+      if (over()) return;
+      this.set({ doing: "battery" });
+      await this.readBattery(context, over);
       if (over()) return;
       this.set({ stage: 3, doing: null, now: null });
       await this.keep();
@@ -710,9 +746,19 @@ export class CarSession {
     if (mine === this.run && model.ignition) await this.switchIgnition(true);
   }
 
+  /** The model's battery low or not; a car already read shows the battery it has now on the battery's page. */
   async setLowBattery(lowBattery: boolean): Promise<void> {
     const { model } = this.state;
-    if (model !== null) await this.putModelOn(this.run, { ...model, lowBattery });
+    if (model === null) return;
+    const mine = this.run;
+    await this.putModelOn(mine, { ...model, lowBattery });
+    const { named, stage, connected } = this.state;
+    if (mine !== this.run || named === null || stage !== 3 || !connected) return;
+    try {
+      await this.readBattery(this.contextOf(named), () => mine !== this.run);
+    } catch {
+      // The next check reads it.
+    }
   }
 
   async disconnectModel(): Promise<void> {

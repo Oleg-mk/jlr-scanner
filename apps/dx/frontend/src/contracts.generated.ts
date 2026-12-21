@@ -1292,6 +1292,12 @@ headline: boolean, state: ModuleReadState,
  */
 value: string | null, 
 /**
+ * The name the data give the range the value falls in, where they name
+ * one: a battery type, a relay's state (ADR-0034). The value stays the
+ * number it is.
+ */
+named?: string | null, 
+/**
  * The unit the data states, never one inferred from a name.
  */
 unit: string | null, routeId: string, routeValidation: string, rawResponseHex: string | null, 
@@ -1563,4 +1569,10 @@ highest: number | null, highestModule: string | null, unit: string | null,
 /**
  * `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
  */
-routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+routeValidation: string, 
+/**
+ * Modules whose data name a mileage and that the survey could not
+ * plan, each once, with the resolver's reason: what is not read yet is
+ * said, not left out.
+ */
+refused?: Array<ModuleRefusal>, error: DiagnosticError | null, reportAvailable: boolean, };
