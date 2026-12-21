@@ -171,3 +171,24 @@ prototype as it stood.
 
 `IMPLEMENTED`, `FIXTURE_TESTED`: the page of every car of the list held on the bench
 against what the core read.
+
+## Amendment, 2026-12-21 (night): the history of sessions
+
+On the owner's «далі Історія сесій», carried over from the prototype as it stood.
+
+- **A real car's history is the sessions this computer kept** of it: the copy each
+  session writes of itself, in the application's own folder. The core reads them back
+  and DX's shell offers that one read; the guard's list has it. A file is the car's by
+  the number the car gave of itself; one that holds none counts for a car that gave
+  none, by its programme and year mark. Nothing is written by the reading.
+- **What a session was**, by the prototype's rules: the blocks the check asked and how
+  they answered, a block's codes from its last read before a clear, what was cleared,
+  the voltage, the kilometres, the gateways read through, the live values.
+- **The digital model keeps nothing** (`ADR-0020`): its history is the model's own,
+  made in the window as the prototype made it, and says so.
+- **Free**, the comparison with the session before included (the owner, 2026-12-15:
+  «даємо всім»); every car's history is Pro.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the reading of kept files in the core's tests, the page
+in the window's, and on four models in the built window. No kept file of a real car has
+been read by the page yet.

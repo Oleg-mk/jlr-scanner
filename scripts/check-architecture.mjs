@@ -983,7 +983,7 @@ const DX_COMMANDS = [
   "start_mileage_survey", "get_mileage_state", "start_battery_read", "get_battery_state", "start_module_passport", "get_passport_state",
   "start_live_read", "get_live_read_state", "stop_live_read", "get_generic_identifiers", "get_parameter_names",
   "set_service_mode", "clear_dtcs", "start_sub_network_read", "get_sub_network_state", "finish_sub_network_read",
-  "begin_session", "autosave_session_report",
+  "begin_session", "autosave_session_report", "get_session_history",
 ];
 const dxOther = dxCommands.filter((name) => !DX_COMMANDS.includes(name));
 if (dxCommands.length === 0 || dxOther.length > 0) {

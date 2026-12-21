@@ -10,7 +10,7 @@ apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicato
   librsvg2-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libudev-dev pkg-config >/dev/null
 
 . /w/scripts/preflight-tree.sh
-export CARGO_TARGET_DIR=/w/target/linux-shell
+export CARGO_TARGET_DIR=/w/target/linux-shell$PREFLIGHT_BUILD
 
 echo "--- cargo clippy -D warnings (the shells and the application core) ---"
 cargo clippy -p prowlone-shell -p prowlone-dx-shell -p app-core --all-targets -- -D warnings

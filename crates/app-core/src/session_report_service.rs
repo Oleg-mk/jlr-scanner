@@ -164,6 +164,12 @@ impl SessionReportService {
 
     /// Whether this session is on the bench, in which case nothing it holds
     /// may be written to disk.
+    /// When the session began: its file is named by it, and the history
+    /// leaves it out by it.
+    pub fn started_unix_ms(&self) -> u128 {
+        self.started_unix_ms
+    }
+
     pub fn is_bench(&self) -> bool {
         self.mode.as_deref() == Some(SESSION_MODE_BENCH)
     }

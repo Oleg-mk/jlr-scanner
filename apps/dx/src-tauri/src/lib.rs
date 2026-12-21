@@ -342,6 +342,25 @@ async fn autosave_session_report(
     .await
 }
 
+/// The car's sessions kept on this computer, in the folder the session's own
+/// copy is written to; none for the digital model, which keeps nothing.
+#[tauri::command]
+async fn get_session_history(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<AppCore>>,
+    vin: Option<String>,
+) -> Result<app_contracts::SessionHistorySnapshot, String> {
+    use tauri::Manager;
+    at_work(&core, move |core| {
+        core.get_session_history(vin, || {
+            app.path()
+                .app_local_data_dir()
+                .map_err(|error| format!("no folder the sessions are kept in: {error}"))
+        })
+    })
+    .await
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -380,7 +399,8 @@ pub fn run() {
             get_sub_network_state,
             finish_sub_network_read,
             begin_session,
-            autosave_session_report
+            autosave_session_report,
+            get_session_history
         ])
         .run(tauri::generate_context!())
         .expect("failed to run ProwlOne DX");

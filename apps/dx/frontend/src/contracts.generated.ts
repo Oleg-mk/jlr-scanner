@@ -1604,3 +1604,73 @@ routeValidation: string,
  * said, not left out.
  */
 refused?: Array<ModuleRefusal>, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * One code of a session kept on this computer: the block that held it, the
+ * code worded as the loaded data words it, and whether the check's first
+ * read of the block held it already.
+ */
+export type KeptCode = { ecuFamily: string, dtc: DtcSummary, 
+/**
+ * The first read did not hold it: the engine's start brought it, say.
+ */
+late: boolean, };
+
+/**
+ * A session of this car kept on this computer, as its file holds it (the
+ * history of ProwlOne DX, `ADR-0049`): what the check found, and what was
+ * done after it. Read from the file, never written back.
+ */
+export type KeptSession = { startedUnixMs: number, 
+/**
+ * The blocks the check asked, in its order: those that answered, and
+ * those that did not.
+ */
+answered: Array<string>, silent: Array<string>, 
+/**
+ * The car's blocks the check did not ask: those behind a gateway that
+ * passes requests on only when told, and the rest.
+ */
+behindGateway: Array<string>, notRead: Array<string>, 
+/**
+ * The codes each block held by its last read before its codes were
+ * cleared: what the car had to say by the end of the session.
+ */
+codes: Array<KeptCode>, 
+/**
+ * The blocks whose codes were cleared.
+ */
+cleared: Array<string>, 
+/**
+ * The cable's voltage when the check began, and with the engine
+ * running where it ran.
+ */
+checkMillivolts: number | null, runningMillivolts: number | null, 
+/**
+ * Each block's running total as the session's last mileage survey
+ * read it (`ADR-0024`).
+ */
+mileage: Array<MileageReading>, 
+/**
+ * The gateways whose blocks were read through them.
+ */
+gateways: Array<string>, 
+/**
+ * Whether live values were read.
+ */
+liveRead: boolean, };
+
+/**
+ * The car's sessions kept on this computer, newest first, the one under
+ * way left out: the window has it as it stands.
+ */
+export type SessionHistorySnapshot = { 
+/**
+ * Whether sessions are kept at all: the digital model's are not
+ * (`ADR-0020`).
+ */
+kept: boolean, sessions: Array<KeptSession>, 
+/**
+ * Files in the folder that are no session of ours, left out.
+ */
+unreadable: number, };

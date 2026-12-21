@@ -42,9 +42,10 @@ may live only in a chat session.
   started. **Stage 3:** declared direction only.
 - **ProwlOne DX** (`ADR-0049`) is an application since 2026-12-20, on a branch and
   on the bench: it meets the car, names it by its VIN, checks it and shows the
-  overview, the faults, the network, the live data, the mileage by block, the
-  battery and the configuration with the blocks' software (since 2026-12-21). Two
-  pages are to be connected. It has met no car and is in nobody's hands.
+  overview, the faults, the network, the live data, the history of sessions, the
+  mileage by block, the battery and the configuration with the blocks' software
+  (since 2026-12-21). «Тести та сервіс» is to be connected. It has met no car and
+  is in nobody's hands.
 - **Cars so far: four.** Three are the first tester's, through a MongoosePro JLR
   on his SDD laptop: a Discovery 4 — L319, MY10, V8NA — in sessions since
   2026-11-14, an F-Type — X152, MY14, V8SC — since 2026-12-16, and an XE —

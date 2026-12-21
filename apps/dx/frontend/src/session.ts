@@ -15,6 +15,7 @@ import type {
   ModuleSurveyEntry,
   ProgrammeEntry,
   ReadableIdentifierSummary,
+  SessionHistorySnapshot,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
   VehicleContextInput,
@@ -108,6 +109,8 @@ export interface SessionState {
   readAt: Date | null;
   /** «Поточні дані»: the set, its marks and what the reading has made of it, for this car. */
   live: LiveState | null;
+  /** The car's sessions this computer kept: read when the history's page opens, once a check. */
+  history: SessionHistorySnapshot | null;
   /** SDD's general list, once a data file; the names of the parameters in our words, once a window. */
   general: ReadableIdentifierSummary[] | null;
   names: NameTables;
@@ -138,6 +141,7 @@ const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "
   clearing: null,
   readAt: null,
   live: null,
+  history: null,
 };
 
 export const FIRST_STATE: SessionState = {
@@ -609,6 +613,22 @@ export class CarSession {
     } catch {
       if (!over()) this.set({ software: "done" });
     }
+  }
+
+  // ---------------------------------------------------------------- the history
+
+  /** The car's sessions this computer kept, read once a check: the model keeps none. */
+  async readHistory(): Promise<void> {
+    const { named, stage, history } = this.state;
+    if (named === null || stage !== 3 || history !== null) return;
+    const mine = this.run;
+    let seen: SessionHistorySnapshot;
+    try {
+      seen = await this.core.history(named.vin);
+    } catch {
+      seen = { kept: this.state.model === null, sessions: [], unreadable: 0 };
+    }
+    if (mine === this.run) this.set({ history: seen });
   }
 
   // ---------------------------------------------------------------- the live values

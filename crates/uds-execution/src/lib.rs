@@ -310,7 +310,7 @@ fn fold_name(name: &str) -> String {
         .to_ascii_lowercase()
 }
 /// The group that means every code, re-exported so the shell needs no protocol crate.
-pub use uds::{DtcStatusReport, NegativeResponseCode, ALL_DTC_GROUPS};
+pub use uds::{decode_dtc_by_status_mask, DtcStatusReport, NegativeResponseCode, ALL_DTC_GROUPS};
 /// Diagnostic protocol name the SDD platform corpus declares for UDS buses.
 pub const UDS_PROTOCOL_FAMILY: &str = "ISO14229";
 /// ISO 15765-2 addressing modes this crate can frame: the request and response

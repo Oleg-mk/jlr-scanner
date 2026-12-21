@@ -2502,6 +2502,68 @@ pub struct MileageReading {
     pub reason: Option<String>,
 }
 
+/// One code of a session kept on this computer: the block that held it, the
+/// code worded as the loaded data words it, and whether the check's first
+/// read of the block held it already.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptCode {
+    pub ecu_family: String,
+    pub dtc: DtcSummary,
+    /// The first read did not hold it: the engine's start brought it, say.
+    pub late: bool,
+}
+
+/// A session of this car kept on this computer, as its file holds it (the
+/// history of ProwlOne DX, `ADR-0049`): what the check found, and what was
+/// done after it. Read from the file, never written back.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptSession {
+    #[cfg_attr(test, ts(type = "number"))]
+    pub started_unix_ms: u64,
+    /// The blocks the check asked, in its order: those that answered, and
+    /// those that did not.
+    pub answered: Vec<String>,
+    pub silent: Vec<String>,
+    /// The car's blocks the check did not ask: those behind a gateway that
+    /// passes requests on only when told, and the rest.
+    pub behind_gateway: Vec<String>,
+    pub not_read: Vec<String>,
+    /// The codes each block held by its last read before its codes were
+    /// cleared: what the car had to say by the end of the session.
+    pub codes: Vec<KeptCode>,
+    /// The blocks whose codes were cleared.
+    pub cleared: Vec<String>,
+    /// The cable's voltage when the check began, and with the engine
+    /// running where it ran.
+    pub check_millivolts: Option<u32>,
+    pub running_millivolts: Option<u32>,
+    /// Each block's running total as the session's last mileage survey
+    /// read it (`ADR-0024`).
+    pub mileage: Vec<MileageReading>,
+    /// The gateways whose blocks were read through them.
+    pub gateways: Vec<String>,
+    /// Whether live values were read.
+    pub live_read: bool,
+}
+
+/// The car's sessions kept on this computer, newest first, the one under
+/// way left out: the window has it as it stands.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionHistorySnapshot {
+    /// Whether sessions are kept at all: the digital model's are not
+    /// (`ADR-0020`).
+    pub kept: bool,
+    pub sessions: Vec<KeptSession>,
+    /// Files in the folder that are no session of ours, left out.
+    pub unreadable: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]

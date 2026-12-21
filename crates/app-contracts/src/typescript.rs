@@ -203,6 +203,9 @@ fn contracts() -> Vec<Declared> {
         MileageSurveyRequest,
         MileageReading,
         MileageSurveySnapshot,
+        KeptCode,
+        KeptSession,
+        SessionHistorySnapshot,
     ]
 }
 

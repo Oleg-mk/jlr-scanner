@@ -12,10 +12,19 @@
 #
 # PREFLIGHT_TREE=working checks the working folder as it stands instead; a
 # run like that is for looking, and writes no mark (scripts/preflight.ps1).
+#
+# Each tree builds into a folder of its own (PREFLIGHT_BUILD). Cargo names a
+# workspace crate's build the same whatever folder the crate stands in, and
+# takes the build for fresh when it is newer than the crate's files: on
+# 2026-12-21 a clone's build finished 25 seconds after a contract was changed
+# in the working folder, and the next run of the folder compiled against the
+# clone's older contract and failed on types that were there.
 if [ "${PREFLIGHT_TREE:-clone}" = working ]; then
+  PREFLIGHT_BUILD=-working
   cd /w
   echo "--- the working folder as it stands ---"
 else
+  PREFLIGHT_BUILD=""
   command -v git >/dev/null 2>&1 || {
     apt-get update -qq >/dev/null
     apt-get install -y -qq git >/dev/null

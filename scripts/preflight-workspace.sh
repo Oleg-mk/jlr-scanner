@@ -3,7 +3,7 @@
 # the exit code is the answer.
 set -e
 . /w/scripts/preflight-tree.sh
-export CARGO_TARGET_DIR=/w/target/linux
+export CARGO_TARGET_DIR=/w/target/linux$PREFLIGHT_BUILD
 
 echo "--- cargo fmt --check (the whole workspace, shell crates included) ---"
 cargo fmt --all -- --check

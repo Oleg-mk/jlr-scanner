@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import { CarSession, type Pace } from "./session";
-import { behind, code, CONFIGURATION, fake, named, read, setting, silent, type Fake } from "./test/fake";
+import { behind, code, CONFIGURATION, fake, kilometres, named, read, setting, silent, VIN, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5, restart: 1 };
@@ -251,9 +251,71 @@ describe("the window", () => {
     await waitFor(() => expect(car.asked.filter((what) => what === "live stop")).toHaveLength(2));
   });
 
+  it("keeps the car's sessions, sets this one beside the one before it, and opens either's report", async () => {
+    // The session before: the engine's code and a lamp's, the gateway's blocks not read, 1 134 km fewer.
+    const earlier = {
+      startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+      answered: ["ABS", "PCM", "RLM"],
+      silent: [],
+      behindGateway: ["TEL"],
+      notRead: ["VIM"],
+      codes: [
+        { ecuFamily: "PCM", dtc: code("P0171-00", "08"), late: false },
+        { ecuFamily: "RLM", dtc: code("B1A11-13", "09"), late: false },
+      ],
+      cleared: [],
+      checkMillivolts: 12_400,
+      runningMillivolts: null,
+      mileage: kilometres({ ABS: 149_000, PCM: 149_000 }).readings,
+      gateways: [],
+      liveRead: false,
+    };
+    const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
+    open(car);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    expect(screen.getByRole("heading", { name: "Історія сесій", level: 2 })).toBeVisible();
+    await waitFor(() => expect(car.asked).toContain(`history ${VIN}`));
+    await waitFor(() => expect(tile("Сесій цього авто")).toHaveTextContent(/2.*на цьому комп’ютері/));
+    expect(tile("Пробіг від минулої сесії")).toHaveTextContent(/\+1 134\s?км.*від 14 листопада 2026/);
+    // The lamp's code went, the engine's is still there and became active: nothing appeared.
+    expect(tile("Коди від минулої сесії")).toHaveTextContent(/\+0 \/ −1.*з’явилося 0 · зникло 1 від 14 листопада 2026/);
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    expect(rows).toHaveLength(2);
+    expect(within(rows[0]).getByText("ця сесія")).toBeVisible();
+    expect(within(rows[1]).getByText("2 коди у 2 блоках")).toBeVisible();
+    fireEvent.click(within(rows[0]).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Порівняти з попередньою"));
+    expect(screen.getByRole("heading", { name: "Що змінилося", level: 3 })).toBeVisible();
+    const changes = within(screen.getByRole("table")).getAllByRole("row").slice(1).map((row) => row.textContent);
+    expect(changes).toEqual([expect.stringMatching(/^PCM.*P0171-00.*змінив стан$/), expect.stringMatching(/^RLM.*B1A11-13.*зник$/)]);
+    fireEvent.click(key("← Усі сесії"));
+    fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[2]).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Відкрити звіт"));
+    const report = screen.getByRole("dialog");
+    expect(within(report).getByText(/Звіт сесії · 14 листопада 2026/)).toBeVisible();
+    expect(within(report).getByText("B1A11-13")).toBeVisible();
+    expect(within(report).getByText("Поки не читаємо: VIM.")).toBeVisible();
+  });
+
+  it("gives the digital model a history of its own, and keeps none of it", async () => {
+    const car = fake();
+    open(car);
+    await waitFor(() => expect(key(/Під’єднати модель/)).toBeEnabled());
+    fireEvent.click(key(/Під’єднати модель/));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
+    fireEvent.click(await screen.findByRole("button", { name: "Запалювання" }));
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    expect(tile("Сесій цього авто")).toHaveTextContent(/3.*у цифровій моделі/);
+    expect(screen.getAllByText("Сесії цифрової моделі не зберігаються.")[0]).toBeInTheDocument();
+    expect(within(screen.getByRole("table")).getAllByRole("row").slice(1)).toHaveLength(3);
+  });
+
   it("says of a page that is not connected that it is in work, and shows nothing made up", async () => {
     open(fake());
-    for (const page of ["Тести та сервіс", "Історія сесій"]) {
+    for (const page of ["Тести та сервіс"]) {
       fireEvent.click(key(page));
       expect(screen.getByText("Сторінка в роботі.")).toBeVisible();
     }

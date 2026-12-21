@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { engineInNumber, engineShort } from "./engines";
-import { faultWord, gatewaysOf, noCodesIn, remain, unitText, voltsText } from "./sayings";
+import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
 import type { CarSession, SessionState } from "./session";
 import { ModelPlate } from "./TopBar";
-import { ANSWERED, blockTitleOf, faultsOf, routeName, SILENT, type Block, type Fault, type View } from "./view";
-import { codes, counts, day, inBlocks, T, W, whole } from "./words";
+import { currentSession, sessBlocks, sessVolts, type Sess } from "./sessionsView";
+import { ANSWERED, blockTitleOf, type Fault, type View } from "./view";
+import { codes, day, inBlocks, T, W, whole } from "./words";
 
 /** The window that is open over the page. */
 export type Dialog =
   | { kind: "clear"; blocks: string[]; chosen: boolean }
   | { kind: "behind"; line: string }
-  | { kind: "report" }
+  | { kind: "report"; session?: Sess }
   | { kind: "pro" };
 
 interface Props {
@@ -63,7 +64,7 @@ export function DialogWindow(props: Props) {
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgtitle" aria-describedby="dlgdesc" ref={box}>
         {dialog.kind === "clear" ? <Clear {...props} {...dialog} onBusy={setBusy} /> : null}
         {dialog.kind === "behind" ? <Behind {...props} line={dialog.line} /> : null}
-        {dialog.kind === "report" ? <Report {...props} /> : null}
+        {dialog.kind === "report" ? <Report {...props} chosen={dialog.session} /> : null}
         {dialog.kind === "pro" ? <Pro onClose={onClose} /> : null}
       </div>
     </div>
@@ -229,41 +230,38 @@ const CodeTable = ({ faults }: { faults: Fault[] }) => (
 );
 
 /**
- * What the check came to: what was asked, what came back, and what was done
- * after it. The codes are those the check found, not what is left of them:
- * that is what a person takes to a mechanic.
+ * What a session's check came to: what was asked, what came back, and what was
+ * done after it - this session's, or one the history holds. The codes are those
+ * the check found, not what is left of them: that is what a person takes to a
+ * mechanic.
  */
-function Report({ state, view, onClose }: Props) {
+function Report({ state, view, onClose, chosen }: Props & { chosen?: Sess }) {
   if (view === null) return null;
   const { car, year, vin, decoded } = view.named;
   const engine = engineInNumber(decoded);
+  const x = chosen ?? currentSession(state, view);
   const { blocks } = view;
-  const ids = (fits: (block: Block) => boolean) => blocks.filter(fits).map((block) => block.id);
-  const answered = blocks.filter((block) => ANSWERED.has(block.state)).length;
-  const silent = ids((block) => SILENT.has(block.state));
-  const found = [
-    ...view.faults.filter((fault) => !state.cleared.has(fault.block)),
-    ...[...state.cleared].flatMap(([block, one]) => faultsOf(block, one.found)),
-  ];
-  const left = view.faults.filter((fault) => state.cleared.has(fault.block));
+  const failed = x.current ? blocks.filter((block) => block.state === "fail").map((block) => block.id) : [];
   const lists: Array<[text: string, list: string[]]> = [
-    [W("Не відповіли: {list}."), silent],
-    [W("Не вдалося прочитати: {list}."), ids((block) => block.state === "fail")],
-    [W("Шлюз не бачить: {list}."), ids((block) => block.state === "unseen")],
-    [W("Поки не читаємо: {list}."), ids((block) => block.state === "notread")],
-    [W("За шлюзом, не прочитано: {list}."), ids((block) => block.state === "gate")],
+    [W("Не відповіли: {list}."), x.mute],
+    [W("Не вдалося прочитати: {list}."), failed],
+    [W("Шлюз не бачить: {list}."), x.unseen],
+    [W("Поки не читаємо: {list}."), x.unread],
+    [W("За шлюзом, не прочитано: {list}."), x.gateLeft],
   ];
-  const asked = [
-    `${answered} ${counts(answered, "відповів", "відповіли", "відповіли")}`,
-    `${silent.length} ${counts(silent.length, "не відповів", "не відповіли", "не відповіли")}`,
-    ...view.quiet.map((route) => T("мовчить {line}", { line: routeName(route) })),
-  ].join(" · ");
-  const behind = blocks.filter((block) => block.viaGateway);
+  const found = x.found ?? [];
+  const all = x.answered === null ? 0 : x.answered + x.silent + x.notRead + x.gate + x.unseen.length;
+  const every = x.cleared?.has("*") ?? false;
+  const left = x.current && x.cleared !== null ? (x.faults ?? []).filter((fault) => x.cleared?.has(fault.block)) : [];
+  const behind = x.current ? blocks.filter((block) => block.viaGateway) : [];
+  // What an earlier session did beyond the check, where nothing more of it is kept.
+  const more = x.current ? x.did.filter((one) => one === T("поточні дані")) : x.did.slice(1).filter((one) => x.cleared === null || !one.startsWith(T("стерто коди").slice(0, 6)));
+  const done = x.cleared !== null || behind.length > 0 || more.length > 0;
   return (
     <>
       <div className="report">
         <h3 id="dlgtitle">
-          {T("Звіт сесії")} · {day(state.readAt ?? new Date())}
+          {T("Звіт сесії")} · {day(x.date)}
         </h3>
         {state.model ? (
           <p className="plate">
@@ -276,7 +274,7 @@ function Report({ state, view, onClose }: Props) {
           VIN: {vin ?? "—"}
         </p>
         <h4>{T("Що опитано")}</h4>
-        <p>{asked}</p>
+        <p>{sessBlocks(x)}</p>
         {lists.map(([text, list]) =>
           list.length ? (
             <p className="muted" key={text}>
@@ -285,32 +283,37 @@ function Report({ state, view, onClose }: Props) {
           ) : null,
         )}
         <h4>{T("Що отримано")}</h4>
-        {found.length ? <CodeTable faults={found} /> : <p>{answered ? noCodesIn(answered, blocks.length) : "—"}</p>}
+        {found.length ? <CodeTable faults={found} /> : <p>{x.answered ? noCodesIn(x.answered, all) : "—"}</p>}
         <dl className="bfacts">
           <dt>{T("Пробіг")}</dt>
           <dd>
-            {view.mileage === null
+            {x.km === null
               ? "—"
-              : `${whole(view.mileage.value)} ${unitText(view.mileage.unit)} · ${T("однаковий у {n} {where}", {
-                  n: view.mileage.same,
-                  where: inBlocks(view.mileage.same),
-                })}`}
+              : `${whole(x.km)} ${unitText(x.kmUnit)}${
+                  x.same ? ` · ${T("однаковий у {n} {where}", { n: x.same, where: inBlocks(x.same) })}` : ""
+                }`}
           </dd>
           <dt>{T("АКБ")}</dt>
-          <dd>{voltsText(state.checkVolts ?? state.volts.at(-1))}</dd>
+          <dd>{sessVolts(x)}</dd>
         </dl>
-        {state.cleared.size || behind.length ? <h4>{T("Що зроблено")}</h4> : null}
-        {state.cleared.size ? (
+        {done ? <h4>{T("Що зроблено")}</h4> : null}
+        {x.cleared !== null ? (
           <>
-            <p>{T("Стерто коди: {list}.", { list: [...state.cleared.keys()].join(", ") })}</p>
-            {left.length ? (
-              <>
-                <p>{T("Після повторного читання:")}</p>
-                <CodeTable faults={left} />
-              </>
-            ) : (
-              <p>{T("Після повторного читання кодів не лишилося.")}</p>
-            )}
+            <p>
+              {every
+                ? T("Стерто коди в усіх блоках, що відповіли.")
+                : T("Стерто коди: {list}.", { list: [...x.cleared].join(", ") })}
+            </p>
+            {x.current ? (
+              left.length ? (
+                <>
+                  <p>{T("Після повторного читання:")}</p>
+                  <CodeTable faults={left} />
+                </>
+              ) : (
+                <p>{T("Після повторного читання кодів не лишилося.")}</p>
+              )
+            ) : null}
           </>
         ) : null}
         {behind.length ? (
@@ -322,6 +325,9 @@ function Report({ state, view, onClose }: Props) {
             })}
           </p>
         ) : null}
+        {more.map((one) => (
+          <p key={one}>{`${one.charAt(0).toUpperCase()}${one.slice(1)}.`}</p>
+        ))}
       </div>
       {state.model ? <p className="modelnote">{T("Звіт цифрової моделі не зберігається.")}</p> : null}
       <div className="dialogbtns">

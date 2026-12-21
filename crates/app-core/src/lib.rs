@@ -18,6 +18,7 @@ mod passport_service;
 mod read_record;
 mod routine_run_service;
 mod run_driver;
+mod session_history;
 mod session_report_service;
 mod session_service;
 mod standard_obd_service;
@@ -2823,6 +2824,37 @@ impl AppCore {
         let base = folder()?;
         session_report_service::write_autosave(&base, &bundle)
             .map(|path| Some(path.display().to_string()))
+    }
+
+    /// The car's sessions kept on this computer (the history of ProwlOne DX, `ADR-0049`), newest
+    /// first, the one under way left out; `folder` names where they are kept, asked only when there
+    /// are any to look for. The car's number is the history's key: `vin` is the one the car gave, or
+    /// none. The digital model's sessions are not kept (`ADR-0020`).
+    pub fn get_session_history(
+        &self,
+        vin: Option<String>,
+        folder: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    ) -> Result<app_contracts::SessionHistorySnapshot, String> {
+        let (from_report, under_way) = {
+            let report = lock_session_report(&self.session_report);
+            (report.is_bench(), report.started_unix_ms())
+        };
+        let bench = from_report || lock_service(&self.adapter).is_bench();
+        let car = lock_session(&self.session).last_context();
+        let Some(car) = car.filter(|_| !bench) else {
+            return Ok(app_contracts::SessionHistorySnapshot {
+                kept: !bench,
+                sessions: Vec::new(),
+                unreadable: 0,
+            });
+        };
+        let base = folder()?;
+        // The files are read with nothing held; the library only for the codes' words.
+        let (raw, unreadable) =
+            session_history::kept_sessions(&base, vin.as_deref(), &car, under_way);
+        let mut session = lock_session(&self.session);
+        let library = session.library_for(&car);
+        Ok(session_history::worded(raw, library, &car, unreadable))
     }
 
     /// Whether this session is the bench's (ADR-0020): nothing is written to disk then.

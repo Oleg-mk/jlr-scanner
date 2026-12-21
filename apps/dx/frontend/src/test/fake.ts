@@ -20,6 +20,7 @@ import type {
   ModuleSurveyEntry,
   PassportReading,
   ReadableIdentifierSummary,
+  SessionHistorySnapshot,
   RouteSummary,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
@@ -440,6 +441,8 @@ interface Car {
   behind: SubNetworkModuleRead[];
   /** The identifiers a block refuses when they are read again and again. */
   refused: string[];
+  /** The car's sessions this computer kept. */
+  history: SessionHistorySnapshot;
 }
 
 export function fake(more: Partial<Car> = {}): Fake {
@@ -466,6 +469,7 @@ export function fake(more: Partial<Car> = {}): Fake {
     clear: () => ({}),
     behind: [behind("TEL", "ANSWERED")],
     refused: [],
+    history: { kept: true, sessions: [], unreadable: 0 },
     ...more,
   };
   // The live reading: each look at it is one more round.
@@ -628,6 +632,7 @@ export function fake(more: Partial<Car> = {}): Fake {
         return liveSnapshot();
       }),
     general: () => did("general", () => GENERAL),
+    history: (vin) => did(`history ${vin ?? "-"}`, () => car.history),
     names: (language) =>
       did(`names ${language}`, (): Record<string, string> =>
         language === "ukr"

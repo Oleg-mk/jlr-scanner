@@ -14,6 +14,7 @@ import type {
   ModulePassportSnapshot,
   ModuleReadSnapshot,
   ReadableIdentifierSummary,
+  SessionHistorySnapshot,
   SessionReportSnapshot,
   SubNetworkReadSnapshot,
   VehicleCatalogueSnapshot,
@@ -58,6 +59,8 @@ export interface Core {
   general(): Promise<ReadableIdentifierSummary[]>;
   /** The parameters' names in our words (ADR-0025). */
   names(language: "ukr" | "rus"): Promise<Record<string, string>>;
+  /** The car's sessions this computer kept, by the number the car gave (ADR-0049). */
+  history(vin: string | null): Promise<SessionHistorySnapshot>;
 
   /** The consent of ADR-0036: on for one operation a person has confirmed. */
   consent(given: boolean): Promise<SessionReportSnapshot>;
@@ -100,6 +103,7 @@ export const core: Core = {
   stopLive: () => invoke("stop_live_read"),
   general: () => invoke("get_generic_identifiers"),
   names: (language) => invoke("get_parameter_names", { language }),
+  history: (vin) => invoke("get_session_history", { vin }),
   consent: (on) => invoke("set_service_mode", { on }),
   clearCodes: (ecuFamily, context) => invoke("clear_dtcs", { request: { ecuFamily, context } }),
   startBehindGateway: (subNetwork, context) => invoke("start_sub_network_read", { request: { subNetwork, context } }),

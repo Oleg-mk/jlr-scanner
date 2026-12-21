@@ -5,6 +5,7 @@ import { Configuration, type ConfigTab } from "./Configuration";
 import { DialogWindow, type Dialog } from "./Dialogs";
 import type { Engine } from "./engines";
 import { Faults } from "./Faults";
+import { History } from "./History";
 import { InWork } from "./InWork";
 import { Live } from "./Live";
 import { Mileage } from "./Mileage";
@@ -31,6 +32,8 @@ export function App({ session }: { session: CarSession }) {
   const [configTab, setConfigTab] = useState<ConfigTab>("cfg");
   const [configRow, setConfigRow] = useState<string | null>(null);
   const [liveBlock, setLiveBlock] = useState<string | null>(null);
+  const [sessionRow, setSessionRow] = useState<string | null>(null);
+  const [comparing, setComparing] = useState(false);
   const [liveQuery, setLiveQuery] = useState("");
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [openFault, setOpenFault] = useState<string | null>(null);
@@ -68,6 +71,8 @@ export function App({ session }: { session: CarSession }) {
     setConfigRow(null);
     setLiveBlock(null);
     setLiveQuery("");
+    setSessionRow(null);
+    setComparing(false);
     setTicked(new Set());
     setOpenFault(null);
     setChoosing(false);
@@ -101,6 +106,10 @@ export function App({ session }: { session: CarSession }) {
     if (page === "live" && stage === 3 && connected) void session.openLive();
     else session.closeLive();
   }, [page, stage, car, connected, session]);
+  // The sessions this computer kept are read when the history's page opens.
+  useEffect(() => {
+    if (page === "sessions" && stage === 3) void session.readHistory();
+  }, [page, stage, car, session]);
   const liveChoose = useCallback((key: string, on: boolean) => session.liveChoose(key, on), [session]);
   const liveMark = useCallback((kind: "tiles" | "chart", key: string, on: boolean) => session.liveMark(kind, key, on), [session]);
   const liveToggle = useCallback(() => session.liveToggle(), [session]);
@@ -263,6 +272,21 @@ export function App({ session }: { session: CarSession }) {
                 />
               ) : page === "battery" ? (
                 <Battery state={state} view={view} go={go} chosen={batteryValue} onChoose={setBatteryValue} />
+              ) : page === "sessions" ? (
+                <History
+                  state={state}
+                  view={view}
+                  go={go}
+                  chosen={sessionRow}
+                  onChoose={(key) => {
+                    setSessionRow(key);
+                    setComparing(false);
+                  }}
+                  comparing={comparing}
+                  onCompare={setComparing}
+                  onReport={(chosen, by) => open({ kind: "report", session: chosen }, by)}
+                  onPro={(by) => open({ kind: "pro" }, by)}
+                />
               ) : page === "live" ? (
                 <Live
                   state={state}
