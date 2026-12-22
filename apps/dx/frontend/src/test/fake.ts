@@ -1,4 +1,5 @@
 import type {
+  AcceptedOperationSummary,
   AdapterSnapshot,
   BatteryReading,
   BatteryReadSnapshot,
@@ -20,6 +21,9 @@ import type {
   ModuleSurveyEntry,
   PassportReading,
   ReadableIdentifierSummary,
+  RoutineRunPlan,
+  RoutineRunRequest,
+  RoutineRunSnapshot,
   SessionHistorySnapshot,
   RouteSummary,
   SubNetworkModuleRead,
@@ -346,8 +350,30 @@ export const BLOCKS: ModuleSurveyEntry[] = [
     },
   }),
   block("ABS"),
-  // The block that keeps the battery's values, as the data name them; what it measures, and what it is.
+  // The block that keeps the battery's values, as the data name them; what it measures, and what it is;
+  // its self test, the oil's counter, a learned value of Pro, and one engine's reset.
   block("PCM", {
+    selfTests: [
+      {
+        testId: "202",
+        name: "On-demand self test",
+        timeMs: 30_000,
+        timeoutMs: 60_000,
+        description: [],
+        descriptionTexts: {},
+        modelYears: [],
+        run: plan(),
+        withheld: null,
+        safetyClass: "SERVICE_ROUTINE",
+      },
+    ],
+    acceptedOperations: [
+      routineOf("0x4013", "Oil change reset", "COUNTER", plan({ before: ["IGNITION_ON"], after: ["IGNITION_OFF", "WAIT_TEN_SECONDS", "IGNITION_ON", "READ_CODES"], occasions: ["OIL_CHANGED"] })),
+      routineOf("0x0402", "Clear Adaptations", "LEARNED_VALUES", plan()),
+      routineOf("0x400D", "Reset DPF pressure sensor adaptation value", "LEARNED_VALUES", null, "ENGINE_NOT_STATED"),
+      routineOf("0x4024", "Reset injector pilot correction learning", "LEARNED_VALUES", null, "PROTECTED_ACCESS"),
+      routineOf("0x4064", "Service interval reset", "COUNTER", null, "PROTECTED_ACCESS"),
+    ],
     readableIdentifiers: [
       { identifier: "0x4028", parameters: ["Vehicle battery state of charge - Estimated"], units: ["pct"] },
       { identifier: "0xDD01", parameters: ["Total distance"], units: ["km"], qualification: "vehicle" },
@@ -358,6 +384,30 @@ export const BLOCKS: ModuleSurveyEntry[] = [
   block("RLM", { fitment: "optional" }),
   block("VIM", { wake: { module: "BCM", method: "VIM_CONNECT_01" } }),
 ];
+
+/** How SDD runs a routine, as the core hands it over. */
+export function plan(more: Partial<RoutineRunPlan> = {}): RoutineRunPlan {
+  return { session: "03", timeMs: 5_000, startOption: null, results: null, before: [], after: [], occasions: [], ...more };
+}
+
+function routineOf(identifier: string, name: string, line: string, run: RoutineRunPlan | null, withheld: AcceptedOperationSummary["withheld"] = null): AcceptedOperationSummary {
+  return {
+    kind: "ROUTINE",
+    identifier,
+    name,
+    service: "0x31",
+    sessions: ["03"],
+    security: null,
+    runnable: run === null ? null : line,
+    lineKind: line,
+    otherNames: [],
+    run,
+    withheld,
+    maxRunTime: null,
+    restartWhileRunning: null,
+    safetyClass: "SERVICE_ROUTINE",
+  };
+}
 
 /** SDD's general list: the standard engine parameters, and one more. */
 export const GENERAL: ReadableIdentifierSummary[] = [
@@ -472,6 +522,37 @@ export function fake(more: Partial<Car> = {}): Fake {
     history: { kept: true, sessions: [], unreadable: 0 },
     ...more,
   };
+  // A routine runs for one look, then has run; its block is read again.
+  let routine: RoutineRunSnapshot | null = null;
+  const routineSnapshot = (request: RoutineRunRequest, state: RoutineRunSnapshot["state"]): RoutineRunSnapshot => ({
+    state,
+    ecuFamily: request.ecuFamily,
+    routine: request.routine ?? "0x0202",
+    testId: request.testId,
+    testName: request.routine ?? "On-demand self test",
+    kind: request.routine === null ? "SELF_TEST" : "COUNTER",
+    screen: request.routine === null,
+    operation: "ROUTINE_RUN",
+    safetyClass: "SERVICE_ROUTINE",
+    routeId: "hs-can",
+    routeValidation: "SOURCE_BACKED",
+    session: "03",
+    timeMs: 5_000,
+    timeoutMs: 10_000,
+    startedUnixMs: 1,
+    elapsedMs: 0,
+    resultHex: null,
+    verdict: null,
+    unanswered: 0,
+    refusal: null,
+    codesBefore: car.answers[request.ecuFamily]?.dtcs ?? [],
+    codesAfter: state === "RUNNING" ? null : (car.answers[request.ecuFamily]?.dtcs ?? []),
+    codesFound: [],
+    exchanges: [],
+    error: null,
+    reportAvailable: true,
+  });
+  let routineAsked: RoutineRunRequest | null = null;
   // The live reading: each look at it is one more round.
   let live: { state: LiveReadState; set: LiveReadEntryRequest[]; step: number } = { state: "IDLE", set: [], step: 0 };
   const liveSnapshot = (): LiveReadSnapshot => {
@@ -632,6 +713,22 @@ export function fake(more: Partial<Car> = {}): Fake {
         return liveSnapshot();
       }),
     general: () => did("general", () => GENERAL),
+    startRoutine: (request) =>
+      did(`routine ${request.ecuFamily} ${request.routine ?? request.testId}`, () => {
+        routineAsked = request;
+        routine = routineSnapshot(request, "RUNNING");
+        return routine;
+      }),
+    routine: () =>
+      Promise.resolve().then(() => {
+        if (routineAsked !== null && routine?.state === "RUNNING") routine = routineSnapshot(routineAsked, "COMPLETED");
+        return routine ?? routineSnapshot({ ecuFamily: "", testId: "", routine: null, context: {} as VehicleContextInput }, "IDLE");
+      }),
+    stopRoutine: () =>
+      did("routine stop", () => {
+        if (routineAsked !== null) routine = routineSnapshot(routineAsked, "STOPPED");
+        return routine ?? routineSnapshot({ ecuFamily: "", testId: "", routine: null, context: {} as VehicleContextInput }, "IDLE");
+      }),
     history: (vin) => did(`history ${vin ?? "-"}`, () => car.history),
     names: (language) =>
       did(`names ${language}`, (): Record<string, string> =>

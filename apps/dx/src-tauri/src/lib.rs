@@ -288,6 +288,31 @@ async fn clear_dtcs(
     at_work(&core, move |core| core.clear_dtcs(request)).await
 }
 
+/// A self test or a reset of the reviewed table (ADR-0036, step 2), run as
+/// SDD's own data runs it on this car, under the consent of one operation
+/// the person confirmed; the core moves the run, the window looks.
+#[tauri::command]
+async fn start_routine_run(
+    core: State<'_, Arc<AppCore>>,
+    request: app_contracts::RoutineRunRequest,
+) -> Result<app_contracts::RoutineRunSnapshot, String> {
+    at_work(&core, move |core| core.start_routine_run(request)).await
+}
+
+#[tauri::command]
+async fn get_routine_run_state(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<app_contracts::RoutineRunSnapshot, String> {
+    at_work(&core, move |core| core.get_routine_run_state()).await
+}
+
+#[tauri::command]
+async fn stop_routine_run(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<app_contracts::RoutineRunSnapshot, String> {
+    at_work(&core, move |core| core.stop_routine_run()).await
+}
+
 #[tauri::command]
 async fn start_sub_network_read(
     core: State<'_, Arc<AppCore>>,
@@ -395,6 +420,9 @@ pub fn run() {
             get_passport_state,
             set_service_mode,
             clear_dtcs,
+            start_routine_run,
+            get_routine_run_state,
+            stop_routine_run,
             start_sub_network_read,
             get_sub_network_state,
             finish_sub_network_read,

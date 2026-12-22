@@ -192,3 +192,23 @@ On the owner's «далі Історія сесій», carried over from the pro
 `IMPLEMENTED`, `FIXTURE_TESTED`: the reading of kept files in the core's tests, the page
 in the window's, and on four models in the built window. No kept file of a real car has
 been read by the page yet.
+
+## Amendment, 2026-12-22: tests and service
+
+On the owner's «далі Тести та сервіс», carried over from the prototype as it stood, opened
+by «Після обслуговування» (his decision of 2026-12-21).
+
+- **The procedures are `ADR-0036`'s step 2**: the self tests and the resets of its
+  reviewed table that the core runs on this car, as SDD's own data runs them. DX's shell
+  offers the run, its state and its stop; the guard's list has them. No operation is new:
+  the consent of the service mode is the person's confirmation of one procedure, on until
+  that procedure ends (decision 5).
+- **Free and Pro**: the self tests and the counters run in Free; the learned values and
+  the records are Pro.
+- **After the maintenance**: a new battery, an oil change, the service interval, each the
+  procedure the car's blocks declare for it, run where the core runs it and otherwise
+  shown with the reason. The core says of a reset of the reviewed table what it does even
+  where it does not run it (`line_kind`); nothing else in it changes.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the window's tests, and the built window on the models of
+the list. No procedure has run on a car yet.

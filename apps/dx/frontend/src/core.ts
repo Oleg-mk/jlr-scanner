@@ -14,6 +14,8 @@ import type {
   ModulePassportSnapshot,
   ModuleReadSnapshot,
   ReadableIdentifierSummary,
+  RoutineRunRequest,
+  RoutineRunSnapshot,
   SessionHistorySnapshot,
   SessionReportSnapshot,
   SubNetworkReadSnapshot,
@@ -65,6 +67,10 @@ export interface Core {
   /** The consent of ADR-0036: on for one operation a person has confirmed. */
   consent(given: boolean): Promise<SessionReportSnapshot>;
   clearCodes(block: string, car: VehicleContextInput): Promise<DtcClearSnapshot>;
+  /** A self test or a reset (ADR-0036, step 2), under the consent of the operation the person confirmed. */
+  startRoutine(request: RoutineRunRequest): Promise<RoutineRunSnapshot>;
+  routine(): Promise<RoutineRunSnapshot>;
+  stopRoutine(): Promise<RoutineRunSnapshot>;
   startBehindGateway(subNetwork: string, car: VehicleContextInput): Promise<SubNetworkReadSnapshot>;
   behindGateway(): Promise<SubNetworkReadSnapshot>;
   finishBehindGateway(): Promise<SubNetworkReadSnapshot>;
@@ -106,6 +112,9 @@ export const core: Core = {
   history: (vin) => invoke("get_session_history", { vin }),
   consent: (on) => invoke("set_service_mode", { on }),
   clearCodes: (ecuFamily, context) => invoke("clear_dtcs", { request: { ecuFamily, context } }),
+  startRoutine: (request) => invoke("start_routine_run", { request }),
+  routine: () => invoke("get_routine_run_state"),
+  stopRoutine: () => invoke("stop_routine_run"),
   startBehindGateway: (subNetwork, context) => invoke("start_sub_network_read", { request: { subNetwork, context } }),
   behindGateway: () => invoke("get_sub_network_state"),
   finishBehindGateway: () => invoke("finish_sub_network_read"),

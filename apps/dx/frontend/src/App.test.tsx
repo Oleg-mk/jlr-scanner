@@ -313,12 +313,52 @@ describe("the window", () => {
     expect(within(screen.getByRole("table")).getAllByRole("row").slice(1)).toHaveLength(3);
   });
 
-  it("says of a page that is not connected that it is in work, and shows nothing made up", async () => {
-    open(fake());
-    for (const page of ["Тести та сервіс"]) {
-      fireEvent.click(key(page));
-      expect(screen.getByText("Сторінка в роботі.")).toBeVisible();
-    }
+  it("lists what the blocks run, after the car's maintenance first, and runs a counter under one confirmation", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key("Тести та сервіс"));
+    expect(screen.getByRole("heading", { name: "Тести та сервіс", level: 2 })).toBeVisible();
+    expect(tile("Самотести")).toHaveTextContent(/1.*блок може перевірити себе/);
+    // What the block's protected access stands in front of is not listed among the procedures: three resets, not five.
+    expect(tile("Скидання")).toHaveTextContent(/3.*2 — навчені значення · 1 — лічильники/);
+    const rows = () => within(screen.getByRole("table")).getAllByRole("row").map((row) => row.textContent);
+    expect(rows()).toEqual(
+      expect.arrayContaining([
+        expect.stringMatching(/^—Після заміни акумулятора.*для цього авто немає/),
+        // Looked for after the maintenance, it is there, and says it is not run.
+        expect.stringMatching(/^PCM.*Сервісний інтервал.*Скидання сервісного інтервалу.*не запускаємо/),
+        expect.stringMatching(/^PCM.*Після заміни оливи.*Скидання після заміни оливи/),
+        expect.stringMatching(/^PCM.*Скидання адаптаційPRO/),
+        expect.stringMatching(/^PCM.*двигун не визначено/),
+      ]),
+    );
+    const oil = screen.getAllByRole("row").find((row) => /Після заміни оливи/.test(row.textContent ?? "")) as HTMLElement;
+    fireEvent.click(within(oil).getByRole("button", { name: "Деталі" }));
+    expect(screen.getByText("Після заміни оливи двигуна.")).toBeVisible();
+    expect(screen.getByText("Увімкніть запалювання, двигун не заводьте.")).toBeVisible();
+    fireEvent.click(key("Запустити"));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Дія виконується на ваш власний ризик.")).toBeVisible();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Запустити" }));
+    expect(await within(dialog).findByText("Лічильник скинуто.")).toBeVisible();
+    expect(within(dialog).getByText("Знову увімкніть запалювання.")).toBeVisible();
+    expect(within(dialog).getByText("Прочитайте коди цього блоку: той, що повернувся, присутній.")).toBeVisible();
+    expect(car.asked.filter((what) => /consent|routine/.test(what))).toEqual(["consent on", "routine PCM 0x4013", "consent off"]);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Закрити" }));
+    // A learned value is Pro, and nothing is run for it.
+    const learned = screen.getAllByRole("row").find((row) => /Скидання адаптацій/.test(row.textContent ?? "")) as HTMLElement;
+    fireEvent.click(within(learned).getByRole("button", { name: "Деталі" }));
+    expect(screen.getByText("Ця процедура — у Pro.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Запустити" })).toBeNull();
+    // Where the core does not run it, the reason is said, and nothing is offered to run.
+    const service = screen.getAllByRole("row").find((row) => /Сервісний інтервал/.test(row.textContent ?? "")) as HTMLElement;
+    fireEvent.click(within(service).getByRole("button", { name: "Деталі" }));
+    expect(screen.getByText(/лише після відкриття захищеного доступу/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Запустити" })).toBeNull();
+    // The session's history says what was done.
+    fireEvent.click(key("Історія сесій"));
+    expect(within(screen.getByRole("table")).getAllByRole("row")[1]).toHaveTextContent(/скидання PCM/);
   });
 
   it("connects the digital model from its list, and says on every page that it is not the person's car", async () => {

@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { KIND, outcomeOf, stepSentences, type Proc } from "./routinesView";
 import { engineInNumber, engineShort } from "./engines";
 import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
 import type { CarSession, SessionState } from "./session";
 import { ModelPlate } from "./TopBar";
 import { currentSession, sessBlocks, sessVolts, type Sess } from "./sessionsView";
-import { ANSWERED, blockTitleOf, type Fault, type View } from "./view";
+import { ANSWERED, blockTitleOf, faultsOf, type Fault, type View } from "./view";
 import { codes, day, inBlocks, T, W, whole } from "./words";
 
 /** The window that is open over the page. */
@@ -12,6 +13,7 @@ export type Dialog =
   | { kind: "clear"; blocks: string[]; chosen: boolean }
   | { kind: "behind"; line: string }
   | { kind: "report"; session?: Sess }
+  | { kind: "routine"; proc: Proc; name: string }
   | { kind: "pro" };
 
 interface Props {
@@ -65,6 +67,7 @@ export function DialogWindow(props: Props) {
         {dialog.kind === "clear" ? <Clear {...props} {...dialog} onBusy={setBusy} /> : null}
         {dialog.kind === "behind" ? <Behind {...props} line={dialog.line} /> : null}
         {dialog.kind === "report" ? <Report {...props} chosen={dialog.session} /> : null}
+        {dialog.kind === "routine" ? <Routine {...props} proc={dialog.proc} name={dialog.name} onBusy={setBusy} /> : null}
         {dialog.kind === "pro" ? <Pro onClose={onClose} /> : null}
       </div>
     </div>
@@ -144,6 +147,106 @@ function Clear({
         </button>
         <button className="primary" type="button" disabled={working} onClick={() => void clear()}>
           {T("Стерти")}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/**
+ * Run a self test or a reset: one confirmation, as for the clear of codes, with what SDD does before it said;
+ * then what it came to, and what SDD does after it. The person at the car does those steps.
+ */
+function Routine({ session, state, view, proc, name, onBusy, onClose }: Props & { proc: Proc; name: string; onBusy: (busy: boolean) => void }) {
+  const [result, setResult] = useState<{ done: boolean; text: string } | null>(null);
+  const [found, setFound] = useState<Fault[]>([]);
+  const [working, setWorking] = useState(false);
+  const block = view?.blocks.find((one) => one.id === proc.block);
+  const before = stepSentences(proc.plan?.before ?? []);
+  const after = stepSentences(proc.plan?.after ?? [], (proc.plan?.before ?? []).includes("GEAR_PARK"));
+  if (result !== null) {
+    return (
+      <>
+        <h3 id="dlgtitle">{T(result.done ? "Готово" : "Не виконано")}</h3>
+        <p id="dlgdesc">{result.text}</p>
+        {found.length ? (
+          <ul className="sscodes">
+            {found.map((fault) => (
+              <li key={fault.code}>{`${fault.code} — ${fault.text}`}</li>
+            ))}
+          </ul>
+        ) : null}
+        {result.done && after.length ? (
+          <>
+            <p>{T("Після процедури:")}</p>
+            <ol className="steps">
+              {after.map((line, at) => (
+                <li key={at}>{line}</li>
+              ))}
+            </ol>
+          </>
+        ) : null}
+        <div className="dialogbtns">
+          <button className="primary" type="button" onClick={onClose}>
+            {T("Закрити")}
+          </button>
+        </div>
+      </>
+    );
+  }
+  const run = async () => {
+    setWorking(true);
+    onBusy(true);
+    try {
+      const seen = await session.runRoutine(proc);
+      if (seen === null) setResult({ done: false, text: T("Запустити процедуру не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз.") });
+      else {
+        setFound(faultsOf(proc.block, seen.codesFound));
+        setResult(outcomeOf(proc, seen));
+      }
+    } catch {
+      setResult({ done: false, text: T("Запустити процедуру не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз.") });
+    } finally {
+      setWorking(false);
+      onBusy(false);
+    }
+  };
+  return (
+    <>
+      <h3 id="dlgtitle">{T("Запустити процедуру")}</h3>
+      <p className="blocklist">
+        {`${proc.block} — ${block?.name ?? ""}`}
+        <br />
+        {name}
+      </p>
+      <p id="dlgdesc">
+        {T(KIND[proc.kind].what)}
+        {proc.seconds ? ` ${T("Триває {s}.", { s: `${proc.seconds} ${T("с")}` })}` : ""}
+      </p>
+      {before.length ? (
+        <>
+          <p>{T("Перед запуском:")}</p>
+          <ol className="steps">
+            {before.map((line, at) => (
+              <li key={at}>{line}</li>
+            ))}
+          </ol>
+        </>
+      ) : null}
+      <p className="muted">{T("Дія виконується на ваш власний ризик.")}</p>
+      <div className="dialogbtns">
+        {working ? <span role="status">{T("Виконується…")}</span> : null}
+        {working ? (
+          <button className="secondary" type="button" disabled={state.routineRun?.state !== "RUNNING"} onClick={() => void session.stopRoutine()}>
+            {T("Зупинити")}
+          </button>
+        ) : (
+          <button className="secondary" type="button" onClick={onClose}>
+            {T("Скасувати")}
+          </button>
+        )}
+        <button className="primary" type="button" disabled={working} onClick={() => void run()}>
+          {T("Запустити")}
         </button>
       </div>
     </>
@@ -255,8 +358,11 @@ function Report({ state, view, onClose, chosen }: Props & { chosen?: Sess }) {
   const left = x.current && x.cleared !== null ? (x.faults ?? []).filter((fault) => x.cleared?.has(fault.block)) : [];
   const behind = x.current ? blocks.filter((block) => block.viaGateway) : [];
   // What an earlier session did beyond the check, where nothing more of it is kept.
-  const more = x.current ? x.did.filter((one) => one === T("поточні дані")) : x.did.slice(1).filter((one) => x.cleared === null || !one.startsWith(T("стерто коди").slice(0, 6)));
-  const done = x.cleared !== null || behind.length > 0 || more.length > 0;
+  const more = x.current
+    ? x.did.filter((one) => one === T("поточні дані"))
+    : x.did.slice(1).filter((one) => x.cleared === null || !one.startsWith(T("стерто коди").slice(0, 6)));
+  const runs = x.current ? state.done : [];
+  const done = x.cleared !== null || behind.length > 0 || more.length > 0 || runs.length > 0;
   return (
     <>
       <div className="report">
@@ -325,6 +431,9 @@ function Report({ state, view, onClose, chosen }: Props & { chosen?: Sess }) {
             })}
           </p>
         ) : null}
+        {runs.map((one, at) => (
+          <p key={`run-${at}`}>{`${T(one.name)} · ${one.block}: ${outcomeOf(one, one.run).text}`}</p>
+        ))}
         {more.map((one) => (
           <p key={one}>{`${one.charAt(0).toUpperCase()}${one.slice(1)}.`}</p>
         ))}

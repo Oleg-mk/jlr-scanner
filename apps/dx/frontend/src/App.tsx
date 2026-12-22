@@ -10,9 +10,10 @@ import { InWork } from "./InWork";
 import { Live } from "./Live";
 import { Mileage } from "./Mileage";
 import { Network } from "./Network";
-import { Overview } from "./Overview";
+import { Overview, type EngineChoice } from "./Overview";
 import type { PageId } from "./pages";
 import { startScroll, type Scroll } from "./scroll";
+import { Service } from "./Service";
 import type { CarSession } from "./session";
 import { Side, type Picking } from "./Side";
 import { Plates, TopBar } from "./TopBar";
@@ -33,6 +34,7 @@ export function App({ session }: { session: CarSession }) {
   const [configRow, setConfigRow] = useState<string | null>(null);
   const [liveBlock, setLiveBlock] = useState<string | null>(null);
   const [sessionRow, setSessionRow] = useState<string | null>(null);
+  const [procRow, setProcRow] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
   const [liveQuery, setLiveQuery] = useState("");
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
@@ -73,6 +75,7 @@ export function App({ session }: { session: CarSession }) {
     setLiveQuery("");
     setSessionRow(null);
     setComparing(false);
+    setProcRow(null);
     setTicked(new Set());
     setOpenFault(null);
     setChoosing(false);
@@ -139,6 +142,21 @@ export function App({ session }: { session: CarSession }) {
     setPeek(undefined);
     requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".engbtn")?.focus());
   }, []);
+  // The engine where the number does not settle it: chosen on the overview, or beside a procedure that waits for it.
+  const engineChoice: EngineChoice = {
+    open: choosing,
+    peek,
+    toggle: () => {
+      setPeek(undefined);
+      setChoosing(!choosing);
+    },
+    close: closeList,
+    look: setPeek,
+    choose: (engine) => {
+      closeList();
+      void session.chooseEngine(engine);
+    },
+  };
   useEffect(() => {
     if (!choosing) return;
     const outside = (event: Event) => {
@@ -209,20 +227,7 @@ export function App({ session }: { session: CarSession }) {
                   state={state}
                   view={view}
                   go={go}
-                  engine={{
-                    open: choosing,
-                    peek,
-                    toggle: () => {
-                      setPeek(undefined);
-                      setChoosing(!choosing);
-                    },
-                    close: closeList,
-                    look: setPeek,
-                    choose: (engine) => {
-                      closeList();
-                      void session.chooseEngine(engine);
-                    },
-                  }}
+                  engine={engineChoice}
                   onData={() => void session.chooseData(T("Файл даних ProwlOne"))}
                   onAskAgain={() => session.askAgain()}
                   onRecheck={() => void session.recheck()}
@@ -272,6 +277,17 @@ export function App({ session }: { session: CarSession }) {
                 />
               ) : page === "battery" ? (
                 <Battery state={state} view={view} go={go} chosen={batteryValue} onChoose={setBatteryValue} />
+              ) : page === "tests" ? (
+                <Service
+                  state={state}
+                  view={view}
+                  go={go}
+                  engine={engineChoice}
+                  chosen={procRow}
+                  onChoose={setProcRow}
+                  onRun={(proc, name, by) => open({ kind: "routine", proc, name }, by)}
+                  onPro={(by) => open({ kind: "pro" }, by)}
+                />
               ) : page === "sessions" ? (
                 <History
                   state={state}

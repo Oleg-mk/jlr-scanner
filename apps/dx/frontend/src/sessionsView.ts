@@ -59,6 +59,10 @@ export function currentSession(state: SessionState, view: View): Sess {
   if (state.cleared.size) did.push(T("стерто коди ({blocks})", { blocks: blocksWord(state.cleared.size) }));
   const behind = blocks.filter((block) => block.viaGateway);
   if (behind.length) did.push(T("блоки за {gateway}", { gateway: gatewaysOf(behind) }));
+  for (const one of state.done) {
+    const word = one.kind === "S" ? T("самотест {block}", { block: one.block }) : T("скидання {block}", { block: one.block });
+    if (!did.includes(word)) did.push(word);
+  }
   if ((state.live?.t ?? 0) > 0) did.push(T("поточні дані"));
   return {
     key: "now",

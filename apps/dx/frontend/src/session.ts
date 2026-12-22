@@ -15,6 +15,7 @@ import type {
   ModuleSurveyEntry,
   ProgrammeEntry,
   ReadableIdentifierSummary,
+  RoutineRunSnapshot,
   SessionHistorySnapshot,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
@@ -26,6 +27,7 @@ import type { Core } from "./core";
 import { engineByNumber, variantOf, type Engine } from "./engines";
 import { LINES } from "./lines";
 import { entriesOf, keyOf, MARKS, MOST, numberOf, opening, WINDOW, type Kept, type LiveState, type NameTables } from "./liveView";
+import type { Proc, ProcKind } from "./routinesView";
 import { FIRST_KEEPER, keepsBattery } from "./monitor";
 
 /**
@@ -111,6 +113,9 @@ export interface SessionState {
   live: LiveState | null;
   /** The car's sessions this computer kept: read when the history's page opens, once a check. */
   history: SessionHistorySnapshot | null;
+  /** The procedure running or last run, and those run in this session, for the history and the report. */
+  routineRun: RoutineRunSnapshot | null;
+  done: ReadonlyArray<{ kind: ProcKind; block: string; name: string; run: RoutineRunSnapshot }>;
   /** SDD's general list, once a data file; the names of the parameters in our words, once a window. */
   general: ReadableIdentifierSummary[] | null;
   names: NameTables;
@@ -142,6 +147,8 @@ const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "
   readAt: null,
   live: null,
   history: null,
+  routineRun: null,
+  done: [],
 };
 
 export const FIRST_STATE: SessionState = {
@@ -925,6 +932,48 @@ export class CarSession {
     }
     await this.keep();
     return results;
+  }
+
+  /**
+   * Run a self test or a reset as SDD's own data runs it on this car (ADR-0036, step 2). The confirmation was the
+   * person's consent; it holds while the run does, and ends with it. The block's codes are what the run read again.
+   */
+  async runRoutine(proc: Proc): Promise<RoutineRunSnapshot | null> {
+    const { named, stage, connected } = this.state;
+    if (named === null || stage !== 3 || !connected || proc.held || proc.plan === null) return null;
+    const mine = this.run;
+    let seen: RoutineRunSnapshot | null = null;
+    await this.core.consent(true);
+    try {
+      seen = await this.core.startRoutine({ ecuFamily: proc.block, testId: proc.testId, routine: proc.routine, context: this.contextOf(named) });
+      this.set({ routineRun: seen });
+      while (seen.state === "RUNNING") {
+        await wait(this.pace.follow);
+        if (mine !== this.run) break;
+        seen = await this.core.routine();
+        this.set({ routineRun: seen });
+      }
+    } finally {
+      await this.core.consent(false);
+    }
+    if (mine !== this.run || seen === null) return seen;
+    const was = this.state.answers.get(proc.block);
+    const after = seen.codesAfter;
+    this.set({
+      answers: was && after ? new Map(this.state.answers).set(proc.block, { ...was, dtcs: after }) : this.state.answers,
+      done: [...this.state.done, { kind: proc.kind, block: proc.block, name: proc.name, run: seen }],
+    });
+    await this.keep();
+    return seen;
+  }
+
+  /** Stop the procedure that runs; the core stops it between two of its steps. */
+  async stopRoutine(): Promise<void> {
+    try {
+      this.set({ routineRun: await this.core.stopRoutine() });
+    } catch {
+      // The run ends by itself at its time.
+    }
   }
 
   /** Read the blocks behind a gateway, one at a time. The confirmation was the person's consent, and it ends with the run. */

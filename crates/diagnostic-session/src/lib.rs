@@ -3155,6 +3155,7 @@ fn accepted_operations_for(
             runnable: line
                 .filter(|_| run.is_some())
                 .map(|line| line.kind.name().to_string()),
+            line_kind: line.map(|line| line.kind.name().to_string()),
             run,
             withheld: settled.and_then(Result::err),
             other_names: Vec::new(),
@@ -3300,6 +3301,7 @@ fn withhold_a_number_of_two_meanings(declarations: &mut [AcceptedOperationSummar
         return;
     };
     listed.runnable = None;
+    listed.line_kind = None;
     listed.run = None;
     listed.withheld = None;
     for name in others.iter().filter_map(|row| row.name.as_ref()) {

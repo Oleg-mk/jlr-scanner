@@ -440,6 +440,13 @@ security: string | null,
  */
 runnable?: string | null, 
 /**
+ * For a routine of the reviewed table: what its line does -
+ * `LEARNED_VALUES`, `COUNTER` or `RECORD` - whether or not it is run
+ * here (`runnable` says that): what a person is told a reset that is not
+ * run would have been.
+ */
+lineKind?: string | null, 
+/**
  * For a routine of the reviewed table: the other names SDD's documents
  * for this car give the same number, where one of the names is not in
  * the table (`ADR-0036`, amendment of 2026-12-15). One number is one

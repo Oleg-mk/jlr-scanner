@@ -245,6 +245,8 @@ fn one_engines_reset_runs_only_on_that_engine_and_waits_while_the_engine_is_unst
     let unstated = reset(None).expect("listed");
     assert_eq!(unstated.runnable, None);
     assert_eq!(unstated.withheld, Some(RoutineWithheld::EngineNotStated));
+    // What it would have been is said all the same: the window tells a person so.
+    assert_eq!(unstated.line_kind.as_deref(), Some("LEARNED_VALUES"));
 
     // The index of every engine runs it whatever the description says.
     let every = library_runnable(None);
@@ -391,6 +393,7 @@ fn a_reason_of_sdds_own_comes_before_a_second_name() {
         assert_eq!(row.name.as_deref(), Some("Reset All Adaptions"), "{id}");
         assert_eq!(row.withheld, Some(RoutineWithheld::ProtectedAccess), "{id}");
         assert_eq!(row.runnable, None, "{id}");
+        assert_eq!(row.line_kind.as_deref(), Some("LEARNED_VALUES"), "{id}");
         assert!(row.other_names.is_empty(), "{id}");
     }
 }

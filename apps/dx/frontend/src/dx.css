@@ -438,6 +438,8 @@ html{overscroll-behavior-y:none}.picklist,.lvlist,.dialog,.faultlist > .scroll{o
 .mlmore{color:var(--ink-quiet);margin:12px 0 0}
 .rtpanel{position:sticky;top:var(--under)}
 .rtpanel .primary{width:100%;margin-top:6px}
+.rtpanel ol.steps,.dialog ol.steps{margin:4px 0 12px;padding-left:22px;font-size:14px;color:var(--ink-body)}
+.rtpanel ol.steps li,.dialog ol.steps li{margin:2px 0}
 .rtpanel .pronote{color:var(--ink-quiet);margin:4px 0 8px}
 /* «Поточні дані» (2026-12-08, the owner): the table is the master view, the tiles and the chart are
    marks on its rows; the choice of parameters on the quarter beside them */
