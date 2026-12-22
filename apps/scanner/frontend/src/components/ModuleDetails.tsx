@@ -537,7 +537,14 @@ export function ModuleDetails({
               <button
                 className="button button--service"
                 type="button"
-                disabled={clearing || busy || gatewayInUse || !adapterReady}
+                disabled={
+                  clearing ||
+                  busy ||
+                  gatewayInUse ||
+                  !adapterReady ||
+                  routineBusy ||
+                  routineRun?.state === "RUNNING"
+                }
                 onClick={() => setConfirmClear(true)}
               >
                 {clearing ? t("Clearing…") : t("Clear the fault codes")}
@@ -669,6 +676,7 @@ export function ModuleDetails({
                           disabled={
                             routineBusy ||
                             busy ||
+                            clearing ||
                             gatewayInUse ||
                             !adapterReady ||
                             routineRun?.state === "RUNNING"
@@ -810,6 +818,7 @@ export function ModuleDetails({
                           disabled={
                             routineBusy ||
                             busy ||
+                            clearing ||
                             gatewayInUse ||
                             !adapterReady ||
                             routineRun?.state === "RUNNING"

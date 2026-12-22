@@ -17,7 +17,9 @@ export function TopBar({ state, view, onLanguage }: { state: SessionState; view:
         ? ` · ${T("перевірка {i} з {n}", { i: view.asked, n: view.known })}`
         : "";
   // A car that has not answered yet has not said how its ignition stands.
-  const ignition = !connected || (model === null && stage < 2) ? "—" : T(stage >= 2 || model?.ignition ? "увімкнено" : "вимкнено");
+  // A car that has not answered yet, or is not at the other end now, has not said how its ignition stands.
+  const ignition =
+    !connected || (model === null && (stage < 2 || (stage === 3 && !state.here))) ? "—" : T(stage >= 2 || model?.ignition ? "увімкнено" : "вимкнено");
   return (
     <header className="top">
       <div>
@@ -151,9 +153,18 @@ export function Plates({ state, view }: { state: SessionState; view: View | null
   const low = lowBattery(state.volts);
   const quiet = view !== null && state.stage === 3 ? state.quiet : [];
   const model = state.model !== null && state.connected;
-  if (!model && low === null && quiet.length === 0) return null;
+  // What was read is looked at while its car is not in hand: the cable out of it, or another car on it.
+  const away = state.model === null && state.stage === 3 && !state.here;
+  if (!model && low === null && quiet.length === 0 && !away) return null;
   return (
     <div className="plates" id="plates">
+      {away ? (
+        <div className="plate battwarn" role="status">
+          {!state.connected || state.supply === "none"
+            ? T("Кабель не в авто: прочитане лишається для перегляду. Стерти коди, запустити процедуру чи прочитати блоки можна, коли кабель знову буде в авто.")
+            : T("Авто на кабелі ще не впізнане як прочитане. Щоб працювати з ним, перевірте його ще раз.")}
+        </div>
+      ) : null}
       {model ? (
         <div className="plate" role="status">
           <ModelPlate state={state} />

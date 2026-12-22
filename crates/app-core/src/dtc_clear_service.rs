@@ -98,11 +98,22 @@ pub enum ClearResult {
 #[derive(Default)]
 pub struct DtcClearService {
     last: Option<(DtcClearSnapshot, Value)>,
+    /// A clear is being sent or its module read again: no routine starts
+    /// meanwhile (ADR-0036, amended 2026-12-22).
+    under_way: bool,
 }
 
 impl DtcClearService {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    pub fn under_way(&self) -> bool {
+        self.under_way
+    }
+
+    pub fn set_under_way(&mut self, under_way: bool) {
+        self.under_way = under_way;
     }
 
     pub fn snapshot(&self) -> DtcClearSnapshot {

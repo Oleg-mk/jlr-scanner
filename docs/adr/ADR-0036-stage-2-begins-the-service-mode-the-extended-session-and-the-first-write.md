@@ -1287,3 +1287,52 @@ the guard is untouched.
 The reading behind a gateway is `VEHICLE_CONFIRMED` on that car. The use of the
 list is `FIXTURE_TESTED`, on what the car answered; the bench's gateway now
 lists and refuses as the car's did.
+
+## Amendment, 2026-12-22: a clear and a routine go to the car that was read
+
+Status: accepted on the owner's word («Так, по черзі», 2026-12-22), the first of the
+steps he took from an outside review of the code that day, each claim of which was
+read again in the code before it was put to him (journal, 2026-12-22).
+
+What the review found, and the code showed:
+
+- **A refusal was taken for a read.** A module that answered the read of its codes
+  with a refusal left a read that counted as done: the clear was offered for it,
+  went out, and its record said that nothing was erased. A refusal of the read
+  after a clear was taken for "no codes left".
+- **A read counted for the whole session.** Codes read of one car stood as the
+  ground of a clear after the cable had been put to another car in the same
+  session, and of ProwlOne DX's clear while the cable was in no car.
+- **A clear could cut across a routine**, and a new session left a routine's module
+  in it with nobody to end it.
+
+Decided:
+
+1. **Only a read that brought the codes counts** as the read decision 9 asks for;
+   a refusal leaves the read before it standing, or none. After a clear or a self
+   test the module's codes are what a read that brought them says, and are
+   unknown where the read after it was refused or silent.
+2. **A read counts on the link to the car it was made on.** The link ends with a
+   connect, a disconnect, a lost cable, the bench, and a connector with no car's
+   battery on it (`ADR-0030`, amended the same day). After it the codes are read
+   again before a clear, and what a self test is set against is only what was read
+   on its link.
+3. **A clear and a routine never overlap.** No clear while a routine runs, no
+   routine while a clear is under way, and a new session stops a routine still
+   running, as the person's own stop does, before it drops what the session holds.
+4. **The windows say the same.** ProwlOne offers the clear only after a read that
+   brought the codes, shuts "New session" while anything runs, and the clear and
+   the routines while the other runs. ProwlOne DX does nothing with a car - a
+   clear, a routine, a read of its blocks, its live values - until the car that was
+   read is at the other end of the cable again, known by its number; a car that
+   gives none is checked again first. What was read stays to be looked at, with a
+   plate that says why nothing can be done; a block not read again after a clear is
+   said to be unknown, not clean.
+
+Nothing new is sent to a car: what is sent is sent less often. The guard is
+untouched; the row of `dtc_clears` in `SAFETY_BOUNDARIES.md` says what is read
+first.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: the core's tests of a refusal, of a read on
+another link, of a connector with no battery, of a clear under a routine and of a
+new session under one; the windows' tests of each.

@@ -665,6 +665,23 @@ export function App({
   useGlide(shellRef);
   useEffect(() => startFrame(), []);
 
+  // Nothing new begins while something is under way (ADR-0036, amended 2026-12-22): a new session
+  // would drop the record of what runs, and leave a routine's module in it.
+  const underWay =
+    check.progress !== null ||
+    liveRead.running ||
+    capture.busy ||
+    behindGateway.inUse ||
+    mileage.running ||
+    passport.running ||
+    ccf.running ||
+    battery.running ||
+    moduleRead.busy ||
+    standardObd.busy ||
+    service.clearing ||
+    routine.busy ||
+    routine.running;
+
   return (
     <LanguageContext.Provider value={language}>
     <WordsContext.Provider value={`${namesLoaded} ${helpLanguage}`}>
@@ -694,6 +711,8 @@ export function App({
           <button
             className="button button--secondary"
             type="button"
+            disabled={underWay}
+            title={underWay ? t("Something is running; a new session waits for its end.") : undefined}
             onClick={() => void beginNewSession()}
           >
             {t("New session")}
@@ -999,7 +1018,7 @@ export function App({
                       shown={faultsShown}
                       serviceMode={service.on}
                       adapterReady={adapterReady}
-                      clearing={service.clearing || behindGateway.inUse}
+                      clearing={service.clearing || behindGateway.inUse || routine.busy || routine.running}
                       sequence={service.sequence}
                       batteryNotice={batteryNotice}
                       onClearAll={(families) => void service.clearMany(families)}

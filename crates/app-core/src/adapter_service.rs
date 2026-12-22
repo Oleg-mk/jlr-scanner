@@ -458,6 +458,11 @@ pub struct AdapterService<B: AdapterBackend> {
     other_vendor_devices: Vec<AdapterSummary>,
     /// The cable whose link failed while nobody asked for a disconnect.
     lost: Option<LostAdapter>,
+    /// Counted on whenever the car at the other end may have changed
+    /// (ADR-0036, amended 2026-12-22): a connect, a disconnect, a lost cable,
+    /// the bench, a connector with no car's battery on it. Fault codes count
+    /// for a clear only on the link they were read on.
+    car_link: u64,
 }
 
 impl<B: AdapterBackend> AdapterService<B> {
@@ -474,7 +479,18 @@ impl<B: AdapterBackend> AdapterService<B> {
             bench_scenario: None,
             other_vendor_devices: Vec::new(),
             lost: None,
+            car_link: 0,
         }
+    }
+
+    /// The link to the car the adapter is on now: see `car_link`.
+    pub fn car_link(&self) -> u64 {
+        self.car_link
+    }
+
+    /// Whatever car was at the other end may not be there any more.
+    pub fn car_link_ended(&mut self) {
+        self.car_link = self.car_link.wrapping_add(1);
     }
 
     pub fn snapshot(&self) -> AdapterSnapshot {
@@ -602,10 +618,12 @@ impl<B: AdapterBackend> AdapterService<B> {
             .unwrap_or_else(|| "the link to the adapter failed".to_owned());
         self.set_error(BackendFailure::Disconnected(details));
         self.lost = lost;
+        self.car_link_ended();
     }
 
     pub fn connect(&mut self, requested_port: Option<String>) -> AdapterSnapshot {
         self.lost = None;
+        self.car_link_ended();
         // Leaving the bench for a real adapter: the bench link goes first,
         // so that no state of it survives whatever the enumeration finds.
         if self.is_bench() {
@@ -681,6 +699,7 @@ impl<B: AdapterBackend> AdapterService<B> {
 
     pub fn disconnect(&mut self) -> AdapterSnapshot {
         self.lost = None;
+        self.car_link_ended();
         if let Some(mut connection) = self.connection.take() {
             if let Err(error) = self.backend.disconnect(&mut connection) {
                 self.set_error(error);
@@ -783,6 +802,7 @@ impl<B: AdapterBackend> AdapterService<B> {
             let _ = self.backend.disconnect(&mut connection);
         }
         self.lost = None;
+        self.car_link_ended();
         self.bench_scenario = Some(scenario);
         let summary = bench_summary();
         self.state = AdapterState::Connecting;

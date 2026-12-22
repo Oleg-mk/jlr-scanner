@@ -56,7 +56,7 @@ export function Faults({ state, view, go, ticked, onTick, open, onOpen, onClear 
       </>
     );
   }
-  const able = state.stage === 3 && state.connected;
+  const able = state.stage === 3 && state.connected && state.here;
   // A code read through a gateway is cleared by nothing here: its block has no way of its own for the clear.
   const clearable = groups.filter((group) => !group.block.viaGateway).map((group) => group.block.id);
   const chosen = clearable.filter((id) => ticked.has(id));

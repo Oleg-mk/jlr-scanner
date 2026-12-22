@@ -76,17 +76,34 @@ describe("the overview", () => {
     expect(screen.getByRole("heading", { name: "Discovery 4 5,0 V8" })).toBeVisible();
   });
 
-  it("keeps what was read when the cable leaves the car, and meets the same car when it is back", async () => {
+  it("keeps what was read when the cable leaves the car, does nothing with the car meanwhile, and meets the same car when it is back", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key(/^Несправності/));
+    expect(screen.getByRole("button", { name: /Стерти коди в 1 блоці/ })).toBeVisible();
+    car.set({ millivolts: 2_300 });
+    await waitFor(() => expect(document.querySelector(".status")).toHaveTextContent("АКБ —"));
+    expect(screen.getByText(/Кабель не в авто: прочитане лишається для перегляду/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Стерти коди/ })).toBeNull();
+    expect(document.querySelector(".status")).toHaveTextContent("Запалювання —");
+    const asked = car.asked.filter((one) => one === "identify").length;
+    car.set({ millivolts: 12_600 });
+    await waitFor(() => expect(car.asked.filter((one) => one === "identify").length).toBeGreaterThan(asked));
+    expect(await screen.findByRole("button", { name: /Стерти коди в 1 блоці/ })).toBeVisible();
+    expect(screen.queryByText(/Кабель не в авто/)).toBeNull();
+  });
+
+  it("does nothing with a car that gives no number until it is checked again", async () => {
     const car = fake({ cable: "ADAPTER_DETECTED" });
     open(car);
     await checked();
     car.set({ millivolts: 2_300 });
-    await waitFor(() => expect(document.querySelector(".status")).toHaveTextContent("АКБ —"));
-    expect(screen.getByRole("heading", { name: "Discovery 4 5,0 V8" })).toBeVisible();
-    const asked = car.asked.filter((one) => one === "identify").length;
-    car.set({ millivolts: 12_600 });
-    await waitFor(() => expect(car.asked.filter((one) => one === "identify").length).toBeGreaterThan(asked));
-    expect(screen.getByRole("heading", { name: "Discovery 4 5,0 V8" })).toBeVisible();
+    await screen.findByText(/Кабель не в авто/);
+    car.set({ identity: () => named(null, null), millivolts: 12_600 });
+    expect(await screen.findByText(/Авто на кабелі ще не впізнане як прочитане/)).toBeVisible();
+    fireEvent.click(key(/^Несправності/));
+    expect(screen.queryByRole("button", { name: /Стерти коди/ })).toBeNull();
   });
 
   it("asks for the data file when there is none", async () => {
@@ -122,6 +139,23 @@ describe("the faults", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(screen.getByRole("heading", { name: "1 код у 1 блоці" })).toBeVisible();
     expect(car.asked.filter((what) => what.startsWith("clear"))).toEqual(["clear PCM"]);
+  });
+
+  it("say that a block not read again after the clear is not known, and do not call it clean", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", clear: () => ({ codesAfter: null }) });
+    open(car);
+    await checked();
+    fireEvent.click(key(/Несправності 1/));
+    fireEvent.click(key("Стерти коди в 1 блоці"));
+    const window_ = screen.getByRole("dialog", { name: "Стерти коди несправностей" });
+    fireEvent.click(within(window_).getByRole("button", { name: "Стерти" }));
+    expect(await screen.findByText("Коди стерто в PCM, але прочитати знову не вдалося: що там тепер, невідомо.")).toBeVisible();
+    expect(screen.queryByText(/кодів не лишилося/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Закрити" }));
+    // The block is neither one with those codes nor one with none: it did not answer the read after the clear.
+    fireEvent.click(key(/^Огляд/));
+    // Before the clear two blocks answered with none; the cleared one does not join them unread.
+    expect(tile("Без кодів")).toHaveTextContent(/^Без кодів2/);
   });
 
   it("are explained where there are words of ours for them", async () => {

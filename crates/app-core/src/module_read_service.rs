@@ -49,6 +49,10 @@ pub struct ModuleReadService {
     /// by family: what a clear (`ADR-0036`) is allowed to erase, because the
     /// record already keeps it.
     fault_codes: BTreeMap<String, (ModuleReadSnapshot, ModuleReadReport)>,
+    /// The link to the car each of those was read on (ADR-0036, amended
+    /// 2026-12-22), and the link of the read in hand.
+    links: BTreeMap<String, u64>,
+    link: u64,
 }
 
 impl ModuleReadService {
@@ -341,16 +345,40 @@ impl ModuleReadService {
             snapshot.operation.as_str(),
             FAULT_CODES_OPERATION | DS2_FAULT_MEMORY_OPERATION | KWP_FAULT_CODES_OPERATION
         );
-        if brings_codes && snapshot.state == ModuleReadState::Succeeded {
+        // A refusal brought no codes: it is no read of them (ADR-0036,
+        // amended 2026-12-22), and a read that brought them stays.
+        if brings_codes
+            && snapshot.state == ModuleReadState::Succeeded
+            && snapshot.negative_response.is_none()
+        {
             self.fault_codes.insert(
                 snapshot.ecu_family.clone(),
                 (snapshot.clone(), report.clone()),
             );
+            self.links.insert(snapshot.ecu_family.clone(), self.link);
         }
     }
 
-    /// The last successful fault-code read of a module in this session, if
-    /// any: the precondition of a clear (`ADR-0036`, decision 9).
+    /// The link to the car the next read is made on.
+    pub fn on_link(&mut self, link: u64) {
+        self.link = link;
+    }
+
+    /// The last fault-code read of a module, if it was made on this link to
+    /// the car: a clear erases only what was read of the car it is sent to.
+    pub fn last_fault_codes_on(
+        &self,
+        ecu_family: &str,
+        link: u64,
+    ) -> Option<&(ModuleReadSnapshot, ModuleReadReport)> {
+        self.fault_codes
+            .get(ecu_family)
+            .filter(|_| self.links.get(ecu_family) == Some(&link))
+    }
+
+    /// The last successful fault-code read of a module in this session, on
+    /// whatever link; the clear itself asks `last_fault_codes_on`.
+    #[cfg(test)]
     pub fn last_fault_codes(
         &self,
         ecu_family: &str,
@@ -796,6 +824,46 @@ mod tests {
             Some("2 fault code(s), availability mask 0xFF")
         );
         assert_eq!(report.execution_stage, DiagnosticExecutionStage::Completed);
+    }
+
+    /// ADR-0036, amended 2026-12-22: a refusal is no read of the codes, and a
+    /// read counts for a clear only on the link to the car it was made on.
+    #[test]
+    fn only_a_read_that_brought_the_codes_counts_and_only_on_its_link() {
+        let mut service = ModuleReadService::new();
+        let prepared = prepared(ModuleReadKind::FaultCodes);
+        service.on_link(7);
+        let refused = service.finish(
+            &request(ModuleReadKind::FaultCodes),
+            Some(&prepared),
+            None,
+            None,
+            Ok(raw(&[0x7F, 0x19, 0x22])),
+        );
+        assert_eq!(refused.state, ModuleReadState::Succeeded);
+        assert!(service.last_fault_codes_on(ECU_FAMILY, 7).is_none());
+
+        let codes = [0x59, 0x02, 0xFF, 0x03, 0x01, 0x00, 0x08];
+        service.finish(
+            &request(ModuleReadKind::FaultCodes),
+            Some(&prepared),
+            None,
+            None,
+            Ok(raw(&codes)),
+        );
+        assert!(service.last_fault_codes_on(ECU_FAMILY, 7).is_some());
+        assert!(service.last_fault_codes_on(ECU_FAMILY, 8).is_none());
+
+        // A refusal after it leaves the read that brought the codes standing.
+        service.finish(
+            &request(ModuleReadKind::FaultCodes),
+            Some(&prepared),
+            None,
+            None,
+            Ok(raw(&[0x7F, 0x19, 0x22])),
+        );
+        let kept = service.last_fault_codes_on(ECU_FAMILY, 7).expect("kept");
+        assert_eq!(kept.0.dtcs.len(), 1);
     }
 
     #[test]

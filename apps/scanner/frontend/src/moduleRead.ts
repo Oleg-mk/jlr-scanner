@@ -55,8 +55,13 @@ export function dtcStateWords(dtc: Pick<DtcSummary, "status" | "present">): { wo
   return dtcStatusWords(dtc.status);
 }
 
+/** A read that brought the codes: a refusal brought none, and opens no clear (ADR-0036, amended 2026-12-22). */
 export function isFaultCodesRead(snapshot: ModuleReadSnapshot): boolean {
-  return snapshot.state === "SUCCEEDED" && FAULT_CODE_OPERATIONS.includes(snapshot.operation);
+  return (
+    snapshot.state === "SUCCEEDED" &&
+    snapshot.negativeResponse === null &&
+    FAULT_CODE_OPERATIONS.includes(snapshot.operation)
+  );
 }
 
 export interface ModuleReadClient {

@@ -115,7 +115,10 @@ function Clear({
       const cleared = results.filter((result) => result.state === "CLEARED");
       const kept = results.filter((result) => result.state !== "CLEARED").map((result) => result.ecuFamily);
       const left = cleared.reduce((count, result) => count + (result.codesAfter?.length ?? 0), 0);
-      setDone(clearedWords(cleared.map((result) => result.ecuFamily), left, kept));
+      // Not read again: what such a block holds now is not known, and it is said so.
+      const unread = cleared.filter((result) => result.codesAfter === null).map((result) => result.ecuFamily);
+      const again = cleared.filter((result) => result.codesAfter !== null).map((result) => result.ecuFamily);
+      setDone(clearedWords(again, left, kept, unread));
     } catch {
       setDone(T("Стерти коди не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз."));
     } finally {
@@ -253,9 +256,10 @@ function Routine({ session, state, view, proc, name, onBusy, onClose }: Props & 
   );
 }
 
-function clearedWords(cleared: string[], left: number, kept: string[]): string {
+function clearedWords(cleared: string[], left: number, kept: string[], unread: string[] = []): string {
   const refused = kept.length ? T("Не стерто: {list}.", { list: kept.join(", ") }) : "";
-  if (cleared.length === 0) return refused || T("Стерти коди не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз.");
+  const unknown = unread.length ? T("Коди стерто в {list}, але прочитати знову не вдалося: що там тепер, невідомо.", { list: unread.join(", ") }) : "";
+  if (cleared.length === 0) return [unknown, refused].filter(Boolean).join(" ") || T("Стерти коди не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз.");
   const one = cleared.length === 1;
   return [
     one
@@ -264,6 +268,7 @@ function clearedWords(cleared: string[], left: number, kept: string[]): string {
     left > 0
       ? T("Активні несправності повертаються одразу: {left} {codes}.", { left: remain(left), codes: codes(left) })
       : T(one ? "У цьому блоці кодів не лишилося." : "У цих блоках кодів не лишилося."),
+    unknown,
     refused,
   ]
     .filter(Boolean)

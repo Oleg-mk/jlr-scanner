@@ -34,7 +34,7 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
   </>
 );
 
-function Details({ view, all, proc, engine, onChoose, onRun, onPro }: { view: View; all: Proc[]; proc: Proc | undefined } & Pick<ServiceProps, "engine" | "onChoose" | "onRun" | "onPro">) {
+function Details({ view, all, proc, engine, able, onChoose, onRun, onPro }: { view: View; all: Proc[]; proc: Proc | undefined; able: boolean } & Pick<ServiceProps, "engine" | "onChoose" | "onRun" | "onPro">) {
   if (proc === undefined) {
     return (
       <>
@@ -99,7 +99,7 @@ function Details({ view, all, proc, engine, onChoose, onRun, onPro }: { view: Vi
           </button>
         </>
       ) : (
-        <button className="primary" type="button" onClick={(event) => onRun(proc, procName(proc, all), event.currentTarget)}>
+        <button className="primary" type="button" disabled={!able} onClick={(event) => onRun(proc, procName(proc, all), event.currentTarget)}>
           {T("Запустити")}
         </button>
       )}
@@ -280,7 +280,16 @@ export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPr
           </div>
         </div>
         <div className="panel rtpanel" aria-live="polite">
-          <Details view={view} all={everything} proc={selected} engine={engine} onChoose={onChoose} onRun={onRun} onPro={onPro} />
+          <Details
+            view={view}
+            all={everything}
+            proc={selected}
+            engine={engine}
+            able={state.stage === 3 && state.connected && state.here}
+            onChoose={onChoose}
+            onRun={onRun}
+            onPro={onPro}
+          />
         </div>
       </div>
       <div className="notice">{T(NOTICE)}</div>

@@ -589,6 +589,146 @@ fn a_cable_in_no_car_hands_on_no_voltage() {
     let battery = read(9_000);
     assert_eq!(battery.state, app_contracts::AdapterVoltageState::Measured);
     assert_eq!(battery.millivolts, Some(9_000));
+
+    // A cable in no car has left whatever car was read (ADR-0036, amended the
+    // same day); a battery at the connector has not.
+    let link_after = |millivolts: u32| {
+        let adapter = Mutex::new(AdapterService::new(SystemAdapterBackend::new(share_bus(
+            Box::new(Connector(millivolts)),
+        ))));
+        adapter
+            .lock()
+            .unwrap()
+            .connect_bench(bench_vehicle::SCENARIO_DEFAULT);
+        let before = adapter.lock().unwrap().car_link();
+        let _ = super::read_adapter_voltage_now(&adapter);
+        let after = adapter.lock().unwrap().car_link();
+        (before, after)
+    };
+    let (before, after) = link_after(7_900);
+    assert_ne!(before, after);
+    let (before, after) = link_after(12_600);
+    assert_eq!(before, after);
+}
+
+/// ADR-0036, amended 2026-12-22: what a clear erases is what was read of the
+/// car it is sent to. A cable connected again, or a connector that showed no
+/// car's battery, wants the codes read again first.
+#[test]
+fn a_clear_needs_the_codes_read_on_the_same_link_to_the_car() {
+    let core = core_at(library(), vehicle());
+    core.set_service_mode(true).unwrap();
+    let read = || {
+        core.read_module(ModuleReadRequest {
+            ecu_family: "SYNTHMOD".into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: vehicle(),
+        })
+        .unwrap()
+    };
+    let clear = || {
+        core.clear_dtcs(DtcClearRequest {
+            ecu_family: "SYNTHMOD".into(),
+            context: vehicle(),
+        })
+        .unwrap()
+    };
+    let why = |snapshot: &app_contracts::DtcClearSnapshot| {
+        snapshot
+            .error
+            .as_ref()
+            .and_then(|error| error.technical_details.clone())
+            .unwrap_or_default()
+    };
+
+    assert_eq!(read().state, ModuleReadState::Succeeded);
+    core.connect_bench(None).unwrap();
+    core.set_service_mode(true).unwrap();
+    let refused = clear();
+    assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
+    assert!(why(&refused).contains("read them first"), "{refused:?}");
+
+    assert_eq!(read().state, ModuleReadState::Succeeded);
+    super::lock_service(&core.adapter).car_link_ended();
+    let refused = clear();
+    assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
+
+    assert_eq!(read().state, ModuleReadState::Succeeded);
+    let cleared = clear();
+    assert_eq!(cleared.state, DtcClearState::Cleared, "{cleared:?}");
+}
+
+/// ADR-0036, amended 2026-12-22: no clear goes out while a routine runs on
+/// the car, and a new session stops a routine still running before it drops
+/// what the session holds.
+#[test]
+fn a_clear_waits_for_a_routine_and_a_new_session_stops_one() {
+    let core = Arc::new(core_at(library(), vehicle()));
+    core.set_service_mode(true).unwrap();
+    let read = core
+        .read_module(ModuleReadRequest {
+            ecu_family: "SYNTHMOD".into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: vehicle(),
+        })
+        .unwrap();
+    assert_eq!(read.state, ModuleReadState::Succeeded);
+    let running = core
+        .start_routine_run(RoutineRunRequest {
+            ecu_family: "SYNTHMOD".into(),
+            test_id: String::new(),
+            routine: Some("0x0406".into()),
+            context: vehicle(),
+        })
+        .unwrap();
+    assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
+
+    let refused = core
+        .clear_dtcs(DtcClearRequest {
+            ecu_family: "SYNTHMOD".into(),
+            context: vehicle(),
+        })
+        .unwrap();
+    assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
+    let why = refused
+        .error
+        .and_then(|error| error.technical_details)
+        .unwrap_or_default();
+    assert!(why.contains("a routine is running"), "{why}");
+
+    // Under way, a clear keeps a routine from starting.
+    super::lock_dtc_clear(&core.dtc_clear).set_under_way(true);
+    super::stop_routine_run_now(
+        &core.adapter,
+        &core.session,
+        &core.module_read,
+        &core.routine_run,
+        &core.session_report,
+    );
+    let held = core
+        .start_routine_run(RoutineRunRequest {
+            ecu_family: "SYNTHMOD".into(),
+            test_id: String::new(),
+            routine: Some("0x0406".into()),
+            context: vehicle(),
+        })
+        .unwrap();
+    assert_eq!(held.state, RoutineRunState::Failed, "{held:?}");
+    super::lock_dtc_clear(&core.dtc_clear).set_under_way(false);
+
+    let running = core
+        .start_routine_run(RoutineRunRequest {
+            ecu_family: "SYNTHMOD".into(),
+            test_id: String::new(),
+            routine: Some("0x0406".into()),
+            context: vehicle(),
+        })
+        .unwrap();
+    assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
+    core.start_new_session();
+    assert!(!super::lock_routine_run(&core.routine_run).is_running());
 }
 
 /// ADR-0043, amendment of 2026-11-30, decision 12, through the whole stack:

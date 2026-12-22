@@ -556,7 +556,7 @@ fn read_kline_module_now(
     let (adapter, result, trace, bench) = {
         let mut service = lock_service(adapter_state);
         let adapter = service.connected_adapter();
-        let bench = service.is_bench();
+        let bench = (service.is_bench(), service.car_link());
         let result = service.execute_kline_read(&prepared.transaction, KLINE_READ_TIMEOUT);
         let trace = service.last_exchange_trace();
         let there = service.connected_adapter().is_some();
@@ -570,6 +570,7 @@ fn read_kline_module_now(
             _ => (None, Err(adapter_unavailable()), None, bench),
         }
     };
+    let (bench, link) = bench;
 
     let (snapshot, record) = {
         let session = lock_session(session_state);
@@ -583,7 +584,11 @@ fn read_kline_module_now(
             trace.as_ref(),
         )
     };
-    let snapshot = lock_module_read(module_read_state).adopt(snapshot, record.clone());
+    let snapshot = {
+        let mut reads = lock_module_read(module_read_state);
+        reads.on_link(link);
+        reads.adopt(snapshot, record.clone())
+    };
     record_module_read(report_state, bench, record, clock);
     snapshot
 }
@@ -747,13 +752,15 @@ fn read_module_now(
             adapter,
             result.map_err(|error| name_read_failure(error, trace.as_ref(), there)),
             trace,
-            service.is_bench(),
+            (service.is_bench(), service.car_link()),
         )
     };
+    let (bench, link) = bench;
 
     let (snapshot, record) = {
         let session = lock_session(session_state);
         let mut reads = lock_module_read(module_read_state);
+        reads.on_link(link);
         let mut snapshot = reads.finish_with_trace(
             &request,
             Some(&prepared),
@@ -833,12 +840,30 @@ fn note_refusal(
 const GATEWAY_IN_USE: &str =
     "the modules behind a gateway are being read; wait for the end or stop it first";
 
+/// While a clear goes, it is under way; whatever way the clear ends.
+struct ClearUnderWay<'a>(&'a SharedDtcClearService);
+
+impl<'a> ClearUnderWay<'a> {
+    fn begin(clear_state: &'a SharedDtcClearService) -> Self {
+        lock_dtc_clear(clear_state).set_under_way(true);
+        Self(clear_state)
+    }
+}
+
+impl Drop for ClearUnderWay<'_> {
+    fn drop(&mut self) {
+        lock_dtc_clear(self.0).set_under_way(false);
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 fn clear_dtcs_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
     module_read_state: &SharedModuleReadService,
     clear_state: &SharedDtcClearService,
     sub_network_state: &SharedSubNetworkService,
+    routine_state: &SharedRoutineRunService,
     report_state: &SharedSessionReportService,
     request: DtcClearRequest,
 ) -> DtcClearSnapshot {
@@ -863,8 +888,25 @@ fn clear_dtcs_now(
         );
         return note_refused_clear(report_state, refused);
     }
+    // A routine running on the car is not cut across by a clear (ADR-0036,
+    // amended 2026-12-22): what it logs is what it reports.
+    if lock_routine_run(routine_state).is_running() {
+        let refused = lock_dtc_clear(clear_state).finish(
+            &request,
+            None,
+            None,
+            None,
+            Err(not_offered(
+                "a routine is running on the car; wait for its end or stop it first",
+            )),
+        );
+        return note_refused_clear(report_state, refused);
+    }
+    // What is erased is what was read of this car: on the link to it the
+    // clear goes over, and a read that brought the codes, not a refusal.
+    let link = lock_service(adapter_state).car_link();
     let before = lock_module_read(module_read_state)
-        .last_fault_codes(&request.ecu_family)
+        .last_fault_codes_on(&request.ecu_family, link)
         .cloned();
     let Some(before) = before else {
         let refused = lock_dtc_clear(clear_state).finish(
@@ -873,11 +915,12 @@ fn clear_dtcs_now(
             None,
             None,
             Err(not_offered(
-                "this module's fault codes have not been read in this session; read them first, so the record keeps what the clear erases",
+                "this module's fault codes have not been read since the cable was last put to this car; read them first, so the record keeps what the clear erases",
             )),
         );
         return note_refused_clear(report_state, refused);
     };
+    let _under_way = ClearUnderWay::begin(clear_state);
 
     let prepared = {
         let mut session = lock_session(session_state);
@@ -963,9 +1006,12 @@ fn clear_dtcs_now(
                 context: request.context.clone(),
             },
         );
-        if reread.state == ModuleReadState::Succeeded {
+        // Only a read that brought the codes says what is there now; a
+        // refusal or a silence leaves it unknown.
+        if reread.state == ModuleReadState::Succeeded && reread.negative_response.is_none() {
+            let link = lock_service(adapter_state).car_link();
             let after = lock_module_read(module_read_state)
-                .last_fault_codes(&request.ecu_family)
+                .last_fault_codes_on(&request.ecu_family, link)
                 .cloned();
             if let Some(after) = after {
                 snapshot = lock_dtc_clear(clear_state).attach_after(&after);
@@ -1142,9 +1188,10 @@ fn reread_after_routine(
             context: request.context.clone(),
         },
     );
-    if reread.state == ModuleReadState::Succeeded {
+    if reread.state == ModuleReadState::Succeeded && reread.negative_response.is_none() {
+        let link = lock_service(adapter_state).car_link();
         let after = lock_module_read(module_read_state)
-            .last_fault_codes(&request.ecu_family)
+            .last_fault_codes_on(&request.ecu_family, link)
             .cloned();
         if let Some(after) = after {
             lock_routine_run(routine_state).attach_after(&after);
@@ -1152,12 +1199,14 @@ fn reread_after_routine(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn start_routine_run_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
     module_read_state: &SharedModuleReadService,
     routine_state: &SharedRoutineRunService,
     sub_network_state: &SharedSubNetworkService,
+    clear_state: &SharedDtcClearService,
     report_state: &SharedSessionReportService,
     request: RoutineRunRequest,
 ) -> RoutineRunSnapshot {
@@ -1183,6 +1232,16 @@ fn start_routine_run_now(
             report_state,
             &request,
             routine_run_service::not_offered("a routine is already running; stop it first"),
+        );
+    }
+    if lock_dtc_clear(clear_state).under_way() {
+        return refuse_routine(
+            routine_state,
+            report_state,
+            &request,
+            routine_run_service::not_offered(
+                "a clear of fault codes is under way; wait for its end",
+            ),
         );
     }
     let prepared = {
@@ -1221,10 +1280,11 @@ fn start_routine_run_now(
         };
         (adapter, result, service.is_bench())
     };
-    // What the module held before, if it was read in this session: the
-    // test's codes are set against it.
+    // What the module held before, if it was read of this car: the test's
+    // codes are set against it.
+    let link = lock_service(adapter_state).car_link();
     let before = lock_module_read(module_read_state)
-        .last_fault_codes(&request.ecu_family)
+        .last_fault_codes_on(&request.ecu_family, link)
         .cloned();
     let snapshot = {
         let mut service = lock_service(adapter_state);
@@ -1898,6 +1958,11 @@ fn read_adapter_voltage_now(adapter: &SharedAdapterService) -> AdapterVoltageSna
             let no_battery = voltage
                 .millivolts
                 .filter(|value| voltage.measured() && *value < NO_BATTERY_BELOW_MILLIVOLTS);
+            if no_battery.is_some() {
+                // The cable is in no car: whatever car was read is not there
+                // now, and its codes are no ground for a clear (ADR-0036).
+                service.car_link_ended();
+            }
             let state = if off_scale.is_some() {
                 AdapterVoltageState::OffScale
             } else if no_battery.is_some() {
@@ -2437,6 +2502,7 @@ impl AppCore {
             module_read_state,
             clear_state,
             &self.sub_network,
+            &self.routine_run,
             report_state,
             request,
         ))
@@ -2506,6 +2572,7 @@ impl AppCore {
             &self.module_read,
             &self.routine_run,
             &self.sub_network,
+            &self.dtc_clear,
             &self.session_report,
             request,
         );
@@ -2891,6 +2958,18 @@ impl AppCore {
     /// and every capture and read of the session before are dropped; the adapter connection and the
     /// loaded library stay.
     pub fn start_new_session(&self) {
+        // A routine still running is stopped first, as the person's own stop
+        // does, so that its module is not left in it with nobody to end it
+        // (ADR-0036, amended 2026-12-22).
+        if lock_routine_run(&self.routine_run).is_running() {
+            let _ = stop_routine_run_now(
+                &self.adapter,
+                &self.session,
+                &self.module_read,
+                &self.routine_run,
+                &self.session_report,
+            );
+        }
         fn replace<T>(state: &Mutex<T>, value: T) {
             *state
                 .lock()

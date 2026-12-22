@@ -218,7 +218,7 @@ function Gateway({
         <button
           className="secondary"
           type="button"
-          disabled={state.gateway !== null || !state.connected}
+          disabled={state.gateway !== null || !state.connected || !state.here}
           onClick={(event) => onRead(event.currentTarget, line)}
         >
           {T("Прочитати ці блоки ({count})", { count: behind.length })}

@@ -103,6 +103,12 @@ export interface SessionState {
   model: Model | null;
   stage: Stage;
   named: Named | null;
+  /**
+   * The car that was read is the one at the other end of the cable now (ADR-0036, amended 2026-12-22).
+   * What is done with a car - a clear, a procedure, a read of its blocks - waits for it; what was read
+   * stays to be looked at.
+   */
+  here: boolean;
   /** How the search for the car's number stands: it named no car of the data, or nobody answered. */
   naming: "asking" | "silent" | "stranger" | null;
   stranger: string | null;
@@ -147,6 +153,7 @@ export interface SessionState {
 const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names"> = {
   stage: 0,
   named: null,
+  here: false,
   naming: null,
   stranger: null,
   checkVolts: null,
@@ -396,7 +403,7 @@ export class CarSession {
     this.lows = 0;
     this.waitingForBattery = false;
     const read = this.state.stage === 3;
-    this.set({ connected: false, supply: null, volts: [], gateway: null, clearing: null, ...(read ? {} : EMPTY) });
+    this.set({ connected: false, supply: null, here: false, volts: [], gateway: null, clearing: null, ...(read ? {} : EMPTY) });
   }
 
   /** The cable is in the computer and sees no car's battery. What was read stays; nothing is asked until a battery is seen. */
@@ -404,7 +411,7 @@ export class CarSession {
     this.run += 1;
     this.waitingForBattery = true;
     const read = this.state.stage === 3;
-    this.set({ supply: "none", volts: [], gateway: null, clearing: null, ...(read ? {} : { ...EMPTY, stage: 1 }) });
+    this.set({ supply: "none", here: false, volts: [], gateway: null, clearing: null, ...(read ? {} : { ...EMPTY, stage: 1 }) });
   }
 
   private async watchVoltage(mine: number): Promise<void> {
@@ -453,8 +460,11 @@ export class CarSession {
     const seen = await this.search(mine);
     if (mine !== this.run || seen === null) return;
     const named = this.nameOf(seen);
-    // The same car back on the cable: what was read of it stands.
-    if (read !== null && (seen.vin === null || seen.vin === read.vin)) return;
+    // The same car back on the cable: what was read of it stands, and the car is in hand again.
+    if (read !== null && seen.vin !== null && seen.vin === read.vin) return this.set({ here: true });
+    // A car that gives no number cannot be told from another: what was read stays to be looked at,
+    // and nothing is done with the car until it is checked again.
+    if (read !== null && seen.vin === null) return;
     if (seen.vin === null) return this.set({ naming: "silent" });
     if (named === null) return this.set({ ...EMPTY, stage: 1, naming: "stranger", stranger: seen.vin });
     await this.core.beginSession();
@@ -557,7 +567,7 @@ export class CarSession {
       this.set({ doing: "battery" });
       await this.readBattery(context, over);
       if (over()) return;
-      this.set({ stage: 3, doing: null, now: null, readAt: new Date() });
+      this.set({ stage: 3, here: true, doing: null, now: null, readAt: new Date() });
       await this.keep();
     } catch (error) {
       if (over()) return;
@@ -650,8 +660,8 @@ export class CarSession {
    * page is opened, and not as part of every check.
    */
   async readPassports(): Promise<void> {
-    const { named, stage, connected, software } = this.state;
-    if (named === null || stage !== 3 || !connected || software !== "idle") return;
+    const { named, stage, connected, software, here } = this.state;
+    if (named === null || stage !== 3 || !connected || !here || software !== "idle") return;
     const mine = this.run;
     const over = () => mine !== this.run;
     const blocks = this.state.order
@@ -785,6 +795,7 @@ export class CarSession {
       live !== null &&
       stage === 3 &&
       connected &&
+      this.state.here &&
       live.car === named?.car.key &&
       live.run &&
       live.halt === null &&
@@ -938,7 +949,7 @@ export class CarSession {
       this.set({ doing: "battery" });
       await this.readBattery(context, over);
       if (over()) return;
-      this.set({ stage: 3, doing: null, now: null });
+      this.set({ stage: 3, here: true, doing: null, now: null });
       await this.keep();
     } catch (error) {
       if (over()) return;
@@ -960,14 +971,17 @@ export class CarSession {
 
   /** Clear the codes of these blocks, each read again at once. The confirmation was the person's consent, and it ends here. */
   async clear(blocks: string[]): Promise<DtcClearSnapshot[]> {
-    const { named, stage, connected } = this.state;
-    if (named === null || stage !== 3 || !connected) return [];
+    const { named, stage, connected, here } = this.state;
+    if (named === null || stage !== 3 || !connected || !here) return [];
     const mine = this.run;
     const context = this.contextOf(named);
     const results: DtcClearSnapshot[] = [];
+    // The same car still on the cable, asked again after every wait and before every block.
+    const still = () => mine === this.run && this.state.here && this.state.connected;
     await this.core.consent(true);
     try {
       for (const block of blocks) {
+        if (!still()) break;
         this.set({ clearing: block });
         const result = await this.core.clearCodes(block, context);
         if (mine !== this.run) break;
@@ -975,14 +989,17 @@ export class CarSession {
         if (result.state !== "CLEARED") continue;
         const was = this.state.answers.get(block);
         const before = this.state.cleared.get(block);
+        // A block the core could not read again after the clear: what it holds now is not known, so it
+        // is no longer a block that answered with these codes, nor one with none.
+        const after = was ? (result.codesAfter === null ? { ...was, state: "FAILED" as const, dtcs: [] } : { ...was, dtcs: result.codesAfter }) : undefined;
         this.set({
-          answers: was ? new Map(this.state.answers).set(block, { ...was, dtcs: result.codesAfter ?? [] }) : this.state.answers,
+          answers: after ? new Map(this.state.answers).set(block, after) : this.state.answers,
           cleared: new Map(this.state.cleared).set(block, { result, found: before?.found ?? was?.dtcs ?? [] }),
         });
       }
     } finally {
       await this.core.consent(false);
-      if (mine === this.run) this.set({ clearing: null });
+      this.set({ clearing: null });
     }
     await this.keep();
     return results;
@@ -993,12 +1010,14 @@ export class CarSession {
    * person's consent; it holds while the run does, and ends with it. The block's codes are what the run read again.
    */
   async runRoutine(proc: Proc): Promise<RoutineRunSnapshot | null> {
-    const { named, stage, connected } = this.state;
-    if (named === null || stage !== 3 || !connected || proc.held || proc.plan === null) return null;
+    const { named, stage, connected, here } = this.state;
+    if (named === null || stage !== 3 || !connected || !here || proc.held || proc.plan === null) return null;
     const mine = this.run;
     let seen: RoutineRunSnapshot | null = null;
     await this.core.consent(true);
     try {
+      // The same car still on the cable after the wait for the consent.
+      if (mine !== this.run || !this.state.here || !this.state.connected) return null;
       seen = await this.core.startRoutine({ ecuFamily: proc.block, testId: proc.testId, routine: proc.routine, context: this.contextOf(named) });
       this.set({ routineRun: seen });
       while (seen.state === "RUNNING") {

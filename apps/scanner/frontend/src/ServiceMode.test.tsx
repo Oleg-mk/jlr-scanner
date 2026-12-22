@@ -656,6 +656,33 @@ describe("the service mode (ADR-0036)", () => {
     expect(screen.queryByText(/The module was silent/)).toBeNull();
   });
 
+  /** ADR-0036, amended 2026-12-22: while a routine runs, no clear and no new session begin. */
+  it("keeps the clear and the new session shut while a routine runs", async () => {
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session);
+    const routine = new EndlessRoutineClient();
+    renderApp(service, session, new TwoCodesClient(), undefined, surveyed, routine);
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect((await screen.findAllByText("P0300")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    expect(await screen.findByRole("button", { name: "Clear the fault codes" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "New session" })).toBeEnabled();
+
+    fireEvent.click(screen.getByText("Self tests this module declares"));
+    fireEvent.click(await screen.findByRole("button", { name: "Run the test" }));
+    const question = screen.getByRole("dialog", { name: "Run the self test on PCM" });
+    fireEvent.click(within(question).getByRole("button", { name: "Run the test ODST_0202_PCM_HLP on PCM" }));
+    await waitFor(() => expect(routine.starts).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "New session" })).toBeDisabled());
+    expect(screen.getByRole("button", { name: "Clear the fault codes" })).toBeDisabled();
+  });
+
   /**
    * A test whose result SDD does not ask for, or the module does not give,
    * has still run: what it found is in the codes, and nothing on the screen
@@ -936,3 +963,11 @@ describe("the service mode (ADR-0036)", () => {
     expect(within(question).getByRole("button", { name: "Clear the codes of PCM" })).toBeEnabled();
   });
 });
+
+/** A routine that runs on and on: what is shut while one runs stays shut. */
+class EndlessRoutineClient extends RecordingRoutineClient {
+  override step() {
+    this.steps += 1;
+    return this.getState();
+  }
+}

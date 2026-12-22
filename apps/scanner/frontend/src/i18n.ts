@@ -817,6 +817,8 @@ const uk: Record<string, string> = {
     "Напруга невідома: адаптер віддає край своєї шкали, а це не вимір.",
   "No battery at the connector: the cable is not in a car, or the battery is completely flat.":
     "На роз'ємі немає акумулятора: кабель не в авто, або акумулятор розряджений повністю.",
+  "Something is running; a new session waits for its end.":
+    "Щось виконується; нова сесія чекає, доки воно закінчиться.",
   "The module did not answer this request. When a module does not have what is asked, it stays silent, so this alone is not a fault of the car or of the cable. If other requests go unanswered too, check that the ignition is on.":
     "Модуль не відповів на цей запит. Коли модуль не має того, що в нього питають, він мовчить, тож саме по собі це не несправність ні авто, ні кабелю. Якщо немає відповіді й на інші запити, перевірте, чи ввімкнене запалювання.",
   Quantities: "Величини",
@@ -2408,6 +2410,8 @@ const ru: Record<string, string> = {
     "Напряжение неизвестно: адаптер отдаёт край своей шкалы, а это не измерение.",
   "No battery at the connector: the cable is not in a car, or the battery is completely flat.":
     "На разъёме нет аккумулятора: кабель не в автомобиле, или аккумулятор полностью разряжен.",
+  "Something is running; a new session waits for its end.":
+    "Что-то выполняется; новая сессия ждёт, пока оно закончится.",
   "The module did not answer this request. When a module does not have what is asked, it stays silent, so this alone is not a fault of the car or of the cable. If other requests go unanswered too, check that the ignition is on.":
     "Модуль не ответил на этот запрос. Когда у модуля нет того, о чём спрашивают, он молчит, поэтому само по себе это не неисправность ни автомобиля, ни кабеля. Если нет ответа и на другие запросы, проверьте, включено ли зажигание.",
   Quantities: "Величины",
