@@ -627,13 +627,15 @@ fn a_clear_needs_the_codes_read_on_the_same_link_to_the_car() {
         })
         .unwrap()
     };
-    let clear = || {
+    let clear = |link: u64| {
         core.clear_dtcs(DtcClearRequest {
             ecu_family: "SYNTHMOD".into(),
             context: vehicle(),
+            link,
         })
         .unwrap()
     };
+    let link = || super::lock_service(&core.adapter).car_link();
     let why = |snapshot: &app_contracts::DtcClearSnapshot| {
         snapshot
             .error
@@ -642,20 +644,29 @@ fn a_clear_needs_the_codes_read_on_the_same_link_to_the_car() {
             .unwrap_or_default()
     };
 
-    assert_eq!(read().state, ModuleReadState::Succeeded);
+    let before = read();
+    assert_eq!(before.state, ModuleReadState::Succeeded);
     core.connect_bench(None).unwrap();
     core.set_service_mode(true).unwrap();
-    let refused = clear();
+    // Named by the read the person saw: confirmed on another link.
+    let refused = clear(before.link);
+    assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
+    assert!(why(&refused).contains("confirm again"), "{refused:?}");
+    // Named by the link in hand: nothing was read over it.
+    let refused = clear(link());
     assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
     assert!(why(&refused).contains("read them first"), "{refused:?}");
 
-    assert_eq!(read().state, ModuleReadState::Succeeded);
+    let before = read();
+    assert_eq!(before.state, ModuleReadState::Succeeded);
     super::lock_service(&core.adapter).car_link_ended();
-    let refused = clear();
+    let refused = clear(before.link);
     assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
 
-    assert_eq!(read().state, ModuleReadState::Succeeded);
-    let cleared = clear();
+    let before = read();
+    assert_eq!(before.state, ModuleReadState::Succeeded);
+    assert_eq!(before.link, link());
+    let cleared = clear(before.link);
     assert_eq!(cleared.state, DtcClearState::Cleared, "{cleared:?}");
 }
 
@@ -699,20 +710,21 @@ fn a_clear_waits_for_a_routine_and_a_new_session_stops_one() {
         })
         .unwrap();
     assert_eq!(read.state, ModuleReadState::Succeeded);
-    let running = core
-        .start_routine_run(RoutineRunRequest {
-            ecu_family: "SYNTHMOD".into(),
-            test_id: String::new(),
-            routine: Some("0x0406".into()),
-            context: vehicle(),
-        })
-        .unwrap();
+    let reset = || RoutineRunRequest {
+        ecu_family: "SYNTHMOD".into(),
+        test_id: String::new(),
+        routine: Some("0x0406".into()),
+        context: vehicle(),
+        link: read.link,
+    };
+    let running = core.start_routine_run(reset()).unwrap();
     assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
 
     let refused = core
         .clear_dtcs(DtcClearRequest {
             ecu_family: "SYNTHMOD".into(),
             context: vehicle(),
+            link: read.link,
         })
         .unwrap();
     assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
@@ -722,34 +734,10 @@ fn a_clear_waits_for_a_routine_and_a_new_session_stops_one() {
         .unwrap_or_default();
     assert!(why.contains("a routine is running"), "{why}");
 
-    // Under way, a clear keeps a routine from starting.
-    super::lock_dtc_clear(&core.dtc_clear).set_under_way(true);
-    super::stop_routine_run_now(
-        &core.adapter,
-        &core.session,
-        &core.module_read,
-        &core.routine_run,
-        &core.session_report,
-    );
-    let held = core
-        .start_routine_run(RoutineRunRequest {
-            ecu_family: "SYNTHMOD".into(),
-            test_id: String::new(),
-            routine: Some("0x0406".into()),
-            context: vehicle(),
-        })
-        .unwrap();
-    assert_eq!(held.state, RoutineRunState::Failed, "{held:?}");
-    super::lock_dtc_clear(&core.dtc_clear).set_under_way(false);
-
-    let running = core
-        .start_routine_run(RoutineRunRequest {
-            ecu_family: "SYNTHMOD".into(),
-            test_id: String::new(),
-            routine: Some("0x0406".into()),
-            context: vehicle(),
-        })
-        .unwrap();
+    // A clear on its way keeps a routine from starting: `operations.rs`
+    // holds one there (the re-audit of 2026-12-22, finding 03).
+    core.stop_routine_run().unwrap();
+    let running = core.start_routine_run(reset()).unwrap();
     assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
     core.start_new_session();
     assert!(!super::lock_routine_run(&core.routine_run).is_running());
@@ -1057,14 +1045,23 @@ fn a_self_test_sdd_runs_in_the_default_session_runs_there() {
         test_id: "202".into(),
         routine: None,
         context: vehicle(),
+        link: 0,
     };
     let prepared = RoutineRunService::prepare(session.library(), synthmod, &request)
         .expect("the profile runs it in the default session");
     let started = adapter
-        .execute_uds_service(&prepared.start, ROUTINE_STEP_TIMEOUT)
+        .execute_uds_command(adapter.car_link(), &prepared.start, ROUTINE_STEP_TIMEOUT)
         .expect("the bench is connected");
     let mut routine = RoutineRunService::new();
-    let running = routine.start(&request, prepared, Some(&info), None, true, started);
+    let running = routine.start(
+        &request,
+        prepared,
+        Some(&info),
+        adapter.car_link(),
+        None,
+        true,
+        started,
+    );
     assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
     assert_eq!(running.session.as_deref(), Some("0x01"));
     assert_eq!(
@@ -1222,6 +1219,7 @@ fn a_module_of_a_kwp2000_line_is_read_by_its_two_blocks_and_cleared() {
     let clear = DtcClearRequest {
         ecu_family: "STARMOD".into(),
         context: vehicle(),
+        link: 0,
     };
     let prepared = DtcClearService::prepare(session.library(), &clear)
         .expect("the clear takes the plan of the read");
@@ -1233,7 +1231,7 @@ fn a_module_of_a_kwp2000_line_is_read_by_its_two_blocks_and_cleared() {
         [0x14, 0xFF, 0xFF]
     );
     let result = adapter
-        .execute_kline_service(service, DTC_CLEAR_TIMEOUT)
+        .execute_kline_command(adapter.car_link(), service, DTC_CLEAR_TIMEOUT)
         .expect("the bench is connected");
     let cleared = DtcClearService::new().finish(
         &clear,
@@ -2137,6 +2135,7 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     let clear_request = DtcClearRequest {
         ecu_family: "SYNTHMOD".into(),
         context: vehicle(),
+        link: 0,
     };
     let prepared_clear = DtcClearService::prepare(session.library(), &clear_request)
         .expect("the clear prepares from the same plan as the read");
@@ -2157,7 +2156,7 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         .expect("the codes were read in this session");
     assert_eq!(before.0.dtcs.len(), faults.dtcs.len());
     let clear_result = adapter
-        .execute_uds_service(clear_service, DTC_CLEAR_TIMEOUT)
+        .execute_uds_command(adapter.car_link(), clear_service, DTC_CLEAR_TIMEOUT)
         .expect("the bench is connected");
     let mut clears = DtcClearService::new();
     let cleared = clears.finish(
@@ -2212,6 +2211,7 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     let ds2_clear_request = DtcClearRequest {
         ecu_family: "DS2MOD".into(),
         context: vehicle(),
+        link: 0,
     };
     let ds2_prepared_clear = DtcClearService::prepare(session.library(), &ds2_clear_request)
         .expect("the clear prepares on the K-line from the same plan as the read");
@@ -2230,7 +2230,7 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         .expect("DS2MOD's codes were read in this session");
     assert_eq!(ds2_before.0.dtcs.len(), ds2_codes_read);
     let ds2_clear_result = adapter
-        .execute_kline_service(ds2_clear_service, DTC_CLEAR_TIMEOUT)
+        .execute_kline_command(adapter.car_link(), ds2_clear_service, DTC_CLEAR_TIMEOUT)
         .expect("the bench is connected");
     let mut ds2_clears = DtcClearService::new();
     let ds2_cleared = ds2_clears.finish(
@@ -2295,6 +2295,7 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         test_id: "202".into(),
         routine: None,
         context: vehicle(),
+        link: 0,
     };
     let routine_prepared =
         RoutineRunService::prepare(session.library(), synthmod, &routine_request)
@@ -2307,7 +2308,11 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     );
     let mut routine = RoutineRunService::new();
     let started = adapter
-        .execute_uds_service(&routine_prepared.start, ROUTINE_STEP_TIMEOUT)
+        .execute_uds_command(
+            adapter.car_link(),
+            &routine_prepared.start,
+            ROUTINE_STEP_TIMEOUT,
+        )
         .expect("the bench is connected");
     // The codes held before the run are the codes the clear above left:
     // none. What the test logs is set against them.
@@ -2320,11 +2325,16 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         &routine_request,
         routine_prepared,
         Some(&info),
+        adapter.car_link(),
         before_test.as_ref(),
         true,
         started,
     );
-    assert!(running.codes_before.is_empty(), "{running:?}");
+    assert_eq!(
+        running.codes_before.as_deref(),
+        Some(&[][..]),
+        "read, and none: {running:?}"
+    );
     assert_eq!(running.codes_after, None);
     assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
     assert_eq!(running.session.as_deref(), Some("0x03"));
@@ -2337,7 +2347,11 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     assert_eq!(routine.next_due(), None);
     // A keep-alive, as the run would send one: the session holds.
     let kept = adapter
-        .execute_uds_keep_alive(routine.prepared_start().unwrap(), ROUTINE_STEP_TIMEOUT)
+        .execute_uds_keep_alive(
+            adapter.car_link(),
+            routine.prepared_start().unwrap(),
+            ROUTINE_STEP_TIMEOUT,
+        )
         .expect("the bench is connected");
     let held = routine.record_keep_alive(kept);
     assert_eq!(held.state, RoutineRunState::Running, "{held:?}");
@@ -2355,6 +2369,7 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
             test_id: "202".into(),
             routine: None,
             context: vehicle(),
+            link: 0,
         },
         routine_run_service::not_offered("a routine is already running; stop it first"),
     );
@@ -2374,7 +2389,11 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     // results are asked for again, in the same session.
     let ask = |adapter: &mut AdapterService<SystemAdapterBackend>, routine: &RoutineRunService| {
         adapter
-            .execute_uds_service(routine.prepared_results().unwrap(), ROUTINE_STEP_TIMEOUT)
+            .execute_uds_command(
+                adapter.car_link(),
+                routine.prepared_results().unwrap(),
+                ROUTINE_STEP_TIMEOUT,
+            )
             .expect("the bench is connected")
     };
     let early = ask(&mut adapter, &routine);
@@ -2395,7 +2414,11 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         "not before the way back"
     );
     let left = adapter
-        .execute_uds_leave(routine.prepared_start().unwrap(), ROUTINE_STEP_TIMEOUT)
+        .execute_uds_leave(
+            adapter.car_link(),
+            routine.prepared_start().unwrap(),
+            ROUTINE_STEP_TIMEOUT,
+        )
         .expect("the bench is connected");
     let done = routine.record_leave(left);
     assert_eq!(done.state, RoutineRunState::Completed, "{done:?}");
@@ -2477,6 +2500,7 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         test_id: "14".into(),
         routine: None,
         context: vehicle(),
+        link: 0,
     };
     assert!(
         RoutineRunService::prepare(session.library(), synthmod, &cold).is_err(),
@@ -2495,6 +2519,7 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
         test_id: String::new(),
         routine: Some("0x0406".into()),
         context: vehicle(),
+        link: 0,
     };
     let reset_prepared = RoutineRunService::prepare(session.library(), synthmod, &reset_request)
         .expect("the index declares 0x0406 under a reviewed name");
@@ -2512,13 +2537,18 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     assert_eq!(reset_prepared.time_ms, 1_000);
     let mut reset = RoutineRunService::new();
     let started = adapter
-        .execute_uds_service(&reset_prepared.start, ROUTINE_STEP_TIMEOUT)
+        .execute_uds_command(
+            adapter.car_link(),
+            &reset_prepared.start,
+            ROUTINE_STEP_TIMEOUT,
+        )
         .expect("the bench is connected");
     let before_reset = reads.last_fault_codes("SYNTHMOD").cloned();
     let running = reset.start(
         &reset_request,
         reset_prepared,
         Some(&info),
+        adapter.car_link(),
         before_reset.as_ref(),
         true,
         started,
@@ -2544,7 +2574,11 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
     );
     assert!(reset.session_to_leave());
     let left = adapter
-        .execute_uds_leave(reset.prepared_start().unwrap(), ROUTINE_STEP_TIMEOUT)
+        .execute_uds_leave(
+            adapter.car_link(),
+            reset.prepared_start().unwrap(),
+            ROUTINE_STEP_TIMEOUT,
+        )
         .expect("the bench is connected");
     let done = reset.record_leave(left);
     assert_eq!(done.state, RoutineRunState::Completed, "{done:?}");
@@ -2584,6 +2618,7 @@ fn the_bench_connects_without_a_port_reads_the_surveyed_vehicle_and_marks_everyt
             test_id: String::new(),
             routine: Some(asked.into()),
             context: vehicle(),
+            link: 0,
         };
         assert!(
             RoutineRunService::prepare(session.library(), synthmod, &unlisted).is_err(),
@@ -3396,7 +3431,14 @@ fn a_list_with_none_of_the_cars_modules_leaves_everybody_in() {
     ] {
         let mut service = SubNetworkService::new();
         service
-            .start(&library, &survey, None, &the_ring(car_with_a_ring()), false)
+            .start(
+                &library,
+                &survey,
+                None,
+                0,
+                &the_ring(car_with_a_ring()),
+                false,
+            )
             .unwrap();
         service.hear_the_gateway("GATEMOD", identifier, data);
         assert_eq!(service.snapshot().planned, planned, "{data:?}");
@@ -3465,6 +3507,7 @@ fn no_other_service_operation_starts_while_a_gateway_is_in_use() {
         .clear_dtcs(DtcClearRequest {
             ecu_family: "GATEMOD".into(),
             context: car_with_a_ring(),
+            link: read.link,
         })
         .unwrap();
     assert_eq!(refused.state, DtcClearState::Failed);
@@ -3479,6 +3522,7 @@ fn no_other_service_operation_starts_while_a_gateway_is_in_use() {
             test_id: String::new(),
             routine: None,
             context: car_with_a_ring(),
+            link: read.link,
         })
         .unwrap();
     assert_eq!(refused.state, RoutineRunState::Failed);
@@ -3563,7 +3607,14 @@ fn recorded(
     let library = library_with_a_ring();
     let survey = library.survey(&car_with_a_ring());
     service
-        .start(&library, &survey, None, &the_ring(car_with_a_ring()), false)
+        .start(
+            &library,
+            &survey,
+            None,
+            0,
+            &the_ring(car_with_a_ring()),
+            false,
+        )
         .unwrap();
     let index = loop {
         match service.next_due() {
@@ -3821,16 +3872,25 @@ fn a_configuration_read_settles_the_resets_sdd_offers_by_the_configuration() {
             test_id: String::new(),
             routine: Some("0x0406".into()),
             context: vehicle(),
+            link: 0,
         };
         let prepared =
             RoutineRunService::prepare(session.lock().unwrap().library(), module, &request);
         assert_eq!(prepared.is_ok(), offered);
         if let Ok(prepared) = prepared {
             let started = adapter
-                .execute_uds_service(&prepared.start, ROUTINE_STEP_TIMEOUT)
+                .execute_uds_command(adapter.car_link(), &prepared.start, ROUTINE_STEP_TIMEOUT)
                 .expect("the bench is connected");
             let mut routine = RoutineRunService::new();
-            let running = routine.start(&request, prepared, Some(&info), None, true, started);
+            let running = routine.start(
+                &request,
+                prepared,
+                Some(&info),
+                adapter.car_link(),
+                None,
+                true,
+                started,
+            );
             assert_eq!(running.state, RoutineRunState::Running, "{running:?}");
         }
         let again = session.lock().unwrap().survey(&vehicle());
@@ -4118,3 +4178,7 @@ fn a_module_that_is_still_working_is_waited_for() {
     assert!(read.pending_responses >= 1, "{read:?}");
     assert!(began.elapsed() >= takes);
 }
+
+/// The re-audit of 2026-12-22: what changes a car's state, against the link
+/// to the car, one another, and a new session.
+mod operations;

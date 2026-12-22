@@ -472,5 +472,6 @@ fn idle() -> ModuleReadSnapshot {
         request_reached_bus: None,
         error: None,
         report_available: false,
+        link: 0,
     }
 }

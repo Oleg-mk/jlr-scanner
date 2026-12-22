@@ -308,6 +308,9 @@ impl ModuleReadService {
             }
         }
         snapshot.report_available = true;
+        // The link the read was made over, for the clear or the routine the
+        // person confirms on it to name back (the re-audit of 2026-12-22).
+        snapshot.link = self.link;
 
         let report = build_report(
             request,
@@ -392,9 +395,10 @@ impl ModuleReadService {
     /// to both.
     pub fn adopt(
         &mut self,
-        snapshot: ModuleReadSnapshot,
+        mut snapshot: ModuleReadSnapshot,
         report: ModuleReadReport,
     ) -> ModuleReadSnapshot {
+        snapshot.link = self.link;
         self.last = Some((snapshot.clone(), report));
         self.remember_fault_codes();
         snapshot
@@ -509,6 +513,7 @@ pub(crate) fn idle() -> ModuleReadSnapshot {
         request_reached_bus: None,
         error: None,
         report_available: false,
+        link: 0,
     }
 }
 

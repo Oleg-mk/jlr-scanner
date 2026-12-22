@@ -630,3 +630,18 @@ From the outside review of the day (journal, 2026-12-22), on the owner's «Та�
 `IMPLEMENTED` / `FIXTURE_TESTED`: the transport's tests - a module that answers
 "wait" past the limit and then answers is given up at the limit; an answer that names
 another session sends nothing after it. No car has said "wait" for long yet.
+
+## Amendment, 2026-12-22 (night): a command is not sent again after a reconnect
+
+From the second outside review of the day (journal, 2026-12-22, night), finding 01.
+Decision 12 took the cable up again and sent the operation once more where the
+adapter stopped answering before anything was sent, and decision 17 did it where the
+link itself had died; the clear, a routine's steps and the first module behind a
+gateway went through the same way. A command is now sent once, over the link it was
+confirmed on and compared under the lock it is sent under: where its channel does not
+open the cable is taken up again for what follows, the command is not sent again, and
+the link that comes back is another one (`ADR-0036`, amended the same night). A read
+is still sent once more after a reconnect, as decision 12 has it: it is a question.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: the bench's link dies after the read's close, and
+the clear that follows sends nothing; on the link that comes back it is sent once.

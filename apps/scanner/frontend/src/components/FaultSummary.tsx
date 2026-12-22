@@ -197,11 +197,13 @@ export function FaultSummary({
       {sequence !== null && sequence.current === null ? (
         <div className="clear-sequence" role="status">
           <p className="survey-summary">
-            {t("Cleared in turn: {cleared} accepted, {refused} refused, {failed} not made.", {
+            {t("Cleared in turn: {cleared} accepted, {refused} refused, {unknown} unanswered, {failed} not made.", {
               cleared: sequence.outcomes.filter((outcome) => outcome.state === "CLEARED").length,
               refused: sequence.outcomes.filter((outcome) => outcome.state === "REFUSED").length,
+              unknown: sequence.outcomes.filter((outcome) => outcome.state === "UNKNOWN").length,
               failed: sequence.outcomes.filter(
-                (outcome) => outcome.state !== "CLEARED" && outcome.state !== "REFUSED",
+                (outcome) =>
+                  outcome.state !== "CLEARED" && outcome.state !== "REFUSED" && outcome.state !== "UNKNOWN",
               ).length,
             })}
           </p>
@@ -215,6 +217,10 @@ export function FaultSummary({
                       ? t("{module} refused: {refusal}", {
                           module: outcome.ecuFamily,
                           refusal: refusalText(outcome.refusal),
+                        })
+                      : outcome.state === "UNKNOWN"
+                      ? t("{module}: no answer to the clear — whether it cleared is not known", {
+                          module: outcome.ecuFamily,
                         })
                       : t("{module}: not made — {message}", {
                           module: outcome.ecuFamily,

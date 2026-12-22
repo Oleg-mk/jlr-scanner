@@ -113,12 +113,18 @@ function Clear({
     try {
       const results = await session.clear(blocks);
       const cleared = results.filter((result) => result.state === "CLEARED");
-      const kept = results.filter((result) => result.state !== "CLEARED").map((result) => result.ecuFamily);
+      // No answer came to these: whether they cleared is not known, and they are neither cleared nor kept (2026-12-22).
+      const unanswered = results.filter((result) => result.state === "UNKNOWN");
+      const kept = results
+        .filter((result) => result.state !== "CLEARED" && result.state !== "UNKNOWN")
+        .map((result) => result.ecuFamily);
       const left = cleared.reduce((count, result) => count + (result.codesAfter?.length ?? 0), 0);
       // Not read again: what such a block holds now is not known, and it is said so.
       const unread = cleared.filter((result) => result.codesAfter === null).map((result) => result.ecuFamily);
       const again = cleared.filter((result) => result.codesAfter !== null).map((result) => result.ecuFamily);
-      setDone(clearedWords(again, left, kept, unread));
+      const silentRead = unanswered.filter((result) => result.codesAfter !== null).map((result) => result.ecuFamily);
+      const silentUnread = unanswered.filter((result) => result.codesAfter === null).map((result) => result.ecuFamily);
+      setDone(clearedWords(again, left, kept, unread, silentRead, silentUnread));
     } catch {
       setDone(T("Стерти коди не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз."));
     } finally {
@@ -256,10 +262,30 @@ function Routine({ session, state, view, proc, name, onBusy, onClose }: Props & 
   );
 }
 
-function clearedWords(cleared: string[], left: number, kept: string[], unread: string[] = []): string {
+function clearedWords(
+  cleared: string[],
+  left: number,
+  kept: string[],
+  unread: string[] = [],
+  silentRead: string[] = [],
+  silentUnread: string[] = [],
+): string {
   const refused = kept.length ? T("Не стерто: {list}.", { list: kept.join(", ") }) : "";
   const unknown = unread.length ? T("Коди стерто в {list}, але прочитати знову не вдалося: що там тепер, невідомо.", { list: unread.join(", ") }) : "";
-  if (cleared.length === 0) return [unknown, refused].filter(Boolean).join(" ") || T("Стерти коди не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз.");
+  const silent = [
+    silentRead.length
+      ? T("Без відповіді на стирання: {list}. Чи стерто, невідомо; блоки прочитано знову, і що в них зараз, видно серед несправностей.", {
+          list: silentRead.join(", "),
+        })
+      : "",
+    silentUnread.length
+      ? T("Без відповіді на стирання, і прочитати знову не вдалося: {list}. Чи стерто, невідомо.", { list: silentUnread.join(", ") })
+      : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
+  if (cleared.length === 0)
+    return [unknown, silent, refused].filter(Boolean).join(" ") || T("Стерти коди не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз.");
   const one = cleared.length === 1;
   return [
     one
@@ -269,6 +295,7 @@ function clearedWords(cleared: string[], left: number, kept: string[], unread: s
       ? T("Активні несправності повертаються одразу: {left} {codes}.", { left: remain(left), codes: codes(left) })
       : T(one ? "У цьому блоці кодів не лишилося." : "У цих блоках кодів не лишилося."),
     unknown,
+    silent,
     refused,
   ]
     .filter(Boolean)

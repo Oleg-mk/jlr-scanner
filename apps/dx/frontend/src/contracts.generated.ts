@@ -558,9 +558,15 @@ identifier: string | null, context: VehicleContextInput, };
  * only in the service mode, for a module whose codes were read in this
  * session, after the person's confirmation.
  */
-export type DtcClearRequest = { ecuFamily: string, context: VehicleContextInput, };
+export type DtcClearRequest = { ecuFamily: string, context: VehicleContextInput, 
+/**
+ * The link to the car the person confirmed this on: the `link` of the
+ * read the window showed them (the re-audit of 2026-12-22, finding
+ * 01). The core sends nothing once the cable is on another link.
+ */
+link: number, };
 
-export type DtcClearState = "IDLE" | "CLEARED" | "REFUSED" | "FAILED";
+export type DtcClearState = "IDLE" | "CLEARED" | "REFUSED" | "FAILED" | "UNKNOWN";
 
 /**
  * What the clear came to, for the panel and the record (`ADR-0036`).
@@ -610,9 +616,15 @@ testId: string,
  * 2026-11-28): the routine identifier as the index writes it,
  * `0x4013`. None for the self test.
  */
-routine?: string | null, context: VehicleContextInput, };
+routine?: string | null, context: VehicleContextInput, 
+/**
+ * The link to the car the person confirmed this on: the `link` of the
+ * read the window showed them (the re-audit of 2026-12-22, finding
+ * 01). The core sends nothing once the cable is on another link.
+ */
+link: number, };
 
-export type RoutineRunState = "IDLE" | "RUNNING" | "COMPLETED" | "REFUSED" | "STOPPED" | "TIMED_OUT" | "FAILED";
+export type RoutineRunState = "IDLE" | "RUNNING" | "COMPLETED" | "REFUSED" | "STOPPED" | "TIMED_OUT" | "FAILED" | "UNKNOWN";
 
 /**
  * What a routine's results say of it, read as SDD reads their first byte
@@ -675,10 +687,11 @@ unanswered: number,
  */
 refusal: string | null, 
 /**
- * The codes the module held before the run, as read in this session;
- * none where none was read.
+ * The codes the module held before the run, as read of this car on the
+ * link the run went over; null where they were not read so, and then
+ * no code after the run is called new (the re-audit of 2026-12-22).
  */
-codesBefore: Array<DtcSummary>, 
+codesBefore: Array<DtcSummary> | null, 
 /**
  * What the module answered when read again once the run had ended;
  * null until then.
@@ -1014,7 +1027,13 @@ negativeResponse: string | null, pendingResponses: number,
  * completed, which takes another node's acknowledgement. Absent where
  * nothing was transmitted or the read went over a K-line.
  */
-requestReachedBus?: boolean | null, error: DiagnosticError | null, reportAvailable: boolean, };
+requestReachedBus?: boolean | null, error: DiagnosticError | null, reportAvailable: boolean, 
+/**
+ * The link to the car the read was made over (ADR-0036, amended
+ * 2026-12-22): a clear or a routine the person confirms on this read
+ * names it back, and goes out only while the cable is on that car.
+ */
+link: number, };
 
 /**
  * Three moments of one module read, by the computer's own clock: when the

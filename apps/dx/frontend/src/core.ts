@@ -66,7 +66,8 @@ export interface Core {
 
   /** The consent of ADR-0036: on for one operation a person has confirmed. */
   consent(given: boolean): Promise<SessionReportSnapshot>;
-  clearCodes(block: string, car: VehicleContextInput): Promise<DtcClearSnapshot>;
+  /** `link` is the link of the read the person saw: the core sends nothing once the cable is on another (2026-12-22). */
+  clearCodes(block: string, car: VehicleContextInput, link: number): Promise<DtcClearSnapshot>;
   /** A self test or a reset (ADR-0036, step 2), under the consent of the operation the person confirmed. */
   startRoutine(request: RoutineRunRequest): Promise<RoutineRunSnapshot>;
   routine(): Promise<RoutineRunSnapshot>;
@@ -113,7 +114,7 @@ export const core: Core = {
   names: (language) => invoke("get_parameter_names", { language }),
   history: (vin) => invoke("get_session_history", { vin }),
   consent: (on) => invoke("set_service_mode", { on }),
-  clearCodes: (ecuFamily, context) => invoke("clear_dtcs", { request: { ecuFamily, context } }),
+  clearCodes: (ecuFamily, context, link) => invoke("clear_dtcs", { request: { ecuFamily, context, link } }),
   startRoutine: (request) => invoke("start_routine_run", { request }),
   routine: () => invoke("get_routine_run_state"),
   stopRoutine: () => invoke("stop_routine_run"),

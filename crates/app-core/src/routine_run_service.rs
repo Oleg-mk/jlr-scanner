@@ -18,6 +18,7 @@
 //! Nothing here decides whether the run was a good idea; the person did, in
 //! the confirmation, and the record says so.
 
+use crate::adapter_service::may_have_reached_the_car;
 use crate::module_read_service::{hex, map_live_error, preparation_error};
 use app_contracts::{
     AdapterInfo, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage, DtcSummary,
@@ -148,6 +149,12 @@ pub struct RoutineRunService {
     leaving: bool,
     /// The record of a run that ended, until the session report takes it.
     finished: Option<Value>,
+    /// The link to the car the run goes over (the re-audit of 2026-12-22):
+    /// every step of it is sent over this one, or not at all.
+    link: u64,
+    /// A test's hold on the start (2026-12-22); never set outside a test.
+    #[cfg(test)]
+    pub(crate) pause: Option<crate::Pause>,
 }
 
 impl Default for RoutineRunService {
@@ -169,6 +176,9 @@ impl RoutineRunService {
             before: None,
             leaving: false,
             finished: None,
+            link: 0,
+            #[cfg(test)]
+            pause: None,
         }
     }
 
@@ -186,13 +196,48 @@ impl RoutineRunService {
         self.snapshot.state == RoutineRunState::Running
     }
 
-    /// The run ran and ended: completed, stopped, or timed out. A refusal
-    /// at the start ran nothing, and a failure may have run anything.
+    /// The run ran and ended: completed, stopped, or timed out; or it may
+    /// have run, and the module is read again to see what it holds. A
+    /// refusal at the start ran nothing, and a failure may have run anything.
     pub fn has_ended(&self) -> bool {
         matches!(
             self.snapshot.state,
-            RoutineRunState::Completed | RoutineRunState::Stopped | RoutineRunState::TimedOut
+            RoutineRunState::Completed
+                | RoutineRunState::Stopped
+                | RoutineRunState::TimedOut
+                | RoutineRunState::Unknown
         )
+    }
+
+    /// The link to the car the run goes over.
+    pub fn link(&self) -> u64 {
+        self.link
+    }
+
+    /// The link to the car moved under the run (the re-audit of 2026-12-22,
+    /// finding 01): nothing more is sent over the new one - no keep-alive,
+    /// no request for results, no stop, no way back - and what the module
+    /// did is not known.
+    pub fn record_link_moved(&mut self) -> RoutineRunSnapshot {
+        self.snapshot.state = RoutineRunState::Unknown;
+        self.snapshot.error = Some(link_moved());
+        self.end(true);
+        self.snapshot()
+    }
+
+    /// A start refused before its plan because another operation is under
+    /// way on the car (the re-audit of 2026-12-22, finding 03): said to the
+    /// one who asked, kept nowhere.
+    pub fn refusal(request: &RoutineRunRequest, error: DiagnosticError) -> RoutineRunSnapshot {
+        let mut snapshot = idle();
+        snapshot.ecu_family = request.ecu_family.clone();
+        snapshot.test_id = request.test_id.clone();
+        if let Some(routine) = &request.routine {
+            snapshot.routine = routine.clone();
+        }
+        snapshot.state = RoutineRunState::Failed;
+        snapshot.error = Some(error);
+        snapshot
     }
 
     /// A run has ended and its record has not been taken yet: the moment
@@ -390,11 +435,13 @@ impl RoutineRunService {
     }
 
     /// The start was sent: what the module answered, and the run from here.
+    #[allow(clippy::too_many_arguments)]
     pub fn start(
         &mut self,
         request: &RoutineRunRequest,
         prepared: PreparedRoutineRun,
         adapter: Option<&AdapterInfo>,
+        link: u64,
         before: Option<&(ModuleReadSnapshot, ModuleReadReport)>,
         synthetic: bool,
         result: Result<MongooseUdsServiceResult, MongooseDiagnosticError>,
@@ -415,10 +462,9 @@ impl RoutineRunService {
         snapshot.time_ms = prepared.time_ms;
         snapshot.timeout_ms = prepared.timeout_ms;
         snapshot.started_unix_ms = Some(unix_ms());
-        snapshot.codes_before = before
-            .map(|(read, _)| read.dtcs.clone())
-            .unwrap_or_default();
+        snapshot.codes_before = before.map(|(read, _)| read.dtcs.clone());
         self.before = before.cloned();
+        self.link = link;
         self.exchanges.clear();
         self.request = Some(request.clone());
         self.adapter = adapter.cloned();
@@ -447,20 +493,27 @@ impl RoutineRunService {
                         snapshot.refusal = Some(format!("{:?}", negative.code));
                     }
                     Ok(Some(UdsServiceOutcome::Cleared { .. })) => {
-                        fail(
+                        unknown(
                             &mut snapshot,
                             "a clear answered a routine start".to_string(),
                         );
                     }
-                    Ok(None) => fail(
+                    Ok(None) => unknown(
                         &mut snapshot,
                         "the final answer was still ResponsePending".to_string(),
                     ),
-                    Err(error) => fail(&mut snapshot, error.to_string()),
+                    Err(error) => unknown(&mut snapshot, error.to_string()),
                 }
             }
+            // A start that may have reached the module may have started the
+            // routine: not a failure, and the module is read again after it
+            // (the re-audit of 2026-12-22, finding 01).
             Err(error) => {
-                snapshot.state = RoutineRunState::Failed;
+                snapshot.state = if may_have_reached_the_car(&error) {
+                    RoutineRunState::Unknown
+                } else {
+                    RoutineRunState::Failed
+                };
                 snapshot.error = Some(map_live_error(error));
             }
         }
@@ -680,19 +733,22 @@ impl RoutineRunService {
         &mut self,
         after: &(ModuleReadSnapshot, ModuleReadReport),
     ) -> RoutineRunSnapshot {
-        let found: Vec<DtcSummary> = after
-            .0
-            .dtcs
-            .iter()
-            .filter(|dtc| {
-                !self
-                    .snapshot
-                    .codes_before
-                    .iter()
-                    .any(|held| held.code == dtc.code && held.failure_type == dtc.failure_type)
-            })
-            .cloned()
-            .collect();
+        // Nothing read of the car before the run: nothing after it is new
+        // to the run, as far as anyone knows (the re-audit of 2026-12-22).
+        let found: Vec<DtcSummary> = match &self.snapshot.codes_before {
+            Some(before) => after
+                .0
+                .dtcs
+                .iter()
+                .filter(|dtc| {
+                    !before
+                        .iter()
+                        .any(|held| held.code == dtc.code && held.failure_type == dtc.failure_type)
+                })
+                .cloned()
+                .collect(),
+            None => Vec::new(),
+        };
         self.snapshot.codes_after = Some(after.0.dtcs.clone());
         self.snapshot.codes_found = found;
         if let Some(record) = self.finished.as_mut() {
@@ -834,6 +890,30 @@ fn unix_ms() -> u64 {
         .unwrap_or(u64::MAX)
 }
 
+/// An answer to the start that is not one a start is answered with: the
+/// request reached the module, and what it did with it is not known.
+fn unknown(snapshot: &mut RoutineRunSnapshot, details: String) {
+    snapshot.state = RoutineRunState::Unknown;
+    snapshot.error = Some(DiagnosticError {
+        category: DiagnosticErrorCategory::MalformedDiagnosticResponse,
+        message: "Malformed diagnostic response".into(),
+        technical_details: Some(details),
+        stage: DiagnosticExecutionStage::DiagnosticDecode,
+    });
+}
+
+/// Why a run sent nothing more: the link to the car moved under it.
+pub fn link_moved() -> DiagnosticError {
+    DiagnosticError {
+        category: DiagnosticErrorCategory::AdapterCommunicationFailed,
+        message: "The link to the car moved under the run".into(),
+        technical_details: Some(
+            "the cable was taken off or taken up again, or no battery stood behind it: nothing more was sent over the new link, and what the module did is not known".into(),
+        ),
+        stage: DiagnosticExecutionStage::ResponseReception,
+    }
+}
+
 fn fail(snapshot: &mut RoutineRunSnapshot, details: String) {
     snapshot.state = RoutineRunState::Failed;
     snapshot.error = Some(DiagnosticError {
@@ -876,7 +956,7 @@ fn idle() -> RoutineRunSnapshot {
         verdict: None,
         unanswered: 0,
         refusal: None,
-        codes_before: Vec::new(),
+        codes_before: None,
         codes_after: None,
         codes_found: Vec::new(),
         exchanges: Vec::new(),

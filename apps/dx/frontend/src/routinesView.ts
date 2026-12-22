@@ -264,8 +264,15 @@ export function outcomeOf(proc: Pick<Proc, "kind">, run: RoutineRunSnapshot): { 
     if (run.verdict === "FAILED") return { done: false, text: T("Блок повідомив, що процедура не вдалася.") };
     if (run.verdict === "ABORTED") return { done: false, text: T("Блок перервав процедуру.") };
     if (proc.kind === "S") {
+      // Not read again, or not read before: what the test logged is not known, and nothing is called new (2026-12-22).
+      if (run.codesAfter === null) return { done: true, text: T("Тест виконано, але прочитати коди знову не вдалося: що записав тест, невідомо.") };
+      if (run.codesBefore === null)
+        return {
+          done: true,
+          text: T("Тест виконано; блок тримає кодів: {n}. Які з них нові, невідомо: до тесту його коди не читали.", { n: run.codesAfter.length }),
+        };
       const found = run.codesFound.length;
-      const held = run.codesAfter?.length ?? 0;
+      const held = run.codesAfter.length;
       return {
         done: true,
         text: found
@@ -275,6 +282,8 @@ export function outcomeOf(proc: Pick<Proc, "kind">, run: RoutineRunSnapshot): { 
     }
     return { done: true, text: T(KIND[proc.kind].done ?? "") };
   }
+  if (run.state === "UNKNOWN")
+    return { done: false, text: T("Невідомо, чи процедура виконалась: блок не відповів на запуск, або кабель тим часом під’єднали до авто знову.") };
   if (run.state === "REFUSED") return { done: false, text: T("Блок відмовився виконати процедуру. Перевірте кроки перед запуском і спробуйте ще раз.") };
   if (run.state === "STOPPED") return { done: false, text: T("Процедуру зупинено.") };
   if (run.state === "TIMED_OUT") return { done: false, text: T("Блок не дав результату вчасно.") };

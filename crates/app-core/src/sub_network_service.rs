@@ -70,13 +70,12 @@ static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
 pub enum SubNetworkDue {
     /// An ordinary read of the gateway itself, before anything is opened.
     Gateway { ecu_family: String, identifier: u16 },
-    /// One module behind it. Before the first of a run the cable may be
-    /// taken up again, after it no more: what it is in by then is not known
-    /// to be this car.
+    /// One module behind it, over the link the run goes over and no other
+    /// (the re-audit of 2026-12-22): what the cable is in after the link
+    /// moved is not known to be this car.
     Module {
         index: usize,
         read: Box<PreparedSubNetworkRead>,
-        first: bool,
     },
     /// Nothing yet: a gateway is being given its time.
     Rest,
@@ -116,6 +115,9 @@ struct Run {
     /// Modules the data puts behind a gateway and gives too little of.
     not_planned: Vec<(String, String)>,
     synthetic: bool,
+    /// The link to the car the run goes over (the re-audit of 2026-12-22):
+    /// every module is asked over this one, or not at all.
+    link: u64,
 }
 
 pub struct SubNetworkService {
@@ -126,6 +128,9 @@ pub struct SubNetworkService {
     last_report: Option<(Value, bool)>,
     /// Whether the gateway is given its time: not in a test.
     resting: bool,
+    /// A test's hold on the start (2026-12-22); never set outside a test.
+    #[cfg(test)]
+    pub(crate) pause: Option<crate::Pause>,
 }
 
 impl Default for SubNetworkService {
@@ -135,6 +140,8 @@ impl Default for SubNetworkService {
             refused: None,
             last_report: None,
             resting: true,
+            #[cfg(test)]
+            pause: None,
         }
     }
 }
@@ -247,6 +254,7 @@ impl SubNetworkService {
         library: &KnowledgeLibrary,
         survey: &VehicleSurveySnapshot,
         adapter: Option<&AdapterInfo>,
+        link: u64,
         request: &SubNetworkReadRequest,
         synthetic: bool,
     ) -> Result<SubNetworkReadSnapshot, DiagnosticError> {
@@ -332,8 +340,43 @@ impl SubNetworkService {
             records: Vec::new(),
             not_planned,
             synthetic,
+            link,
         });
         Ok(self.snapshot())
+    }
+
+    /// The link to the car the run goes over, while one is on.
+    pub fn link(&self) -> Option<u64> {
+        self.run
+            .as_ref()
+            .filter(|run| run.state == SubNetworkReadState::Running)
+            .map(|run| run.link)
+    }
+
+    /// The run stops before the next module, and says why (the re-audit of
+    /// 2026-12-22): the link to the car moved under it.
+    pub fn interrupt(&mut self, error: DiagnosticError) -> SubNetworkReadSnapshot {
+        if let Some(run) = self.run.as_mut() {
+            if run.state == SubNetworkReadState::Running {
+                run.stopping = true;
+                run.ended = Some(error);
+            }
+        }
+        self.snapshot()
+    }
+
+    /// The run ends now, between two modules, with the gateway left as after
+    /// any and its record ready for the session it was confirmed in: a new
+    /// session does not wait for the gateway's rest (the re-audit of
+    /// 2026-12-22, finding 03).
+    pub fn end_now(&mut self) {
+        if let Some(run) = self.run.as_mut() {
+            if run.state == SubNetworkReadState::Running {
+                run.stopping = true;
+                run.state = SubNetworkReadState::Finished;
+                self.last_report = Some((run.report(), run.synthetic));
+            }
+        }
     }
 
     /// The vehicle of the run, for the gateway's own reads.
@@ -372,7 +415,6 @@ impl SubNetworkService {
             }
             if let Some(entry) = run.entries.get(run.next) {
                 let index = run.next;
-                let first = run.asked().next().is_none();
                 let said = run
                     .gateways
                     .get(entry.prepared.node().gateway_family())
@@ -381,7 +423,7 @@ impl SubNetworkService {
                 let read = Box::new(entry.prepared.clone().knowing_the_gateway(said));
                 run.next += 1;
                 run.current = Some(index);
-                return Some(SubNetworkDue::Module { index, read, first });
+                return Some(SubNetworkDue::Module { index, read });
             }
         }
         run.state = SubNetworkReadState::Finished;

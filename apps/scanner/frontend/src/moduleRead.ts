@@ -86,6 +86,7 @@ export const createModuleReadSnapshot = (): ModuleReadSnapshot => ({
   pendingResponses: 0,
   error: null,
   reportAvailable: false,
+  link: 0,
 });
 
 class TauriModuleReadClient implements ModuleReadClient {

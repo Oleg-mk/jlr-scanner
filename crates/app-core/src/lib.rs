@@ -25,8 +25,8 @@ mod standard_obd_service;
 mod sub_network_service;
 
 use adapter_service::{
-    lock_service, shared_service, AdapterService, SharedAdapterService, SystemAdapterBackend,
-    CONNECTOR_VOLTAGE_UNSUPPORTED, NO_BATTERY_BELOW_MILLIVOLTS,
+    lock_service, shared_service, AdapterService, NotSent, SharedAdapterService,
+    SystemAdapterBackend, CONNECTOR_VOLTAGE_UNSUPPORTED, NO_BATTERY_BELOW_MILLIVOLTS,
 };
 use app_contracts::{
     AdapterSnapshot, AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
@@ -76,6 +76,20 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sub_network_service::{SubNetworkDue, SubNetworkService, SUB_NETWORK_STEP_TIMEOUT};
 use transport_api::{BenchBus, EmptyBench};
+
+/// A test's hold on an operation at a named point (2026-12-22): the
+/// interleavings of the re-audit - a second clear, a routine, a new session,
+/// the link to the car moved - are put there, between an operation's gate
+/// and what it sends. Nothing outside a test ever holds there.
+#[cfg(test)]
+pub(crate) type Pause = Arc<dyn Fn(&'static str) + Send + Sync>;
+
+#[cfg(test)]
+fn pause_at(pause: Option<Pause>, point: &'static str) {
+    if let Some(pause) = pause {
+        pause(point);
+    }
+}
 
 type SharedDiagnosticService = Mutex<DiagnosticService>;
 
@@ -807,6 +821,15 @@ fn refuse_routine(
     error: DiagnosticError,
 ) -> RoutineRunSnapshot {
     let refused = lock_routine_run(routine_state).refuse(request, error);
+    note_routine_refusal(report_state, request, &refused);
+    refused
+}
+
+fn note_routine_refusal(
+    report_state: &SharedSessionReportService,
+    request: &RoutineRunRequest,
+    refused: &RoutineRunSnapshot,
+) {
     let operation = match &request.routine {
         Some(routine) => format!("ROUTINE {routine}"),
         None => format!("SELF_TEST {}", request.test_id),
@@ -817,7 +840,6 @@ fn refuse_routine(
         &refused.ecu_family,
         refused.error.as_ref(),
     );
-    refused
 }
 
 fn note_refusal(
@@ -843,21 +865,89 @@ fn note_refusal(
 const GATEWAY_IN_USE: &str =
     "the modules behind a gateway are being read; wait for the end or stop it first";
 
-/// While a clear goes, it is under way; whatever way the clear ends.
-struct ClearUnderWay<'a>(&'a SharedDtcClearService);
+/// What changes a car's state, or the session it is recorded in, goes one at a
+/// time (the re-audit of 2026-12-22, finding 03): a clear, a routine's start
+/// and every later step of it, the reading behind a gateway and every module
+/// of it, a new session. A start that finds another under way is refused; a
+/// step of a run under way, a stop and a new session wait for it, and the
+/// longest of what they wait for is bounded by the exchange's own limit.
+#[derive(Default)]
+struct Operations {
+    under_way: Mutex<Option<&'static str>>,
+    ended: std::sync::Condvar,
+}
 
-impl<'a> ClearUnderWay<'a> {
-    fn begin(clear_state: &'a SharedDtcClearService) -> Self {
-        lock_dtc_clear(clear_state).set_under_way(true);
-        Self(clear_state)
+/// The one operation under way, until it is dropped, whatever way it ends.
+struct UnderWay<'a>(&'a Operations);
+
+impl Operations {
+    /// Begin `what`, or say which other start, clear or new session is under
+    /// way instead. The step of a run under way is short and is waited for,
+    /// so that a start refused for the run says the run's own reason - it is
+    /// still on - and not that one of its steps was being sent just then.
+    fn begin(&self, what: &'static str) -> Result<UnderWay<'_>, &'static str> {
+        let mut under_way = self
+            .under_way
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while let Some(other) = *under_way {
+            if !STEPS.contains(&other) {
+                return Err(other);
+            }
+            under_way = self
+                .ended
+                .wait(under_way)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        *under_way = Some(what);
+        Ok(UnderWay(self))
+    }
+
+    /// Begin `what` once nothing else is under way.
+    fn wait_and_begin(&self, what: &'static str) -> UnderWay<'_> {
+        let mut under_way = self
+            .under_way
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        while under_way.is_some() {
+            under_way = self
+                .ended
+                .wait(under_way)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+        }
+        *under_way = Some(what);
+        UnderWay(self)
     }
 }
 
-impl Drop for ClearUnderWay<'_> {
+impl Drop for UnderWay<'_> {
     fn drop(&mut self) {
-        lock_dtc_clear(self.0).set_under_way(false);
+        *self
+            .0
+            .under_way
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+        self.0.ended.notify_all();
     }
 }
+
+/// What a start says when it finds another operation under way.
+fn another_under_way(other: &str) -> String {
+    format!("{other} is under way on the car; wait for its end")
+}
+
+const CLEAR: &str = "a clear of fault codes";
+const ROUTINE_START: &str = "the start of a routine";
+const ROUTINE_STEP: &str = "a routine";
+const GATEWAY_START: &str = "the start of the reading behind a gateway";
+const GATEWAY_STEP: &str = "the reading behind a gateway";
+const NEW_SESSION: &str = "a new session";
+/// The steps of a run under way: each is short, and waited for.
+const STEPS: [&str; 2] = [ROUTINE_STEP, GATEWAY_STEP];
+
+/// Why an operation confirmed on one link is not sent over another (the
+/// re-audit of 2026-12-22, finding 01).
+const LINK_MOVED: &str = "the cable was taken off this car, or taken up again, since the person confirmed this on what was read of it: nothing was sent; read the module again and confirm again";
 
 #[allow(clippy::too_many_arguments)]
 fn clear_dtcs_now(
@@ -905,9 +995,21 @@ fn clear_dtcs_now(
         );
         return note_refused_clear(report_state, refused);
     }
-    // What is erased is what was read of this car: on the link to it the
-    // clear goes over, and a read that brought the codes, not a refusal.
-    let link = lock_service(adapter_state).car_link();
+    // What is erased is what was read of the car the person confirmed the
+    // clear on: the link of the read they saw is the link the clear goes over
+    // (the re-audit of 2026-12-22, finding 01), and the read is one that
+    // brought the codes, not a refusal.
+    let link = request.link;
+    if lock_service(adapter_state).car_link() != link {
+        let refused = lock_dtc_clear(clear_state).finish(
+            &request,
+            None,
+            None,
+            None,
+            Err(not_offered(LINK_MOVED)),
+        );
+        return note_refused_clear(report_state, refused);
+    }
     let before = lock_module_read(module_read_state)
         .last_fault_codes_on(&request.ecu_family, link)
         .cloned();
@@ -923,7 +1025,6 @@ fn clear_dtcs_now(
         );
         return note_refused_clear(report_state, refused);
     };
-    let _under_way = ClearUnderWay::begin(clear_state);
 
     let prepared = {
         let mut session = lock_session(session_state);
@@ -938,6 +1039,11 @@ fn clear_dtcs_now(
         }
     };
 
+    #[cfg(test)]
+    {
+        let pause = lock_dtc_clear(clear_state).pause.clone();
+        pause_at(pause, "clear: before the send");
+    }
     let (adapter, result, bench) = {
         let mut service = lock_service(adapter_state);
         let Some(adapter) = service.connected_adapter() else {
@@ -951,33 +1057,48 @@ fn clear_dtcs_now(
             );
             return note_refused_clear(report_state, refused);
         };
-        let result = match &prepared {
+        // Over the link it was confirmed on - compared here, under the lock
+        // it is sent under - and once: never again over a link taken up
+        // under it.
+        let sent = match &prepared {
             PreparedDtcClear::Uds {
                 service: prepared_service,
                 ..
             } => service
-                .execute_uds_service(prepared_service, DTC_CLEAR_TIMEOUT)
+                .execute_uds_command(link, prepared_service, DTC_CLEAR_TIMEOUT)
                 .map(ClearResult::Uds),
             PreparedDtcClear::Kline {
                 service: prepared_service,
                 ..
             } => service
-                .execute_kline_service(prepared_service, DTC_CLEAR_TIMEOUT)
+                .execute_kline_command(link, prepared_service, DTC_CLEAR_TIMEOUT)
                 .map(ClearResult::Kline),
         };
-        let Some(result) = result else {
-            drop(service);
-            let refused = lock_dtc_clear(clear_state).finish(
-                &request,
-                Some(&prepared),
-                None,
-                Some(&before),
-                Err(adapter_unavailable()),
-            );
-            return note_refused_clear(report_state, refused);
+        let result = match sent {
+            Ok(result) => result,
+            Err(not_sent) => {
+                drop(service);
+                let error = match not_sent {
+                    NotSent::LinkMoved => not_offered(LINK_MOVED),
+                    NotSent::NoAdapter => adapter_unavailable(),
+                };
+                let refused = lock_dtc_clear(clear_state).finish(
+                    &request,
+                    Some(&prepared),
+                    None,
+                    Some(&before),
+                    Err(error),
+                );
+                return note_refused_clear(report_state, refused);
+            }
         };
         (adapter, result, service.is_bench())
     };
+    #[cfg(test)]
+    {
+        let pause = lock_dtc_clear(clear_state).pause.clone();
+        pause_at(pause, "clear: after the send");
+    }
 
     let mut snapshot = {
         let mut clears = lock_dtc_clear(clear_state);
@@ -994,9 +1115,14 @@ fn clear_dtcs_now(
         snapshot
     };
 
-    // A module that accepted the clear is read again at once: what it
-    // answers now is a fault that is present, not one that was missed.
-    if snapshot.state == DtcClearState::Cleared {
+    // A module that accepted the clear, or may have, is read again at once:
+    // what it answers now is a fault that is present, not one that was
+    // missed - and, where no answer to the clear came, whether it cleared.
+    // Only a read over the same link says either of this car.
+    if matches!(
+        snapshot.state,
+        DtcClearState::Cleared | DtcClearState::Unknown
+    ) {
         let reread = read_module_now(
             adapter_state,
             session_state,
@@ -1012,7 +1138,6 @@ fn clear_dtcs_now(
         // Only a read that brought the codes says what is there now; a
         // refusal or a silence leaves it unknown.
         if reread.state == ModuleReadState::Succeeded && reread.negative_response.is_none() {
-            let link = lock_service(adapter_state).car_link();
             let after = lock_module_read(module_read_state)
                 .last_fault_codes_on(&request.ecu_family, link)
                 .cloned();
@@ -1161,7 +1286,9 @@ fn record_routine_run(
 /// The module is read again once a run has ended (ADR-0036, step 2,
 /// amended the same night): what the test logged is a code that is there
 /// now and was not in the last read before it. Once per run, before the
-/// record is taken; a refusal at the start reads nothing.
+/// record is taken; a refusal at the start reads nothing. Over the link the
+/// run went over and no other: a read over another would say what another car
+/// holds (the re-audit of 2026-12-22).
 fn reread_after_routine(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
@@ -1169,16 +1296,19 @@ fn reread_after_routine(
     routine_state: &SharedRoutineRunService,
     report_state: &SharedSessionReportService,
 ) {
-    let request = {
+    let (request, link) = {
         let routine = lock_routine_run(routine_state);
         if !routine.has_ended() || !routine.record_pending() {
             return;
         }
-        routine.request().cloned()
+        (routine.request().cloned(), routine.link())
     };
     let Some(request) = request else {
         return;
     };
+    if lock_service(adapter_state).car_link() != link {
+        return;
+    }
     let reread = read_module_now(
         adapter_state,
         session_state,
@@ -1192,7 +1322,6 @@ fn reread_after_routine(
         },
     );
     if reread.state == ModuleReadState::Succeeded && reread.negative_response.is_none() {
-        let link = lock_service(adapter_state).car_link();
         let after = lock_module_read(module_read_state)
             .last_fault_codes_on(&request.ecu_family, link)
             .cloned();
@@ -1209,7 +1338,6 @@ fn start_routine_run_now(
     module_read_state: &SharedModuleReadService,
     routine_state: &SharedRoutineRunService,
     sub_network_state: &SharedSubNetworkService,
-    clear_state: &SharedDtcClearService,
     report_state: &SharedSessionReportService,
     request: RoutineRunRequest,
 ) -> RoutineRunSnapshot {
@@ -1237,16 +1365,22 @@ fn start_routine_run_now(
             routine_run_service::not_offered("a routine is already running; stop it first"),
         );
     }
-    if lock_dtc_clear(clear_state).under_way() {
+    // The routine goes over the link of the read the person confirmed it on,
+    // and what the module held before it is what was read over that link, if
+    // its codes were (the re-audit of 2026-12-22): taken before the start, so
+    // that what the start brings is not set against another car's codes.
+    let link = request.link;
+    if lock_service(adapter_state).car_link() != link {
         return refuse_routine(
             routine_state,
             report_state,
             &request,
-            routine_run_service::not_offered(
-                "a clear of fault codes is under way; wait for its end",
-            ),
+            routine_run_service::not_offered(LINK_MOVED),
         );
     }
+    let before = lock_module_read(module_read_state)
+        .last_fault_codes_on(&request.ecu_family, link)
+        .cloned();
     let prepared = {
         let mut session = lock_session(session_state);
         let module = session.last_survey().and_then(|survey| {
@@ -1270,6 +1404,11 @@ fn start_routine_run_now(
         Err(error) => return refuse_routine(routine_state, report_state, &request, error),
     };
 
+    #[cfg(test)]
+    {
+        let pause = lock_routine_run(routine_state).pause.clone();
+        pause_at(pause, "routine: before the send");
+    }
     let (adapter, result, bench) = {
         let mut service = lock_service(adapter_state);
         let Some(adapter) = service.connected_adapter() else {
@@ -1280,38 +1419,49 @@ fn start_routine_run_now(
         // runs: it is given the routine's own time (2026-12-22).
         let start_wait =
             ROUTINE_STEP_TIMEOUT.max(Duration::from_millis(u64::from(prepared.time_ms)));
-        let Some(result) = service.execute_uds_service(&prepared.start, start_wait) else {
-            drop(service);
-            return refuse_routine(routine_state, report_state, &request, adapter_unavailable());
+        let result = match service.execute_uds_command(link, &prepared.start, start_wait) {
+            Ok(result) => result,
+            Err(not_sent) => {
+                drop(service);
+                let error = match not_sent {
+                    NotSent::LinkMoved => routine_run_service::not_offered(LINK_MOVED),
+                    NotSent::NoAdapter => adapter_unavailable(),
+                };
+                return refuse_routine(routine_state, report_state, &request, error);
+            }
         };
         (adapter, result, service.is_bench())
     };
-    // What the module held before, if it was read of this car: the test's
-    // codes are set against it.
-    let link = lock_service(adapter_state).car_link();
-    let before = lock_module_read(module_read_state)
-        .last_fault_codes_on(&request.ecu_family, link)
-        .cloned();
-    let snapshot = {
+    {
         let mut service = lock_service(adapter_state);
         let mut routine = lock_routine_run(routine_state);
         routine.start(
             &request,
             prepared,
             Some(&adapter),
+            link,
             before.as_ref(),
             bench,
             result,
         );
         leave_the_session(&mut service, &mut routine);
-        routine.snapshot()
-    };
+    }
+    // A start that may have reached the module, and was not answered so, has
+    // ended the run at once: the module is read again to see what it holds.
+    reread_after_routine(
+        adapter_state,
+        session_state,
+        module_read_state,
+        routine_state,
+        report_state,
+    );
     record_routine_run(routine_state, report_state, bench);
-    snapshot
+    lock_routine_run(routine_state).snapshot()
 }
 
 /// The way back to the default session once a run has ended, whatever ended
-/// it (`ADR-0036`, decision 4): asked for once, and on the run's record.
+/// it (`ADR-0036`, decision 4): asked for once, and on the run's record. Over
+/// the run's own link, or not at all.
 fn leave_the_session(
     service: &mut AdapterService<SystemAdapterBackend>,
     routine: &mut RoutineRunService,
@@ -1319,16 +1469,27 @@ fn leave_the_session(
     if !routine.session_to_leave() {
         return;
     }
-    let result = routine
+    let link = routine.link();
+    let sent = routine
         .prepared_start()
-        .and_then(|start| service.execute_uds_leave(start, ROUTINE_STEP_TIMEOUT))
-        .unwrap_or(Err(ADAPTER_GONE));
+        .map(|start| service.execute_uds_leave(link, start, ROUTINE_STEP_TIMEOUT));
+    let result = match sent {
+        Some(Ok(result)) => result,
+        Some(Err(NotSent::LinkMoved)) => Err(LINK_MOVED_UNDER_THE_RUN),
+        Some(Err(NotSent::NoAdapter)) | None => Err(ADAPTER_GONE),
+    };
     routine.record_leave(result);
 }
 
 /// The adapter was taken away under a run.
 const ADAPTER_GONE: MongooseDiagnosticError =
     MongooseDiagnosticError::UnsupportedTransaction("the adapter is no longer connected");
+
+/// The link to the car moved under a run, and this was not sent over the new one.
+const LINK_MOVED_UNDER_THE_RUN: MongooseDiagnosticError =
+    MongooseDiagnosticError::UnsupportedTransaction(
+        "not sent: the link to the car moved under the run",
+    );
 
 fn routine_run_step_now(
     adapter_state: &SharedAdapterService,
@@ -1347,20 +1508,39 @@ fn routine_run_step_now(
         let mut service = lock_service(adapter_state);
         let bench = service.is_bench();
         let mut routine = lock_routine_run(routine_state);
+        let link = routine.link();
         match due {
             RoutineDue::KeepAlive => {
-                let result = routine
+                let sent = routine
                     .prepared_start()
-                    .and_then(|start| service.execute_uds_keep_alive(start, ROUTINE_STEP_TIMEOUT))
-                    .unwrap_or(Err(ADAPTER_GONE));
-                routine.record_keep_alive(result);
+                    .map(|start| service.execute_uds_keep_alive(link, start, ROUTINE_STEP_TIMEOUT));
+                match sent {
+                    Some(Ok(result)) => {
+                        routine.record_keep_alive(result);
+                    }
+                    Some(Err(NotSent::LinkMoved)) => {
+                        routine.record_link_moved();
+                    }
+                    Some(Err(NotSent::NoAdapter)) | None => {
+                        routine.record_keep_alive(Err(ADAPTER_GONE));
+                    }
+                }
             }
             RoutineDue::RequestResults => {
-                let result = routine
-                    .prepared_results()
-                    .and_then(|results| service.execute_uds_service(results, ROUTINE_STEP_TIMEOUT))
-                    .unwrap_or(Err(ADAPTER_GONE));
-                routine.record_results(result);
+                let sent = routine.prepared_results().map(|results| {
+                    service.execute_uds_command(link, results, ROUTINE_STEP_TIMEOUT)
+                });
+                match sent {
+                    Some(Ok(result)) => {
+                        routine.record_results(result);
+                    }
+                    Some(Err(NotSent::LinkMoved)) => {
+                        routine.record_link_moved();
+                    }
+                    Some(Err(NotSent::NoAdapter)) | None => {
+                        routine.record_results(Err(ADAPTER_GONE));
+                    }
+                }
             }
             RoutineDue::Finish => {
                 routine.record_time_over();
@@ -1392,12 +1572,21 @@ fn stop_routine_run_now(
         let bench = service.is_bench();
         let mut routine = lock_routine_run(routine_state);
         if routine.is_running() {
-            let result = routine
+            let link = routine.link();
+            let sent = routine
                 .prepared_stop()
-                .and_then(|stop| service.execute_uds_service(stop, ROUTINE_STEP_TIMEOUT))
-                .map(|result| result.map_err(map_live_error))
-                .unwrap_or_else(|| Err(adapter_unavailable()));
-            routine.record_stop(result);
+                .map(|stop| service.execute_uds_command(link, stop, ROUTINE_STEP_TIMEOUT));
+            match sent {
+                Some(Ok(result)) => {
+                    routine.record_stop(result.map_err(map_live_error));
+                }
+                Some(Err(NotSent::LinkMoved)) => {
+                    routine.record_link_moved();
+                }
+                Some(Err(NotSent::NoAdapter)) | None => {
+                    routine.record_stop(Err(adapter_unavailable()));
+                }
+            }
             leave_the_session(&mut service, &mut routine);
         }
         bench
@@ -1451,13 +1640,24 @@ fn start_sub_network_read_now(
             "a routine is running; stop it first",
         ));
     }
-    let (adapter, bench) = {
+    // The run goes over the link it was started on, and no other (the
+    // re-audit of 2026-12-22).
+    let (adapter, bench, link) = {
         let service = lock_service(adapter_state);
-        (service.connected_adapter(), service.is_bench())
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
     };
     let Some(adapter) = adapter else {
         return refuse(adapter_unavailable());
     };
+    #[cfg(test)]
+    {
+        let pause = lock_sub_network(sub_network_state).pause.clone();
+        pause_at(pause, "gateway: before the start");
+    }
     let started = {
         let mut session = lock_session(session_state);
         // The gateway and the addresses are the surveyed car's, so it has to
@@ -1470,6 +1670,7 @@ fn start_sub_network_read_now(
                 session.library_for(&request.context),
                 &survey,
                 Some(&adapter),
+                link,
                 &request,
                 bench,
             ),
@@ -1505,8 +1706,16 @@ fn sub_network_step_now(
         lock_sub_network(sub_network_state).finish();
     }
     let due = { lock_sub_network(sub_network_state).next_due() };
+    // Every step goes over the run's own link: what the cable is in after
+    // the link moved is not known to be this car (the re-audit of 2026-12-22).
+    let link = { lock_sub_network(sub_network_state).link() };
     match due {
         Some(SubNetworkDue::Rest) => {}
+        Some(SubNetworkDue::Gateway { .. })
+            if link != Some(lock_service(adapter_state).car_link()) =>
+        {
+            lock_sub_network(sub_network_state).interrupt(routine_run_service::link_moved());
+        }
         Some(SubNetworkDue::Gateway {
             ecu_family,
             identifier,
@@ -1532,18 +1741,23 @@ fn sub_network_step_now(
                 );
             }
         }
-        Some(SubNetworkDue::Module { index, read, first }) => {
+        Some(SubNetworkDue::Module { index, read }) => {
             let (result, trace) = {
                 let mut service = lock_service(adapter_state);
-                let result =
-                    service.execute_sub_network_read(&read, SUB_NETWORK_STEP_TIMEOUT, first);
+                let sent = match link {
+                    Some(link) => {
+                        service.execute_sub_network_read(link, &read, SUB_NETWORK_STEP_TIMEOUT)
+                    }
+                    None => Err(NotSent::LinkMoved),
+                };
                 let trace = service.last_exchange_trace();
                 let there = service.connected_adapter().is_some();
-                let result = match result {
-                    Some(result) => {
+                let result = match sent {
+                    Ok(result) => {
                         result.map_err(|error| name_read_failure(error, trace.as_ref(), there))
                     }
-                    None => Err(adapter_unavailable()),
+                    Err(NotSent::LinkMoved) => Err(routine_run_service::link_moved()),
+                    Err(NotSent::NoAdapter) => Err(adapter_unavailable()),
                 };
                 (result, trace)
             };
@@ -2157,6 +2371,9 @@ pub struct AppCore {
     bench_build: BenchBuild,
     bench_scenario: BenchScenario,
     drivers: RunDrivers,
+    /// What changes the car's state, one at a time (the re-audit of
+    /// 2026-12-22, finding 03).
+    operations: Operations,
 }
 
 impl Default for AppCore {
@@ -2192,6 +2409,7 @@ impl AppCore {
             bench_build: BenchBuild(Mutex::new(None)),
             bench_scenario: BenchScenario(Mutex::new(bench_vehicle::SCENARIO_DEFAULT.into())),
             drivers: RunDrivers::default(),
+            operations: Operations::default(),
         }
     }
 
@@ -2518,22 +2736,29 @@ impl AppCore {
     /// were read in this session; after a positive answer the codes are read
     /// again, so what returned at once is seen for what it is.
     pub fn clear_dtcs(&self, request: DtcClearRequest) -> Result<DtcClearSnapshot, String> {
-        let adapter_state = &self.adapter;
-        let session_state = &self.session;
-        let module_read_state = &self.module_read;
-        let clear_state = &self.dtc_clear;
-        let report_state = &self.session_report;
-
-        Ok(clear_dtcs_now(
-            adapter_state,
-            session_state,
-            module_read_state,
-            clear_state,
+        // One operation on the car at a time (the re-audit of 2026-12-22,
+        // finding 03): a clear that finds another under way is refused, and
+        // the one under way keeps its own record.
+        let under_way = match self.operations.begin(CLEAR) {
+            Ok(under_way) => under_way,
+            Err(other) => {
+                let refused =
+                    DtcClearService::refusal(&request, not_offered(&another_under_way(other)));
+                return Ok(note_refused_clear(&self.session_report, refused));
+            }
+        };
+        let snapshot = clear_dtcs_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.dtc_clear,
             &self.sub_network,
             &self.routine_run,
-            report_state,
+            &self.session_report,
             request,
-        ))
+        );
+        drop(under_way);
+        Ok(snapshot)
     }
 
     pub fn get_standard_obd_state(&self) -> Result<StandardObdSnapshot, String> {
@@ -2594,21 +2819,37 @@ impl AppCore {
         self: &Arc<Self>,
         request: RoutineRunRequest,
     ) -> Result<RoutineRunSnapshot, String> {
-        let snapshot = start_routine_run_now(
-            &self.adapter,
-            &self.session,
-            &self.module_read,
-            &self.routine_run,
-            &self.sub_network,
-            &self.dtc_clear,
-            &self.session_report,
-            request,
-        );
+        let snapshot = {
+            // One operation on the car at a time (the re-audit of 2026-12-22,
+            // finding 03).
+            let _under_way = match self.operations.begin(ROUTINE_START) {
+                Ok(under_way) => under_way,
+                Err(other) => {
+                    let refused = RoutineRunService::refusal(
+                        &request,
+                        routine_run_service::not_offered(&another_under_way(other)),
+                    );
+                    note_routine_refusal(&self.session_report, &request, &refused);
+                    return Ok(refused);
+                }
+            };
+            start_routine_run_now(
+                &self.adapter,
+                &self.session,
+                &self.module_read,
+                &self.routine_run,
+                &self.sub_network,
+                &self.session_report,
+                request,
+            )
+        };
         // The core drives the run from here; the interface reads its state.
+        // Each step waits for whatever else is under way on the car.
         if snapshot.state == RoutineRunState::Running {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::Routine, ROUTINE_STEP_EVERY, move || {
+                    let _under_way = core.operations.wait_and_begin(ROUTINE_STEP);
                     routine_run_step_now(
                         &core.adapter,
                         &core.session,
@@ -2624,18 +2865,13 @@ impl AppCore {
     }
 
     pub fn stop_routine_run(&self) -> Result<RoutineRunSnapshot, String> {
-        let adapter_state = &self.adapter;
-        let session_state = &self.session;
-        let module_read_state = &self.module_read;
-        let routine_state = &self.routine_run;
-        let report_state = &self.session_report;
-
+        let _under_way = self.operations.wait_and_begin(ROUTINE_STEP);
         Ok(stop_routine_run_now(
-            adapter_state,
-            session_state,
-            module_read_state,
-            routine_state,
-            report_state,
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.routine_run,
+            &self.session_report,
         ))
     }
 
@@ -2651,19 +2887,41 @@ impl AppCore {
         self: &Arc<Self>,
         request: SubNetworkReadRequest,
     ) -> Result<SubNetworkReadSnapshot, String> {
-        let snapshot = start_sub_network_read_now(
-            &self.adapter,
-            &self.session,
-            &self.routine_run,
-            &self.sub_network,
-            &self.session_report,
-            request,
-        );
+        let snapshot = {
+            // One operation on the car at a time (the re-audit of 2026-12-22,
+            // finding 03).
+            let _under_way = match self.operations.begin(GATEWAY_START) {
+                Ok(under_way) => under_way,
+                Err(other) => {
+                    let refused = lock_sub_network(&self.sub_network).refuse(
+                        &request.sub_network,
+                        sub_network_service::not_offered(&another_under_way(other)),
+                    );
+                    note_refusal(
+                        &self.session_report,
+                        uds_execution::SUB_NETWORK_READ_OPERATION,
+                        "",
+                        refused.error.as_ref(),
+                    );
+                    return Ok(refused);
+                }
+            };
+            start_sub_network_read_now(
+                &self.adapter,
+                &self.session,
+                &self.routine_run,
+                &self.sub_network,
+                &self.session_report,
+                request,
+            )
+        };
         // The core drives the run from here; the interface reads its state.
+        // Each module waits for whatever else is under way on the car.
         if snapshot.state == SubNetworkReadState::Running && snapshot.error.is_none() {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::SubNetwork, SUB_NETWORK_STEP_EVERY, move || {
+                    let _under_way = core.operations.wait_and_begin(GATEWAY_STEP);
                     sub_network_step_now(
                         &core.adapter,
                         &core.session,
@@ -3021,6 +3279,12 @@ impl AppCore {
     /// and every capture and read of the session before are dropped; the adapter connection and the
     /// loaded library stay.
     pub fn start_new_session(&self) {
+        // Nothing that changes the car is under way while the session is
+        // renewed, and nothing of the session before lands in the new one (the
+        // re-audit of 2026-12-22, finding 03): a clear or a start under way is
+        // waited for - each is bounded by the exchange's own limit - and kept
+        // in the session it was confirmed in.
+        let _under_way = self.operations.wait_and_begin(NEW_SESSION);
         // A routine still running is stopped first, as the person's own stop
         // does, so that its module is not left in it with nobody to end it
         // (ADR-0036, amended 2026-12-22).
@@ -3032,6 +3296,22 @@ impl AppCore {
                 &self.routine_run,
                 &self.session_report,
             );
+        }
+        // The reading behind a gateway ends between two modules, its record in
+        // the session it was confirmed in.
+        let gateway = {
+            let mut run = lock_sub_network(&self.sub_network);
+            run.end_now();
+            run.take_report_json()
+        };
+        if let Some((json, bench)) = gateway {
+            let mut session_report = lock_session_report(&self.session_report);
+            session_report.set_mode(if bench {
+                SESSION_MODE_BENCH
+            } else {
+                SESSION_MODE_REAL
+            });
+            let _ = session_report.add_sub_network_read(&json);
         }
         fn replace<T>(state: &Mutex<T>, value: T) {
             *state

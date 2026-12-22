@@ -141,6 +141,27 @@ describe("the faults", () => {
     expect(car.asked.filter((what) => what.startsWith("clear"))).toEqual(["clear PCM"]);
   });
 
+  it("say that a block which gave no answer to the clear is not known to be cleared, and show what it held when read again (2026-12-22)", async () => {
+    const car = fake({
+      cable: "ADAPTER_DETECTED",
+      answers: { PCM: read("PCM", { dtcs: [code("P0171-00"), code("P0100-00", "08")] }) },
+      clear: () => ({ state: "UNKNOWN", codesAfter: [code("P0100-00", "08")] }),
+    });
+    open(car);
+    await checked();
+    fireEvent.click(key(/Несправності 2/));
+    fireEvent.click(key(/Стерти коди в 1/));
+    const window_ = screen.getByRole("dialog", { name: "Стерти коди несправностей" });
+    fireEvent.click(within(window_).getByRole("button", { name: "Стерти" }));
+    expect(await within(window_).findByText(/Без відповіді на стирання: PCM/)).toBeVisible();
+    expect(within(window_).queryByText(/Коди стерто/)).toBeNull();
+    expect(within(window_).queryByText(/Не стерто/)).toBeNull();
+    // The clear named the link of the read the person saw.
+    expect(car.requests.clears).toEqual([{ ecuFamily: "PCM", link: 1 }]);
+    fireEvent.click(within(window_).getByRole("button", { name: "Закрити" }));
+    expect(screen.getByRole("heading", { name: "1 код у 1 блоці" })).toBeVisible();
+  });
+
   it("say that a block not read again after the clear is not known, and do not call it clean", async () => {
     const car = fake({ cable: "ADAPTER_DETECTED", clear: () => ({ codesAfter: null }) });
     open(car);
@@ -454,6 +475,8 @@ describe("the window", () => {
     expect(within(dialog).getByText("Знову увімкніть запалювання.")).toBeVisible();
     expect(within(dialog).getByText("Прочитайте коди цього блоку: той, що повернувся, присутній.")).toBeVisible();
     expect(car.asked.filter((what) => /consent|routine/.test(what))).toEqual(["consent on", "routine PCM 0x4013", "consent off"]);
+    // The run named the link of the read the person saw (2026-12-22).
+    expect(car.requests.routines.map((request) => request.link)).toEqual([1]);
     fireEvent.click(within(dialog).getByRole("button", { name: "Закрити" }));
     // A learned value is Pro, and nothing is run for it.
     const learned = screen.getAllByRole("row").find((row) => /Скидання адаптацій/.test(row.textContent ?? "")) as HTMLElement;

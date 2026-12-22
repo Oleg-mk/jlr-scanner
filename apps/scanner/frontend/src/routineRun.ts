@@ -50,7 +50,7 @@ export const createRoutineRunSnapshot = (): RoutineRunSnapshot => ({
   verdict: null,
   unanswered: 0,
   refusal: null,
-  codesBefore: [],
+  codesBefore: null,
   codesAfter: null,
   codesFound: [],
   exchanges: [],

@@ -1005,10 +1005,13 @@ export class CarSession {
       for (const block of blocks) {
         if (!still()) break;
         this.set({ clearing: block });
-        const result = await this.core.clearCodes(block, context);
+        // The link of the read the person saw: the core sends nothing once the cable is on another (2026-12-22).
+        const result = await this.core.clearCodes(block, context, this.state.answers.get(block)?.link ?? 0);
         if (mine !== this.run) break;
         results.push(result);
-        if (result.state !== "CLEARED") continue;
+        // A clear that went out and was not answered may have cleared: the block is what it was read with again,
+        // or not known, and it is not among the blocks cleared (2026-12-22).
+        if (result.state !== "CLEARED" && result.state !== "UNKNOWN") continue;
         const was = this.state.answers.get(block);
         const before = this.state.cleared.get(block);
         // A block the core could not read again after the clear: what it holds now is not known, so it
@@ -1016,7 +1019,10 @@ export class CarSession {
         const after = was ? (result.codesAfter === null ? { ...was, state: "FAILED" as const, dtcs: [] } : { ...was, dtcs: result.codesAfter }) : undefined;
         this.set({
           answers: after ? new Map(this.state.answers).set(block, after) : this.state.answers,
-          cleared: new Map(this.state.cleared).set(block, { result, found: before?.found ?? was?.dtcs ?? [] }),
+          cleared:
+            result.state === "CLEARED"
+              ? new Map(this.state.cleared).set(block, { result, found: before?.found ?? was?.dtcs ?? [] })
+              : this.state.cleared,
         });
       }
     } finally {
@@ -1040,7 +1046,14 @@ export class CarSession {
     try {
       // The same car still on the cable after the wait for the consent.
       if (mine !== this.run || !this.state.here || !this.state.connected) return null;
-      seen = await this.core.startRoutine({ ecuFamily: proc.block, testId: proc.testId, routine: proc.routine, context: this.contextOf(named) });
+      // The link of the read the person saw: the core starts nothing once the cable is on another (2026-12-22).
+      seen = await this.core.startRoutine({
+        ecuFamily: proc.block,
+        testId: proc.testId,
+        routine: proc.routine,
+        context: this.contextOf(named),
+        link: this.state.answers.get(proc.block)?.link ?? 0,
+      });
       this.set({ routineRun: seen });
       while (seen.state === "RUNNING") {
         await wait(this.pace.follow);

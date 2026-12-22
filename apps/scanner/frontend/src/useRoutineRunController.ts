@@ -62,13 +62,15 @@ export function useRoutineRunController(
     };
   }, [client, clearTimer]);
 
+  // `link` is the link of the read the person saw: the core starts nothing once the cable is on
+  // another (the re-audit of 2026-12-22).
   const start = useCallback(
-    async (ecuFamily: string, testId: string, routine: string | null = null) => {
+    async (ecuFamily: string, testId: string, routine: string | null, link: number) => {
       if (!serviceMode) return;
       setBusy(true);
       clearTimer();
       try {
-        const started = await client.start({ ecuFamily, testId, routine, context: vehicle });
+        const started = await client.start({ ecuFamily, testId, routine, context: vehicle, link });
         setSnapshot(started);
         if (started.state !== "RUNNING") {
           await onEnded();

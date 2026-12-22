@@ -136,6 +136,14 @@ function ClearOutcome({ clear }: { clear: DtcClearSnapshot }) {
           <strong>{t("The module refused the clear: {refusal}", { refusal: refusalText(clear.refusal) })}</strong>
         </p>
       ) : null}
+      {clear.state === "UNKNOWN" ? (
+        <p>
+          <strong>{t("No answer came to the clear: whether the module cleared is not known.")}</strong>
+          {clear.error?.technicalDetails ? (
+            <span className="module-validation"> {clear.error.technicalDetails}</span>
+          ) : null}
+        </p>
+      ) : null}
       {clear.state === "FAILED" ? (
         <p>
           <strong>{t("The clear was not made.")}</strong>
@@ -248,6 +256,9 @@ export function ModuleDetails({
   const route = moduleRoute(module);
   const status = nodeStatus(module, outcome, busy, configuration, throughGateway);
   const readable = route !== "none";
+  // A routine is confirmed on what was read of the car, and names that read's link (the re-audit of
+  // 2026-12-22): with nothing read of the module there is nothing to name, and its keys wait.
+  const readOfTheCar = outcome !== undefined && outcome.link !== 0;
   // A module on a K-line is read over its own protocol (ADR-0029): the
   // operations are that protocol's, and there is no identifier to choose.
   const serial = module.protocol === "DS2" || module.protocol === "KW2000";
@@ -679,12 +690,14 @@ export function ModuleDetails({
                             clearing ||
                             gatewayInUse ||
                             !adapterReady ||
+                            !readOfTheCar ||
                             routineRun?.state === "RUNNING"
                           }
                           onClick={() => setConfirmTest(test.testId)}
                         >
                           {t("Run the test")}
                         </button>
+                        {!readOfTheCar ? <span className="button-hint">{t("Read the module first.")}</span> : null}
                         <span className="button-hint">
                           {t("SERVICE_ROUTINE · takes {seconds} s", {
                             seconds: Math.max(1, Math.round((test.run?.timeMs ?? 0) / 1000)),
@@ -821,12 +834,14 @@ export function ModuleDetails({
                             clearing ||
                             gatewayInUse ||
                             !adapterReady ||
+                            !readOfTheCar ||
                             routineRun?.state === "RUNNING"
                           }
                           onClick={() => setConfirmReset(operation.identifier)}
                         >
                           {t("Run the routine")}
                         </button>
+                        {!readOfTheCar ? <span className="button-hint">{t("Read the module first.")}</span> : null}
                         <span className="button-hint">
                           {t("SERVICE_ROUTINE · takes {seconds} s", {
                             seconds: Math.max(1, Math.round((operation.run?.timeMs ?? 0) / 1000)),

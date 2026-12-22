@@ -79,14 +79,17 @@ export function useServiceModeController(
   const acceptConsent = useCallback(() => setMode(true), [setMode]);
   const turnOff = useCallback(() => setMode(false), [setMode]);
 
-  /** Clear one module's codes; the confirmation is the caller's, before this. */
+  /**
+   * Clear one module's codes; the confirmation is the caller's, before this. `link` is the link of
+   * the read the person saw: the core sends nothing once the cable is on another (2026-12-22).
+   */
   const clearCodes = useCallback(
-    async (ecuFamily: string) => {
+    async (ecuFamily: string, link: number) => {
       if (!serviceMode) return;
       setClearing(true);
       setError(null);
       try {
-        const answered = await client.clearDtcs({ ecuFamily, context: vehicle });
+        const answered = await client.clearDtcs({ ecuFamily, context: vehicle, link });
         setClear(answered);
         onCleared?.(answered);
         await onModeChanged();
@@ -106,16 +109,17 @@ export function useServiceModeController(
    * refusal or a failure of one module does not stop the rest.
    */
   const clearMany = useCallback(
-    async (families: string[]) => {
+    async (targets: Array<{ ecuFamily: string; link: number }>) => {
+      const families = targets.map((target) => target.ecuFamily);
       if (!serviceMode || families.length === 0) return;
       setClearing(true);
       setError(null);
       const outcomes: DtcClearSnapshot[] = [];
       try {
-        for (const ecuFamily of families) {
+        for (const { ecuFamily, link } of targets) {
           setSequence({ families, current: ecuFamily, outcomes: [...outcomes] });
           try {
-            const answered = await client.clearDtcs({ ecuFamily, context: vehicle });
+            const answered = await client.clearDtcs({ ecuFamily, context: vehicle, link });
             outcomes.push(answered);
             setClear(answered);
             onCleared?.(answered);

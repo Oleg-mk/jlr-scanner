@@ -254,6 +254,7 @@ class TwoCodesClient implements ModuleReadClient {
       pendingResponses: 0,
       error: null,
       reportAvailable: true,
+      link: 5,
     });
   }
 
@@ -276,7 +277,10 @@ class RecordingSessionClient implements SessionReportClient {
 class RecordingServiceClient implements ServiceClient {
   on = false;
   clears: DtcClearRequest[] = [];
-  constructor(private readonly session: RecordingSessionClient) {}
+  constructor(
+    private readonly session: RecordingSessionClient,
+    private readonly answer: (request: DtcClearRequest) => Partial<DtcClearSnapshot> = () => ({}),
+  ) {}
   setServiceMode(on: boolean) {
     this.on = on;
     this.session.snapshot = { ...this.session.snapshot, serviceMode: on };
@@ -300,6 +304,7 @@ class RecordingServiceClient implements ServiceClient {
       codesBefore: [],
       codesAfter: [],
       reportAvailable: true,
+      ...this.answer(request),
     });
   }
 }
@@ -328,6 +333,7 @@ class RecordingRoutineClient implements RoutineRunClient {
     private readonly verdict: RoutineRunSnapshot["verdict"] = "PASSED",
     private readonly refusal: string | null = null,
     private readonly unanswered = 0,
+    private readonly ending: Partial<RoutineRunSnapshot> = {},
   ) {}
   starts: RoutineRunRequest[] = [];
   steps = 0;
@@ -346,6 +352,8 @@ class RecordingRoutineClient implements RoutineRunClient {
       routine: reset ?? "0x0202",
       testId: request.testId,
       testName: reset === null ? "ODST_0202_PCM_HLP" : "Clear adaption values",
+      // Read before the run: what it held is what its codes are set against.
+      codesBefore: [],
       kind: reset === null ? "SELF_TEST" : "LEARNED_VALUES",
       screen: reset === null,
       routeId: "hs-can",
@@ -395,6 +403,7 @@ class RecordingRoutineClient implements RoutineRunClient {
           ["10 01", "50 01 00 32 01 F4"],
         ],
         reportAvailable: true,
+        ...this.ending,
       };
     }
     return Promise.resolve(this.last);
@@ -560,6 +569,8 @@ describe("the service mode (ADR-0036)", () => {
 
     await waitFor(() => expect(service.clears).toHaveLength(1));
     expect(service.clears[0].ecuFamily).toBe("PCM");
+    // Named by the read the person saw (2026-12-22).
+    expect(service.clears[0].link).toBe(5);
     // The answer: accepted, in the extended session, on the bench, nothing left.
     expect(await screen.findByText("The module accepted the clear.")).toBeVisible();
     expect(screen.getByText(/in session 0x03/)).toBeVisible();
@@ -604,8 +615,9 @@ describe("the service mode (ADR-0036)", () => {
     await waitFor(() => expect(service.clears).toHaveLength(2));
     expect(service.clears.map((clear) => clear.ecuFamily)).toEqual(["PCM", "TCM"]);
     expect(
-      await screen.findByText("Cleared in turn: 2 accepted, 0 refused, 0 not made."),
+      await screen.findByText("Cleared in turn: 2 accepted, 0 refused, 0 unanswered, 0 not made."),
     ).toBeVisible();
+    expect(service.clears.map((clear) => clear.link)).toEqual([5, 5]);
     // Read again, both empty: the list says so, and offers no second clear.
     expect(await screen.findByRole("heading", { name: "No fault codes" })).toBeVisible();
     expect(screen.queryByRole("button", { name: /^Clear the codes of all/ })).toBeNull();
@@ -628,6 +640,9 @@ describe("the service mode (ADR-0036)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
     fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
     await screen.findByRole("heading", { name: "PCM" });
+    // A routine is confirmed on what was read of the car (2026-12-22).
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect((await screen.findAllByText("P0300")).length).toBeGreaterThan(0);
     // Listed, and not offered, while the mode is off.
     fireEvent.click(screen.getByText("Self tests this module declares"));
     expect(screen.getByText("ODST_0202_PCM_HLP")).toBeInTheDocument();
@@ -645,15 +660,187 @@ describe("the service mode (ADR-0036)", () => {
     fireEvent.click(within(question).getByRole("button", { name: "Run the test ODST_0202_PCM_HLP on PCM" }));
 
     await waitFor(() => expect(routine.starts).toHaveLength(1));
-    expect(routine.starts[0]).toMatchObject({ ecuFamily: "PCM", testId: "202" });
+    expect(routine.starts[0]).toMatchObject({ ecuFamily: "PCM", testId: "202", link: 5 });
     // Stepped until the shell says it ended; the verdict, and its bytes.
     expect(await screen.findByText("The test passed.")).toBeVisible();
     expect(screen.getByText(/^The module answered: 00 A5 5A/)).toBeVisible();
     expect(routine.steps).toBeGreaterThanOrEqual(2);
     // And what it found: the code read after the run that was not there before.
     expect(screen.getByText("What the test found: 1 code(s)")).toBeVisible();
-    expect(screen.getByText("Steering wheel switch circuit open")).toBeVisible();
+    // On the module's own list too, now that it was read before the test.
+    expect(screen.getAllByText("Steering wheel switch circuit open").length).toBeGreaterThan(0);
     expect(screen.queryByText(/The module was silent/)).toBeNull();
+  });
+
+  /** The re-audit of 2026-12-22: a routine is confirmed on what was read of the car. */
+  it("waits for a read of the module before it offers a routine (2026-12-22)", async () => {
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session);
+    renderApp(service, session, new TwoCodesClient(), undefined, surveyed, new RecordingRoutineClient());
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByText("Self tests this module declares"));
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    expect(await screen.findByRole("button", { name: "Run the test" })).toBeDisabled();
+    expect(screen.getAllByText("Read the module first.").length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Run the test" })).toBeEnabled());
+  });
+
+  /** The re-audit of 2026-12-22, finding 01: a clear that may have reached the module is not called a failure. */
+  it("says a clear the module did not answer is not known, and shows what it was read with again (2026-12-22)", async () => {
+    const session = new RecordingSessionClient();
+    const reads = new TwoCodesClient();
+    const service = new RecordingServiceClient(session, () => ({
+      state: "UNKNOWN",
+      session: null,
+      rawResponseHex: null,
+      codesAfter: [loggedByTheTest],
+    }));
+    renderApp(service, session, reads);
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect((await screen.findAllByText("P0300")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear the fault codes" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Clear the fault codes of PCM" })).getByRole("button", {
+        name: "Clear the codes of PCM",
+      }),
+    );
+    expect(await screen.findByText("No answer came to the clear: whether the module cleared is not known.")).toBeVisible();
+    expect(screen.queryByText("The clear was not made.")).toBeNull();
+    expect(screen.getByText("Read again: 1 code(s) returned at once.")).toBeVisible();
+  });
+
+  /** The re-audit of 2026-12-22: a module that refused the clear holds what it held. */
+  it("keeps a module's codes where the module refused the clear (2026-12-22)", async () => {
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session, () => ({
+      state: "REFUSED",
+      refusal: "ConditionsNotCorrect",
+      codesAfter: null,
+    }));
+    renderApp(service, session, new TwoCodesClient());
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(await screen.findByRole("heading", { name: "2 fault code(s) in 1 module(s)" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear the fault codes" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Clear the fault codes of PCM" })).getByRole("button", {
+        name: "Clear the codes of PCM",
+      }),
+    );
+    await waitFor(() => expect(service.clears).toHaveLength(1));
+    expect(await screen.findByText(/The module refused the clear/)).toBeVisible();
+    // Refused: what it held is what it holds, still on the list.
+    expect(await screen.findByRole("heading", { name: "2 fault code(s) in 1 module(s)" })).toBeVisible();
+  });
+
+  /** The re-audit of 2026-12-22, finding 01: in turn, a module that did not answer is said apart. */
+  it("says apart, in a collective clear, the module that did not answer (2026-12-22)", async () => {
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session, (request) =>
+      request.ecuFamily === "TCM" ? { state: "UNKNOWN", codesAfter: null } : {},
+    );
+    renderApp(service, session, new TwoCodesClient(), undefined, twoSurveyed);
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: /^Check all modules/ }));
+    await screen.findByRole("heading", { name: "4 fault code(s) in 2 module(s)" });
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Clear the codes of all 2 modules" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Clear the fault codes of 2 modules" })).getByRole("button", {
+        name: "Clear the codes of 2 modules",
+      }),
+    );
+    expect(await screen.findByText("Cleared in turn: 1 accepted, 0 refused, 1 unanswered, 0 not made.")).toBeVisible();
+    expect(screen.getByText("TCM: no answer to the clear — whether it cleared is not known")).toBeVisible();
+  });
+
+  /** The re-audit of 2026-12-22: a test with nothing read before it calls no code new. */
+  it("does not call a code new where the module was not read before the test (2026-12-22)", async () => {
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session);
+    const routine = new RecordingRoutineClient("PASSED", null, 0, { codesBefore: null, codesFound: [] });
+    renderApp(service, session, new TwoCodesClient(), undefined, surveyed, routine);
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect((await screen.findAllByText("P0300")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText("Self tests this module declares"));
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run the test" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Run the self test on PCM" })).getByRole("button", {
+        name: "Run the test ODST_0202_PCM_HLP on PCM",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "The module holds 1 code(s) now; which of them are new is not known: its codes were not read before the run.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/The test logged no new code/)).toBeNull();
+    expect(screen.queryByText(/What the test found/)).toBeNull();
+  });
+
+  /** The re-audit of 2026-12-22, finding 01: a start that may have reached the module is not called unsent. */
+  it("says it is not known whether the test ran where its start was not answered (2026-12-22)", async () => {
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session);
+    const routine = new RecordingRoutineClient("PASSED", null, 0, {
+      state: "UNKNOWN",
+      verdict: null,
+      resultHex: null,
+      codesAfter: null,
+      codesFound: [],
+    });
+    renderApp(service, session, new TwoCodesClient(), undefined, surveyed, routine);
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect((await screen.findAllByText("P0300")).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText("Self tests this module declares"));
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Run the test" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Run the self test on PCM" })).getByRole("button", {
+        name: "Run the test ODST_0202_PCM_HLP on PCM",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "Whether the test ran is not known: the module did not answer its start, or the cable was put to the car again under it.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText("The test was not run.")).toBeNull();
   });
 
   /** ADR-0036, amended 2026-12-22: while a routine runs, no clear and no new session begin. */
@@ -712,6 +899,8 @@ describe("the service mode (ADR-0036)", () => {
       fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
       fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
       await screen.findByRole("heading", { name: "PCM" });
+      fireEvent.click(screen.getByRole("button", { name: "Read" }));
+      expect((await screen.findAllByText("P0300")).length).toBeGreaterThan(0);
       fireEvent.click(screen.getByText("Self tests this module declares"));
       fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
       fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
@@ -852,6 +1041,9 @@ describe("the service mode (ADR-0036)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
     fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
     await screen.findByRole("heading", { name: "PCM" });
+    // A routine is confirmed on what was read of the car (2026-12-22).
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect((await screen.findAllByText("P0300")).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByText("What this module will accept"));
     expect(screen.getByText("Clear adaption values")).toBeInTheDocument();
     expect(screen.getByText("VIN learn")).toBeInTheDocument();

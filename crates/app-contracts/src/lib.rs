@@ -988,6 +988,12 @@ pub struct ModuleReadRequest {
 pub struct DtcClearRequest {
     pub ecu_family: String,
     pub context: VehicleContextInput,
+    /// The link to the car the person confirmed this on: the `link` of the
+    /// read the window showed them (the re-audit of 2026-12-22, finding
+    /// 01). The core sends nothing once the cable is on another link.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub link: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -999,8 +1005,13 @@ pub enum DtcClearState {
     Cleared,
     /// The module answered, and the answer was a refusal.
     Refused,
-    /// Nothing was cleared: the operation could not be prepared or sent.
+    /// Nothing was cleared: the operation could not be prepared, or its
+    /// request did not leave the adapter.
     Failed,
+    /// The request may have reached the module and no answer came, or none
+    /// it could be read by: whether it cleared is not known until the module
+    /// is read again (the re-audit of 2026-12-22, finding 01).
+    Unknown,
 }
 
 /// What the clear came to, for the panel and the record (`ADR-0036`).
@@ -1052,6 +1063,12 @@ pub struct RoutineRunRequest {
     #[cfg_attr(test, ts(optional = nullable))]
     pub routine: Option<String>,
     pub context: VehicleContextInput,
+    /// The link to the car the person confirmed this on: the `link` of the
+    /// read the window showed them (the re-audit of 2026-12-22, finding
+    /// 01). The core sends nothing once the cable is on another link.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub link: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -1071,8 +1088,13 @@ pub enum RoutineRunState {
     Stopped,
     /// The module gave no result within the time the data allows.
     TimedOut,
-    /// Not sent, or the adapter failed under it.
+    /// Not sent: the run could not be prepared, or its start did not leave
+    /// the adapter; or the adapter failed under it.
     Failed,
+    /// The start may have reached the module and no answer came, or the
+    /// link to the car moved under the run: what the module did is not
+    /// known (the re-audit of 2026-12-22, finding 01).
+    Unknown,
 }
 
 /// What a routine's results say of it, read as SDD reads their first byte
@@ -1134,10 +1156,11 @@ pub struct RoutineRunSnapshot {
     pub unanswered: u32,
     /// The module's refusal, in the protocol's own word for it.
     pub refusal: Option<String>,
-    /// The codes the module held before the run, as read in this session;
-    /// none where none was read.
+    /// The codes the module held before the run, as read of this car on the
+    /// link the run went over; null where they were not read so, and then
+    /// no code after the run is called new (the re-audit of 2026-12-22).
     #[serde(default)]
-    pub codes_before: Vec<DtcSummary>,
+    pub codes_before: Option<Vec<DtcSummary>>,
     /// What the module answered when read again once the run had ended;
     /// null until then.
     #[serde(default)]
@@ -1486,6 +1509,12 @@ pub struct ModuleReadSnapshot {
     pub request_reached_bus: Option<bool>,
     pub error: Option<DiagnosticError>,
     pub report_available: bool,
+    /// The link to the car the read was made over (ADR-0036, amended
+    /// 2026-12-22): a clear or a routine the person confirms on this read
+    /// names it back, and goes out only while the cable is on that car.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub link: u64,
 }
 
 // ---------------------------------------------------------------------------

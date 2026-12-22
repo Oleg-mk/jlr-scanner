@@ -1,0 +1,625 @@
+//! The re-audit of 2026-12-22, its findings 01 and 03, and the self test of a
+//! car the link has moved from: what changes a car's state goes over the link
+//! to the car the person confirmed it on, once, one operation at a time, and
+//! into the session it was confirmed in. Each test here failed on the code as
+//! it stood that day, before the change it proves.
+
+use super::*;
+use crate::{lock_dtc_clear, lock_routine_run, lock_service, Pause};
+use app_contracts::{DiagnosticError, DtcClearSnapshot, ModuleReadSnapshot, RoutineRunSnapshot};
+use mongoose_jlr::bench::BenchFaults;
+use std::collections::BTreeMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Barrier;
+
+/// The bench car, and what reached it: the service byte of every request
+/// frame, counted, and the services it is told to leave unanswered.
+struct Tally {
+    inner: Box<dyn BenchBus>,
+    counts: Arc<Mutex<BTreeMap<u8, usize>>>,
+    mute: BTreeSet<u8>,
+}
+
+impl BenchBus for Tally {
+    fn on_frame(&mut self, route: BenchRoute, frame: &CanFrame) -> Vec<CanFrame> {
+        if let Some(service) = service_of(route, &frame.data) {
+            *self.counts.lock().unwrap().entry(service).or_default() += 1;
+            if self.mute.contains(&service) {
+                return Vec::new();
+            }
+        }
+        self.inner.on_frame(route, frame)
+    }
+
+    fn tick(&mut self, route: BenchRoute) -> Vec<CanFrame> {
+        self.inner.tick(route)
+    }
+
+    fn answer_is_coming(&self) -> bool {
+        self.inner.answer_is_coming()
+    }
+
+    fn on_line_bytes(&mut self, route: BenchRoute, bytes: &[u8]) -> Vec<u8> {
+        self.inner.on_line_bytes(route, bytes)
+    }
+
+    fn has_serial_modules(&self, route: BenchRoute) -> bool {
+        self.inner.has_serial_modules(route)
+    }
+
+    fn connector_millivolts(&self) -> Option<u32> {
+        self.inner.connector_millivolts()
+    }
+
+    fn describe(&self) -> String {
+        self.inner.describe()
+    }
+}
+
+type Counts = Arc<Mutex<BTreeMap<u8, usize>>>;
+
+/// From here the car counts what it is asked, and leaves `mute` unanswered.
+fn tally(core: &AppCore, mute: &[u8]) -> Counts {
+    let counts: Counts = Arc::new(Mutex::new(BTreeMap::new()));
+    let mut guard = core.bench.lock().unwrap();
+    let inner = std::mem::replace(&mut *guard, Box::new(EmptyBench) as Box<dyn BenchBus>);
+    *guard = Box::new(Tally {
+        inner,
+        counts: counts.clone(),
+        mute: mute.iter().copied().collect(),
+    });
+    counts
+}
+
+fn sent(counts: &Counts, service: u8) -> usize {
+    counts.lock().unwrap().get(&service).copied().unwrap_or(0)
+}
+
+/// How many clear requests one clear of the bench module puts on the bus:
+/// it refuses the clear in the default session and takes it in the extended
+/// one, so one clear is two requests. Measured, not assumed.
+fn requests_of_one_clear() -> usize {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let counts = tally(&core, &[]);
+    let cleared = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(cleared.state, DtcClearState::Cleared, "{cleared:?}");
+    let requests = sent(&counts, 0x14);
+    assert!(requests >= 1, "{counts:?}");
+    requests
+}
+
+fn clears_kept(core: &AppCore) -> u32 {
+    lock_session_report(&core.session_report)
+        .snapshot()
+        .dtc_clears
+}
+
+/// The bench car on a cable whose link dies once `closes` channels were closed
+/// on it, as it does when the cable is moved to another car.
+fn core_whose_link_dies_after(closes: u32) -> Arc<AppCore> {
+    let base = AppCore {
+        session: Mutex::new(SessionService::with_library(library())),
+        ..AppCore::new()
+    };
+    let adapter = Mutex::new(AdapterService::new(
+        SystemAdapterBackend::new(base.bench.clone()).with_bench_faults(BenchFaults {
+            link_dies_after_closes: closes,
+            ..Default::default()
+        }),
+    ));
+    let core = AppCore { adapter, ..base };
+    core.survey_vehicle(vehicle()).unwrap();
+    core.connect_bench(None).unwrap();
+    Arc::new(core)
+}
+
+fn bench_core() -> Arc<AppCore> {
+    let core = Arc::new(core_at(library(), vehicle()));
+    core.set_service_mode(true).unwrap();
+    core
+}
+
+fn read_codes(core: &AppCore) -> ModuleReadSnapshot {
+    let read = core
+        .read_module(ModuleReadRequest {
+            ecu_family: "SYNTHMOD".into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: vehicle(),
+        })
+        .unwrap();
+    assert_eq!(read.state, ModuleReadState::Succeeded, "{read:?}");
+    assert!(read.negative_response.is_none(), "{read:?}");
+    read
+}
+
+/// The clear the person confirmed on this read.
+fn clear_of(read: &ModuleReadSnapshot) -> DtcClearRequest {
+    DtcClearRequest {
+        ecu_family: "SYNTHMOD".into(),
+        context: vehicle(),
+        link: read.link,
+    }
+}
+
+/// A routine the person confirmed on `link`: the self test, or a reset.
+fn routine_of(link: u64, reset: bool) -> RoutineRunRequest {
+    RoutineRunRequest {
+        ecu_family: "SYNTHMOD".into(),
+        test_id: if reset { String::new() } else { "202".into() },
+        routine: reset.then(|| "0x0406".into()),
+        context: vehicle(),
+        link,
+    }
+}
+
+/// The link the cable is on now.
+fn link_in_hand(core: &AppCore) -> u64 {
+    lock_service(&core.adapter).car_link()
+}
+
+fn why(error: &Option<DiagnosticError>) -> String {
+    error
+        .as_ref()
+        .map(|error| {
+            format!(
+                "{} {}",
+                error.message,
+                error.technical_details.clone().unwrap_or_default()
+            )
+        })
+        .unwrap_or_default()
+}
+
+fn clear_why(snapshot: &DtcClearSnapshot) -> String {
+    why(&snapshot.error)
+}
+
+fn routine_why(snapshot: &RoutineRunSnapshot) -> String {
+    why(&snapshot.error)
+}
+
+/// The first operation to reach `point` is held there until the test lets it
+/// go; every other passes. The test waits on the first barrier for it to be
+/// held, and on the second lets it go.
+fn hold_first_at(point: &'static str) -> (Pause, Arc<Barrier>, Arc<Barrier>) {
+    let reached = Arc::new(Barrier::new(2));
+    let go = Arc::new(Barrier::new(2));
+    let first = Arc::new(AtomicBool::new(true));
+    let (held, freed) = (reached.clone(), go.clone());
+    let pause: Pause = Arc::new(move |at| {
+        if at == point && first.swap(false, Ordering::SeqCst) {
+            held.wait();
+            freed.wait();
+        }
+    });
+    (pause, reached, go)
+}
+
+/// Finding 01: the link died under the clear - the cable moved to another
+/// car - and the service took the cable up again. The clear is not sent over
+/// the link it was not confirmed on, and the cable is there for the next read.
+#[test]
+fn a_clear_is_not_sent_again_over_a_link_taken_up_under_it() {
+    let core = core_whose_link_dies_after(1);
+    core.set_service_mode(true).unwrap();
+    let read = read_codes(&core);
+    let link = lock_service(&core.adapter).car_link();
+    let counts = tally(&core, &[]);
+
+    let cleared = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(sent(&counts, 0x14), 0, "no clear went out: {cleared:?}");
+    assert_eq!(cleared.state, DtcClearState::Failed, "{cleared:?}");
+    assert_ne!(lock_service(&core.adapter).car_link(), link);
+    assert_eq!(
+        core.get_adapter_state().unwrap().state,
+        AdapterState::Connected
+    );
+
+    // On the link the cable has now, the person reads and confirms again.
+    let read = read_codes(&core);
+    let cleared = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(cleared.state, DtcClearState::Cleared, "{cleared:?}");
+    assert_eq!(sent(&counts, 0x14), requests_of_one_clear());
+    // Both are on the session's record: the one that did not leave the
+    // adapter, with its state, and the one that went out.
+    let session: serde_json::Value =
+        serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
+    let states: Vec<&str> = session["dtc_clears"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|clear| clear["state"].as_str().unwrap())
+        .collect();
+    assert_eq!(states, ["FAILED", "CLEARED"]);
+}
+
+/// Finding 01: the link moved between the clear's gate and its send.
+#[test]
+fn a_clear_whose_link_moved_before_the_send_is_not_sent() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let counts = tally(&core, &[]);
+    let moved = Arc::clone(&core);
+    let pause: Pause = Arc::new(move |at| {
+        if at == "clear: before the send" {
+            lock_service(&moved.adapter).car_link_ended();
+        }
+    });
+    lock_dtc_clear(&core.dtc_clear).pause = Some(pause);
+
+    let cleared = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(sent(&counts, 0x14), 0, "{cleared:?}");
+    assert_eq!(cleared.state, DtcClearState::Failed, "{cleared:?}");
+}
+
+/// Finding 01: the link moved between the routine's gate and its send.
+#[test]
+fn a_routine_whose_link_moved_before_the_send_is_not_sent() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let counts = tally(&core, &[]);
+    let moved = Arc::clone(&core);
+    let pause: Pause = Arc::new(move |at| {
+        if at == "routine: before the send" {
+            lock_service(&moved.adapter).car_link_ended();
+        }
+    });
+    lock_routine_run(&core.routine_run).pause = Some(pause);
+
+    let started = core.start_routine_run(routine_of(read.link, true)).unwrap();
+    assert_eq!(sent(&counts, 0x31), 0, "{started:?}");
+    assert_eq!(started.state, RoutineRunState::Failed, "{started:?}");
+}
+
+/// Finding 01, and the self test of the re-audit: a routine confirmed on the
+/// car before the link moved does not start on what is on the link now.
+#[test]
+fn a_routine_confirmed_before_the_link_moved_does_not_start() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    lock_service(&core.adapter).car_link_ended();
+    let counts = tally(&core, &[]);
+
+    let started = core
+        .start_routine_run(routine_of(read.link, false))
+        .unwrap();
+    assert_eq!(sent(&counts, 0x31), 0, "{started:?}");
+    assert_eq!(started.state, RoutineRunState::Failed, "{started:?}");
+}
+
+/// Finding 01: after the cable was taken off and put back, the read before
+/// does not count, whatever car it is.
+#[test]
+fn a_read_before_the_cable_was_put_back_does_not_ground_a_clear() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    core.disconnect_adapter().unwrap();
+    core.connect_bench(None).unwrap();
+    core.set_service_mode(true).unwrap();
+    let counts = tally(&core, &[]);
+
+    let refused = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
+    assert_eq!(sent(&counts, 0x14), 0);
+}
+
+/// Finding 01: a clear that went out and was not answered may have cleared:
+/// it is not called a failure, and the module is read again to see.
+#[test]
+fn a_clear_that_went_out_unanswered_is_not_known_and_is_read_again() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let counts = tally(&core, &[0x14]);
+
+    let cleared = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(sent(&counts, 0x14), 1, "{cleared:?}");
+    assert_ne!(
+        cleared.state,
+        DtcClearState::Failed,
+        "a request that went out is not said to have cleared nothing: {cleared:?}"
+    );
+    assert!(cleared.codes_after.is_some(), "read again: {cleared:?}");
+}
+
+/// Finding 01: the same for a routine's start.
+#[test]
+fn a_routine_start_that_went_out_unanswered_is_not_known() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let counts = tally(&core, &[0x31]);
+
+    let started = core
+        .start_routine_run(routine_of(read.link, false))
+        .unwrap();
+    assert_eq!(sent(&counts, 0x31), 1, "{started:?}");
+    assert_ne!(
+        started.state,
+        RoutineRunState::Failed,
+        "a start that went out is not said to have been sent nowhere: {started:?}"
+    );
+}
+
+/// Finding 01: a run whose link moved under it sends nothing more over the new
+/// one - no keep-alive, no results, no way back - and does not say it is still
+/// running.
+#[test]
+fn a_run_whose_link_moved_sends_nothing_more() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let started = core.start_routine_run(routine_of(read.link, true)).unwrap();
+    assert_eq!(started.state, RoutineRunState::Running, "{started:?}");
+    lock_service(&core.adapter).car_link_ended();
+    let counts = tally(&core, &[]);
+
+    std::thread::sleep(Duration::from_millis(3_200));
+    let seen = core.get_routine_run_state().unwrap();
+    let after: usize = counts.lock().unwrap().values().sum();
+    assert_eq!(
+        after,
+        0,
+        "nothing more went out: {:?}",
+        counts.lock().unwrap()
+    );
+    assert_ne!(seen.state, RoutineRunState::Running, "{seen:?}");
+}
+
+/// The self test of the re-audit: with nothing read of the module on this
+/// link, what it holds after the test is not called new.
+#[test]
+fn a_self_test_with_nothing_read_before_does_not_call_every_code_new() {
+    let core = bench_core();
+    let started = core
+        .start_routine_run(routine_of(link_in_hand(&core), false))
+        .unwrap();
+    assert_eq!(started.state, RoutineRunState::Running, "{started:?}");
+    let stopped = core.stop_routine_run().unwrap();
+    let after = stopped
+        .codes_after
+        .clone()
+        .expect("read again after the run");
+    assert!(
+        !after.is_empty(),
+        "the bench module holds codes: {stopped:?}"
+    );
+    assert!(
+        stopped.codes_found.is_empty(),
+        "nothing is new to a test that knows nothing of before: {stopped:?}"
+    );
+}
+
+/// The same with the module read on the link: what it held is not new, and
+/// nothing else is.
+#[test]
+fn a_self_test_after_a_read_finds_what_was_not_there() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let started = core
+        .start_routine_run(routine_of(read.link, false))
+        .unwrap();
+    assert_eq!(started.state, RoutineRunState::Running, "{started:?}");
+    assert_eq!(started.codes_before, Some(read.dtcs.clone()));
+    let stopped = core.stop_routine_run().unwrap();
+    assert!(stopped.codes_after.is_some(), "{stopped:?}");
+    assert!(stopped.codes_found.is_empty(), "{stopped:?}");
+}
+
+/// Finding 03: two clears at once - one goes out, the other is refused.
+#[test]
+fn two_clears_at_once_send_one() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let counts = tally(&core, &[]);
+    let (pause, reached, go) = hold_first_at("clear: before the send");
+    lock_dtc_clear(&core.dtc_clear).pause = Some(pause);
+
+    let first = {
+        let core = Arc::clone(&core);
+        let request = clear_of(&read);
+        std::thread::spawn(move || core.clear_dtcs(request).unwrap())
+    };
+    reached.wait();
+    let second = core.clear_dtcs(clear_of(&read)).unwrap();
+    go.wait();
+    let first = first.join().unwrap();
+
+    assert_eq!(first.state, DtcClearState::Cleared, "{first:?}");
+    assert_eq!(second.state, DtcClearState::Failed, "{second:?}");
+    assert!(clear_why(&second).contains("under way"), "{second:?}");
+    assert_eq!(sent(&counts, 0x14), requests_of_one_clear());
+    assert_eq!(clears_kept(&core), 1);
+}
+
+/// Finding 03: a routine on its way to the car keeps a clear from going out.
+#[test]
+fn a_clear_does_not_go_out_while_a_routine_starts() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let counts = tally(&core, &[]);
+    let (pause, reached, go) = hold_first_at("routine: before the send");
+    lock_routine_run(&core.routine_run).pause = Some(pause);
+
+    let routine = {
+        let core = Arc::clone(&core);
+        let request = routine_of(read.link, true);
+        std::thread::spawn(move || core.start_routine_run(request).unwrap())
+    };
+    reached.wait();
+    let clear = core.clear_dtcs(clear_of(&read)).unwrap();
+    go.wait();
+    let routine = routine.join().unwrap();
+
+    assert_eq!(routine.state, RoutineRunState::Running, "{routine:?}");
+    assert_eq!(clear.state, DtcClearState::Failed, "{clear:?}");
+    assert_eq!(sent(&counts, 0x14), 0);
+    core.stop_routine_run().unwrap();
+}
+
+/// Finding 03: a clear on its way to the car keeps a routine from starting.
+#[test]
+fn a_routine_does_not_start_while_a_clear_goes() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let counts = tally(&core, &[]);
+    let (pause, reached, go) = hold_first_at("clear: before the send");
+    lock_dtc_clear(&core.dtc_clear).pause = Some(pause);
+
+    let clear = {
+        let core = Arc::clone(&core);
+        let request = clear_of(&read);
+        std::thread::spawn(move || core.clear_dtcs(request).unwrap())
+    };
+    reached.wait();
+    let routine = core.start_routine_run(routine_of(read.link, true)).unwrap();
+    go.wait();
+    let clear = clear.join().unwrap();
+
+    assert_eq!(clear.state, DtcClearState::Cleared, "{clear:?}");
+    assert_eq!(routine.state, RoutineRunState::Failed, "{routine:?}");
+    assert_eq!(sent(&counts, 0x31), 0);
+}
+
+/// Finding 03: a new session asked for while a clear is on its way waits for
+/// it, and nothing of the clear lands in the new session.
+fn a_new_session_waits_for_the_clear_held_at(point: &'static str) {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let (pause, reached, go) = hold_first_at(point);
+    lock_dtc_clear(&core.dtc_clear).pause = Some(pause);
+
+    let clear = {
+        let core = Arc::clone(&core);
+        let request = clear_of(&read);
+        std::thread::spawn(move || core.clear_dtcs(request).unwrap())
+    };
+    reached.wait();
+    let renewed = Arc::new(AtomicBool::new(false));
+    let renewal = {
+        let core = Arc::clone(&core);
+        let renewed = Arc::clone(&renewed);
+        std::thread::spawn(move || {
+            core.start_new_session();
+            renewed.store(true, Ordering::SeqCst);
+        })
+    };
+    std::thread::sleep(Duration::from_millis(400));
+    let renewed_while_held = renewed.load(Ordering::SeqCst);
+    go.wait();
+    let clear = clear.join().unwrap();
+    renewal.join().unwrap();
+
+    assert!(
+        !renewed_while_held,
+        "the new session waited for the clear under way"
+    );
+    assert_eq!(clear.state, DtcClearState::Cleared, "{clear:?}");
+    let report = lock_session_report(&core.session_report).snapshot();
+    assert_eq!(report.dtc_clears, 0, "{report:?}");
+    assert_eq!(report.module_reads, 0, "{report:?}");
+    assert!(!report.service_mode, "{report:?}");
+}
+
+#[test]
+fn a_new_session_waits_for_a_clear_not_yet_sent() {
+    a_new_session_waits_for_the_clear_held_at("clear: before the send");
+}
+
+#[test]
+fn a_new_session_waits_for_a_clear_already_sent() {
+    a_new_session_waits_for_the_clear_held_at("clear: after the send");
+}
+
+/// Finding 03: two starts of the reading behind a gateway at once - one run.
+#[test]
+fn two_starts_behind_a_gateway_at_once_start_one_run() {
+    let core = core_with_a_ring(bench_vehicle::SCENARIO_DEFAULT);
+    core.set_service_mode(true).unwrap();
+    let (pause, reached, go) = hold_first_at("gateway: before the start");
+    lock_sub_network(&core.sub_network).pause = Some(pause);
+
+    let first = {
+        let core = Arc::clone(&core);
+        std::thread::spawn(move || {
+            core.start_sub_network_read(the_ring(car_with_a_ring()))
+                .unwrap()
+        })
+    };
+    reached.wait();
+    let second = core
+        .start_sub_network_read(the_ring(car_with_a_ring()))
+        .unwrap();
+    go.wait();
+    let first = first.join().unwrap();
+
+    assert_eq!(first.state, SubNetworkReadState::Running, "{first:?}");
+    assert!(second.error.is_some(), "refused: {second:?}");
+    let ended = run_to_its_end(&core);
+    assert_eq!((ended.asked, ended.answered), (2, 2), "{ended:?}");
+    let report = lock_session_report(&core.session_report).snapshot();
+    assert_eq!(report.sub_network_reads, 1, "{report:?}");
+}
+
+/// Finding 03: a clear on its way keeps the reading behind a gateway from
+/// starting.
+#[test]
+fn the_reading_behind_a_gateway_does_not_start_while_a_clear_goes() {
+    let core = core_with_a_ring(bench_vehicle::SCENARIO_DEFAULT);
+    core.set_service_mode(true).unwrap();
+    let read = core
+        .read_module(ModuleReadRequest {
+            ecu_family: "GATEMOD".into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: car_with_a_ring(),
+        })
+        .unwrap();
+    assert_eq!(read.state, ModuleReadState::Succeeded, "{read:?}");
+    let (pause, reached, go) = hold_first_at("clear: before the send");
+    lock_dtc_clear(&core.dtc_clear).pause = Some(pause);
+
+    let clear = {
+        let core = Arc::clone(&core);
+        let request = DtcClearRequest {
+            ecu_family: "GATEMOD".into(),
+            context: car_with_a_ring(),
+            link: read.link,
+        };
+        std::thread::spawn(move || core.clear_dtcs(request).unwrap())
+    };
+    reached.wait();
+    let gateway = core
+        .start_sub_network_read(the_ring(car_with_a_ring()))
+        .unwrap();
+    go.wait();
+    let clear = clear.join().unwrap();
+
+    assert_eq!(clear.state, DtcClearState::Cleared, "{clear:?}");
+    assert!(gateway.error.is_some(), "refused: {gateway:?}");
+    assert_ne!(gateway.state, SubNetworkReadState::Running, "{gateway:?}");
+}
+
+/// Finding 03: nothing is left held - after every one of the above, the next
+/// clear goes out.
+#[test]
+fn after_a_refusal_the_next_clear_goes_out() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let (pause, reached, go) = hold_first_at("clear: before the send");
+    lock_dtc_clear(&core.dtc_clear).pause = Some(pause);
+    let clear = {
+        let core = Arc::clone(&core);
+        let request = clear_of(&read);
+        std::thread::spawn(move || core.clear_dtcs(request).unwrap())
+    };
+    reached.wait();
+    let refused = core.clear_dtcs(clear_of(&read)).unwrap();
+    go.wait();
+    assert_eq!(clear.join().unwrap().state, DtcClearState::Cleared);
+    assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
+
+    let read = read_codes(&core);
+    let again = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(again.state, DtcClearState::Cleared, "{again:?}");
+    let _ = routine_why;
+}

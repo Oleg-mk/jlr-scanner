@@ -104,6 +104,18 @@ export function RoutineOutcome({ run, plan = null, onStop }: RoutineOutcomeProps
           <strong>{t("The module gave no result in {timeout} s.", { timeout: seconds(run.timeoutMs) })}</strong>
         </p>
       ) : null}
+      {run.state === "UNKNOWN" ? (
+        <p>
+          <strong>
+            {run.screen
+              ? t("Whether the test ran is not known: the module did not answer its start, or the cable was put to the car again under it.")
+              : t("Whether the routine ran is not known: the module did not answer its start, or the cable was put to the car again under it.")}
+          </strong>
+          {run.error?.technicalDetails ? (
+            <span className="module-validation"> {run.error.technicalDetails}</span>
+          ) : null}
+        </p>
+      ) : null}
       {run.state === "FAILED" ? (
         <p>
           <strong>{run.screen ? t("The test was not run.") : t("The routine was not run.")}</strong>
@@ -113,7 +125,14 @@ export function RoutineOutcome({ run, plan = null, onStop }: RoutineOutcomeProps
           ) : null}
         </p>
       ) : null}
-      {run.codesAfter !== null && run.codesFound.length > 0 ? (
+      {run.codesAfter !== null && run.codesBefore === null ? (
+        <p>
+          {t("The module holds {count} code(s) now; which of them are new is not known: its codes were not read before the run.", {
+            count: run.codesAfter.length,
+          })}
+        </p>
+      ) : null}
+      {run.codesAfter !== null && run.codesBefore !== null && run.codesFound.length > 0 ? (
         <>
           <p>
             <strong>
@@ -142,7 +161,7 @@ export function RoutineOutcome({ run, plan = null, onStop }: RoutineOutcomeProps
           </ul>
         </>
       ) : null}
-      {run.codesAfter !== null && run.codesFound.length === 0 ? (
+      {run.codesAfter !== null && run.codesBefore !== null && run.codesFound.length === 0 ? (
         <p>
           {run.screen
             ? t("The test logged no new code; the module holds {count} code(s).", {

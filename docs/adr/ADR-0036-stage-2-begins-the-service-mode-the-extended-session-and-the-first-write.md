@@ -1363,3 +1363,54 @@ that names itself: nothing changes for it.
 
 `IMPLEMENTED` / `FIXTURE_TESTED`: the core's test of a configuration on its link and on
 another; the window's test of the configuration forgotten.
+
+## Amendment, 2026-12-22 (night): one operation at a time, sent once, over the link it was confirmed on
+
+On the owner's «Так, по черзі» and «Виправляй кожне зауваження системно», the first
+group of a second outside review of the day (journal, 2026-12-22, night): its
+findings 01 and 03, and a self test's codes after the link moved. The first amendment
+of this day bound a clear to a read on the link, checked before the clear was
+prepared; three ways round it were left, and each was reproduced by a test that
+failed before this change.
+
+1. **Over the link of the read the person confirmed it on.** A clear and a routine
+   name the link of the read the window showed (`link` in the request; every read
+   says its own). Nothing is sent where the cable is on another link, and the link
+   is compared again under the lock the request is sent under: a link that moved
+   between the gate and the send - a lost cable, a connect, a connector with no
+   battery - sends nothing. Every later step of a routine and every module of the
+   reading behind a gateway goes over the link its run began on, or not at all, and
+   once the link has moved the run sends nothing more: no keep-alive, no request for
+   results, no stop, no way back.
+2. **Sent once.** A request that changes the car's state is never sent again over a
+   link taken up under it. A channel that did not open is a request that was not
+   sent; the cable is taken up again for what follows, and the link that comes back
+   is another one, on which the person reads and confirms again (`ADR-0043`, amended
+   the same night).
+3. **One at a time.** A clear, a routine's start, the start of the reading behind a
+   gateway and a new session go one at a time; a start that finds another under way
+   is refused and kept apart from the record of the one under way. A step of a run
+   under way is short and is waited for; a stop and a new session wait for whatever
+   is under way, each bounded by the exchange's own limit. A new session stops a
+   routine still running and ends the reading behind a gateway between two modules,
+   both recorded in the session they were confirmed in; nothing of the session
+   before lands in the new one.
+4. **Not known is not "not done".** A clear, or a routine's start, that may have
+   reached the module and was not answered is `UNKNOWN`, not `FAILED`: the module is
+   read again over the same link, and its codes then are what it holds. A clear the
+   module refused, or that was not sent, leaves its codes as they were in both
+   windows.
+5. **A routine's codes before it** are the fault-code read over its link, taken
+   before the start. With none, no code after the run is called new. ProwlOne offers
+   a routine only for a module read in this connection.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: eighteen tests of the core on the bench - a link
+that dies under the clear, a link moved before the clear's and the routine's send, a
+read before the cable was put back, an unanswered clear and start, a run whose link
+moved, a self test with and without a read before it, two clears at once, a clear and
+a routine's start each held while the other is asked, a new session held against a
+clear before and after its send, two starts of the gateway reading at once, the
+gateway reading under a clear, and the next clear after a refusal; the interleavings
+are forced at named points in a test, not timed. The windows' tests of the link they
+name, of an unanswered clear and start, of a refused clear, and of a routine key that
+waits for a read. Not on a car, and no real adapter has lost its link under a clear.

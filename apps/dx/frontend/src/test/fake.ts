@@ -80,6 +80,8 @@ export const code = (name: string, status = "09", more: Partial<DtcSummary> = {}
 });
 
 export const read = (id: string, more: Partial<ModuleReadSnapshot> = {}): ModuleReadSnapshot => ({
+  // The link the read was made over: the test car's cable has the one link.
+  link: 1,
   state: "SUCCEEDED",
   ecuFamily: id,
   operation: "Read fault codes",
@@ -474,6 +476,8 @@ const presence = (ecuFamily: string, verdict: ConfigurationPresence["verdict"]):
 export interface Fake {
   core: Core;
   asked: string[];
+  /** What the window asked the core to do to the car, with the link it named (2026-12-22). */
+  requests: { clears: Array<{ ecuFamily: string; link: number }>; routines: RoutineRunRequest[] };
   set: (more: Partial<Car>) => void;
 }
 
@@ -526,6 +530,8 @@ export function fake(more: Partial<Car> = {}): Fake {
     history: { kept: true, sessions: [], unreadable: 0 },
     ...more,
   };
+  // What the window asked the core to do to the car, with the link it named.
+  const requests: Fake["requests"] = { clears: [], routines: [] };
   // A routine runs for one look, then has run; its block is read again.
   let routine: RoutineRunSnapshot | null = null;
   const routineSnapshot = (request: RoutineRunRequest, state: RoutineRunSnapshot["state"]): RoutineRunSnapshot => ({
@@ -720,6 +726,7 @@ export function fake(more: Partial<Car> = {}): Fake {
     general: () => did("general", () => GENERAL),
     startRoutine: (request) =>
       did(`routine ${request.ecuFamily} ${request.routine ?? request.testId}`, () => {
+        requests.routines.push(request);
         routineAsked = request;
         routine = routineSnapshot(request, "RUNNING");
         return routine;
@@ -727,12 +734,12 @@ export function fake(more: Partial<Car> = {}): Fake {
     routine: () =>
       Promise.resolve().then(() => {
         if (routineAsked !== null && routine?.state === "RUNNING") routine = routineSnapshot(routineAsked, "COMPLETED");
-        return routine ?? routineSnapshot({ ecuFamily: "", testId: "", routine: null, context: {} as VehicleContextInput }, "IDLE");
+        return routine ?? routineSnapshot({ ecuFamily: "", testId: "", routine: null, context: {} as VehicleContextInput, link: 0 }, "IDLE");
       }),
     stopRoutine: () =>
       did("routine stop", () => {
         if (routineAsked !== null) routine = routineSnapshot(routineAsked, "STOPPED");
-        return routine ?? routineSnapshot({ ecuFamily: "", testId: "", routine: null, context: {} as VehicleContextInput }, "IDLE");
+        return routine ?? routineSnapshot({ ecuFamily: "", testId: "", routine: null, context: {} as VehicleContextInput, link: 0 }, "IDLE");
       }),
     history: (vin) =>
       did(`history ${vin ?? "-"}`, () => {
@@ -746,25 +753,28 @@ export function fake(more: Partial<Car> = {}): Fake {
           : { "Engine speed": "Частота вращения двигателя" },
       ),
     consent: (on) => did(`consent ${on ? "on" : "off"}`, () => ({}) as never),
-    clearCodes: (id) =>
-      did(`clear ${id}`, () => ({
-        state: "CLEARED",
-        ecuFamily: id,
-        operation: "DTC_CLEAR",
-        safetyClass: "SERVICE_ROUTINE",
-        routeId: "hs-can",
-        routeValidation: "SOURCE_BACKED",
-        protocol: "ISO14229",
-        session: null,
-        requestHex: "14 FF FF FF",
-        rawResponseHex: "54",
-        refusal: null,
-        codesBefore: [],
-        codesAfter: [],
-        error: null,
-        reportAvailable: true,
-        ...car.clear(id),
-      })),
+    clearCodes: (id, _context, link) =>
+      did(`clear ${id}`, (): DtcClearSnapshot => {
+        requests.clears.push({ ecuFamily: id, link });
+        return {
+          state: "CLEARED",
+          ecuFamily: id,
+          operation: "DTC_CLEAR",
+          safetyClass: "SERVICE_ROUTINE",
+          routeId: "hs-can",
+          routeValidation: "SOURCE_BACKED",
+          protocol: "ISO14229",
+          session: null,
+          requestHex: "14 FF FF FF",
+          rawResponseHex: "54",
+          refusal: null,
+          codesBefore: [],
+          codesAfter: [],
+          error: null,
+          reportAvailable: true,
+          ...car.clear(id),
+        };
+      }),
     startBehindGateway: (subNetwork) => did(`behind ${subNetwork}`, () => through("RUNNING", [])),
     behindGateway: () => did("behind?", () => through("FINISHED", car.behind)),
     finishBehindGateway: () => did("behind, enough", () => through("RUNNING", [])),
@@ -779,6 +789,7 @@ export function fake(more: Partial<Car> = {}): Fake {
   return {
     core,
     asked,
+    requests,
     set: (next) => {
       car = { ...car, ...next };
     },

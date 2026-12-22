@@ -359,8 +359,13 @@ export function App({
   // list of what the car answered follows it, so a cleared module leaves
   // the list and one whose codes returned at once stays on it. The read
   // that found the codes is in the report, whole, under the clear.
+  // The link of the read the person sees for a module: the fault-code read first, the one a clear
+  // erases; a clear or a routine named by it is sent only while the cable is on that car (2026-12-22).
+  const linkOf = (family: string) => (codeReads[family] ?? results[family])?.link ?? 0;
   const applyClear = useCallback((cleared: DtcClearSnapshot) => {
     const family = cleared.ecuFamily;
+    // Refused, or not made: the module holds what it held (2026-12-22).
+    if (cleared.state !== "CLEARED" && cleared.state !== "UNKNOWN") return;
     // Not read again after the clear: what the module holds now is not known, so it is
     // neither on the list with the codes it had nor among the modules without any (2026-12-22).
     if (cleared.codesAfter === null) {
@@ -1048,7 +1053,9 @@ export function App({
                       clearing={service.clearing || behindGateway.inUse || routine.busy || routine.running}
                       sequence={service.sequence}
                       batteryNotice={batteryNotice}
-                      onClearAll={(families) => void service.clearMany(families)}
+                      onClearAll={(families) =>
+                        void service.clearMany(families.map((ecuFamily) => ({ ecuFamily, link: linkOf(ecuFamily) })))
+                      }
                     />
                     <ModuleDetails
                       module={selected}
@@ -1071,11 +1078,13 @@ export function App({
                       batteryNotice={batteryNotice}
                       clear={service.clear}
                       clearing={service.clearing}
-                      onClearCodes={(ecuFamily) => void service.clearCodes(ecuFamily)}
+                      onClearCodes={(ecuFamily) => void service.clearCodes(ecuFamily, linkOf(ecuFamily))}
                       routineRun={routine.snapshot}
                       routineBusy={routine.busy}
-                      onRunTest={(ecuFamily, testId) => void routine.start(ecuFamily, testId)}
-                      onRunReset={(ecuFamily, identifier) => void routine.start(ecuFamily, "", identifier)}
+                      onRunTest={(ecuFamily, testId) => void routine.start(ecuFamily, testId, null, linkOf(ecuFamily))}
+                      onRunReset={(ecuFamily, identifier) =>
+                        void routine.start(ecuFamily, "", identifier, linkOf(ecuFamily))
+                      }
                       onStopTest={() => void routine.stop()}
                     />
                   </div>

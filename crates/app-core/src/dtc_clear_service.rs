@@ -10,6 +10,7 @@
 //! Nothing here decides whether the clear was a good idea; the person did,
 //! in the confirmation, and the record says so.
 
+use crate::adapter_service::may_have_reached_the_car;
 use crate::module_read_service::{hex, map_live_error, preparation_error};
 use app_contracts::{
     AdapterInfo, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage,
@@ -98,9 +99,9 @@ pub enum ClearResult {
 #[derive(Default)]
 pub struct DtcClearService {
     last: Option<(DtcClearSnapshot, Value)>,
-    /// A clear is being sent or its module read again: no routine starts
-    /// meanwhile (ADR-0036, amended 2026-12-22).
-    under_way: bool,
+    /// A test's hold on the clear (2026-12-22); never set outside a test.
+    #[cfg(test)]
+    pub(crate) pause: Option<crate::Pause>,
 }
 
 impl DtcClearService {
@@ -108,12 +109,16 @@ impl DtcClearService {
         Self::default()
     }
 
-    pub fn under_way(&self) -> bool {
-        self.under_way
-    }
-
-    pub fn set_under_way(&mut self, under_way: bool) {
-        self.under_way = under_way;
+    /// A clear refused before its plan because another operation is under
+    /// way on the car (the re-audit of 2026-12-22, finding 03): said to the
+    /// one who asked, and kept nowhere - the clear under way is the one this
+    /// service keeps, and its record is not to be taken from under it.
+    pub fn refusal(request: &DtcClearRequest, error: DiagnosticError) -> DtcClearSnapshot {
+        let mut snapshot = idle();
+        snapshot.ecu_family = request.ecu_family.clone();
+        snapshot.state = DtcClearState::Failed;
+        snapshot.error = Some(error);
+        snapshot
     }
 
     pub fn snapshot(&self) -> DtcClearSnapshot {
@@ -279,8 +284,15 @@ impl DtcClearService {
                     "a K-line answer arrived without a prepared K-line clear".to_string(),
                 ),
             },
+            // A request that may have reached the module is not said to have
+            // cleared nothing: whether it did is known once the module is
+            // read again (the re-audit of 2026-12-22, finding 01).
             Ok(ClearResult::Uds(Err(error))) | Ok(ClearResult::Kline(Err(error))) => {
-                snapshot.state = DtcClearState::Failed;
+                snapshot.state = if may_have_reached_the_car(&error) {
+                    DtcClearState::Unknown
+                } else {
+                    DtcClearState::Failed
+                };
                 snapshot.error = Some(map_live_error(error));
             }
             Err(error) => {
@@ -360,8 +372,10 @@ impl DtcClearService {
     }
 }
 
+/// An answer came that is not one a clear is answered with: the request
+/// reached the module, and what the module did with it is not known.
 fn fail(snapshot: &mut DtcClearSnapshot, details: String) {
-    snapshot.state = DtcClearState::Failed;
+    snapshot.state = DtcClearState::Unknown;
     snapshot.error = Some(DiagnosticError {
         category: DiagnosticErrorCategory::MalformedDiagnosticResponse,
         message: "Malformed diagnostic response".into(),

@@ -402,6 +402,29 @@ fn reconnect_reason<T>(result: &Result<T, MongooseDiagnosticError>) -> Option<St
     }
 }
 
+/// Why a request that changes the car's state was not sent (the re-audit of
+/// 2026-12-22, finding 01).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotSent {
+    /// No adapter is connected.
+    NoAdapter,
+    /// The link to the car is not the one the operation was confirmed on: the
+    /// cable was taken off or taken up again, or no battery stood behind it.
+    LinkMoved,
+}
+
+/// Whether a request may have reached the car: everything but a request that
+/// was never prepared for the adapter, or whose channel did not open - the
+/// two failures that come before anything of it is sent (`uds_live`, the
+/// serial line and the gateway's route all open their channel first).
+pub fn may_have_reached_the_car(error: &MongooseDiagnosticError) -> bool {
+    !matches!(
+        error,
+        MongooseDiagnosticError::UnsupportedTransaction(_)
+            | MongooseDiagnosticError::CanConnection(_)
+    )
+}
+
 /// The link to the adapter failed, not the adapter's answer: what was opened
 /// is not there any more, or the system refuses every call on it.
 fn link_is_dead(error: &ProtocolError) -> bool {
@@ -958,6 +981,35 @@ impl AdapterService<SystemAdapterBackend> {
         Some(second)
     }
 
+    /// A request that changes the car's state, over the link it was
+    /// confirmed on, once (the re-audit of 2026-12-22, finding 01): never on
+    /// another link and never again after a reconnect. The link is compared
+    /// here, under the lock the request is sent under. A channel that did not
+    /// open is a request that was not sent; the cable is taken up again for
+    /// what follows, the request is not sent again, and the link that comes
+    /// back is another one.
+    fn once_over<T>(
+        &mut self,
+        link: u64,
+        run: impl FnOnce(&mut SystemConnection) -> Result<T, MongooseDiagnosticError>,
+    ) -> Result<Result<T, MongooseDiagnosticError>, NotSent> {
+        if self.car_link != link {
+            return Err(NotSent::LinkMoved);
+        }
+        let connection = self.connection.as_mut().ok_or(NotSent::NoAdapter)?;
+        connection.recovery_notes.clear();
+        let result = run(connection);
+        if let Some(why) = reconnect_reason(&result) {
+            self.reconnect();
+            if let Some(connection) = self.connection.as_mut() {
+                connection.recovery_notes = vec![format!(
+                    "the adapter stopped answering ({why}): the transport closed and opened again, the board asked; the request changes the car's state and was not sent again"
+                )];
+            }
+        }
+        Ok(result)
+    }
+
     /// Close what is open and connect the same cable again, wherever the
     /// system lists it now: `false` when it is not there or does not answer
     /// yet, and then it is kept as lost.
@@ -1021,13 +1073,14 @@ impl AdapterService<SystemAdapterBackend> {
     /// One prepared service operation over UDS, live (`ADR-0036`): the
     /// device method accepts nothing but a service `uds-execution` prepared
     /// from a resolved plan, and it is the one place that opens the
-    /// extended session.
-    pub fn execute_uds_service(
+    /// extended session. Over `link`, once.
+    pub fn execute_uds_command(
         &mut self,
+        link: u64,
         service: &PreparedUdsService,
         timeout: Duration,
-    ) -> Option<Result<MongooseUdsServiceResult, MongooseDiagnosticError>> {
-        self.with_reconnect(|connection| {
+    ) -> Result<Result<MongooseUdsServiceResult, MongooseDiagnosticError>, NotSent> {
+        self.once_over(link, |connection| {
             connection
                 .device
                 .execute_prepared_uds_service(service, timeout)
@@ -1038,10 +1091,11 @@ impl AdapterService<SystemAdapterBackend> {
     /// extended session a start left open is held by these between steps.
     pub fn execute_uds_keep_alive(
         &mut self,
+        link: u64,
         service: &PreparedUdsService,
         timeout: Duration,
-    ) -> Option<Result<MongooseUdsServiceResult, MongooseDiagnosticError>> {
-        self.with_reconnect(|connection| {
+    ) -> Result<Result<MongooseUdsServiceResult, MongooseDiagnosticError>, NotSent> {
+        self.once_over(link, |connection| {
             connection
                 .device
                 .execute_prepared_uds_keep_alive(service, timeout)
@@ -1052,10 +1106,11 @@ impl AdapterService<SystemAdapterBackend> {
     /// (`ADR-0036`, decision 4), live.
     pub fn execute_uds_leave(
         &mut self,
+        link: u64,
         service: &PreparedUdsService,
         timeout: Duration,
-    ) -> Option<Result<MongooseUdsServiceResult, MongooseDiagnosticError>> {
-        self.with_reconnect(|connection| {
+    ) -> Result<Result<MongooseUdsServiceResult, MongooseDiagnosticError>, NotSent> {
+        self.once_over(link, |connection| {
             connection
                 .device
                 .execute_prepared_uds_leave(service, timeout)
@@ -1065,35 +1120,31 @@ impl AdapterService<SystemAdapterBackend> {
     /// One module behind a gateway, live (`ADR-0036`, amendment of
     /// 2026-12-17): the gateway told to pass requests on, the module's two
     /// reads, the gateway told to stop - one call, and the gateway is left
-    /// before it returns. The cable is taken up again only for the first
-    /// module of a run: in the middle of one it may by then be in another
-    /// car, and this is a command and not a question.
+    /// before it returns. Over the link the run was confirmed on, once: this
+    /// is a command and not a question, and it is never sent again over a
+    /// link taken up under it (the re-audit of 2026-12-22, finding 01).
     pub fn execute_sub_network_read(
         &mut self,
+        link: u64,
         read: &PreparedSubNetworkRead,
         timeout: Duration,
-        first: bool,
-    ) -> Option<Result<MongooseSubNetworkResult, MongooseDiagnosticError>> {
-        let run = |connection: &mut SystemConnection| {
+    ) -> Result<Result<MongooseSubNetworkResult, MongooseDiagnosticError>, NotSent> {
+        self.once_over(link, |connection| {
             connection
                 .device
                 .execute_prepared_sub_network_read(read, timeout)
-        };
-        if first {
-            return self.with_reconnect(run);
-        }
-        let connection = self.connection.as_mut()?;
-        connection.recovery_notes.clear();
-        Some(run(connection))
+        })
     }
 
     /// One prepared service operation on a serial line, live (`ADR-0036`).
-    pub fn execute_kline_service(
+    /// Over `link`, once.
+    pub fn execute_kline_command(
         &mut self,
+        link: u64,
         service: &PreparedKlineService,
         timeout: Duration,
-    ) -> Option<Result<MongooseKlineReadResult, MongooseDiagnosticError>> {
-        self.connection.as_mut().map(|connection| {
+    ) -> Result<Result<MongooseKlineReadResult, MongooseDiagnosticError>, NotSent> {
+        self.once_over(link, |connection| {
             connection
                 .device
                 .execute_prepared_kline_service(service, timeout)
