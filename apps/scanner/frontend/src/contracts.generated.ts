@@ -1703,7 +1703,13 @@ gateways: Array<string>,
 /**
  * Whether live values were read.
  */
-liveRead: boolean, };
+liveRead: boolean, 
+/**
+ * The blocks read through their gateway whose part number was not told
+ * from the gateway's: their codes may be the gateway's own (the re-audit
+ * of 2026-12-22, finding 10).
+ */
+mayBeGateway: Array<string>, };
 
 /**
  * The car's sessions kept on this computer, newest first, the one under

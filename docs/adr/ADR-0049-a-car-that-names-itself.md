@@ -292,3 +292,30 @@ change the same car back, the digital model put on again, a cable that does not
 measure, another model chosen. The core's test of the link in the voltage's answer.
 The built window on the digital model: a fresh check offers the clear, the clear and
 a self test go through the real core with the reads' link. No car.
+
+## Amendment, 2026-12-22 (night, later): the history as the sessions were written
+
+The review's findings 08, 10, 11 and 13.
+
+- **A K-line read's codes are in the history.** Its record names the operation by its
+  own name for DS2 and KWP2000 alike; the history took only the window's names for it,
+  and so lost every K-line block's codes. It takes the record's name now, and the
+  window's too for a file that has them; a read with no code is a block with none, one
+  whose record holds no codes is a block whose codes are not known.
+- **A code the gateway may have given is kept so.** A block read through its gateway
+  whose part number was not told from the gateway's - or whose record does not say - is
+  kept as one whose codes the gateway may have given; the report says so, of this
+  session and of a kept one, and the comparison says nothing certain of such a code.
+- **A folder of sessions that cannot be read is said so.** No folder yet is no session
+  kept; any other failure to read it is an error the window shows, and an entry the
+  system will not give is counted with the files not read.
+- **Kilometres are set against kilometres.** Two sessions are compared only in the same
+  unit, the difference says its sign once, and a reading kept without its unit is not
+  taken for kilometres.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: the core's tests - a session written by the session's
+own writer with a DS2 block and a KWP2000 block holding codes, read back by the history;
+three gateway rows told apart, not, and not said; a missing, a broken and a mended
+folder - and the window's: the gateway's caveat in both reports, the kilometres up, down,
+the same, in miles and without a unit. Each but the cases added after the change was
+seen to fail first.

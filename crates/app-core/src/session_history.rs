@@ -10,6 +10,7 @@
 //! voltage is the cable's when the check began, and where the engine ran,
 //! with it running.
 
+use crate::kline_read_service::KLINE_OPERATION_FAULT_MEMORY;
 use crate::module_read_service::{
     dtc_summaries, DS2_FAULT_MEMORY_OPERATION, KWP_FAULT_CODES_OPERATION,
 };
@@ -99,6 +100,9 @@ struct GatewayModule {
     outcome: String,
     negative_response: Option<String>,
     fault_codes: Vec<GatewayCode>,
+    /// Whether the block's part number told it from its gateway's; a record
+    /// that says neither is taken as one that did not (2026-12-22).
+    told_apart: Option<bool>,
 }
 
 /// A code a reading behind a gateway brought, as its record keeps it.
@@ -180,8 +184,12 @@ impl Told {
 /// A read of a block's codes, and what it told; `None` for a read of anything else.
 fn told(read: &Read) -> Option<Told> {
     let uds = read.request_payload.trim().starts_with("19 02");
-    let kline =
-        read.operation == DS2_FAULT_MEMORY_OPERATION || read.operation == KWP_FAULT_CODES_OPERATION;
+    // A K-line read of the fault memory is written under the operation's own
+    // name, for DS2 and KWP2000 alike (the re-audit of 2026-12-22, finding
+    // 08); the window's names for it are taken too, for a file that has them.
+    let kline = read.operation == KLINE_OPERATION_FAULT_MEMORY
+        || read.operation == DS2_FAULT_MEMORY_OPERATION
+        || read.operation == KWP_FAULT_CODES_OPERATION;
     if !uds && !kline {
         return None;
     }
@@ -215,13 +223,27 @@ pub fn kept_sessions(
     vin: Option<&str>,
     car: &VehicleContextInput,
     under_way: u128,
-) -> (Vec<RawSession>, u32) {
+) -> Result<(Vec<RawSession>, u32), String> {
     let mut found = Vec::new();
     let mut unreadable = 0;
-    let Ok(entries) = std::fs::read_dir(autosave_folder(base)) else {
-        return (found, 0);
+    // No folder yet is no session kept yet; a folder that cannot be read is
+    // said so, not taken for a car with none (the re-audit of 2026-12-22,
+    // finding 11).
+    let entries = match std::fs::read_dir(autosave_folder(base)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((found, 0)),
+        Err(error) => {
+            return Err(format!(
+                "the sessions kept on this computer could not be read: {error}"
+            ))
+        }
     };
-    for entry in entries.flatten() {
+    for entry in entries {
+        // An entry the system would not give is one more file not read.
+        let Ok(entry) = entry else {
+            unreadable += 1;
+            continue;
+        };
         let name = entry.file_name().to_string_lossy().to_string();
         if !name.starts_with("prowlone-session-") || !name.ends_with(".json") {
             continue;
@@ -260,7 +282,7 @@ pub fn kept_sessions(
         }
     }
     found.sort_by_key(|one| std::cmp::Reverse(one.session.started_unix_ms));
-    (found, unreadable)
+    Ok((found, unreadable))
 }
 
 /// The codes worded as the loaded data words them for this car.
@@ -429,6 +451,8 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
         through.insert(module.ecu_family.as_str(), module);
     }
     let mut gated_answered: Vec<&str> = Vec::new();
+    // The blocks whose codes the gateway may have given: not told apart from it (finding 10).
+    let mut may_be_gateway: Vec<String> = Vec::new();
     for (block, module) in &through {
         if first.contains_key(block) || module.outcome == "NOT_LISTED" {
             continue;
@@ -437,6 +461,9 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
         match module.outcome.as_str() {
             "ANSWERED" if module.negative_response.is_none() => {
                 answered.push(block.to_string());
+                if module.told_apart != Some(true) {
+                    may_be_gateway.push(block.to_string());
+                }
                 for code in &module.fault_codes {
                     codes.push(KeptCode {
                         ecu_family: block.to_string(),
@@ -532,6 +559,7 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             mileage,
             gateways: gateways.into_iter().collect(),
             live_read: !bundle.live_read_runs.is_empty(),
+            may_be_gateway,
         },
         reports,
     }
@@ -667,7 +695,7 @@ mod tests {
         std::fs::write(folder.join("prowlone-session-600.json"), "{ not a session").unwrap();
         std::fs::write(folder.join("notes.json"), "{}").unwrap();
 
-        let (raw, unreadable) = kept_sessions(&base, Some(VIN), &car(), 500);
+        let (raw, unreadable) = kept_sessions(&base, Some(VIN), &car(), 500).unwrap();
         let history = worded(raw, &KnowledgeLibrary::built_in(), &car(), unreadable);
         std::fs::remove_dir_all(&base).ok();
 
@@ -715,6 +743,74 @@ mod tests {
         assert!(one.live_read);
     }
 
+    /// Finding 10 of the re-audit of 2026-12-22: a block read through its gateway whose part number was not told
+    /// from the gateway's is kept as one whose codes the gateway may have given; one told apart is not, and one
+    /// whose record says neither is taken as not told apart.
+    #[test]
+    fn a_code_the_gateway_may_have_given_is_kept_so() {
+        let base =
+            std::env::temp_dir().join(format!("prowlone-history-gateway-{}", std::process::id()));
+        let folder = autosave_folder(&base);
+        std::fs::create_dir_all(&folder).unwrap();
+        let code = json!([{ "code": "B1A11", "failure_type": "13", "status": "09", "description": "Seen" }]);
+        let row = |block: &str, told: Option<bool>| {
+            let mut row = json!({ "ecu_family": block, "gateway": "FCDIM", "outcome": "ANSWERED",
+                                  "negative_response": null, "fault_codes": code });
+            if let Some(told) = told {
+                row["told_apart"] = json!(told);
+            }
+            row
+        };
+        let body = json!({
+            "session_mode": "real",
+            "session_started_unix_ms": 100,
+            "survey": { "modules": [
+                { "ecuFamily": "TEL", "gateway": { "accessMethod": "ROUTINE_CONTROL", "gatewayFamily": "FCDIM", "nodeAddress": "0x0181" } },
+                { "ecuFamily": "AMP", "gateway": { "accessMethod": "ROUTINE_CONTROL", "gatewayFamily": "FCDIM", "nodeAddress": "0x0182" } },
+                { "ecuFamily": "NAV", "gateway": { "accessMethod": "ROUTINE_CONTROL", "gatewayFamily": "FCDIM", "nodeAddress": "0x0183" } }
+            ] },
+            "car_identifications": [number(VIN)],
+            "module_reads": [read("ABS", 10, Some(&[0x59, 0x02, 0xFF]))],
+            "sub_network_reads": [{ "modules": [row("TEL", Some(true)), row("AMP", Some(false)), row("NAV", None)] }]
+        });
+        std::fs::write(folder.join("prowlone-session-100.json"), body.to_string()).unwrap();
+        let (raw, unreadable) = kept_sessions(&base, Some(VIN), &car(), 0).unwrap();
+        let history = worded(raw, &KnowledgeLibrary::built_in(), &car(), unreadable);
+        std::fs::remove_dir_all(&base).ok();
+        let one = &history.sessions[0];
+        assert_eq!(one.may_be_gateway, vec!["AMP", "NAV"], "{one:?}");
+    }
+
+    /// Finding 08: a K-line read under the operation's own name - as the writer keeps it - with no code is a block
+    /// that answered with none; one with no codes in its record is a block whose codes are not known.
+    #[test]
+    fn a_kline_read_with_no_code_and_one_with_none_kept_are_told_apart() {
+        let base =
+            std::env::temp_dir().join(format!("prowlone-history-kline-{}", std::process::id()));
+        let folder = autosave_folder(&base);
+        std::fs::create_dir_all(&folder).unwrap();
+        let mut none = kline_read("DS2MOD", 10, "UNUSED");
+        none["operation"] = json!(KLINE_OPERATION_FAULT_MEMORY);
+        none["faultCodes"] = json!([]);
+        let mut refused = kline_read("STARMOD", 11, "UNUSED");
+        refused["operation"] = json!(KLINE_OPERATION_FAULT_MEMORY);
+        refused.as_object_mut().unwrap().remove("faultCodes");
+        let body = json!({
+            "session_mode": "real",
+            "session_started_unix_ms": 100,
+            "car_identifications": [number(VIN)],
+            "module_reads": [none, refused]
+        });
+        std::fs::write(folder.join("prowlone-session-100.json"), body.to_string()).unwrap();
+        let (raw, unreadable) = kept_sessions(&base, Some(VIN), &car(), 0).unwrap();
+        let history = worded(raw, &KnowledgeLibrary::built_in(), &car(), unreadable);
+        std::fs::remove_dir_all(&base).ok();
+        let one = &history.sessions[0];
+        assert_eq!(one.answered, vec!["DS2MOD"], "{one:?}");
+        assert_eq!(one.untold, vec!["STARMOD"], "{one:?}");
+        assert!(one.codes.is_empty(), "{one:?}");
+    }
+
     /// A car that gave no number has the sessions of its programme and year mark that read none either.
     #[test]
     fn a_car_without_a_number_has_the_sessions_that_have_none() {
@@ -734,7 +830,7 @@ mod tests {
             session(VIN, 200, "real").to_string(),
         )
         .unwrap();
-        let (raw, _) = kept_sessions(&base, None, &car(), 0);
+        let (raw, _) = kept_sessions(&base, None, &car(), 0).unwrap();
         std::fs::remove_dir_all(&base).ok();
         let starts: Vec<u64> = raw.iter().map(|one| one.session.started_unix_ms).collect();
         assert_eq!(starts, vec![100]);

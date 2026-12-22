@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import { CarSession, type Pace } from "./session";
@@ -402,6 +402,7 @@ describe("the window", () => {
       mileage: kilometres({ ABS: 149_000, PCM: 149_000 }).readings,
       gateways: [],
       liveRead: false,
+      mayBeGateway: [],
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
     open(car);
@@ -637,6 +638,7 @@ describe("what came of an operation (2026-12-22)", () => {
     mileage: kilometres({ ABS: 149_000, PCM: 149_000 }).readings,
     gateways: [],
     liveRead: false,
+    mayBeGateway: [],
     ...more,
   });
   const clearUnread = async (car: Fake) => {
@@ -704,6 +706,78 @@ describe("what came of an operation (2026-12-22)", () => {
     expect(within(report).getByText("Після повторного читання кодів не лишилося: PCM.")).toBeVisible();
     expect(within(report).getByText("Після стирання не прочитано знову: ABS. Що там зараз, невідомо.")).toBeVisible();
     expect(within(report).queryByText("Після повторного читання кодів не лишилося.")).toBeNull();
+  });
+
+  it("says in a kept session's report that the gateway may have given a block's codes", async () => {
+    const earlier = earlierWith({
+      codes: [{ ecuFamily: "TEL", dtc: code("B1A11-13", "09"), late: false }],
+      answered: ["ABS", "PCM", "RLM", "TEL"],
+      mayBeGateway: ["TEL"],
+    });
+    const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
+    open(car);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(3));
+    fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[2]).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Відкрити звіт"));
+    const report = screen.getByRole("dialog");
+    expect(within(report).getByText(/Коди TEL могли прийти від самого шлюзу/)).toBeVisible();
+  });
+
+  it("says in this session's report that the gateway may have given a block's codes", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", behind: [{ ...behind("TEL", "ANSWERED", [code("B1A11-13", "09")]), toldApart: false }] });
+    open(car);
+    await checked();
+    fireEvent.click(key("Модулі / мережа"));
+    fireEvent.click(key(/^Прочитати ці блоки/));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Прочитати блоків/ }));
+    await waitFor(() => expect(car.asked).toContain("behind?"));
+    fireEvent.click(key("Історія сесій"));
+    fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[1]).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Відкрити звіт"));
+    const report = await screen.findByRole("dialog");
+    expect(within(report).getByText(/Коди TEL могли прийти від самого шлюзу/)).toBeVisible();
+  });
+
+  it("compares the kilometres in the same unit only, with the sign of the difference once", async () => {
+    const back = earlierWith({ mileage: kilometres({ ABS: 160_000, PCM: 160_000 }).readings });
+    const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [back], unreadable: 0 } });
+    open(car);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(tile("Сесій цього авто")).toHaveTextContent(/2/));
+    expect(tile("Пробіг від минулої сесії")).toHaveTextContent(/−9 866\s?км/);
+    expect(tile("Пробіг від минулої сесії")).not.toHaveTextContent(/\+-/);
+  });
+
+  it("says no change of the kilometres as no change, and compares none kept without their unit", async () => {
+    const same = earlierWith({ mileage: kilometres({ ABS: 150_134, PCM: 150_134 }).readings });
+    const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [same], unreadable: 0 } });
+    open(car);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(tile("Сесій цього авто")).toHaveTextContent(/2/));
+    expect(tile("Пробіг від минулої сесії")).toHaveTextContent(/^Пробіг від минулої сесії0\s?км/);
+    cleanup();
+    const unitless = kilometres({ ABS: 149_000, PCM: 149_000 }).readings.map((one) => ({ ...one, unit: null }));
+    const old = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlierWith({ mileage: unitless })], unreadable: 0 } });
+    open(old);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(tile("Сесій цього авто")).toHaveTextContent(/2/));
+    expect(tile("Пробіг від минулої сесії")).toHaveTextContent(/одиниці пробігу не відомі/);
+  });
+
+  it("does not take miles from kilometres", async () => {
+    const miles = kilometres({ ABS: 92_000, PCM: 92_000 }).readings.map((one) => ({ ...one, unit: "miles" }));
+    const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlierWith({ mileage: miles })], unreadable: 0 } });
+    open(car);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(tile("Сесій цього авто")).toHaveTextContent(/2/));
+    expect(tile("Пробіг від минулої сесії")).not.toHaveTextContent(/58 134/);
+    expect(tile("Пробіг від минулої сесії")).toHaveTextContent(/в інших одиницях/);
   });
 
   it("does not call a session's refused block one with no codes", async () => {

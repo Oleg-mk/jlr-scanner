@@ -339,6 +339,20 @@ impl CcfService {
         }
     }
 
+    /// The read ends before its time, and says why: what it read is kept on its
+    /// record and settles nothing of the car (the re-audit of 2026-12-22,
+    /// finding 06).
+    pub fn interrupt(&mut self, error: DiagnosticError) -> CcfReadSnapshot {
+        if let Some(run) = self.run.as_mut() {
+            run.finish();
+            run.told = true;
+            run.settled = true;
+            run.error = Some(error);
+        }
+        self.rebuild_report();
+        self.snapshot()
+    }
+
     /// Stop before the end; what was read stays.
     pub fn finish(&mut self) -> CcfReadSnapshot {
         if let Some(run) = self.run.as_mut() {
@@ -810,4 +824,17 @@ fn hex(bytes: &[u8]) -> String {
         .map(|byte| format!("{byte:02X}"))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Why a configuration read settled nothing: the link to the car moved under it
+/// (the re-audit of 2026-12-22, finding 06).
+pub fn link_moved() -> DiagnosticError {
+    DiagnosticError {
+        category: DiagnosticErrorCategory::AdapterCommunicationFailed,
+        message: "The link to the car moved during the configuration read".into(),
+        technical_details: Some(
+            "the cable was taken off the car or taken up again while the configuration was read: what was read came from two connections and settles nothing; read the configuration again".into(),
+        ),
+        stage: DiagnosticExecutionStage::ResponseReception,
+    }
 }

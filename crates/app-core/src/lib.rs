@@ -2100,7 +2100,16 @@ fn settle_routines_by_configuration(
     ccf_state: &SharedCcfService,
     link: u64,
 ) {
-    let read = { lock_ccf(ccf_state).configuration_to_settle() };
+    let read = {
+        let mut ccf = lock_ccf(ccf_state);
+        // A read that began on another link is no read of the car on this
+        // one: nothing of it is settled (the re-audit of 2026-12-22, finding 06).
+        if ccf.read_on_another_link(link) {
+            ccf.interrupt(ccf_service::link_moved());
+            return;
+        }
+        ccf.configuration_to_settle()
+    };
     let Some((context, options)) = read else {
         return;
     };
@@ -2114,12 +2123,20 @@ fn ccf_read_step_now(
     ccf_state: &SharedCcfService,
     report_state: &SharedSessionReportService,
 ) -> CcfReadSnapshot {
+    // The link moved since the read began: nothing more is read of the car on
+    // the new one, and the read ends saying why (finding 06).
+    let (bench_now, link_now) = {
+        let service = lock_service(adapter_state);
+        (service.is_bench(), service.car_link())
+    };
+    if lock_ccf(ccf_state).read_on_another_link(link_now) {
+        lock_ccf(ccf_state).interrupt(ccf_service::link_moved());
+        record_ccf_read(ccf_state, report_state, bench_now);
+        return lock_ccf(ccf_state).snapshot();
+    }
     let due = { lock_ccf(ccf_state).next_due() };
     let Some(due) = due else {
-        let (bench, link) = {
-            let service = lock_service(adapter_state);
-            (service.is_bench(), service.car_link())
-        };
+        let (bench, link) = (bench_now, link_now);
         settle_routines_by_configuration(session_state, ccf_state, link);
         record_ccf_read(ccf_state, report_state, bench);
         return lock_ccf(ccf_state).snapshot();
@@ -3237,7 +3254,7 @@ impl AppCore {
         let base = folder()?;
         // The files are read with nothing held; the library only for the codes' words.
         let (raw, unreadable) =
-            session_history::kept_sessions(&base, vin.as_deref(), &car, under_way);
+            session_history::kept_sessions(&base, vin.as_deref(), &car, under_way)?;
         let mut session = lock_session(&self.session);
         let library = session.library_for(&car);
         Ok(session_history::worded(raw, library, &car, unreadable))

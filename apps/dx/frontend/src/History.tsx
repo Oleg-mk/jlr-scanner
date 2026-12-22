@@ -49,15 +49,26 @@ function Tiles({ list, model }: { list: Sess[]; model: boolean }) {
       const n = (...of: string[]) => kinds.filter((kind) => of.includes(kind)).length;
       const a = n("fresh");
       const g = n("fixed", "gone", "wiped");
-      const u = n("unheard", "unknown", "wipedUnread");
+      const u = n("unheard", "unknown", "wipedUnread", "gatewayMaybe");
       codesValue = `+${a} / −${g}`;
       codesWords = u
         ? T("з’явилося {a} · зникло {g} · невідомо {u} від {date}", { a, g, u, date })
         : T("з’явилося {a} · зникло {g} від {date}", { a, g, date });
     } else codesWords = T("немає з чим порівняти");
     if (before.km !== null && current.km !== null) {
-      kmValue = `+${kmText(current.km - before.km, current.kmUnit)}`;
-      kmWords = T("від {date}", { date });
+      // Kilometres are set against kilometres only, and the difference says its sign once (2026-12-22).
+      if (before.kmUnit === "" || current.kmUnit === "") kmWords = T("одиниці пробігу не відомі: порівняти не можна");
+      else if (before.kmUnit !== current.kmUnit) kmWords = T("в інших одиницях: порівняти не можна");
+      else {
+        const difference = current.km - before.km;
+        kmValue =
+          difference > 0
+            ? `+${kmText(difference, current.kmUnit)}`
+            : difference < 0
+              ? `−${kmText(-difference, current.kmUnit)}`
+              : kmText(0, current.kmUnit);
+        kmWords = T("від {date}", { date });
+      }
     } else kmWords = T("немає з чим порівняти");
   }
   return (

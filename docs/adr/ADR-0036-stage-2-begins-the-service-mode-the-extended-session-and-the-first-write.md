@@ -1414,3 +1414,17 @@ gateway reading under a clear, and the next clear after a refusal; the interleav
 are forced at named points in a test, not timed. The windows' tests of the link they
 name, of an unanswered clear and start, of a refused clear, and of a routine key that
 waits for a read. Not on a car, and no real adapter has lost its link under a clear.
+
+## Amendment, 2026-12-22 (night, later): a configuration read over two links settles nothing
+
+The review's finding 06, the last of the night's on this decision. The configuration
+went with its link (the amendment before), but a read that began on one link and went
+on over another was settled by the link of its last step, and kept as the car's. Now a
+read whose link moved under it reads nothing more, ends saying why, and settles nothing
+of the car: neither the optional modules nor SDD's resets are worked out from it, and
+the next check reads the car in hand. Described again on the same link, the
+configuration stands, as the rule of 2026-12-19 wants.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: the core's tests of a read on one link (settled), over
+two (nothing settled, the reason said), and finished from the window after the link
+moved; each seen to fail first.

@@ -44,6 +44,8 @@ export interface Sess {
   refused: string[];
   /** The blocks cleared and not read again after it: what they hold since is not known (2026-12-22). */
   unreadAfterClear: string[];
+  /** The blocks read through a gateway that did not tell them from itself: their codes may be its own (2026-12-22). */
+  mayBeGateway: string[];
 }
 
 /** The codes of a clear: what the check had found in each block before it. */
@@ -94,6 +96,7 @@ export function currentSession(state: SessionState, view: View): Sess {
     unseen: ids((one) => one === "unseen"),
     refused: ids((one) => one === "mute"),
     unreadAfterClear: [...state.cleared].filter(([, one]) => one.result.codesAfter === null).map(([block]) => block),
+    mayBeGateway: blocks.filter((block) => block.mayBeGateway).map((block) => block.id),
   };
 }
 
@@ -102,14 +105,14 @@ function mileageOf(readings: MileageReading[]): { km: number | null; unit: strin
   const held = new Map<string, { km: number; unit: string; same: number }>();
   for (const one of readings) {
     if (one.number === null || one.difference === null) continue;
-    const unit = one.unit ?? "km";
+    const unit = one.unit ?? "";
     const key = `${one.number} ${unit}`;
     const row = held.get(key) ?? { km: one.number, unit, same: 0 };
     row.same += 1;
     held.set(key, row);
   }
   const best = [...held.values()].sort((a, b) => b.same - a.same || b.km - a.km)[0];
-  return best ? { km: best.km, unit: best.unit, same: best.same } : { km: null, unit: "km", same: null };
+  return best ? { km: best.km, unit: best.unit, same: best.same } : { km: null, unit: "", same: null };
 }
 
 /** A session this computer kept of the car, as its file holds it. */
@@ -146,6 +149,7 @@ export function keptSession(kept: KeptSession): Sess {
     unseen: [],
     refused: kept.untold,
     unreadAfterClear: [],
+    mayBeGateway: kept.mayBeGateway,
   };
 }
 
@@ -214,6 +218,7 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       unseen: [],
       refused: [],
       unreadAfterClear: [],
+      mayBeGateway: [],
     });
   }
   return out;
@@ -265,6 +270,8 @@ export const CMP = {
   wiped: [W("стерто в цій сесії"), "muted"],
   // Cleared, and the block not read again since: whether the code came back is not known (2026-12-22).
   wipedUnread: [W("стерто, повторно не прочитано"), "muted"],
+  // The gateway may have given it, in either session: nothing is said of the block's own (finding 10).
+  gatewayMaybe: [W("невідомо: код міг дати шлюз"), "muted"],
   fixed: [W("не повернувся після стирання"), "green"],
   gone: [W("зник"), "green"],
   unheard: [W("невідомо: блок не дав кодів"), "muted"],
@@ -312,6 +319,9 @@ export function compareSessions(now: Sess, was: Sess): CompareRow[] {
       .filter((fault) => !today.has(key(fault)))
       .map((fault): CompareRow => ({ fault, was: fault.state, now: null, kind: !heard(now, fault) ? "unheard" : clearedThen(fault) ? "fixed" : "gone" })),
   ];
+  // A code the gateway may have given says nothing certain of its block's own codes (2026-12-22).
+  const maybe = (fault: Fault) => now.mayBeGateway.includes(fault.block) || was.mayBeGateway.includes(fault.block);
+  for (const row of rows) if (maybe(row.fault)) row.kind = "gatewayMaybe";
   const order = Object.keys(CMP);
   return rows
     .map((row, at) => [row, at] as const)

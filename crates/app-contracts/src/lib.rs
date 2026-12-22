@@ -2605,6 +2605,11 @@ pub struct KeptSession {
     pub gateways: Vec<String>,
     /// Whether live values were read.
     pub live_read: bool,
+    /// The blocks read through their gateway whose part number was not told
+    /// from the gateway's: their codes may be the gateway's own (the re-audit
+    /// of 2026-12-22, finding 10).
+    #[serde(default)]
+    pub may_be_gateway: Vec<String>,
 }
 
 /// The car's sessions kept on this computer, newest first, the one under

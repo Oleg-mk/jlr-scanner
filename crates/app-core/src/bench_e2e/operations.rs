@@ -636,3 +636,223 @@ fn the_voltage_says_the_link_the_core_holds_after_it() {
     let read = core.read_adapter_voltage().unwrap();
     assert_eq!(read.link, link + 1, "{read:?}");
 }
+
+/// Steps a configuration read the way its driver would, without one: the test
+/// says when the link moves.
+fn step_the_configuration(core: &AppCore) -> app_contracts::CcfReadSnapshot {
+    crate::ccf_read_step_now(
+        &core.adapter,
+        &core.session,
+        &core.ccf,
+        &core.session_report,
+    )
+}
+
+fn configuration_read_to_its_end(
+    core: &AppCore,
+    move_after_first: bool,
+) -> app_contracts::CcfReadSnapshot {
+    let started = crate::start_ccf_read_now(
+        &core.adapter,
+        &core.session,
+        &core.ccf,
+        app_contracts::CcfReadRequest { context: vehicle() },
+    );
+    assert_eq!(
+        started.state,
+        app_contracts::CcfReadState::Running,
+        "{started:?}"
+    );
+    let mut seen = step_the_configuration(core);
+    if move_after_first {
+        lock_service(&core.adapter).car_link_ended();
+    }
+    for _ in 0..64 {
+        if seen.state != app_contracts::CcfReadState::Running {
+            break;
+        }
+        seen = step_the_configuration(core);
+    }
+    seen
+}
+
+/// Finding 06: a configuration read that began on one link and went on over
+/// another settles nothing of the car, and says why; read on one link it
+/// settles what it read.
+#[test]
+fn a_configuration_read_across_two_links_settles_nothing() {
+    let core = bench_core();
+    let whole = configuration_read_to_its_end(&core, false);
+    assert_ne!(
+        whole.state,
+        app_contracts::CcfReadState::Running,
+        "{whole:?}"
+    );
+    assert!(
+        crate::lock_session(&core.session).holds_configuration(),
+        "read on one link, it is the car's: {whole:?}"
+    );
+
+    let core = bench_core();
+    let across = configuration_read_to_its_end(&core, true);
+    assert_ne!(
+        across.state,
+        app_contracts::CcfReadState::Running,
+        "{across:?}"
+    );
+    assert!(
+        !crate::lock_session(&core.session).holds_configuration(),
+        "read over two links, it is nobody's: {across:?}"
+    );
+    assert!(across.error.is_some(), "{across:?}");
+}
+
+/// Finding 06, its other end: the link moved right before the read was
+/// finished from the window - nothing of it is settled either.
+#[test]
+fn a_configuration_read_finished_after_the_link_moved_settles_nothing() {
+    let core = bench_core();
+    let started = crate::start_ccf_read_now(
+        &core.adapter,
+        &core.session,
+        &core.ccf,
+        app_contracts::CcfReadRequest { context: vehicle() },
+    );
+    assert_eq!(
+        started.state,
+        app_contracts::CcfReadState::Running,
+        "{started:?}"
+    );
+    let _ = step_the_configuration(&core);
+    lock_service(&core.adapter).car_link_ended();
+    let finished = core.finish_ccf_read().unwrap();
+    assert_ne!(
+        finished.state,
+        app_contracts::CcfReadState::Running,
+        "{finished:?}"
+    );
+    assert!(finished.error.is_some(), "{finished:?}");
+    assert!(!crate::lock_session(&core.session).holds_configuration());
+}
+
+/// A core on the bench whose car has `block` on a serial line, in a scenario
+/// in which it holds a fault; and that read.
+fn kline_core_with_a_fault(platform: &str, block: &str) -> (AppCore, ModuleReadSnapshot) {
+    (1..60)
+        .find_map(|scenario| {
+            let core = AppCore {
+                session: Mutex::new(SessionService::with_library(library_of(
+                    platform,
+                    RUN_PROFILE,
+                ))),
+                ..AppCore::new()
+            };
+            core.survey_vehicle(vehicle()).unwrap();
+            core.connect_bench(Some(scenario)).unwrap();
+            let read = core
+                .read_module(ModuleReadRequest {
+                    ecu_family: block.into(),
+                    kind: ModuleReadKind::FaultCodes,
+                    identifier: None,
+                    context: vehicle(),
+                })
+                .unwrap();
+            assert_eq!(read.state, ModuleReadState::Succeeded, "{read:?}");
+            (!read.dtcs.is_empty()).then_some((core, read))
+        })
+        .unwrap_or_else(|| panic!("some scenario has a fault in {block}"))
+}
+
+/// Finding 08: the codes a K-line read keeps are in the history of its
+/// session, as the session's own writer wrote them - not as a test writes
+/// them by hand - for a DS2 line and a KWP2000 one.
+#[test]
+fn a_kline_reads_codes_are_in_the_history_as_the_writer_kept_them() {
+    let kwp_line = PLATFORM.replace("KW2000STAR", "KW2000").replace(
+        "<wakeup type=\"bmw_kw2000_star\"/>",
+        "<wakeup type=\"kw2000_fast\"/>\
+         <connection><pin type=\"K_LINE\">K_LINE_PIN_7</pin></connection>",
+    );
+    for (platform, block) in [(PLATFORM.to_string(), "DS2MOD"), (kwp_line, "STARMOD")] {
+        let (core, read) = kline_core_with_a_fault(&platform, block);
+        let mut kept: serde_json::Value =
+            serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
+        // The history leaves the bench's sessions out: this one stands for a car's.
+        kept["session_mode"] = serde_json::json!("real");
+        kept["session_started_unix_ms"] = serde_json::json!(1);
+        let base = std::env::temp_dir().join(format!(
+            "prowlone-kline-history-{}-{block}",
+            std::process::id()
+        ));
+        let folder = crate::session_report_service::autosave_folder(&base);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("prowlone-session-1.json"), kept.to_string()).unwrap();
+        // The history is asked of a car that is not the bench's.
+        let reader = AppCore {
+            session: Mutex::new(SessionService::with_library(library_of(
+                &platform,
+                RUN_PROFILE,
+            ))),
+            ..AppCore::new()
+        };
+        reader.survey_vehicle(vehicle()).unwrap();
+        let history = reader.get_session_history(None, || Ok(base.clone()));
+        std::fs::remove_dir_all(&base).ok();
+        let history = history.unwrap();
+        assert_eq!(history.sessions.len(), 1, "{block}: {history:?}");
+        let one = &history.sessions[0];
+        assert!(
+            one.answered.iter().any(|id| id == block),
+            "{block}: {one:?}"
+        );
+        let codes: Vec<(&str, &str)> = one
+            .codes
+            .iter()
+            .filter(|code| code.ecu_family == block)
+            .map(|code| (code.dtc.code.as_str(), code.dtc.status.as_str()))
+            .collect();
+        let read: Vec<(&str, &str)> = read
+            .dtcs
+            .iter()
+            .map(|dtc| (dtc.code.as_str(), dtc.status.as_str()))
+            .collect();
+        assert_eq!(codes, read, "{block}: {one:?}");
+    }
+}
+
+/// Finding 11: a folder of sessions that cannot be read is said so, and not
+/// taken for a car with no sessions; a folder that is not there yet is.
+#[test]
+fn a_history_folder_that_cannot_be_read_is_said_so_and_not_called_empty() {
+    let core = AppCore {
+        session: Mutex::new(SessionService::with_library(library())),
+        ..AppCore::new()
+    };
+    core.survey_vehicle(vehicle()).unwrap();
+    let base = std::env::temp_dir().join(format!(
+        "prowlone-history-unreadable-{}",
+        std::process::id()
+    ));
+    std::fs::create_dir_all(&base).unwrap();
+    let none = core.get_session_history(None, || Ok(base.clone())).unwrap();
+    assert!(none.kept && none.sessions.is_empty(), "{none:?}");
+    std::fs::write(
+        crate::session_report_service::autosave_folder(&base),
+        "a file where the folder should be",
+    )
+    .unwrap();
+    let failed = core.get_session_history(None, || Ok(base.clone()));
+    assert!(failed.is_err(), "{failed:?}");
+    // The file taken away and the folder there, empty: no session, and no fault -
+    // asked again in the same run of the application.
+    let folder = crate::session_report_service::autosave_folder(&base);
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::create_dir_all(&folder).unwrap();
+    let empty = core.get_session_history(None, || Ok(base.clone()));
+    std::fs::remove_dir_all(&base).ok();
+    let empty = empty.unwrap();
+    assert!(
+        empty.kept && empty.sessions.is_empty() && empty.unreadable == 0,
+        "{empty:?}"
+    );
+}

@@ -472,6 +472,13 @@ function Report({ state, view, onClose, chosen }: Props & { chosen?: Sess }) {
         )}
         <h4>{T("Що отримано")}</h4>
         {found.length ? <CodeTable faults={found} /> : <p>{nothing}</p>}
+        {x.mayBeGateway.length ? (
+          <p className="muted">
+            {T("Коди {list} могли прийти від самого шлюзу: номер деталі блока не вдалося відрізнити від шлюзового.", {
+              list: x.mayBeGateway.join(", "),
+            })}
+          </p>
+        ) : null}
         <dl className="bfacts">
           <dt>{T("Пробіг")}</dt>
           <dd>

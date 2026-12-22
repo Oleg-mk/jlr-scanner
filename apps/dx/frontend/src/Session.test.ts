@@ -356,6 +356,7 @@ describe("a kept session", () => {
       mileage: [],
       gateways: [],
       liveRead: false,
+      mayBeGateway: [],
     });
     expect(x.answered).toBe(2);
     expect([...(x.heard ?? [])]).toEqual(["ABS"]);
