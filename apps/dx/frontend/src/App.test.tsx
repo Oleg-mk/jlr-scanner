@@ -621,3 +621,103 @@ describe("a confirmation (2026-12-22)", () => {
     expect(await screen.findByText(/Коди стерто/)).toBeVisible();
   });
 });
+
+describe("what came of an operation (2026-12-22)", () => {
+  const earlierWith = (more: object) => ({
+    startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+    answered: ["ABS", "PCM", "RLM"],
+    silent: [],
+    untold: [],
+    behindGateway: [],
+    notRead: [],
+    codes: [{ ecuFamily: "PCM", dtc: code("P0171-00"), late: false }],
+    cleared: [],
+    checkMillivolts: 12_400,
+    runningMillivolts: null,
+    mileage: kilometres({ ABS: 149_000, PCM: 149_000 }).readings,
+    gateways: [],
+    liveRead: false,
+    ...more,
+  });
+  const clearUnread = async (car: Fake) => {
+    open(car);
+    await checked();
+    fireEvent.click(key(/Несправності 1/));
+    fireEvent.click(key(/Стерти коди в 1/));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Стерти коди несправностей" })).getByRole("button", { name: "Стерти" }));
+    expect(await screen.findByText(/прочитати знову не вдалося/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Закрити" }));
+  };
+
+  it("is not called clean in the report where the block was not read again after the clear", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", clear: () => ({ codesAfter: null }) });
+    await clearUnread(car);
+    fireEvent.click(key("Огляд"));
+    fireEvent.click(key("Звіт перевірки"));
+    const report = screen.getByRole("dialog");
+    expect(within(report).getByText("Стерто коди: PCM.")).toBeVisible();
+    expect(within(report).queryByText("Після повторного читання кодів не лишилося.")).toBeNull();
+    expect(within(report).getByText("Після стирання не прочитано знову: PCM. Що там зараз, невідомо.")).toBeVisible();
+  });
+
+  it("is not called gone beside the session before where the block was not read again after the clear", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", clear: () => ({ codesAfter: null }), history: { kept: true, sessions: [earlierWith({})], unreadable: 0 } });
+    await clearUnread(car);
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(tile("Сесій цього авто")).toHaveTextContent(/2/));
+    expect(tile("Коди від минулої сесії")).toHaveTextContent(/зникло 0 · невідомо 1/);
+    const rows = within(screen.getByRole("table")).getAllByRole("row").slice(1);
+    fireEvent.click(within(rows[0]).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Порівняти з попередньою"));
+    const changes = within(screen.getByRole("table")).getAllByRole("row").slice(1).map((row) => row.textContent);
+    expect(changes).toEqual([expect.stringMatching(/^PCM.*P0171-00.*стерто, повторно не прочитано$/)]);
+  });
+
+  it("says each block's own outcome where several were cleared at once, in the window and in the report", async () => {
+    const car = fake({
+      cable: "ADAPTER_DETECTED",
+      answers: {
+        PCM: read("PCM", { dtcs: [code("P0171-00")] }),
+        ABS: read("ABS", { dtcs: [code("C0030-00", "50")] }),
+        RLM: read("RLM", { dtcs: [code("B1A11-13", "09")] }),
+      },
+      clear: (id) =>
+        id === "ABS"
+          ? { codesAfter: null }
+          : id === "RLM"
+            ? { state: "REFUSED", refusal: "ConditionsNotCorrect", codesAfter: null }
+            : {},
+    });
+    open(car);
+    await checked();
+    fireEvent.click(key(/Несправності 3/));
+    fireEvent.click(key(/Стерти коди в 3/));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Стерти коди несправностей" })).getByRole("button", { name: "Стерти" }));
+    expect(
+      await screen.findByText(
+        "Коди стерто, блок PCM прочитано знову. У цьому блоці кодів не лишилося. Коди стерто в ABS, але прочитати знову не вдалося: що там тепер, невідомо. Не стерто: RLM.",
+      ),
+    ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Звіт перевірки" }));
+    const report = screen.getByRole("dialog");
+    expect(within(report).getByText("Стерто коди: PCM, ABS.")).toBeVisible();
+    expect(within(report).getByText("Після повторного читання кодів не лишилося: PCM.")).toBeVisible();
+    expect(within(report).getByText("Після стирання не прочитано знову: ABS. Що там зараз, невідомо.")).toBeVisible();
+    expect(within(report).queryByText("Після повторного читання кодів не лишилося.")).toBeNull();
+  });
+
+  it("does not call a session's refused block one with no codes", async () => {
+    const earlier = earlierWith({ answered: [], untold: ["PCM"], codes: [] });
+    const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
+    open(car);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(3));
+    fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[2]).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Відкрити звіт"));
+    const report = screen.getByRole("dialog");
+    expect(within(report).queryByText(/кодів немає/)).toBeNull();
+    expect(within(report).getByText("Жоден блок не дав своїх кодів: відмовили 1.")).toBeVisible();
+  });
+});
+

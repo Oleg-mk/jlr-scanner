@@ -28,6 +28,8 @@ interface ModuleDetailsProps {
   /** The car as described: it chooses a code's help. */
   vehicle: VehicleDescription;
   outcome: ModuleReadSnapshot | undefined;
+  /** The module's codes as the one account of them holds them (2026-12-22): the clear is given on these. */
+  codes?: ModuleReadSnapshot;
   /** What the car's configuration says of this module (ADR-0046), if it speaks of it. */
   configuration?: ConfigurationWord;
   /** The module as it was read through its gateway (ADR-0036, 2026-12-17). */
@@ -201,6 +203,7 @@ export function ModuleDetails({
   module,
   vehicle,
   outcome,
+  codes,
   configuration,
   throughGateway,
   gatewayInUse = false,
@@ -259,6 +262,9 @@ export function ModuleDetails({
   // A routine is confirmed on what was read of the car, and names that read's link (the re-audit of
   // 2026-12-22): with nothing read of the module there is nothing to name, and its keys wait.
   const readOfTheCar = outcome !== undefined && outcome.link !== 0;
+  // The module's codes: read and known, or not known since a clear or a routine that may have changed them (2026-12-22).
+  const codesKnown = codes !== undefined && isFaultCodesRead(codes);
+  const codesUnknown = codes !== undefined && codes.state === "FAILED" && codes.error === null;
   // A module on a K-line is read over its own protocol (ADR-0029): the
   // operations are that protocol's, and there is no identifier to choose.
   const serial = module.protocol === "DS2" || module.protocol === "KW2000";
@@ -449,42 +455,42 @@ export function ModuleDetails({
           {throughGateway.toldApart ? null : ` ${mayBeTheGateways(throughGateway)}`}
         </p>
       ) : null}
-      {outcome !== undefined && outcome.state === "SUCCEEDED" ? (
+      {outcome !== undefined && outcome.state === "SUCCEEDED" && outcome.parameters.length > 0 ? (
+        <table className="module-table">
+          <thead>
+            <tr>
+              <th scope="col">{t("Parameter")}</th>
+              <th scope="col">{t("Value")}</th>
+              <th scope="col">{t("Note")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {outcome.parameters.map((parameter) => (
+              <tr key={parameter.name}>
+                <td>{parameterName(parameter.name, parameter.nameTexts)}</td>
+                <td>
+                  {parameter.state !== null ? (
+                    <>
+                      <strong>{stateName(parameter.state, parameter.stateTexts)}</strong>
+                      <div className="module-validation">
+                        {parameter.value === null ? "—" : withUnit(parameter.value, parameter.unit)}
+                      </div>
+                    </>
+                  ) : (
+                    <strong>
+                      {parameter.value === null ? "—" : withUnit(parameter.value, parameter.unit)}
+                    </strong>
+                  )}
+                </td>
+                <td>{parameter.note !== null ? parameterNote(parameter.note) : ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ) : null}
+      {codesKnown && codes !== undefined ? (
         <>
-          {outcome.parameters.length > 0 ? (
-            <table className="module-table">
-              <thead>
-                <tr>
-                  <th scope="col">{t("Parameter")}</th>
-                  <th scope="col">{t("Value")}</th>
-                  <th scope="col">{t("Note")}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {outcome.parameters.map((parameter) => (
-                  <tr key={parameter.name}>
-                    <td>{parameterName(parameter.name, parameter.nameTexts)}</td>
-                    <td>
-                      {parameter.state !== null ? (
-                        <>
-                          <strong>{stateName(parameter.state, parameter.stateTexts)}</strong>
-                          <div className="module-validation">
-                            {parameter.value === null ? "—" : withUnit(parameter.value, parameter.unit)}
-                          </div>
-                        </>
-                      ) : (
-                        <strong>
-                          {parameter.value === null ? "—" : withUnit(parameter.value, parameter.unit)}
-                        </strong>
-                      )}
-                    </td>
-                    <td>{parameter.note !== null ? parameterNote(parameter.note) : ""}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          ) : null}
-          {outcome.dtcs.length > 0 ? (
+          {codes.dtcs.length > 0 ? (
             <table className="module-table">
               <thead>
                 <tr>
@@ -495,7 +501,7 @@ export function ModuleDetails({
                 </tr>
               </thead>
               <tbody>
-                {outcome.dtcs.map((dtc) => {
+                {codes.dtcs.map((dtc) => {
                   const wording = codeText(
                     dtc.descriptionTexts,
                     dtc.description,
@@ -516,7 +522,7 @@ export function ModuleDetails({
                       {dtc.descriptionScope === "generic" ? (
                         <div className="module-validation">{t("generic wording")}</div>
                       ) : null}
-                      <DtcHelp dtc={dtc} ecuFamily={outcome.ecuFamily} vehicle={vehicle} />
+                      <DtcHelp dtc={dtc} ecuFamily={codes.ecuFamily} vehicle={vehicle} />
                     </td>
                     <td>
                       <code>{dtc.failureType}</code>
@@ -540,10 +546,10 @@ export function ModuleDetails({
                 })}
               </tbody>
             </table>
-          ) : outcome.negativeResponse === null && outcome.dataHex === null ? (
+          ) : codes.negativeResponse === null && codes.dataHex === null ? (
             <p className="survey-summary">{t("No fault codes reported.")}</p>
           ) : null}
-          {serviceMode && readable && onClearCodes !== undefined && isFaultCodesRead(outcome) ? (
+          {serviceMode && readable && onClearCodes !== undefined && codesKnown ? (
             <div className="mode-operation">
               <button
                 className="button button--service"
@@ -565,9 +571,6 @@ export function ModuleDetails({
               </span>
             </div>
           ) : null}
-          {clear !== undefined && clear.state !== "IDLE" && clear.ecuFamily === module.ecuFamily ? (
-            <ClearOutcome clear={clear} />
-          ) : null}
           {confirmClear ? (
             <ConfirmDialog
               title={t("Clear the fault codes of {module}", { module: module.ecuFamily })}
@@ -588,7 +591,7 @@ export function ModuleDetails({
               <p>{t("Operation: clear the fault codes · class SERVICE_ROUTINE")}</p>
               <p>
                 {t("{count} code(s) will be erased from the module. They stay in this session's report.", {
-                  count: outcome.dtcs.length,
+                  count: codes.dtcs.length,
                 })}
               </p>
               {batteryNotice !== null ? (
@@ -598,6 +601,14 @@ export function ModuleDetails({
               <p>{t("After a positive answer the codes are read again at once.")}</p>
             </ConfirmDialog>
           ) : null}
+        </>
+      ) : null}
+      {codesUnknown ? <p className="survey-summary">{t("The module's codes are not known now: read them again.")}</p> : null}
+      {clear !== undefined && clear.state !== "IDLE" && clear.ecuFamily === module.ecuFamily ? (
+        <ClearOutcome clear={clear} />
+      ) : null}
+      {outcome !== undefined && outcome.state === "SUCCEEDED" ? (
+        <>
           <details className="technical-details">
             <summary>{t("Exchange as it happened")}</summary>
             <dl className="detail-list detail-list--compact">

@@ -222,6 +222,23 @@ class TwoCodesClient implements ModuleReadClient {
 
   read(request: ModuleReadRequest): Promise<ModuleReadSnapshot> {
     this.requests.push(request);
+    if (request.kind === "IDENTIFIER") {
+      return Promise.resolve({
+        ...createModuleReadSnapshot(),
+        state: "SUCCEEDED",
+        ecuFamily: request.ecuFamily,
+        operation: "Read identifier 0x1945",
+        routeId: "hs-can",
+        routeValidation: "SYNTHETIC",
+        requestHex: "22 19 45",
+        responder: "0x7E8",
+        rawResponseHex: "62 19 45 1A F8",
+        dataHex: "1A F8",
+        parameters: [{ name: "Engine speed", raw: 6904, value: "1726", unit: "rpm", state: null, note: null }],
+        reportAvailable: true,
+        link: 5,
+      });
+    }
     const dtc = (code: string, description: string) => ({
       code,
       failureType: "00",
@@ -354,6 +371,8 @@ class RecordingRoutineClient implements RoutineRunClient {
       testName: reset === null ? "ODST_0202_PCM_HLP" : "Clear adaption values",
       // Read before the run: what it held is what its codes are set against.
       codesBefore: [],
+      // As the core: a run that started has its time.
+      startedUnixMs: 1_797_000_000_000 + this.starts.length,
       kind: reset === null ? "SELF_TEST" : "LEARNED_VALUES",
       screen: reset === null,
       routeId: "hs-can",
@@ -841,6 +860,91 @@ describe("the service mode (ADR-0036)", () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText("The test was not run.")).toBeNull();
+  });
+
+  /** The re-audit of 2026-12-22, finding 07: the card and the summary keep one account of a module's codes. */
+  const openPcm = async () => {
+    await screen.findByRole("button", { name: "Service mode" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "L405" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(await screen.findByRole("heading", { name: "2 fault code(s) in 1 module(s)" })).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Service mode" }));
+    fireEvent.click(screen.getByRole("button", { name: "Turn the service mode on" }));
+  };
+  const runTheTest = async () => {
+    fireEvent.click(screen.getByText("Self tests this module declares"));
+    fireEvent.click(await screen.findByRole("button", { name: "Run the test" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Run the self test on PCM" })).getByRole("button", {
+        name: "Run the test ODST_0202_PCM_HLP on PCM",
+      }),
+    );
+    expect(await screen.findByText("The test passed.")).toBeVisible();
+  };
+  const clearThem = async (service: RecordingServiceClient) => {
+    fireEvent.click(await screen.findByRole("button", { name: "Clear the fault codes" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Clear the fault codes of PCM" })).getByRole("button", {
+        name: "Clear the codes of PCM",
+      }),
+    );
+    await waitFor(() => expect(service.clears).toHaveLength(1));
+  };
+
+  it("lists the same codes on the card and in the summary after a self test (2026-12-22)", async () => {
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session);
+    renderApp(service, session, new TwoCodesClient(), undefined, surveyed, new RecordingRoutineClient());
+    await openPcm();
+    await runTheTest();
+    // The test logged B1D01 and the module holds it alone: the list says so, and the card does.
+    expect(await screen.findByRole("heading", { name: "1 fault code(s) in 1 module(s)" })).toBeVisible();
+    expect(screen.queryAllByText("P0300")).toEqual([]);
+    expect(screen.getAllByText("B1D01").length).toBeGreaterThan(1);
+  });
+
+  it("says a module's codes are not known, and offers no clear of them, where it was not read again after a clear (2026-12-22)", async () => {
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session, () => ({ state: "CLEARED", codesAfter: null }));
+    renderApp(service, session, new TwoCodesClient());
+    await openPcm();
+    await clearThem(service);
+    expect(await screen.findByText("The module's codes are not known now: read them again.")).toBeVisible();
+    expect(screen.queryAllByText("P0300")).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Clear the fault codes" })).toBeNull();
+  });
+
+  it("keeps one account of a module's codes through a value read, a self test and a clear not read again (2026-12-22)", async () => {
+    const session = new RecordingSessionClient();
+    const service = new RecordingServiceClient(session, () => ({ state: "CLEARED", codesAfter: null }));
+    renderApp(service, session, new TwoCodesClient(), undefined, surveyed, new RecordingRoutineClient());
+    await openPcm();
+    // A value read: the card shows the value, and still the module's codes and the key that clears them.
+    fireEvent.change(screen.getByLabelText("Operation"), { target: { value: "IDENTIFIER" } });
+    fireEvent.change(screen.getByLabelText("Which value"), { target: { value: "0x1945" } });
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(await screen.findByText("1726 rpm")).toBeVisible();
+    expect(screen.getAllByText("P0300").length).toBeGreaterThan(1);
+    expect(screen.getByRole("button", { name: "Clear the fault codes" })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^PCM: 2 fault code/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Clear the codes of all/ })).toBeVisible();
+    // The self test: the card, the list, the map and the collective clear say what it left.
+    await runTheTest();
+    expect(await screen.findByRole("heading", { name: "1 fault code(s) in 1 module(s)" })).toBeVisible();
+    expect(screen.queryAllByText("P0300")).toEqual([]);
+    expect(screen.getByRole("button", { name: /^PCM: 1 fault code/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: /^Clear the codes of all/ })).toBeVisible();
+    expect(screen.getByRole("button", { name: "Clear the fault codes" })).toBeVisible();
+    // The clear, not read again: none of them says what is there, and nothing offers to clear it.
+    await clearThem(service);
+    expect(await screen.findByText("The module's codes are not known now: read them again.")).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Clear the fault codes" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^PCM: \d+ fault code/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /^Clear the codes of all/ })).toBeNull();
+    expect(screen.queryAllByText("B1D01").filter((node) => node.closest(".module-table") !== null)).toEqual([]);
   });
 
   /** ADR-0036, amended 2026-12-22: while a routine runs, no clear and no new session begin. */

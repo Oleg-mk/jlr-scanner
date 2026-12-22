@@ -427,7 +427,17 @@ function Report({ state, view, onClose, chosen }: Props & { chosen?: Sess }) {
   const found = x.found ?? [];
   const all = x.answered === null ? 0 : x.answered + x.silent + x.notRead + x.gate + x.unseen.length;
   const every = x.cleared?.has("*") ?? false;
-  const left = x.current && x.cleared !== null ? (x.faults ?? []).filter((fault) => x.cleared?.has(fault.block)) : [];
+  // Read again after the clear, or not: only a read says what is there now (2026-12-22).
+  const readAgain = x.cleared === null ? [] : [...x.cleared].filter((block) => block !== "*" && !x.unreadAfterClear.includes(block));
+  const left = x.current && x.cleared !== null ? (x.faults ?? []).filter((fault) => readAgain.includes(fault.block)) : [];
+  // Blocks that gave their codes, apart from those that refused them (2026-12-22).
+  const gave = x.heard === null ? (x.answered ?? 0) : x.heard.size;
+  const nothing =
+    gave > 0
+      ? noCodesIn(gave, all) + (x.refused.length ? ` ${T("Відмовили дати коди: {n}.", { n: x.refused.length })}` : "")
+      : x.refused.length
+        ? T("Жоден блок не дав своїх кодів: відмовили {n}.", { n: x.refused.length })
+        : "—";
   const behind = x.current ? blocks.filter((block) => block.viaGateway) : [];
   // What an earlier session did beyond the check, where nothing more of it is kept.
   const more = x.current
@@ -461,7 +471,7 @@ function Report({ state, view, onClose, chosen }: Props & { chosen?: Sess }) {
           ) : null,
         )}
         <h4>{T("Що отримано")}</h4>
-        {found.length ? <CodeTable faults={found} /> : <p>{x.answered ? noCodesIn(x.answered, all) : "—"}</p>}
+        {found.length ? <CodeTable faults={found} /> : <p>{nothing}</p>}
         <dl className="bfacts">
           <dt>{T("Пробіг")}</dt>
           <dd>
@@ -488,9 +498,16 @@ function Report({ state, view, onClose, chosen }: Props & { chosen?: Sess }) {
                   <p>{T("Після повторного читання:")}</p>
                   <CodeTable faults={left} />
                 </>
-              ) : (
-                <p>{T("Після повторного читання кодів не лишилося.")}</p>
-              )
+              ) : readAgain.length ? (
+                <p>
+                  {x.unreadAfterClear.length
+                    ? T("Після повторного читання кодів не лишилося: {list}.", { list: readAgain.join(", ") })
+                    : T("Після повторного читання кодів не лишилося.")}
+                </p>
+              ) : null
+            ) : null}
+            {x.current && x.unreadAfterClear.length ? (
+              <p>{T("Після стирання не прочитано знову: {list}. Що там зараз, невідомо.", { list: x.unreadAfterClear.join(", ") })}</p>
             ) : null}
           </>
         ) : null}

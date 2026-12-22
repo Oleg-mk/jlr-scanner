@@ -49,7 +49,7 @@ function Tiles({ list, model }: { list: Sess[]; model: boolean }) {
       const n = (...of: string[]) => kinds.filter((kind) => of.includes(kind)).length;
       const a = n("fresh");
       const g = n("fixed", "gone", "wiped");
-      const u = n("unheard", "unknown");
+      const u = n("unheard", "unknown", "wipedUnread");
       codesValue = `+${a} / −${g}`;
       codesWords = u
         ? T("з’явилося {a} · зникло {g} · невідомо {u} від {date}", { a, g, u, date })

@@ -362,29 +362,31 @@ export function App({
   // The link of the read the person sees for a module: the fault-code read first, the one a clear
   // erases; a clear or a routine named by it is sent only while the cable is on that car (2026-12-22).
   const linkOf = (family: string) => (codeReads[family] ?? results[family])?.link ?? 0;
-  const applyClear = useCallback((cleared: DtcClearSnapshot) => {
-    const family = cleared.ecuFamily;
-    // Refused, or not made: the module holds what it held (2026-12-22).
-    if (cleared.state !== "CLEARED" && cleared.state !== "UNKNOWN") return;
-    // Not read again after the clear: what the module holds now is not known, so it is
-    // neither on the list with the codes it had nor among the modules without any (2026-12-22).
-    if (cleared.codesAfter === null) {
-      setCodeReads((previous) => {
-        const known = previous[family];
-        if (known === undefined) return previous;
-        return { ...previous, [family]: { ...known, state: "FAILED", dtcs: [] } };
-      });
-      return;
-    }
-    const dtcs = cleared.codesAfter;
-    const after = (previous: Record<string, ModuleReadSnapshot>) => {
+  // One account of a module's codes (the re-audit of 2026-12-22, finding 07): what a clear or a routine leaves goes to
+  // the module's codes and, where its latest read is a read of its codes, to that too, so that the card, the list and
+  // the map say the same. `null` is not known: the module was not read again after what may have changed its codes, and
+  // it is neither on the list with the codes it had nor among the modules without any.
+  const setCodesOf = useCallback((family: string, dtcs: ModuleReadSnapshot["dtcs"] | null) => {
+    const after = (previous: Record<string, ModuleReadSnapshot>, ofCodesOnly: boolean) => {
       const known = previous[family];
-      if (known === undefined || !FAULT_CODE_OPERATIONS.includes(known.operation)) return previous;
-      return { ...previous, [family]: { ...known, dtcs } };
+      if (known === undefined || (ofCodesOnly && !FAULT_CODE_OPERATIONS.includes(known.operation))) return previous;
+      const next: ModuleReadSnapshot =
+        dtcs === null
+          ? { ...known, state: "FAILED", dtcs: [], negativeResponse: null, error: null }
+          : { ...known, dtcs };
+      return { ...previous, [family]: next };
     };
-    setResults(after);
-    setCodeReads(after);
+    setCodeReads((previous) => after(previous, false));
+    setResults((previous) => after(previous, true));
   }, []);
+  const applyClear = useCallback(
+    (cleared: DtcClearSnapshot) => {
+      // Refused, or not made: the module holds what it held (2026-12-22).
+      if (cleared.state !== "CLEARED" && cleared.state !== "UNKNOWN") return;
+      setCodesOf(cleared.ecuFamily, cleared.codesAfter);
+    },
+    [setCodesOf],
+  );
   // The service mode (ADR-0036): the session's own switch, behind one
   // consent; the shell keeps the truth of it in the session snapshot.
   const service = useServiceModeController(
@@ -403,18 +405,18 @@ export function App({
     session.refresh,
     routineStepMs,
   );
-  // A run that read the module again says what the module holds now, as a
-  // clear does: the list of what the car answered follows it.
+  // A run that has ended may have changed what the module holds: its codes are what it was read with again, or not
+  // known, as after a clear - once per run, the list, the card and the map alike (2026-12-22).
+  const appliedRun = useRef<number | null>(null);
   useEffect(() => {
-    const after = routine.snapshot.codesAfter;
-    if (after === null) return;
-    const family = routine.snapshot.ecuFamily;
-    setResults((previous) => {
-      const known = previous[family];
-      if (known === undefined || known.dtcs === after) return previous;
-      return { ...previous, [family]: { ...known, dtcs: after } };
-    });
-  }, [routine.snapshot]);
+    const run = routine.snapshot;
+    const ended = ["COMPLETED", "STOPPED", "TIMED_OUT", "UNKNOWN"].includes(run.state);
+    if (!ended || run.ecuFamily === "" || run.startedUnixMs === null || appliedRun.current === run.startedUnixMs) return;
+    // The record of the run is not ready until the module has been read again.
+    if (!run.reportAvailable) return;
+    appliedRun.current = run.startedUnixMs;
+    setCodesOf(run.ecuFamily, run.codesAfter);
+  }, [routine.snapshot, setCodesOf]);
   // The modules behind a gateway (ADR-0036, amendment of 2026-12-17): what
   // they answer joins the car's other answers, on the map and in the list.
   const behindGateway = useSubNetworkController(
@@ -1061,6 +1063,7 @@ export function App({
                       module={selected}
                       vehicle={library.vehicle}
                       outcome={selected !== null ? results[selected.ecuFamily] : undefined}
+                      codes={selected !== null ? codeReads[selected.ecuFamily] : undefined}
                       configuration={configuration}
                       throughGateway={readThrough}
                       gatewayInUse={behindGateway.inUse}

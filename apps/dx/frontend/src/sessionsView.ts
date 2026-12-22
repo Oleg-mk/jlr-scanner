@@ -40,6 +40,10 @@ export interface Sess {
   unread: string[];
   gateLeft: string[];
   unseen: string[];
+  /** The blocks that answered and refused their codes: none of their codes is known (2026-12-22). */
+  refused: string[];
+  /** The blocks cleared and not read again after it: what they hold since is not known (2026-12-22). */
+  unreadAfterClear: string[];
 }
 
 /** The codes of a clear: what the check had found in each block before it. */
@@ -88,6 +92,8 @@ export function currentSession(state: SessionState, view: View): Sess {
     unread: ids((one) => one === "notread"),
     gateLeft: ids((one) => one === "gate"),
     unseen: ids((one) => one === "unseen"),
+    refused: ids((one) => one === "mute"),
+    unreadAfterClear: [...state.cleared].filter(([, one]) => one.result.codesAfter === null).map(([block]) => block),
   };
 }
 
@@ -138,6 +144,8 @@ export function keptSession(kept: KeptSession): Sess {
     unread: kept.notRead,
     gateLeft: kept.behindGateway,
     unseen: [],
+    refused: kept.untold,
+    unreadAfterClear: [],
   };
 }
 
@@ -204,6 +212,8 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       unread: current.unread,
       gateLeft: [],
       unseen: [],
+      refused: [],
+      unreadAfterClear: [],
     });
   }
   return out;
@@ -253,6 +263,8 @@ export const CMP = {
   back: [W("повернувся після стирання"), "amber"],
   state: [W("змінив стан"), ""],
   wiped: [W("стерто в цій сесії"), "muted"],
+  // Cleared, and the block not read again since: whether the code came back is not known (2026-12-22).
+  wipedUnread: [W("стерто, повторно не прочитано"), "muted"],
   fixed: [W("не повернувся після стирання"), "green"],
   gone: [W("зник"), "green"],
   unheard: [W("невідомо: блок не дав кодів"), "muted"],
@@ -282,7 +294,9 @@ export function compareSessions(now: Sess, was: Sess): CompareRow[] {
     ...found.map((fault): CompareRow => {
       const before = then.get(key(fault));
       const kind: Change = !left.has(key(fault))
-        ? "wiped"
+        ? now.unreadAfterClear.includes(fault.block)
+          ? "wipedUnread"
+          : "wiped"
         : !before
           ? heard(was, fault)
             ? "fresh"
