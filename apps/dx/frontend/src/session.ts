@@ -142,6 +142,10 @@ export interface SessionState {
   live: LiveState | null;
   /** The car's sessions this computer kept: read when the history's page opens, once a check. */
   history: SessionHistorySnapshot | null;
+  /** They could not be read: the page says so, and asks again when it is opened again (2026-12-22). */
+  historyFailed: boolean;
+  /** The session's own copy could not be written: said on every page until one is (2026-12-22). */
+  saveFailed: boolean;
   /** The procedure running or last run, and those run in this session, for the history and the report. */
   routineRun: RoutineRunSnapshot | null;
   done: ReadonlyArray<{ kind: ProcKind; block: string; name: string; run: RoutineRunSnapshot }>;
@@ -177,6 +181,8 @@ const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "
   readAt: null,
   live: null,
   history: null,
+  historyFailed: false,
+  saveFailed: false,
   routineRun: null,
   done: [],
 };
@@ -467,7 +473,13 @@ export class CarSession {
     if (read !== null && seen.vin === null) return;
     if (seen.vin === null) return this.set({ naming: "silent" });
     if (named === null) return this.set({ ...EMPTY, stage: 1, naming: "stranger", stranger: seen.vin });
-    await this.core.beginSession();
+    // The asking that found the number opens the car's session: its copy says whose it is.
+    try {
+      await this.core.beginSessionForNamedCar();
+    } catch {
+      if (mine === this.run) this.set({ naming: "silent" });
+      return;
+    }
     if (mine === this.run) await this.check(mine, named);
   }
 
@@ -478,6 +490,8 @@ export class CarSession {
       try {
         seen = await this.core.identify();
       } catch {
+        // Asked and not answered: the page says so and offers to ask again, rather than asking for ever.
+        if (mine === this.run) this.set({ naming: "silent" });
         return null;
       }
       if (mine !== this.run) return null;
@@ -518,7 +532,7 @@ export class CarSession {
     // The number it gave stays the car's, whatever the data know of it.
     const vin = this.state.stranger;
     this.set({ ...EMPTY, stage: 1 });
-    await this.core.beginSession();
+    await this.core.beginSessionForNamedCar();
     if (mine !== this.run) return;
     await this.check(mine, { car, year: car.from, vin, decoded: null, engine: engineByNumber(car, null), chosen: false });
   }
@@ -697,9 +711,11 @@ export class CarSession {
     try {
       seen = await this.core.history(named.vin);
     } catch {
-      seen = { kept: this.state.model === null, sessions: [], unreadable: 0 };
+      // Not read is not "no sessions": the page says so, and the next opening asks again.
+      if (mine === this.run) this.set({ historyFailed: true });
+      return;
     }
-    if (mine === this.run) this.set({ history: seen });
+    if (mine === this.run) this.set({ history: seen, historyFailed: false });
   }
 
   // ---------------------------------------------------------------- the live values
@@ -853,6 +869,8 @@ export class CarSession {
     this.liveReading = "";
     const live = this.state.live;
     if (live !== null) this.set({ live: { ...live, halt } });
+    // What was read is in the session's own copy too (2026-12-22).
+    void this.keep();
   }
 
   private async liveStop(): Promise<void> {
@@ -864,6 +882,8 @@ export class CarSession {
     } catch {
       // Stopped or gone: nothing is read either way.
     }
+    // What was read is in the session's own copy too (2026-12-22).
+    await this.keep();
   }
 
   /** What a look at the run brought: the newest reading of each parameter of the set, and its new moments. */
@@ -962,8 +982,10 @@ export class CarSession {
   private async keep(): Promise<void> {
     try {
       await this.core.keepSession();
+      if (this.state.saveFailed) this.set({ saveFailed: false });
     } catch {
-      // The next one tries again.
+      // Said on the page; the next one tries again.
+      this.set({ saveFailed: true });
     }
   }
 

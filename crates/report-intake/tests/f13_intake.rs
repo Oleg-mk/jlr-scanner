@@ -232,6 +232,7 @@ fn read_report(responder: Option<&str>, response: Option<&str>) -> ModuleReadRep
             ready_unix_ms: 1_757_000_000_004,
             recorded_unix_ms: 1_757_000_000_190,
         }),
+        fault_codes: None,
         execution_stage: if responder.is_none() {
             DiagnosticExecutionStage::ResponseReception
         } else {

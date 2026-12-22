@@ -201,6 +201,53 @@ describe("the network", () => {
   });
 });
 
+describe("what could not be done", () => {
+  it("says that the session could not be saved, until it is (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", keepFails: true });
+    open(car);
+    await checked();
+    expect(await screen.findByText(/Сесію не вдалося зберегти на цьому комп’ютері/)).toBeVisible();
+    car.set({ keepFails: false });
+    fireEvent.click(key(/^Конфігурація/));
+    await waitFor(() => expect(screen.queryByText(/Сесію не вдалося зберегти/)).toBeNull());
+  });
+
+  it("says that the past sessions could not be read, rather than that there are none (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", historyFails: true });
+    open(car);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    // The page says it twice, in its list and under it, as it says where sessions are kept.
+    expect((await screen.findAllByText(/Минулі сесії не вдалося прочитати з цього комп’ютера/)).length).toBeGreaterThan(0);
+  });
+
+  it("offers to ask again where asking for the car's number broke off (2026-12-22)", async () => {
+    const car = fake({
+      cable: "ADAPTER_DETECTED",
+      identity: () => {
+        throw new Error("the window lost the core");
+      },
+    });
+    open(car);
+    expect(await screen.findByRole("button", { name: "Спробувати ще раз" })).toBeVisible();
+  });
+
+  it("says that the codes of a block read through its gateway may be the gateway's own (2026-12-22)", async () => {
+    const car = fake({
+      cable: "ADAPTER_DETECTED",
+      behind: [{ ...behind("TEL", "ANSWERED", [code("B1A11-13")]), partNumber: null, toldApart: false }],
+    });
+    open(car);
+    await checked();
+    fireEvent.click(key("Модулі / мережа"));
+    fireEvent.click(key("Прочитати ці блоки (1)"));
+    fireEvent.click(key("Прочитати блоків: 1"));
+    await screen.findByText("FCDIM бачить у своїй мережі 1 із 1 блоків, відповіли 1.");
+    fireEvent.click(key(/Несправності 2/));
+    expect(screen.getByText(/Коди TEL могли прийти від самого шлюзу/)).toBeVisible();
+  });
+});
+
 describe("the window", () => {
   it("is one language at a time", async () => {
     open(fake({ cable: "ADAPTER_DETECTED" }));
@@ -318,6 +365,7 @@ describe("the window", () => {
       startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
       answered: ["ABS", "PCM", "RLM"],
       silent: [],
+      untold: [],
       behindGateway: ["TEL"],
       notRead: ["VIM"],
       codes: [

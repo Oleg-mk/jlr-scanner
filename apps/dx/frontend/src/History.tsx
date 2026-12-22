@@ -237,7 +237,15 @@ export function History({ state, view, go, chosen, onChoose, comparing, onCompar
     );
   }
   const model = state.model !== null;
-  const notice = T(model ? NOTICE_MODEL : NOTICE_KEPT);
+  const unreadable = state.history?.unreadable ?? 0;
+  // What could not be read is said, and not taken for sessions there are none of (2026-12-22).
+  const notice = [
+    T(model ? NOTICE_MODEL : NOTICE_KEPT),
+    state.historyFailed ? T("Минулі сесії не вдалося прочитати з цього комп’ютера.") : "",
+    unreadable > 0 ? T("Не вдалося прочитати файлів сесій: {n}.", { n: unreadable }) : "",
+  ]
+    .filter(Boolean)
+    .join(" ");
   const names = Object.fromEntries(view.blocks.map((block) => [block.id, block.name]));
   const x = list.find((one) => one.key === chosen);
   const y = comparing && x !== undefined ? sessionBefore(list, x) : null;

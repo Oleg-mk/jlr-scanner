@@ -10,10 +10,13 @@
 //! voltage is the cable's when the check began, and where the engine ran,
 //! with it running.
 
-use crate::module_read_service::dtc_summaries;
+use crate::module_read_service::{
+    dtc_summaries, DS2_FAULT_MEMORY_OPERATION, KWP_FAULT_CODES_OPERATION,
+};
 use crate::session_report_service::autosave_folder;
 use app_contracts::{
-    KeptCode, KeptSession, MileageKind, MileageReading, SessionHistorySnapshot, VehicleContextInput,
+    DtcSummary, KeptCode, KeptSession, MileageKind, MileageReading, SessionHistorySnapshot,
+    VehicleContextInput,
 };
 use diagnostic_session::KnowledgeLibrary;
 use serde::Deserialize;
@@ -45,7 +48,9 @@ struct Bundle {
 #[serde(default, rename_all = "camelCase")]
 struct Read {
     ecu_family: String,
+    operation: String,
     request_payload: String,
+    fault_codes: Option<Vec<DtcSummary>>,
     raw_diagnostic_response: Option<String>,
     timeout_or_error_category: Option<serde::de::IgnoredAny>,
     timestamp_unix_ms: u64,
@@ -90,6 +95,41 @@ struct GatewayRecord {
 #[serde(default)]
 struct GatewayModule {
     gateway: String,
+    ecu_family: String,
+    outcome: String,
+    negative_response: Option<String>,
+    fault_codes: Vec<GatewayCode>,
+}
+
+/// A code a reading behind a gateway brought, as its record keeps it.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct GatewayCode {
+    code: String,
+    failure_type: String,
+    status: String,
+    description: Option<String>,
+}
+
+impl GatewayCode {
+    fn summary(&self) -> DtcSummary {
+        DtcSummary {
+            code: self.code.clone(),
+            failure_type: self.failure_type.clone(),
+            status: self.status.clone(),
+            present: None,
+            description: self.description.clone(),
+            description_scope: None,
+            failure_type_text: None,
+            failure_type_texts: BTreeMap::new(),
+            description_texts: BTreeMap::new(),
+            description_data_texts: BTreeMap::new(),
+            help: Vec::new(),
+            help_texts: BTreeMap::new(),
+            help_note: None,
+            help_pending: false,
+        }
+    }
 }
 
 #[derive(Default, Deserialize)]
@@ -118,6 +158,52 @@ pub struct RawSession {
     session: KeptSession,
     /// Block, the answer's data after `59 02`, and the codes of the first read.
     reports: Vec<(String, Vec<u8>, BTreeSet<[u8; 3]>)>,
+}
+
+/// What one read of a block's codes told (2026-12-22): the codes, by the UDS
+/// answer's data or as a K-line read kept them; that it answered without
+/// them; or nothing.
+#[derive(Clone)]
+enum Told {
+    Uds(Vec<u8>),
+    Kept(Vec<DtcSummary>),
+    Untold,
+    Silent,
+}
+
+impl Told {
+    fn brought_codes(&self) -> bool {
+        matches!(self, Told::Uds(_) | Told::Kept(_))
+    }
+}
+
+/// A read of a block's codes, and what it told; `None` for a read of anything else.
+fn told(read: &Read) -> Option<Told> {
+    let uds = read.request_payload.trim().starts_with("19 02");
+    let kline =
+        read.operation == DS2_FAULT_MEMORY_OPERATION || read.operation == KWP_FAULT_CODES_OPERATION;
+    if !uds && !kline {
+        return None;
+    }
+    if read.timeout_or_error_category.is_some() {
+        return Some(Told::Silent);
+    }
+    if kline {
+        return Some(match &read.fault_codes {
+            Some(codes) => Told::Kept(codes.clone()),
+            None => Told::Untold,
+        });
+    }
+    let Some(bytes) = read.raw_diagnostic_response.as_deref().and_then(bytes_of) else {
+        return Some(Told::Silent);
+    };
+    if bytes.first() == Some(&0x7F) {
+        return Some(Told::Untold);
+    }
+    Some(match codes_data(read) {
+        Some(data) => Told::Uds(data),
+        None => Told::Silent,
+    })
 }
 
 /// The sessions in `base`'s folder that are this car's: by the number it
@@ -259,12 +345,12 @@ fn codes_data(read: &Read) -> Option<Vec<u8>> {
 }
 
 fn summary(bundle: Bundle, started: u64) -> RawSession {
-    let mut reads: Vec<&Read> = bundle
+    let mut reads: Vec<(&Read, Told)> = bundle
         .module_reads
         .iter()
-        .filter(|read| read.request_payload.trim().starts_with("19 02"))
+        .filter_map(|read| told(read).map(|told| (read, told)))
         .collect();
-    reads.sort_by_key(|read| read.timestamp_unix_ms);
+    reads.sort_by_key(|(read, _)| read.timestamp_unix_ms);
     let mut wiped: BTreeMap<&str, u64> = BTreeMap::new();
     for clear in bundle
         .dtc_clears
@@ -276,44 +362,95 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             .or_insert(clear.timestamp_unix_ms);
         *at = (*at).min(clear.timestamp_unix_ms);
     }
-    // A block's first answer, and its last before its codes were cleared.
+    // A block's first answer, and its last before its codes were cleared:
+    // one that brought codes stands over one that did not.
     let mut order: Vec<&str> = Vec::new();
-    let mut first: BTreeMap<&str, Option<Vec<u8>>> = BTreeMap::new();
-    let mut last: BTreeMap<&str, Option<Vec<u8>>> = BTreeMap::new();
-    for read in &reads {
+    let mut first: BTreeMap<&str, Told> = BTreeMap::new();
+    let mut last: BTreeMap<&str, Told> = BTreeMap::new();
+    for (read, told) in &reads {
         let block = read.ecu_family.as_str();
-        let data = codes_data(read);
         if !first.contains_key(block) {
             order.push(block);
-            first.insert(block, data.clone());
-            last.insert(block, data);
-        } else if data.is_some()
+            first.insert(block, told.clone());
+            last.insert(block, told.clone());
+        } else if (told.brought_codes()
+            || matches!(told, Told::Untold)
+                && last.get(block).is_some_and(|was| !was.brought_codes()))
             && read.timestamp_unix_ms < wiped.get(block).copied().unwrap_or(u64::MAX)
         {
-            last.insert(block, data);
+            last.insert(block, told.clone());
         }
     }
     let mut answered = Vec::new();
     let mut silent = Vec::new();
+    let mut untold = Vec::new();
     let mut reports = Vec::new();
+    let mut codes = Vec::new();
     for block in &order {
-        match last.get(block).cloned().flatten() {
-            None => silent.push(block.to_string()),
-            Some(data) => {
+        match last.get(block).cloned().unwrap_or(Told::Silent) {
+            Told::Silent => silent.push(block.to_string()),
+            Told::Untold => untold.push(block.to_string()),
+            Told::Uds(data) => {
                 answered.push(block.to_string());
-                let held = first
-                    .get(block)
-                    .cloned()
-                    .flatten()
-                    .and_then(|data| decode_dtc_by_status_mask(&data).ok())
-                    .map(|report| report.records.iter().map(|record| record.code).collect())
-                    .unwrap_or_default();
+                let held = match first.get(block) {
+                    Some(Told::Uds(data)) => decode_dtc_by_status_mask(data)
+                        .ok()
+                        .map(|report| report.records.iter().map(|record| record.code).collect())
+                        .unwrap_or_default(),
+                    _ => BTreeSet::new(),
+                };
                 reports.push((block.to_string(), data, held));
+            }
+            Told::Kept(kept) => {
+                answered.push(block.to_string());
+                let held: BTreeSet<String> = match first.get(block) {
+                    Some(Told::Kept(first)) => first.iter().map(|dtc| dtc.code.clone()).collect(),
+                    _ => BTreeSet::new(),
+                };
+                for dtc in kept {
+                    let late = !held.contains(&dtc.code);
+                    codes.push(KeptCode {
+                        ecu_family: block.to_string(),
+                        dtc,
+                        late,
+                    });
+                }
             }
         }
     }
+    // The blocks read through a gateway, by what the reading said of each
+    // (2026-12-22): their codes are this session's too.
+    let mut through: BTreeMap<&str, &GatewayModule> = BTreeMap::new();
+    for module in bundle
+        .sub_network_reads
+        .iter()
+        .flat_map(|record| record.modules.iter())
+    {
+        through.insert(module.ecu_family.as_str(), module);
+    }
+    let mut gated_answered: Vec<&str> = Vec::new();
+    for (block, module) in &through {
+        if first.contains_key(block) || module.outcome == "NOT_LISTED" {
+            continue;
+        }
+        gated_answered.push(block);
+        match module.outcome.as_str() {
+            "ANSWERED" if module.negative_response.is_none() => {
+                answered.push(block.to_string());
+                for code in &module.fault_codes {
+                    codes.push(KeptCode {
+                        ecu_family: block.to_string(),
+                        dtc: code.summary(),
+                        late: false,
+                    });
+                }
+            }
+            "SILENT" => silent.push(block.to_string()),
+            _ => untold.push(block.to_string()),
+        }
+    }
     // The blocks of the car the check did not ask.
-    let asked: BTreeSet<&str> = order.iter().copied().collect();
+    let asked: BTreeSet<&str> = order.iter().chain(gated_answered.iter()).copied().collect();
     let mut behind_gateway = Vec::new();
     let mut not_read = Vec::new();
     for module in bundle
@@ -343,7 +480,7 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
         .filter_map(|read| Some((read.read_unix_ms, read.millivolts?)))
         .collect();
     volts.sort_unstable();
-    let begun = reads.first().map(|read| read.timestamp_unix_ms);
+    let begun = reads.first().map(|(read, _)| read.timestamp_unix_ms);
     let check_millivolts = begun
         .and_then(|at| volts.iter().rev().find(|(when, _)| *when < at))
         .or(volts.first())
@@ -385,9 +522,10 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             },
             answered,
             silent,
+            untold,
             behind_gateway,
             not_read,
-            codes: Vec::new(),
+            codes,
             cleared: wiped.keys().map(|block| block.to_string()).collect(),
             check_millivolts,
             running_millivolts,
@@ -436,6 +574,25 @@ mod tests {
         })
     }
 
+    /// A K-line read of the codes, with the codes it brought kept in its record (2026-12-22).
+    fn kline_read(block: &str, at: u64, code: &str) -> serde_json::Value {
+        json!({
+            "ecuFamily": block,
+            "operation": "Read the KWP2000 fault codes",
+            "requestPayload": "18 02 FF 00",
+            "rawDiagnosticResponse": "58 01 01 23 E0",
+            "timeoutOrErrorCategory": null,
+            "timestampUnixMs": at,
+            "vehicle": car(),
+            "faultCodes": [{
+                "code": code, "failureType": "", "status": "", "present": true,
+                "description": "Kept with the read", "descriptionScope": null, "failureTypeText": null,
+                "failureTypeTexts": {}, "descriptionTexts": {}, "descriptionDataTexts": {},
+                "help": [], "helpTexts": {}, "helpNote": null, "helpPending": false
+            }],
+        })
+    }
+
     fn number(vin: &str) -> serde_json::Value {
         let mut answer = vec![0x62, 0xF1, 0x90];
         answer.extend_from_slice(vin.as_bytes());
@@ -444,20 +601,26 @@ mod tests {
 
     fn session(vin: &str, started: u64, mode: &str) -> serde_json::Value {
         // ABS answers with one code, then with a second before its codes are cleared, and once more after;
-        // PCM is silent; TEL stands behind a gateway and VIM on no line the check reads.
+        // PCM is silent; IPC refuses; KMOD answers over a K-line; TEL is read through its gateway with a
+        // code, RSE behind the same gateway is not seen by it, and VIM is on no line the check reads.
         json!({
             "session_mode": mode,
             "session_started_unix_ms": started,
             "survey": { "modules": [
                 { "ecuFamily": "ABS" },
                 { "ecuFamily": "PCM" },
+                { "ecuFamily": "IPC" },
+                { "ecuFamily": "KMOD" },
                 { "ecuFamily": "TEL", "gateway": { "accessMethod": "ROUTINE_CONTROL", "gatewayFamily": "FCDIM", "nodeAddress": "0x0181" } },
+                { "ecuFamily": "RSE", "gateway": { "accessMethod": "ROUTINE_CONTROL", "gatewayFamily": "FCDIM", "nodeAddress": "0x0183" } },
                 { "ecuFamily": "VIM" }
             ] },
             "car_identifications": [number(vin)],
             "module_reads": [
                 read("ABS", 10, Some(&[0x59, 0x02, 0xFF, 0x40, 0x40, 0x00, 0x09])),
                 read("PCM", 11, None),
+                read("IPC", 12, Some(&[0x7F, 0x19, 0x22])),
+                kline_read("KMOD", 13, "B1234"),
                 read("ABS", 20, Some(&[0x59, 0x02, 0xFF, 0x40, 0x40, 0x00, 0x09, 0x41, 0x21, 0x00, 0x08])),
                 read("ABS", 40, Some(&[0x59, 0x02, 0xFF])),
             ],
@@ -473,7 +636,11 @@ mod tests {
                 "difference": 0.0, "routeId": "hs-can", "routeValidation": "SOURCE_BACKED",
                 "rawResponseHex": null, "negativeResponse": null, "note": null, "reason": null
             }] }],
-            "sub_network_reads": [{ "modules": [{ "ecu_family": "TEL", "gateway": "FCDIM", "outcome": "ANSWERED" }] }],
+            "sub_network_reads": [{ "modules": [
+                { "ecu_family": "TEL", "gateway": "FCDIM", "outcome": "ANSWERED", "negative_response": null,
+                  "fault_codes": [{ "code": "U0100", "failure_type": "00", "status": "08", "description": "Lost communication" }] },
+                { "ecu_family": "RSE", "gateway": "FCDIM", "outcome": "NOT_LISTED", "negative_response": null, "fault_codes": [] }
+            ] }],
             "live_read_runs": [{}]
         })
     }
@@ -513,9 +680,12 @@ mod tests {
             .collect();
         assert_eq!(starts, vec![200, 100]);
         let one = &history.sessions[0];
-        assert_eq!(one.answered, vec!["ABS"]);
+        // A refusal is neither silence nor an answer with no codes; a block read over a K-line or through
+        // its gateway answered, with its codes (2026-12-22).
+        assert_eq!(one.answered, vec!["ABS", "KMOD", "TEL"]);
         assert_eq!(one.silent, vec!["PCM"]);
-        assert_eq!(one.behind_gateway, vec!["TEL"]);
+        assert_eq!(one.untold, vec!["IPC"]);
+        assert_eq!(one.behind_gateway, vec!["RSE"]);
         assert_eq!(one.not_read, vec!["VIM"]);
         assert_eq!(one.cleared, vec!["ABS"]);
         let codes: Vec<(&str, &str, bool)> = one
@@ -529,7 +699,15 @@ mod tests {
                 )
             })
             .collect();
-        assert_eq!(codes, vec![("ABS", "09", false), ("ABS", "08", true)]);
+        assert_eq!(
+            codes,
+            vec![
+                ("KMOD", "", false),
+                ("TEL", "08", false),
+                ("ABS", "09", false),
+                ("ABS", "08", true)
+            ]
+        );
         assert_eq!(one.check_millivolts, Some(12_600));
         assert_eq!(one.running_millivolts, Some(14_100));
         assert_eq!(one.mileage.len(), 1);

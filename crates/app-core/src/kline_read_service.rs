@@ -265,6 +265,15 @@ impl KlineReadService {
                 serial_read_record(identity, &line, SerialOutcome::Failed(error), None, trace)
             }
         };
+        // The codes it brought go with the record: the history reads a K-line
+        // module's codes from there (2026-12-22).
+        let mut record = record;
+        if request.kind == ModuleReadKind::FaultCodes
+            && snapshot.error.is_none()
+            && snapshot.negative_response.is_none()
+        {
+            record.fault_codes = Some(snapshot.dtcs.clone());
+        }
         (snapshot, record)
     }
 }

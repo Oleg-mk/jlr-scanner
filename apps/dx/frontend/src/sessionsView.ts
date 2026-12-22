@@ -81,7 +81,8 @@ export function currentSession(state: SessionState, view: View): Sess {
     quiet: view.quiet,
     volts: state.checkVolts,
     running: null,
-    heard: new Set(answered.map((block) => block.id)),
+    // A block that refused answered, and gave no codes: none of its codes is compared (2026-12-22).
+    heard: new Set(answered.filter((block) => block.state !== "mute").map((block) => block.id)),
     cleared: state.cleared.size ? new Set(state.cleared.keys()) : null,
     mute: ids((one) => SILENT.has(one)),
     unread: ids((one) => one === "notread"),
@@ -108,7 +109,7 @@ function mileageOf(readings: MileageReading[]): { km: number | null; unit: strin
 /** A session this computer kept of the car, as its file holds it. */
 export function keptSession(kept: KeptSession): Sess {
   const codes = kept.codes.flatMap((one) => faultsOf(one.ecuFamily, [one.dtc]));
-  const asked = kept.answered.length + kept.silent.length;
+  const asked = kept.answered.length + kept.silent.length + kept.untold.length;
   const did = asked ? [T("перевірка блоків")] : [];
   if (kept.cleared.length) did.push(T("стерто коди ({blocks})", { blocks: blocksWord(kept.cleared.length) }));
   for (const gateway of kept.gateways) did.push(T("блоки за {gateway}", { gateway }));
@@ -124,7 +125,7 @@ export function keptSession(kept: KeptSession): Sess {
     km: mileage.km,
     kmUnit: mileage.unit,
     same: mileage.same,
-    answered: asked ? kept.answered.length : null,
+    answered: asked ? kept.answered.length + kept.untold.length : null,
     silent: kept.silent.length,
     notRead: kept.notRead.length,
     gate: kept.behindGateway.length,
@@ -222,7 +223,9 @@ export const sessVolts = (x: Sess): string =>
 /** What a session's check came to, in a line. */
 export function sessResult(x: Sess): string {
   if (x.faults === null) return "—";
-  if (x.faults.length === 0) return T("кодів немає у {n} {where}", { n: x.answered ?? 0, where: counts(x.answered ?? 0, "блоці", "блоках", "блоках") });
+  // No codes, in the blocks that gave theirs: one that refused is not among them (2026-12-22).
+  const gave = x.heard?.size ?? x.answered ?? 0;
+  if (x.faults.length === 0) return T("кодів немає у {n} {where}", { n: gave, where: counts(gave, "блоці", "блоках", "блоках") });
   const n = new Set(x.faults.map((fault) => fault.block)).size;
   return T("{codes} у {n} {where}", {
     codes: `${x.faults.length} ${counts(x.faults.length, "код", "коди", "кодів")}`,
@@ -252,8 +255,8 @@ export const CMP = {
   wiped: [W("стерто в цій сесії"), "muted"],
   fixed: [W("не повернувся після стирання"), "green"],
   gone: [W("зник"), "green"],
-  unheard: [W("невідомо: блок не відповів"), "muted"],
-  unknown: [W("невідомо: тоді блок не відповів"), "muted"],
+  unheard: [W("невідомо: блок не дав кодів"), "muted"],
+  unknown: [W("невідомо: тоді блок не дав кодів"), "muted"],
   same: [W("без змін"), "muted"],
 } as const;
 export type Change = keyof typeof CMP;

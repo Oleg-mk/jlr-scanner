@@ -2954,6 +2954,28 @@ impl AppCore {
         library_folder.is_some_and(|library| same_folder(std::path::Path::new(&library), folder))
     }
 
+    /// A new session for the car that has just named itself (ADR-0049): the asking that found its
+    /// number opens it, so that the session's own copy says whose it is and the history finds it by
+    /// that number (2026-12-22). A new session dropped it before, every time.
+    pub fn start_new_session_for_the_named_car(&self) {
+        let asked = {
+            let identification = lock_identification(&self.identification);
+            identification
+                .report_json()
+                .map(|report| (report, identification.snapshot().synthetic))
+        };
+        self.start_new_session();
+        if let Some((report, synthetic)) = asked {
+            let mut session_report = lock_session_report(&self.session_report);
+            session_report.set_mode(if synthetic {
+                SESSION_MODE_BENCH
+            } else {
+                SESSION_MODE_REAL
+            });
+            let _ = session_report.add_car_identification(&report);
+        }
+    }
+
     /// A new session, once the person has confirmed it in the shell's dialog: the report, the survey
     /// and every capture and read of the session before are dropped; the adapter connection and the
     /// loaded library stay.

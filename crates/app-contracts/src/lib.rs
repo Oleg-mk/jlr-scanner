@@ -1625,6 +1625,11 @@ pub struct ModuleReadReport {
     /// a run, and in files from before 1.2.21.
     #[serde(default)]
     pub timing: Option<ReadTiming>,
+    /// The codes a read of them over a K-line brought, as the read gave them
+    /// (2026-12-22): the history takes a K-line module's codes from here.
+    /// Absent on other reads, and in files written before.
+    #[serde(default)]
+    pub fault_codes: Option<Vec<DtcSummary>>,
     pub execution_stage: DiagnosticExecutionStage,
 }
 
@@ -2540,6 +2545,10 @@ pub struct KeptSession {
     /// those that did not.
     pub answered: Vec<String>,
     pub silent: Vec<String>,
+    /// The blocks that answered without giving their codes: a refusal, or an
+    /// answer whose codes the file does not hold (2026-12-22). Their codes
+    /// are not known, which is neither some nor none.
+    pub untold: Vec<String>,
     /// The car's blocks the check did not ask: those behind a gateway that
     /// passes requests on only when told, and the rest.
     pub behind_gateway: Vec<String>,

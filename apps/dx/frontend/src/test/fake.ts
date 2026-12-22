@@ -442,8 +442,9 @@ export const behind = (ecuFamily: string, outcome: SubNetworkModuleRead["outcome
   nodeAddress: "0x0181",
   outcome,
   refusal: null,
-  partNumber: null,
-  gatewayPartNumber: null,
+  // As the core tells them apart: the block's own part number and the gateway's, different.
+  partNumber: `${ecuFamily}-PART`,
+  gatewayPartNumber: "FCDIM-PART",
   toldApart: true,
   read: read(ecuFamily, { dtcs }),
 });
@@ -493,6 +494,9 @@ interface Car {
   refused: string[];
   /** The car's sessions this computer kept. */
   history: SessionHistorySnapshot;
+  /** Reading them fails, or writing the session's own copy does. */
+  historyFails?: boolean;
+  keepFails?: boolean;
 }
 
 export function fake(more: Partial<Car> = {}): Fake {
@@ -730,7 +734,11 @@ export function fake(more: Partial<Car> = {}): Fake {
         if (routineAsked !== null) routine = routineSnapshot(routineAsked, "STOPPED");
         return routine ?? routineSnapshot({ ecuFamily: "", testId: "", routine: null, context: {} as VehicleContextInput }, "IDLE");
       }),
-    history: (vin) => did(`history ${vin ?? "-"}`, () => car.history),
+    history: (vin) =>
+      did(`history ${vin ?? "-"}`, () => {
+        if (car.historyFails) throw new Error("the folder could not be read");
+        return car.history;
+      }),
     names: (language) =>
       did(`names ${language}`, (): Record<string, string> =>
         language === "ukr"
@@ -761,7 +769,12 @@ export function fake(more: Partial<Car> = {}): Fake {
     behindGateway: () => did("behind?", () => through("FINISHED", car.behind)),
     finishBehindGateway: () => did("behind, enough", () => through("RUNNING", [])),
     beginSession: () => did("new session", () => undefined),
-    keepSession: () => did("keep", () => null),
+    beginSessionForNamedCar: () => did("new session", () => undefined),
+    keepSession: () =>
+      did("keep", () => {
+        if (car.keepFails) throw new Error("the disk is full");
+        return null;
+      }),
   };
   return {
     core,

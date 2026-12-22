@@ -77,6 +77,8 @@ export interface Core {
 
   /** Another car, or the model instead of one: what was read of the last one goes. */
   beginSession(): Promise<void>;
+  /** A new session for the car that has just named itself: the asking that found its number opens it. */
+  beginSessionForNamedCar(): Promise<void>;
   /** The session's own copy on this computer; nothing for the model. */
   keepSession(): Promise<string | null>;
 }
@@ -119,5 +121,6 @@ export const core: Core = {
   behindGateway: () => invoke("get_sub_network_state"),
   finishBehindGateway: () => invoke("finish_sub_network_read"),
   beginSession: () => invoke("begin_session"),
+  beginSessionForNamedCar: () => invoke("begin_session_for_named_car"),
   keepSession: () => invoke("autosave_session_report"),
 };

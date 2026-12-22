@@ -233,3 +233,20 @@ On the owner's «Так, роби», after the first real cable (journal, 2026-1
 same day, the window said so from its first second, showed no voltage and no warning,
 and asked the car nothing in two and a half minutes; the digital model met, named and
 checked its car as before.
+
+## Amendment, 2026-12-22 (evening): the history by the car's number
+
+From the outside review of the day (journal, 2026-12-22), on the owner's «Так, далі».
+
+- **A session begun for a car that has named itself opens with the asking that found its
+  number.** The shell offers `begin_session_for_named_car` beside `begin_session`, and
+  the guard's list has it; the window takes it when a car has named itself or has been
+  chosen after giving a number the data do not know. Before, every new session dropped
+  the asking, and the history, which finds a car's sessions by that number, found none.
+- **The history tells three things apart**: a block that gave its codes, one that was
+  silent, and one that answered without them (`untold`: a refusal). A block read
+  through its gateway is the session's, with its codes; a K-line read keeps its codes
+  in its record (`fault_codes`), and the history reads them there.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the core's tests of the session begun for a named car
+and of the history; the window's tests. No real car's file has been read by it yet.

@@ -624,6 +624,7 @@ fn build_report(
             .map(app_contracts::DiagnosticError::words),
         adapter_trace: trace.or(raw.map(|value| &value.trace)).map(adapter_trace),
         timing: None,
+        fault_codes: None,
         execution_stage: snapshot
             .error
             .as_ref()

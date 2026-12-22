@@ -98,6 +98,16 @@ export function Faults({ state, view, go, ticked, onTick, open, onOpen, onClear 
         {groups.some((group) => group.block.viaGateway) ? (
           <p className="muted gatenote">{T("Коди блоків за шлюзом тут не стираються: стирання через шлюз поки немає.")}</p>
         ) : null}
+        {groups.some((group) => group.block.mayBeGateway) ? (
+          <p className="muted gatenote">
+            {T("Коди {list} могли прийти від самого шлюзу: номер деталі блока не вдалося відрізнити від шлюзового.", {
+              list: groups
+                .filter((group) => group.block.mayBeGateway)
+                .map((group) => group.block.id)
+                .join(", "),
+            })}
+          </p>
+        ) : null}
         {able && clearable.length > 0 ? (
           <button
             className="clearall"

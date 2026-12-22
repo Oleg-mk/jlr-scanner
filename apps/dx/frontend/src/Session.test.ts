@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enginesOf } from "./engines";
 import { BATTERY_GONE_AFTER, CarSession, supplyAfter, type Pace, type SessionState } from "./session";
+import { keptSession } from "./sessionsView";
 import { BLOCKS, block, code, CONFIGURATION, DISCOVERY, fake, gone, named, read, silent, VIN, type Fake } from "./test/fake";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 60, volts: 5, restart: 1 };
@@ -336,5 +337,27 @@ describe("what the cable says of a car's battery", () => {
   it("is not known on a cable that does not measure, and a busy cable changes nothing", () => {
     expect(supplyAfter(null, 0, "OFF_SCALE")).toEqual({ supply: null, lows: 0 });
     expect(supplyAfter("battery", 1, "BUSY")).toEqual({ supply: "battery", lows: 1 });
+  });
+});
+
+describe("a kept session", () => {
+  it("counts a block that answered without its codes among those that answered, and compares none of its codes (2026-12-22)", () => {
+    const x = keptSession({
+      startedUnixMs: 1,
+      answered: ["ABS"],
+      silent: ["PCM"],
+      untold: ["IPC"],
+      behindGateway: [],
+      notRead: [],
+      codes: [],
+      cleared: [],
+      checkMillivolts: null,
+      runningMillivolts: null,
+      mileage: [],
+      gateways: [],
+      liveRead: false,
+    });
+    expect(x.answered).toBe(2);
+    expect([...(x.heard ?? [])]).toEqual(["ABS"]);
   });
 });

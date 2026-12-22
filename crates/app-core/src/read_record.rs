@@ -157,6 +157,7 @@ pub fn read_record(
         error_message: error.map(app_contracts::DiagnosticError::words),
         adapter_trace: trace.map(adapter_trace),
         timing: None,
+        fault_codes: None,
         execution_stage: error
             .map(|value| value.stage)
             .unwrap_or(DiagnosticExecutionStage::Completed),
@@ -260,6 +261,7 @@ pub fn serial_read_record(
         error_message: error.map(app_contracts::DiagnosticError::words),
         adapter_trace: trace.map(adapter_trace),
         timing: None,
+        fault_codes: None,
         execution_stage: error
             .map(|value| value.stage)
             .unwrap_or(DiagnosticExecutionStage::Completed),

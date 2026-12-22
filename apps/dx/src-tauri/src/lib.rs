@@ -348,6 +348,17 @@ async fn begin_session(core: State<'_, Arc<AppCore>>) -> Result<(), String> {
     .await
 }
 
+/// A new session for the car that has just named itself: the asking that found its number opens
+/// it, so that its own copy says whose it is.
+#[tauri::command]
+async fn begin_session_for_named_car(core: State<'_, Arc<AppCore>>) -> Result<(), String> {
+    at_work(&core, move |core| {
+        core.start_new_session_for_the_named_car();
+        Ok(())
+    })
+    .await
+}
+
 /// The session's own copy on this computer, in the application's own folder.
 /// Resolves to the path, or `None` where there is nothing to keep: an empty
 /// session, or the digital model, which writes nothing (ADR-0020).
@@ -427,6 +438,7 @@ pub fn run() {
             get_sub_network_state,
             finish_sub_network_read,
             begin_session,
+            begin_session_for_named_car,
             autosave_session_report,
             get_session_history
         ])

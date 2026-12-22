@@ -155,9 +155,14 @@ export function Plates({ state, view }: { state: SessionState; view: View | null
   const model = state.model !== null && state.connected;
   // What was read is looked at while its car is not in hand: the cable out of it, or another car on it.
   const away = state.model === null && state.stage === 3 && !state.here;
-  if (!model && low === null && quiet.length === 0 && !away) return null;
+  if (!model && low === null && quiet.length === 0 && !away && !state.saveFailed) return null;
   return (
     <div className="plates" id="plates">
+      {state.saveFailed ? (
+        <div className="plate battwarn" role="status">
+          {T("Сесію не вдалося зберегти на цьому комп’ютері. ProwlOne DX спробує знову після наступної дії.")}
+        </div>
+      ) : null}
       {away ? (
         <div className="plate battwarn" role="status">
           {!state.connected || state.supply === "none"

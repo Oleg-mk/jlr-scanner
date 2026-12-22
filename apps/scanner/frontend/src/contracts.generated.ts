@@ -1042,7 +1042,13 @@ adapterTrace: AdapterTrace | null,
  * Where the time around the read went. Absent in a read that is part of
  * a run, and in files from before 1.2.21.
  */
-timing: ReadTiming | null, executionStage: DiagnosticExecutionStage, };
+timing: ReadTiming | null, 
+/**
+ * The codes a read of them over a K-line brought, as the read gave them
+ * (2026-12-22): the history takes a K-line module's codes from here.
+ * Absent on other reads, and in files written before.
+ */
+faultCodes: Array<DtcSummary> | null, executionStage: DiagnosticExecutionStage, };
 
 /**
  * Which legislated service to ask for. Two of the standard's services are
@@ -1634,6 +1640,12 @@ export type KeptSession = { startedUnixMs: number,
  * those that did not.
  */
 answered: Array<string>, silent: Array<string>, 
+/**
+ * The blocks that answered without giving their codes: a refusal, or an
+ * answer whose codes the file does not hold (2026-12-22). Their codes
+ * are not known, which is neither some nor none.
+ */
+untold: Array<string>, 
 /**
  * The car's blocks the check did not ask: those behind a gateway that
  * passes requests on only when told, and the rest.

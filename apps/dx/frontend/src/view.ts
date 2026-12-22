@@ -59,6 +59,8 @@ export interface Block {
   /** It was read through its gateway. */
   viaGateway: boolean;
   gatewaySilent: boolean;
+  /** Its answer may be the gateway's own: the part numbers did not tell them apart (2026-12-22). */
+  mayBeGateway?: boolean;
   /** Why it is not read yet. */
   why: string;
 }
@@ -208,7 +210,7 @@ export function viewOf(state: SessionState): View | null {
       if (through.outcome === "NOT_LISTED" || through.outcome === "NOT_PASSED_ON") return { ...block, state: "unseen" };
       if (through.outcome === "ANSWERED") {
         block.codes = faultsOf(id, through.read.dtcs);
-        return { ...block, state: answerOf(entry, through.read, presence, false) };
+        return { ...block, mayBeGateway: !through.toldApart, state: answerOf(entry, through.read, presence, false) };
       }
       return { ...block, state: through.outcome === "FAILED" ? "fail" : entry.fitment === "mandatory" ? "must" : (presence ?? "unk") };
     }
@@ -256,7 +258,8 @@ export function answerText(block: Block): string {
         });
   }
   if (block.state === "notread") return T("поки не читаємо: {why}", { why: block.why });
-  return T(ANSWER[block.state], { line: routeName(block.route) });
+  const answer = T(ANSWER[block.state], { line: routeName(block.route) });
+  return block.mayBeGateway ? `${answer} · ${T("коди могли прийти від самого шлюзу {gateway}", { gateway: block.gateway ?? "" })}` : answer;
 }
 
 /** Whether the block is on the car, and who says so. */

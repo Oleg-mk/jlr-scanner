@@ -3833,6 +3833,22 @@ fn core_at(library: KnowledgeLibrary, described: VehicleContextInput) -> AppCore
     core
 }
 
+/// 2026-12-22: the session begun for a car that has named itself holds the
+/// asking that found its number, so that its own copy says whose it is; a
+/// session begun otherwise holds none.
+#[test]
+fn a_session_begun_for_a_named_car_keeps_the_asking_for_its_number() {
+    let core = core_at(library(), vehicle());
+    let seen = core.identify_vehicle().unwrap();
+    assert!(seen.vin.is_some(), "{seen:?}");
+    core.start_new_session_for_the_named_car();
+    let kept = lock_session_report(&core.session_report).snapshot();
+    assert_eq!(kept.car_identifications, 1, "{kept:?}");
+    core.start_new_session();
+    let dropped = lock_session_report(&core.session_report).snapshot();
+    assert_eq!(dropped.car_identifications, 0, "{dropped:?}");
+}
+
 /// ADR-0049: a car nobody has described is asked for its number, one address
 /// after another, and the number's own tables say which car of the list it
 /// is. The bench's car calls itself by a number those tables read.
