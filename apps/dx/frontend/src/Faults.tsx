@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { Empty, FaultPill, Head, type Go } from "./parts";
 import { noCodes } from "./sayings";
-import type { SessionState } from "./session";
+import { readOver, type SessionState } from "./session";
 import type { Block, Fault, View } from "./view";
 import { codes, inBlocks, T } from "./words";
 
@@ -16,6 +16,8 @@ export interface FaultsProps {
   open: string | null;
   onOpen: (key: string | null) => void;
   onClear: (opener: HTMLElement, blocks: string[], chosen: boolean) => void;
+  /** Read these blocks' codes again over the link in hand (2026-12-22). */
+  onRefresh: (blocks: string[]) => void;
 }
 
 interface Group {
@@ -35,7 +37,7 @@ function grouped(view: View): Group[] {
   return groups;
 }
 
-export function Faults({ state, view, go, ticked, onTick, open, onOpen, onClear }: FaultsProps) {
+export function Faults({ state, view, go, ticked, onTick, open, onOpen, onClear, onRefresh }: FaultsProps) {
   const groups = view === null ? [] : grouped(view);
   if (view === null || groups.length === 0) {
     return (
@@ -60,6 +62,8 @@ export function Faults({ state, view, go, ticked, onTick, open, onOpen, onClear 
   // A code read through a gateway is cleared by nothing here: its block has no way of its own for the clear.
   const clearable = groups.filter((group) => !group.block.viaGateway).map((group) => group.block.id);
   const chosen = clearable.filter((id) => ticked.has(id));
+  // A clear is confirmed on codes read over the link the core holds: read over another, they are read again first (2026-12-22).
+  const stale = clearable.filter((id) => !readOver(state, id));
   return (
     <>
       <Head page="faults" go={go} />
@@ -108,7 +112,15 @@ export function Faults({ state, view, go, ticked, onTick, open, onOpen, onClear 
             })}
           </p>
         ) : null}
-        {able && clearable.length > 0 ? (
+        {able && stale.length > 0 ? (
+          <>
+            <p className="muted gatenote">{T("Кабель під’єднали до авто знову після читання: щоб стерти коди, прочитайте їх знову.")}</p>
+            <button className="clearall" type="button" disabled={state.refreshing !== null} onClick={() => onRefresh(stale)}>
+              {T("Прочитати коди знову")}
+            </button>
+          </>
+        ) : null}
+        {able && stale.length === 0 && clearable.length > 0 ? (
           <button
             className="clearall"
             type="button"

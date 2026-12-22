@@ -164,7 +164,8 @@ function CarSlot({ state, open, onOpen }: { state: SessionState; open: boolean; 
       {picture === null ? <span /> : <img src={picture} alt="" width={960} height={469} />}
       <span>
         <span className="cname">{`${car.make} ${car.model}`}</span>
-        <span className="cmeta">{`${state.stage >= 2 ? year : yearsOf(car)} · ${car.programme}`}</span>
+        {/* A year the car's own number gave; else the model's years: one of them is not said as the car's (2026-12-22). */}
+        <span className="cmeta">{`${state.stage >= 2 && state.named?.decoded?.modelYear != null ? year : yearsOf(car)} · ${car.programme}`}</span>
         <span className="change">{T("змінити")}</span>
       </span>
     </button>
@@ -197,6 +198,8 @@ function Picker({
     box.scrollTop += a.top + a.height / 2 - (b.top + b.height / 2);
   }, []);
   const cars = state.cars.filter((car) => carFits(car, asked));
+  // A model is checked on the car the cable is in: with no battery behind it there is nothing to check (2026-12-22).
+  const noCar = picking !== "model" && state.connected && state.model === null && state.supply === "none";
   const label = (car: Car) => `${yearsOf(car)} · ${car.programme}`;
   const firstRow = () => list.current?.querySelector<HTMLElement>(".pickopt");
   return (
@@ -235,6 +238,7 @@ function Picker({
           }
         }}
       />
+      {noCar ? <p className="picknone">{T("Вставте кабель у діагностичний роз’єм авто: модель перевіряється, коли кабель уже в авто.")}</p> : null}
       <div className="picklist" id="picklist" role="group" aria-labelledby="pickt" ref={list}>
         {(["Jaguar", "Land Rover"] as const).map((make) => {
           const models = [...new Set(cars.filter((car) => car.make === make).map((car) => car.model))];
@@ -247,7 +251,14 @@ function Picker({
                   {cars
                     .filter((car) => car.make === make && car.model === model)
                     .map((car) => (
-                      <button className="pickopt" type="button" key={car.key} aria-current={car.key === current ? "true" : undefined} onClick={() => onCar(car)}>
+                      <button
+                        className="pickopt"
+                        type="button"
+                        key={car.key}
+                        aria-current={car.key === current ? "true" : undefined}
+                        disabled={noCar}
+                        onClick={() => onCar(car)}
+                      >
                         {label(car)}
                       </button>
                     ))}

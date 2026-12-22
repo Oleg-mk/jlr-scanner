@@ -3,7 +3,7 @@ import { EngineField } from "./EngineField";
 import type { EngineChoice } from "./Overview";
 import { Empty, Head, Stat, type Go } from "./parts";
 import { AFTER_SERVICE, KIND, listed, occasionSentence, procName, procsOf, stepSentences, withheldSentence, type Proc, type ProcKind } from "./routinesView";
-import type { SessionState } from "./session";
+import { readOver, type SessionState } from "./session";
 import type { View } from "./view";
 import { codes, counts, T, W } from "./words";
 
@@ -17,6 +17,8 @@ export interface ServiceProps {
   onChoose: (key: string | null) => void;
   onRun: (proc: Proc, name: string, by: HTMLElement) => void;
   onPro: (by: HTMLElement) => void;
+  /** Read these blocks' codes again over the link in hand (2026-12-22). */
+  onRefresh: (blocks: string[]) => void;
 }
 
 const NOTICE = W("Перелік процедур визначається автомобілем та його комплектацією.");
@@ -34,7 +36,22 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
   </>
 );
 
-function Details({ view, all, proc, engine, able, onChoose, onRun, onPro }: { view: View; all: Proc[]; proc: Proc | undefined; able: boolean } & Pick<ServiceProps, "engine" | "onChoose" | "onRun" | "onPro">) {
+function Details({
+  view,
+  all,
+  proc,
+  engine,
+  able,
+  fresh,
+  refreshing,
+  onChoose,
+  onRun,
+  onPro,
+  onRefresh,
+}: { view: View; all: Proc[]; proc: Proc | undefined; able: boolean; fresh: boolean; refreshing: boolean } & Pick<
+  ServiceProps,
+  "engine" | "onChoose" | "onRun" | "onPro" | "onRefresh"
+>) {
   if (proc === undefined) {
     return (
       <>
@@ -98,6 +115,13 @@ function Details({ view, all, proc, engine, able, onChoose, onRun, onPro }: { vi
             {T("Перейти на Pro")}
           </button>
         </>
+      ) : able && !fresh ? (
+        <>
+          <p className="pronote">{T("Кабель під’єднали до авто знову після читання: щоб запустити процедуру, прочитайте коди блока знову.")}</p>
+          <button className="primary" type="button" disabled={refreshing} onClick={() => onRefresh([proc.block])}>
+            {T("Прочитати коди знову")}
+          </button>
+        </>
       ) : (
         <button className="primary" type="button" disabled={!able} onClick={(event) => onRun(proc, procName(proc, all), event.currentTarget)}>
           {T("Запустити")}
@@ -107,7 +131,7 @@ function Details({ view, all, proc, engine, able, onChoose, onRun, onPro }: { vi
   );
 }
 
-export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPro }: ServiceProps) {
+export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPro, onRefresh }: ServiceProps) {
   const answered = useMemo(() => answeredOf(state), [state]);
   const everything = useMemo(() => procsOf(answered, state.configuration?.routines), [answered, state.configuration]);
   const all = useMemo(() => everything.filter(listed), [everything]);
@@ -286,9 +310,12 @@ export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPr
             proc={selected}
             engine={engine}
             able={state.stage === 3 && state.connected && state.here}
+            fresh={selected === undefined || readOver(state, selected.block)}
+            refreshing={state.refreshing !== null}
             onChoose={onChoose}
             onRun={onRun}
             onPro={onPro}
+            onRefresh={onRefresh}
           />
         </div>
       </div>

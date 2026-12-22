@@ -1396,7 +1396,14 @@ word: string | null, readUnixMs: number,
 /**
  * The bench answered, not an adapter on a car.
  */
-synthetic: boolean, };
+synthetic: boolean, 
+/**
+ * The link to the car the core holds once this reading is taken (the
+ * re-audit of 2026-12-22, finding 12): a read made over another is no
+ * ground for a clear or a routine, and the window says so. 0 where the
+ * adapter was not asked.
+ */
+link: number, };
 
 export type BatteryReadSnapshot = { state: BatteryReadState, readings: Array<BatteryReading>, 
 /**

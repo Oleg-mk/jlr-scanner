@@ -1,6 +1,7 @@
 import type {
   AcceptedOperationSummary,
   AdapterSnapshot,
+  AdapterVoltageSnapshot,
   BatteryReading,
   BatteryReadSnapshot,
   CatalogueComparison,
@@ -35,6 +36,8 @@ import type { Core } from "../core";
 /** A core for the tests: a Discovery 4 of five blocks, a telephone behind a gateway, and a person's hands on all of it. */
 
 export const VIN = "SALLAAA43AA000000";
+/** Another car of the same model: its own number. */
+export const OTHER = "SALLAAA43AA000009";
 
 const reached: RouteSummary = { status: "REACHABLE", reasons: [] };
 const away: RouteSummary = { status: "NOT_APPLICABLE", reasons: [] };
@@ -492,6 +495,10 @@ interface Car {
   battery: BatteryReadSnapshot;
   passports: ModulePassportSnapshot;
   millivolts: number;
+  /** The core's link to the car (2026-12-22): it moves when the cable is put to the car again, and with every reading under a battery's. */
+  link: number;
+  /** What the cable says of its voltage where it does not measure it. */
+  voltageState?: AdapterVoltageSnapshot["state"];
   clear: (id: string) => Partial<DtcClearSnapshot>;
   behind: SubNetworkModuleRead[];
   /** The identifiers a block refuses when they are read again and again. */
@@ -524,6 +531,7 @@ export function fake(more: Partial<Car> = {}): Fake {
       part("ABS", "0xF113", "AH22-2C405-AC", { catalogue: compared("AGREES", "AH22-2C405-AC", "Assembly") }),
     ], { PCM: ["AH22-12A650-AA", "AH22-12A650-AB", "AH22-12A650-AC", "BH22-12A650-AA"], ABS: ["AH22-2C405-AC"] }),
     millivolts: 12_600,
+    link: 1,
     clear: () => ({}),
     behind: [behind("TEL", "ANSWERED")],
     refused: [],
@@ -657,16 +665,21 @@ export function fake(more: Partial<Car> = {}): Fake {
     disconnect: () => did("disconnect", () => adapter("NO_ADAPTER")),
     // Under 9 V the core hands on no number: the cable is in no car.
     voltage: () =>
-      Promise.resolve({
-        state: car.millivolts < 9_000 ? "NO_BATTERY" : "MEASURED",
-        millivolts: car.millivolts < 9_000 ? null : car.millivolts,
+      Promise.resolve().then(() => {
+        // As the core: a reading under a battery's ends the link to the car (2026-12-22).
+        if (car.voltageState === undefined && car.millivolts < 9_000) car = { ...car, link: car.link + 1 };
+        return car;
+      }).then((now) => ({
+        state: now.voltageState ?? (now.millivolts < 9_000 ? ("NO_BATTERY" as const) : ("MEASURED" as const)),
+        millivolts: now.voltageState !== undefined || now.millivolts < 9_000 ? null : now.millivolts,
         status: null,
         statusName: null,
         message: null,
         word: null,
         readUnixMs: 1,
+        link: now.link,
         synthetic: false,
-      }),
+      })),
     identify: () => did("identify", () => car.identity()),
     survey: (context) =>
       did(`survey ${context.vehicleProgram} ${context.yearBreakpoint} ${context.powertrain ?? "?"} ${context.variant ?? "-"}`, () => ({
@@ -679,7 +692,7 @@ export function fake(more: Partial<Car> = {}): Fake {
       })),
     startConfiguration: () => did("configuration", () => car.configuration),
     configuration: () => did("configuration?", () => car.configuration),
-    readCodes: (id) => did(`codes ${id}`, () => car.answers[id] ?? read(id)),
+    readCodes: (id) => did(`codes ${id}`, () => ({ ...(car.answers[id] ?? read(id)), link: car.link })),
     listen: (line, seconds) =>
       did(`listen ${line} ${seconds}`, () => ({
         state: "COMPLETED",
@@ -756,6 +769,8 @@ export function fake(more: Partial<Car> = {}): Fake {
     clearCodes: (id, _context, link) =>
       did(`clear ${id}`, (): DtcClearSnapshot => {
         requests.clears.push({ ecuFamily: id, link });
+        // As the core: nothing is sent over another link than the read's (2026-12-22).
+        const moved = link !== car.link;
         return {
           state: "CLEARED",
           ecuFamily: id,
@@ -772,7 +787,13 @@ export function fake(more: Partial<Car> = {}): Fake {
           codesAfter: [],
           error: null,
           reportAvailable: true,
-          ...car.clear(id),
+          ...(moved
+            ? {
+                state: "FAILED" as const,
+                codesAfter: null,
+                error: { category: "UNSUPPORTED_VEHICLE_PROFILE" as const, message: "The clear is not offered", technicalDetails: "confirm again", stage: "PREPARATION" as const },
+              }
+            : car.clear(id)),
         };
       }),
     startBehindGateway: (subNetwork) => did(`behind ${subNetwork}`, () => through("RUNNING", [])),

@@ -45,7 +45,8 @@ may live only in a chat session.
   overview, the faults, the network, the live data, the tests and service, the
   history of sessions, the mileage by block, the battery and the configuration with
   the blocks' software: all nine pages (since 2026-12-22). It met a real cable on 2026-12-22, with no car at its other end; it has met no car and is
-  in nobody's hands.
+  in nobody's hands. Since that night a confirmation acts only on the car in hand it was
+  given on, over reads made on the link the core holds (`ADR-0049`, amended): `FIXTURE_TESTED`.
 - **Cars so far: four.** Three are the first tester's, through a MongoosePro JLR
   on his SDD laptop: a Discovery 4 — L319, MY10, V8NA — in sessions since
   2026-11-14, an F-Type — X152, MY14, V8SC — since 2026-12-16, and an XE —

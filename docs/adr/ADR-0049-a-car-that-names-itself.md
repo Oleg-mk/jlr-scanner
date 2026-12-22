@@ -250,3 +250,45 @@ From the outside review of the day (journal, 2026-12-22), on the owner's «Та�
 
 `IMPLEMENTED`, `FIXTURE_TESTED`: the core's tests of the session begun for a named car
 and of the history; the window's tests. No real car's file has been read by it yet.
+
+## Amendment, 2026-12-22 (night): a confirmation is given on the car in hand
+
+From the second outside review of the day (journal, 2026-12-22, night), its
+findings 02, 05, 09 and 12, on the owner's «по черзі» and «Виправляй кожне зауваження
+системно».
+
+- **A confirmation names the session's run it was opened on.** Every cable out, car
+  gone, car met and car chosen moves the run. A window of a clear, a procedure or the
+  reading behind a gateway that is still open when its car leaves the cable says so,
+  offers only "Закрити", and does nothing; the session refuses a confirmation of
+  another run at the moment it is given, and again after the wait for the consent.
+- **The car is in hand only where it answered.** A check in which no block answered
+  says nothing of a car at the other end of the cable. A model is not checked while no
+  battery stands behind the cable, and the list of models says why; an engine chosen
+  for a car that has left the cable is kept for when it is back, and nothing is read
+  meanwhile. The live values stop when the car leaves, and go on when the same car is
+  met again. A cable that does not measure its voltage is asked as before.
+- **The reads must be over the link the core holds.** The voltage's answer says the
+  link the core holds after it (the core ends the link on the first reading under a
+  battery's; the window keeps its own three readings for the battery it shows). A
+  block read over another link is read again before a clear or a procedure is
+  offered on it: the faults page and the procedure's details offer "Прочитати коди
+  знову" instead, and the clear and the run are given on what the person sees then.
+  The person reads them; the window does not read them on its own just before the
+  clear, so that what is confirmed is what was seen.
+- **A car that gives no number and is back on the cable** is checked again from the
+  plate that says it is not known, where the overview offers no such step of its own.
+- **The car's own number stays its own.** A model chosen for the car in hand keeps the
+  number it named itself by, and the same model keeps what that number said of it,
+  its year with it; the history is asked by that number. Where the year of the car is
+  not known, the model's years are shown, not the first of them as the car's.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the window's tests, each seen to fail first on the
+window as it stood - the three windows left open as their car left and another of the
+same model was read, a model chosen with no battery, a check with no answer, an
+engine chosen with the car gone, the live values, the same model chosen again, the
+reads over an earlier link, the plate's check again, the year not known; and after the
+change the same car back, the digital model put on again, a cable that does not
+measure, another model chosen. The core's test of the link in the voltage's answer.
+The built window on the digital model: a fresh check offers the clear, the clear and
+a self test go through the real core with the reads' link. No car.

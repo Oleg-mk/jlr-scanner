@@ -2241,6 +2241,13 @@ pub struct AdapterVoltageSnapshot {
     pub read_unix_ms: u64,
     /// The bench answered, not an adapter on a car.
     pub synthetic: bool,
+    /// The link to the car the core holds once this reading is taken (the
+    /// re-audit of 2026-12-22, finding 12): a read made over another is no
+    /// ground for a clear or a routine, and the window says so. 0 where the
+    /// adapter was not asked.
+    #[serde(default)]
+    #[cfg_attr(test, ts(type = "number"))]
+    pub link: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

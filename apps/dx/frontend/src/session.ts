@@ -137,6 +137,10 @@ export interface SessionState {
   gateway: { subNetwork: string; snapshot: SubNetworkReadSnapshot | null; stopping: boolean } | null;
   cleared: ReadonlyMap<string, Cleared>;
   clearing: string | null;
+  /** The block whose codes are being read again, over the link in hand (2026-12-22). */
+  refreshing: string | null;
+  /** The core's link to the car, as its last reading says (2026-12-22): a read made over another is no ground. */
+  link: number | null;
   readAt: Date | null;
   /** «Поточні дані»: the set, its marks and what the reading has made of it, for this car. */
   live: LiveState | null;
@@ -154,7 +158,7 @@ export interface SessionState {
   names: NameTables;
 }
 
-const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names"> = {
+const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
   stage: 0,
   named: null,
   here: false,
@@ -178,6 +182,7 @@ const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "
   gateway: null,
   cleared: new Map(),
   clearing: null,
+  refreshing: null,
   readAt: null,
   live: null,
   history: null,
@@ -194,6 +199,7 @@ export const FIRST_STATE: SessionState = {
   programmes: [],
   connected: false,
   supply: null,
+  link: null,
   trouble: null,
   model: null,
   volts: [],
@@ -274,6 +280,28 @@ function inOrder(modules: ModuleSurveyEntry[]): ModuleSurveyEntry[] {
 
 /** The cable went while something was being read. */
 class CableGone extends Error {}
+
+/**
+ * What a confirmation was given on (the re-audit of 2026-12-22, finding 02): the session's run when the window opened.
+ * Every cable out, car gone, car met and car chosen moves the run; a confirmation of another run does nothing.
+ */
+export interface Basis {
+  run: number;
+}
+
+/** Why a confirmed operation did nothing: the car of the confirmation left, or its block was read over another link. */
+export type NotDone = "another car" | "read again";
+
+/** Whether a block's codes were read over the link the core holds now: the only ground for a clear or a procedure. */
+export function readOver(state: Pick<SessionState, "answers" | "link">, block: string): boolean {
+  const read = state.answers.get(block);
+  return read !== undefined && (state.link === null || read.link === state.link);
+}
+
+/** A check in which no block answered says nothing of a car at the other end of the cable (2026-12-22). */
+function anyAnswered(answers: ReadonlyMap<string, ModuleReadSnapshot>): boolean {
+  return [...answers.values()].some((answer) => answer.state === "SUCCEEDED");
+}
 
 export class CarSession {
   private state: SessionState = FIRST_STATE;
@@ -409,7 +437,8 @@ export class CarSession {
     this.lows = 0;
     this.waitingForBattery = false;
     const read = this.state.stage === 3;
-    this.set({ connected: false, supply: null, here: false, volts: [], gateway: null, clearing: null, ...(read ? {} : EMPTY) });
+    this.set({ connected: false, supply: null, link: null, here: false, volts: [], gateway: null, clearing: null, ...(read ? {} : EMPTY) });
+    this.liveSync();
   }
 
   /** The cable is in the computer and sees no car's battery. What was read stays; nothing is asked until a battery is seen. */
@@ -418,6 +447,23 @@ export class CarSession {
     this.waitingForBattery = true;
     const read = this.state.stage === 3;
     this.set({ supply: "none", here: false, volts: [], gateway: null, clearing: null, ...(read ? {} : { ...EMPTY, stage: 1 }) });
+    // The live values are of the car that was in hand: they stop with it (2026-12-22).
+    this.liveSync();
+  }
+
+  /** The link the core holds, from a reading or a read: newer is later (2026-12-22). */
+  private noteLink(link: number): void {
+    if (link > 0 && link !== this.state.link) this.set({ link });
+  }
+
+  /** What a confirmation opened now is given on. */
+  basis(): Basis {
+    return { run: this.run };
+  }
+
+  /** Whether a confirmation was given on the car in hand now: nothing has moved the run, and the car is there. */
+  holds(basis: Basis): boolean {
+    return basis.run === this.run && this.state.here && this.state.connected;
   }
 
   private async watchVoltage(mine: number): Promise<void> {
@@ -432,6 +478,7 @@ export class CarSession {
     try {
       const answer = await this.core.voltage();
       if (!this.state.connected) return;
+      this.noteLink(answer.link);
       const was = this.state.supply;
       const next = supplyAfter(was, this.lows, answer.state);
       this.lows = next.lows;
@@ -467,7 +514,10 @@ export class CarSession {
     if (mine !== this.run || seen === null) return;
     const named = this.nameOf(seen);
     // The same car back on the cable: what was read of it stands, and the car is in hand again.
-    if (read !== null && seen.vin !== null && seen.vin === read.vin) return this.set({ here: true });
+    if (read !== null && seen.vin !== null && seen.vin === read.vin) {
+      this.set({ here: true });
+      return this.liveSync();
+    }
     // A car that gives no number cannot be told from another: what was read stays to be looked at,
     // and nothing is done with the car until it is checked again.
     if (read !== null && seen.vin === null) return;
@@ -527,14 +577,25 @@ export class CarSession {
 
   /** The car chosen from the list, where it could not name itself. */
   async choose(car: Car): Promise<void> {
-    if (!this.state.connected || this.state.model !== null) return;
+    // With no battery behind the cable there is no car to check: nothing is asked until one is seen (2026-12-22).
+    if (!this.state.connected || this.state.model !== null || this.state.supply === "none") return;
+    const was = this.state.here ? this.state.named : null;
     const mine = ++this.run;
-    // The number it gave stays the car's, whatever the data know of it.
-    const vin = this.state.stranger;
+    // The number it gave stays the car's, whatever the data know of it: the car in hand keeps the number it named
+    // itself by, and the same model keeps what that number said of it - the year with it (2026-12-22).
+    const vin = was?.vin ?? this.state.stranger;
+    const decoded = was !== null && was.car.key === car.key ? was.decoded : null;
     this.set({ ...EMPTY, stage: 1 });
     await this.core.beginSessionForNamedCar();
     if (mine !== this.run) return;
-    await this.check(mine, { car, year: car.from, vin, decoded: null, engine: engineByNumber(car, null), chosen: false });
+    await this.check(mine, {
+      car,
+      year: decoded?.modelYear ?? car.from,
+      vin,
+      decoded,
+      engine: was !== null && decoded !== null ? was.engine : engineByNumber(car, decoded),
+      chosen: was !== null && decoded !== null ? was.chosen : false,
+    });
   }
 
   // ---------------------------------------------------------------- the check
@@ -581,7 +642,8 @@ export class CarSession {
       this.set({ doing: "battery" });
       await this.readBattery(context, over);
       if (over()) return;
-      this.set({ stage: 3, here: true, doing: null, now: null, readAt: new Date() });
+      // The car is in hand where a block answered: a check nobody answered says nothing of a car (2026-12-22).
+      this.set({ stage: 3, here: anyAnswered(this.state.answers), doing: null, now: null, readAt: new Date() });
       await this.keep();
     } catch (error) {
       if (over()) return;
@@ -609,6 +671,7 @@ export class CarSession {
         const answer = await this.core.readCodes(block.ecuFamily, context);
         if (over()) return;
         if (answer.error?.category === "ADAPTER_NOT_FOUND") throw new CableGone();
+        this.noteLink(answer.link);
         this.set({ answers: new Map(this.state.answers).set(block.ecuFamily, answer) });
       }
       this.set({ asked: Math.min(this.state.asked + 1, this.state.order.length), now: null });
@@ -933,7 +996,9 @@ export class CarSession {
     if (named === null) return;
     const next = { ...named, engine, chosen: true };
     this.settled.set(nameOfEngines(named), engine);
-    if (JSON.stringify(this.contextOf(next)) === JSON.stringify(this.contextOf(named)) || !this.state.connected) {
+    // The engine of a car that is not in hand is taken for when it is: nothing is read without the car (2026-12-22).
+    const away = !this.state.connected || this.state.supply === "none" || (stage === 3 && !this.state.here);
+    if (JSON.stringify(this.contextOf(next)) === JSON.stringify(this.contextOf(named)) || away) {
       return this.set({ named: next });
     }
     const mine = ++this.run;
@@ -969,7 +1034,7 @@ export class CarSession {
       this.set({ doing: "battery" });
       await this.readBattery(context, over);
       if (over()) return;
-      this.set({ stage: 3, here: true, doing: null, now: null });
+      this.set({ stage: 3, here: anyAnswered(this.state.answers), doing: null, now: null });
       await this.keep();
     } catch (error) {
       if (over()) return;
@@ -992,9 +1057,11 @@ export class CarSession {
   // ---------------------------------------------------------------- what a person asks for
 
   /** Clear the codes of these blocks, each read again at once. The confirmation was the person's consent, and it ends here. */
-  async clear(blocks: string[]): Promise<DtcClearSnapshot[]> {
-    const { named, stage, connected, here } = this.state;
-    if (named === null || stage !== 3 || !connected || !here) return [];
+  async clear(blocks: string[], basis: Basis): Promise<DtcClearSnapshot[] | NotDone> {
+    const { named, stage } = this.state;
+    // Confirmed on another car, or on reads over another link: nothing is asked (the re-audit of 2026-12-22).
+    if (named === null || stage !== 3 || !this.holds(basis)) return "another car";
+    if (blocks.some((block) => !readOver(this.state, block))) return "read again";
     const mine = this.run;
     const context = this.contextOf(named);
     const results: DtcClearSnapshot[] = [];
@@ -1037,9 +1104,11 @@ export class CarSession {
    * Run a self test or a reset as SDD's own data runs it on this car (ADR-0036, step 2). The confirmation was the
    * person's consent; it holds while the run does, and ends with it. The block's codes are what the run read again.
    */
-  async runRoutine(proc: Proc): Promise<RoutineRunSnapshot | null> {
-    const { named, stage, connected, here } = this.state;
-    if (named === null || stage !== 3 || !connected || !here || proc.held || proc.plan === null) return null;
+  async runRoutine(proc: Proc, basis: Basis): Promise<RoutineRunSnapshot | NotDone | null> {
+    const { named, stage } = this.state;
+    if (named === null || stage !== 3 || !this.holds(basis)) return "another car";
+    if (!readOver(this.state, proc.block)) return "read again";
+    if (proc.held || proc.plan === null) return null;
     const mine = this.run;
     let seen: RoutineRunSnapshot | null = null;
     await this.core.consent(true);
@@ -1085,14 +1154,17 @@ export class CarSession {
   }
 
   /** Read the blocks behind a gateway, one at a time. The confirmation was the person's consent, and it ends with the run. */
-  async readBehindGateway(subNetwork: string): Promise<void> {
-    const { named, stage, connected, gateway } = this.state;
-    if (named === null || stage !== 3 || !connected || gateway !== null) return;
+  async readBehindGateway(subNetwork: string, basis: Basis): Promise<void> {
+    const { named, stage, gateway } = this.state;
+    // Confirmed on another car, or with the car gone: nothing is asked (2026-12-22).
+    if (named === null || stage !== 3 || gateway !== null || !this.holds(basis)) return;
     const mine = this.run;
     const context = this.contextOf(named);
     this.set({ gateway: { subNetwork, snapshot: null, stopping: false } });
     await this.core.consent(true);
     try {
+      // The car of the confirmation still in hand after the wait for the consent.
+      if (!this.holds(basis)) return;
       let seen = await this.core.startBehindGateway(subNetwork, context);
       for (;;) {
         if (mine !== this.run) return;
@@ -1106,6 +1178,26 @@ export class CarSession {
     } finally {
       await this.core.consent(false);
       if (mine === this.run) this.set({ gateway: null });
+    }
+    await this.keep();
+  }
+
+  /** Read these blocks' codes again over the link in hand: a clear or a procedure is confirmed on them (2026-12-22). */
+  async refreshCodes(blocks: string[]): Promise<void> {
+    const { named, stage, connected, here } = this.state;
+    if (named === null || stage !== 3 || !connected || !here || this.state.refreshing !== null) return;
+    const mine = this.run;
+    const context = this.contextOf(named);
+    try {
+      for (const block of blocks) {
+        this.set({ refreshing: block });
+        const answer = await this.core.readCodes(block, context);
+        if (mine !== this.run) return;
+        this.noteLink(answer.link);
+        this.set({ answers: new Map(this.state.answers).set(block, answer) });
+      }
+    } finally {
+      if (mine === this.run) this.set({ refreshing: null });
     }
     await this.keep();
   }

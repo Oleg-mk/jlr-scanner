@@ -219,7 +219,7 @@ export function App({ session }: { session: CarSession }) {
               setTongue(next);
             }}
           />
-          <Plates state={state} view={view} />
+          <Plates state={state} view={view} onRecheck={() => void session.recheck()} />
           <div className="workspace">
             <section className="screen visible" id={page} key={page}>
               {page === "overview" ? (
@@ -247,7 +247,8 @@ export function App({ session }: { session: CarSession }) {
                   }}
                   open={openFault}
                   onOpen={setOpenFault}
-                  onClear={(by, blocks, chosen) => open({ kind: "clear", blocks, chosen }, by)}
+                  onClear={(by, blocks, chosen) => open({ kind: "clear", blocks, chosen, basis: session.basis() }, by)}
+                  onRefresh={(blocks) => void session.refreshCodes(blocks)}
                 />
               ) : page === "network" ? (
                 <Network
@@ -256,7 +257,7 @@ export function App({ session }: { session: CarSession }) {
                   go={go}
                   chosen={block}
                   onChoose={setBlock}
-                  onReadBehind={(by, line) => open({ kind: "behind", line }, by)}
+                  onReadBehind={(by, line) => open({ kind: "behind", line, basis: session.basis() }, by)}
                   onStopBehind={() => void session.stopBehindGateway()}
                 />
               ) : page === "mileage" ? (
@@ -285,7 +286,8 @@ export function App({ session }: { session: CarSession }) {
                   engine={engineChoice}
                   chosen={procRow}
                   onChoose={setProcRow}
-                  onRun={(proc, name, by) => open({ kind: "routine", proc, name }, by)}
+                  onRun={(proc, name, by) => open({ kind: "routine", proc, name, basis: session.basis() }, by)}
+                  onRefresh={(blocks) => void session.refreshCodes(blocks)}
                   onPro={(by) => open({ kind: "pro" }, by)}
                 />
               ) : page === "sessions" ? (

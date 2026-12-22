@@ -623,3 +623,16 @@ fn after_a_refusal_the_next_clear_goes_out() {
     assert_eq!(again.state, DtcClearState::Cleared, "{again:?}");
     let _ = routine_why;
 }
+
+/// Finding 12: the window is told the link the core holds, after every reading
+/// of the connector - also the one that ended it, under a battery's voltage.
+#[test]
+fn the_voltage_says_the_link_the_core_holds_after_it() {
+    let core = bench_core();
+    let link = lock_service(&core.adapter).car_link();
+    let read = core.read_adapter_voltage().unwrap();
+    assert_eq!(read.link, link, "{read:?}");
+    lock_service(&core.adapter).car_link_ended();
+    let read = core.read_adapter_voltage().unwrap();
+    assert_eq!(read.link, link + 1, "{read:?}");
+}

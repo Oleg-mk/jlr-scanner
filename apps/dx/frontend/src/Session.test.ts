@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enginesOf } from "./engines";
 import { BATTERY_GONE_AFTER, CarSession, supplyAfter, type Pace, type SessionState } from "./session";
 import { keptSession } from "./sessionsView";
-import { BLOCKS, block, code, CONFIGURATION, DISCOVERY, fake, gone, named, read, silent, VIN, type Fake } from "./test/fake";
+import { BLOCKS, block, code, CONFIGURATION, DISCOVERY, fake, gone, named, OTHER, read, silent, VIN, type Fake } from "./test/fake";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 60, volts: 5, restart: 1 };
 let session: CarSession;
@@ -204,7 +204,7 @@ describe("what a person has confirmed", () => {
     const car = fake({ cable: "ADAPTER_DETECTED" });
     begin(car);
     await when(read3);
-    const results = await session.clear(["PCM"]);
+    const results = await session.clear(["PCM"], session.basis());
     expect(results).toHaveLength(1);
     const from = car.asked.indexOf("consent on");
     expect(car.asked.slice(from).filter((what) => what !== "look")).toEqual(["consent on", "clear PCM", "consent off", "keep"]);
@@ -216,7 +216,7 @@ describe("what a person has confirmed", () => {
         throw new Error("the cable went");
       },
     });
-    await expect(session.clear(["PCM"])).rejects.toThrow("the cable went");
+    await expect(session.clear(["PCM"], session.basis())).rejects.toThrow("the cable went");
     expect(car.asked.filter((what) => what.startsWith("consent")).slice(-2)).toEqual(["consent on", "consent off"]);
   });
 
@@ -224,7 +224,7 @@ describe("what a person has confirmed", () => {
     const car = fake({ cable: "ADAPTER_DETECTED", clear: () => ({ state: "REFUSED", codesAfter: null, refusal: "ConditionsNotCorrect" }) });
     begin(car);
     await when(read3);
-    await session.clear(["PCM"]);
+    await session.clear(["PCM"], session.basis());
     expect(session.getState().answers.get("PCM")?.dtcs).toHaveLength(1);
     expect(session.getState().cleared.size).toBe(0);
   });
@@ -233,7 +233,7 @@ describe("what a person has confirmed", () => {
     const car = fake({ cable: "ADAPTER_DETECTED" });
     begin(car);
     await when(read3);
-    await session.readBehindGateway("SUB_MOST");
+    await session.readBehindGateway("SUB_MOST", session.basis());
     const from = car.asked.indexOf("consent on");
     expect(car.asked.slice(from).filter((what) => what !== "look")).toEqual(["consent on", "behind SUB_MOST", "behind?", "consent off", "keep"]);
     expect(session.getState().behind.get("TEL")?.outcome).toBe("ANSWERED");
@@ -359,5 +359,126 @@ describe("a kept session", () => {
     });
     expect(x.answered).toBe(2);
     expect([...(x.heard ?? [])]).toEqual(["ABS"]);
+  });
+
+  it("does nothing with a confirmation given before the car on the cable changed (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    begin(car);
+    await when(read3);
+    const basis = session.basis();
+    car.set({ millivolts: 0 });
+    await when((state) => !state.here);
+    car.set({ millivolts: 12_600, link: 2, identity: () => named(OTHER, DISCOVERY) });
+    await when((state) => state.stage === 3 && state.here && state.named?.vin === OTHER);
+    expect(await session.clear(["PCM"], basis)).toBe("another car");
+    expect(car.requests.clears).toEqual([]);
+  });
+
+  it("checks no model chosen while no battery stands behind the cable (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", millivolts: 0 });
+    begin(car);
+    await when((state) => state.supply === "none" && state.cars.length > 0);
+    await session.choose(session.getState().cars[0]);
+    expect(reads(car).some((what) => what.startsWith("survey"))).toBe(false);
+  });
+
+  it("does not take a car to be on the cable where no block answered its check (2026-12-22)", async () => {
+    const car = fake({
+      cable: "ADAPTER_DETECTED",
+      answers: Object.fromEntries(BLOCKS.map((one) => [one.ecuFamily, silent(one.ecuFamily)])),
+    });
+    begin(car);
+    const state = await when(read3);
+    expect(state.here).toBe(false);
+  });
+
+  it("reads nothing for an engine chosen once the car has left the cable (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    begin(car);
+    const first = await when(read3);
+    car.set({ millivolts: 0 });
+    await when((state) => !state.here);
+    const asked = car.asked.length;
+    const other = enginesOf(first.named!.car).find((engine) => engine.kind !== first.named?.engine?.kind) ?? null;
+    await session.chooseEngine(other);
+    expect(session.getState().named?.engine?.kind).toBe(other?.kind);
+    expect(car.asked.slice(asked).filter((what) => /^survey|^codes/.test(what))).toEqual([]);
+  });
+
+  it("stops the live values when the car leaves the cable (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    begin(car);
+    await when(read3);
+    await session.openLive();
+    await when(() => car.asked.some((what) => what.startsWith("live ")));
+    car.set({ millivolts: 0 });
+    await when((state) => !state.here);
+    await when(() => car.asked.includes("live stop"));
+  });
+
+  it("keeps the car's number and year where the same model is chosen again (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    begin(car);
+    const first = await when(read3);
+    expect(first.named).toMatchObject({ vin: VIN, year: 2011 });
+    await session.choose(first.named!.car);
+    const again = await when((state) => state.stage === 3 && state.readAt !== first.readAt);
+    expect(again.named).toMatchObject({ vin: VIN, year: 2011 });
+    await session.readHistory();
+    expect(car.asked).toContain(`history ${VIN}`);
+  });
+
+  it("does nothing with a confirmation given before the same car came back, and clears once its codes are read again (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    begin(car);
+    await when(read3);
+    const basis = session.basis();
+    car.set({ millivolts: 0 });
+    await when((state) => !state.here);
+    car.set({ millivolts: 12_600 });
+    await when((state) => state.here);
+    expect(await session.clear(["PCM"], basis)).toBe("another car");
+    // Confirmed again, on reads over the link before: they are read again first.
+    expect(await session.clear(["PCM"], session.basis())).toBe("read again");
+    await session.refreshCodes(["PCM"]);
+    const done = await session.clear(["PCM"], session.basis());
+    expect(Array.isArray(done) ? done.map((one) => one.state) : done).toEqual(["CLEARED"]);
+    expect(car.requests.clears.map((one) => one.link)).toEqual([session.getState().link]);
+  });
+
+  it("does nothing with a confirmation given before the digital model was put on again (2026-12-22)", async () => {
+    const car = fake({ answers: { PCM: read("PCM", { dtcs: [code("P0171-00")] }) } });
+    begin(car);
+    const { cars } = await when((state) => state.data.state === "ready");
+    await session.connectModel(cars.find((one) => one.key === "L319 MY10")!);
+    await session.switchIgnition(true);
+    await when(read3);
+    const basis = session.basis();
+    await session.switchIgnition(false);
+    await session.switchIgnition(true);
+    await when(read3);
+    expect(await session.clear(["PCM"], basis)).toBe("another car");
+    expect(car.requests.clears).toEqual([]);
+  });
+
+  it("checks a model chosen on a cable that does not measure its voltage (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", identity: () => named(null, null), voltageState: "UNSUPPORTED" });
+    begin(car);
+    await when((state) => state.stage === 1 && state.naming === "silent");
+    await session.choose(session.getState().cars.find((one) => one.key === "L319 MY10")!);
+    await when(read3);
+    expect(reads(car).some((what) => what.startsWith("survey"))).toBe(true);
+    expect(session.getState().supply).toBeNull();
+  });
+
+  it("keeps the car's number where another model is chosen for it, and knows no year of it (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    begin(car);
+    const first = await when(read3);
+    await session.choose(session.getState().cars.find((one) => one.key === "L319 MY12")!);
+    const again = await when((state) => state.stage === 3 && state.readAt !== first.readAt);
+    expect(again.named).toMatchObject({ vin: VIN, decoded: null, car: { key: "L319 MY12" } });
+    await session.readHistory();
+    expect(car.asked).toContain(`history ${VIN}`);
   });
 });

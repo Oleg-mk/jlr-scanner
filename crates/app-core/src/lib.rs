@@ -2179,7 +2179,7 @@ fn read_adapter_voltage_now(adapter: &SharedAdapterService) -> AdapterVoltageSna
             status_name(status).map(str::to_string),
         )
     };
-    match service.read_connector_voltage() {
+    let mut snapshot = match service.read_connector_voltage() {
         None => AdapterVoltageSnapshot::default(),
         // Said not supported earlier on this connection: nothing asked.
         Some(None) => AdapterVoltageSnapshot {
@@ -2232,6 +2232,8 @@ fn read_adapter_voltage_now(adapter: &SharedAdapterService) -> AdapterVoltageSna
                 word: voltage.word.map(|word| format!("0x{word:08X}")),
                 read_unix_ms,
                 synthetic,
+                // Taken below, once the reading is in.
+                link: 0,
             }
         }
         Some(Some(Err(error))) => AdapterVoltageSnapshot {
@@ -2241,7 +2243,12 @@ fn read_adapter_voltage_now(adapter: &SharedAdapterService) -> AdapterVoltageSna
             synthetic,
             ..AdapterVoltageSnapshot::default()
         },
-    }
+    };
+    // The link the core holds after this reading - a reading under a battery's
+    // has ended the one before, and a reading may have taken the cable up again
+    // (the re-audit of 2026-12-22, finding 12).
+    snapshot.link = service.car_link();
+    snapshot
 }
 
 /// A finished run joins the session bundle once.

@@ -27,6 +27,7 @@ function answer(state: AdapterVoltageState, millivolts: number | null, atMs = 0)
     word: null,
     readUnixMs: atMs,
     synthetic: false,
+    link: 1,
   };
 }
 

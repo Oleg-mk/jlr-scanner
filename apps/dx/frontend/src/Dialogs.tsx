@@ -2,18 +2,19 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KIND, outcomeOf, stepSentences, type Proc } from "./routinesView";
 import { engineInNumber, engineShort } from "./engines";
 import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
-import type { CarSession, SessionState } from "./session";
+import type { Basis, CarSession, NotDone, SessionState } from "./session";
 import { ModelPlate } from "./TopBar";
 import { currentSession, sessBlocks, sessVolts, type Sess } from "./sessionsView";
 import { ANSWERED, blockTitleOf, faultsOf, type Fault, type View } from "./view";
 import { codes, day, inBlocks, T, W, whole } from "./words";
 
 /** The window that is open over the page. */
+/** A confirmation names the run it was opened on (the re-audit of 2026-12-22, finding 02). */
 export type Dialog =
-  | { kind: "clear"; blocks: string[]; chosen: boolean }
-  | { kind: "behind"; line: string }
+  | { kind: "clear"; blocks: string[]; chosen: boolean; basis: Basis }
+  | { kind: "behind"; line: string; basis: Basis }
   | { kind: "report"; session?: Sess }
-  | { kind: "routine"; proc: Proc; name: string }
+  | { kind: "routine"; proc: Proc; name: string; basis: Basis }
   | { kind: "pro" };
 
 interface Props {
@@ -65,9 +66,9 @@ export function DialogWindow(props: Props) {
     <div className="overlay open">
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgtitle" aria-describedby="dlgdesc" ref={box}>
         {dialog.kind === "clear" ? <Clear {...props} {...dialog} onBusy={setBusy} /> : null}
-        {dialog.kind === "behind" ? <Behind {...props} line={dialog.line} /> : null}
+        {dialog.kind === "behind" ? <Behind {...props} line={dialog.line} basis={dialog.basis} /> : null}
         {dialog.kind === "report" ? <Report {...props} chosen={dialog.session} /> : null}
-        {dialog.kind === "routine" ? <Routine {...props} proc={dialog.proc} name={dialog.name} onBusy={setBusy} /> : null}
+        {dialog.kind === "routine" ? <Routine {...props} proc={dialog.proc} name={dialog.name} basis={dialog.basis} onBusy={setBusy} /> : null}
         {dialog.kind === "pro" ? <Pro onClose={onClose} /> : null}
       </div>
     </div>
@@ -81,10 +82,11 @@ function Clear({
   view,
   blocks,
   chosen,
+  basis,
   onBusy,
   onClose,
   onReport,
-}: Props & { blocks: string[]; chosen: boolean; onBusy: (busy: boolean) => void }) {
+}: Props & { blocks: string[]; chosen: boolean; basis: Basis; onBusy: (busy: boolean) => void }) {
   const [done, setDone] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
   const name = (id: string) => {
@@ -111,7 +113,8 @@ function Clear({
     setWorking(true);
     onBusy(true);
     try {
-      const results = await session.clear(blocks);
+      const results = await session.clear(blocks, basis);
+      if (typeof results === "string") return setDone(notDoneWords(results, "clear"));
       const cleared = results.filter((result) => result.state === "CLEARED");
       // No answer came to these: whether they cleared is not known, and they are neither cleared nor kept (2026-12-22).
       const unanswered = results.filter((result) => result.state === "UNKNOWN");
@@ -132,6 +135,8 @@ function Clear({
       onBusy(false);
     }
   };
+  // The car this window was opened for left the cable meanwhile: there is nothing to confirm (2026-12-22).
+  if (!working && !session.holds(basis)) return <Gone title={T("Стерти коди несправностей")} onClose={onClose} />;
   return (
     <>
       <h3 id="dlgtitle">{T("Стерти коди несправностей")}</h3>
@@ -166,7 +171,16 @@ function Clear({
  * Run a self test or a reset: one confirmation, as for the clear of codes, with what SDD does before it said;
  * then what it came to, and what SDD does after it. The person at the car does those steps.
  */
-function Routine({ session, state, view, proc, name, onBusy, onClose }: Props & { proc: Proc; name: string; onBusy: (busy: boolean) => void }) {
+function Routine({
+  session,
+  state,
+  view,
+  proc,
+  name,
+  basis,
+  onBusy,
+  onClose,
+}: Props & { proc: Proc; name: string; basis: Basis; onBusy: (busy: boolean) => void }) {
   const [result, setResult] = useState<{ done: boolean; text: string } | null>(null);
   const [found, setFound] = useState<Fault[]>([]);
   const [working, setWorking] = useState(false);
@@ -207,8 +221,9 @@ function Routine({ session, state, view, proc, name, onBusy, onClose }: Props & 
     setWorking(true);
     onBusy(true);
     try {
-      const seen = await session.runRoutine(proc);
-      if (seen === null) setResult({ done: false, text: T("Запустити процедуру не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз.") });
+      const seen = await session.runRoutine(proc, basis);
+      if (typeof seen === "string") setResult({ done: false, text: notDoneWords(seen, "routine") });
+      else if (seen === null) setResult({ done: false, text: T("Запустити процедуру не вдалося. Перевірте, чи ввімкнено запалювання, і спробуйте ще раз.") });
       else {
         setFound(faultsOf(proc.block, seen.codesFound));
         setResult(outcomeOf(proc, seen));
@@ -220,6 +235,7 @@ function Routine({ session, state, view, proc, name, onBusy, onClose }: Props & 
       onBusy(false);
     }
   };
+  if (!working && !session.holds(basis)) return <Gone title={T("Запустити процедуру")} onClose={onClose} />;
   return (
     <>
       <h3 id="dlgtitle">{T("Запустити процедуру")}</h3>
@@ -260,6 +276,29 @@ function Routine({ session, state, view, proc, name, onBusy, onClose }: Props & 
       </div>
     </>
   );
+}
+
+/** A confirmation of a car that left the cable: what it was for, said, and nothing to confirm (2026-12-22). */
+function Gone({ title, onClose }: { title: string; onClose: () => void }) {
+  return (
+    <>
+      <h3 id="dlgtitle">{title}</h3>
+      <p id="dlgdesc">{T("Поки це вікно було відкрите, кабель виймали з авто: нічого не зроблено. Закрийте вікно й підтвердьте знову.")}</p>
+      <div className="dialogbtns">
+        <button className="secondary" type="button" onClick={onClose}>
+          {T("Закрити")}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** Why a confirmed operation did nothing, in words. */
+function notDoneWords(why: NotDone, what: "clear" | "routine"): string {
+  if (why === "another car") return T("Поки це вікно було відкрите, кабель виймали з авто: нічого не зроблено. Закрийте вікно й підтвердьте знову.");
+  return what === "clear"
+    ? T("Кабель під’єднали до авто знову після читання: щоб стерти коди, прочитайте їх знову.")
+    : T("Кабель під’єднали до авто знову після читання: щоб запустити процедуру, прочитайте коди блока знову.");
 }
 
 function clearedWords(
@@ -303,9 +342,10 @@ function clearedWords(
 }
 
 /** Read the blocks behind a gateway: what the gateway is told, block by block, and that nothing is written. */
-function Behind({ session, view, line, onClose }: Props & { line: string }) {
+function Behind({ session, view, line, basis, onClose }: Props & { line: string; basis: Basis }) {
   const blocks = (view?.blocks ?? []).filter((block) => block.line === line && block.gateway !== null);
   const gateway = gatewaysOf(blocks);
+  if (!session.holds(basis)) return <Gone title={T("Прочитати блоки за {gateway}", { gateway })} onClose={onClose} />;
   return (
     <>
       <h3 id="dlgtitle">{T("Прочитати блоки за {gateway}", { gateway })}</h3>
@@ -331,7 +371,7 @@ function Behind({ session, view, line, onClose }: Props & { line: string }) {
           type="button"
           onClick={() => {
             onClose();
-            void session.readBehindGateway(line);
+            void session.readBehindGateway(line, basis);
           }}
         >
           {T("Прочитати блоків: {n}", { n: blocks.length })}

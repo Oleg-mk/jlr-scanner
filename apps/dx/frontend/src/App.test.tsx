@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import { CarSession, type Pace } from "./session";
-import { behind, code, CONFIGURATION, fake, kilometres, named, read, setting, silent, VIN, type Fake } from "./test/fake";
+import { behind, code, CONFIGURATION, DISCOVERY, fake, kilometres, named, OTHER, read, setting, silent, VIN, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5, restart: 1 };
@@ -90,6 +90,9 @@ describe("the overview", () => {
     const asked = car.asked.filter((one) => one === "identify").length;
     car.set({ millivolts: 12_600 });
     await waitFor(() => expect(car.asked.filter((one) => one === "identify").length).toBeGreaterThan(asked));
+    // The same car, met again by its number: what was read of it was read over the link before, and is read again
+    // before anything is done with it (the re-audit of 2026-12-22, finding 12).
+    fireEvent.click(await screen.findByRole("button", { name: "Прочитати коди знову" }));
     expect(await screen.findByRole("button", { name: /Стерти коди в 1 блоці/ })).toBeVisible();
     expect(screen.queryByText(/Кабель не в авто/)).toBeNull();
   });
@@ -512,5 +515,109 @@ describe("the window", () => {
     fireEvent.click(key("Від’єднати модель"));
     expect(await screen.findByRole("button", { name: /Під’єднати модель/ })).toBeVisible();
     expect(screen.queryByText(/не ваше авто/)).toBeNull();
+  });
+
+describe("a confirmation (2026-12-22)", () => {
+  /** The car leaves the cable, and another of the same model, with its own number, is put on it and read. */
+  const anotherCar = async (car: Fake) => {
+    car.set({ millivolts: 0 });
+    const dialog = screen.getByRole("dialog");
+    expect(await within(dialog).findByText(/кабель виймали з авто: нічого не зроблено/)).toBeVisible();
+    // Nothing in it confirms anything any more.
+    expect(within(dialog).getAllByRole("button").map((button) => button.textContent)).toEqual(["Закрити"]);
+    const surveys = car.asked.filter((what) => what.startsWith("survey")).length;
+    car.set({ millivolts: 12_600, link: 2, identity: () => named(OTHER, DISCOVERY) });
+    await waitFor(() => expect(car.asked.filter((what) => what.startsWith("survey")).length).toBe(surveys + 1));
+    await checked();
+  };
+
+  it("of a clear closes when its car leaves the cable, and does nothing to the car put on after it", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key(/Несправності 1/));
+    fireEvent.click(key(/Стерти коди в 1/));
+    expect(screen.getByRole("dialog", { name: "Стерти коди несправностей" })).toBeVisible();
+    await anotherCar(car);
+    expect(car.requests.clears).toEqual([]);
+  });
+
+  it("of a procedure closes when its car leaves the cable, and runs nothing on the car put on after it", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key("Тести та сервіс"));
+    const oil = screen.getAllByRole("row").find((row) => /Після заміни оливи/.test(row.textContent ?? "")) as HTMLElement;
+    fireEvent.click(within(oil).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Запустити"));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await anotherCar(car);
+    expect(car.requests.routines).toEqual([]);
+  });
+
+  it("of the reading behind a gateway closes when its car leaves the cable", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key("Модулі / мережа"));
+    fireEvent.click(key(/^Прочитати ці блоки/));
+    expect(screen.getByRole("dialog")).toBeVisible();
+    await anotherCar(car);
+    expect(car.asked.filter((what) => what.startsWith("behind"))).toEqual([]);
+  });
+
+  it("of a clear waits for the codes read again where the cable was put to the car again since they were read", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key(/Несправності 1/));
+    expect(key(/Стерти коди в 1/)).toBeVisible();
+    // The cable was put to the same car again: the core's link moved, the codes were read before it.
+    car.set({ link: 2 });
+    fireEvent.click(await screen.findByRole("button", { name: "Прочитати коди знову" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Стерти коди в 1/ }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Стерти коди несправностей" })).getByRole("button", { name: "Стерти" }));
+    await waitFor(() => expect(car.requests.clears).toEqual([{ ecuFamily: "PCM", link: 2 }]));
+  });
+
+  it("is offered again from the plate for a car that gives no number, back on the cable", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", identity: () => named(null, null) });
+    open(car);
+    fireEvent.click(await screen.findByRole("button", { name: /Вибрати модель/ }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
+    await checked();
+    car.set({ millivolts: 0 });
+    expect(await screen.findByText(/Кабель не в авто/)).toBeVisible();
+    const surveys = car.asked.filter((what) => what.startsWith("survey")).length;
+    car.set({ millivolts: 12_600 });
+    fireEvent.click(await screen.findByRole("button", { name: "Перевірити ще раз" }));
+    await waitFor(() => expect(car.asked.filter((what) => what.startsWith("survey")).length).toBe(surveys + 1));
+  });
+});
+
+  it("shows the model's years where the car's own year is not known (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", identity: () => named(null, null) });
+    open(car);
+    fireEvent.click(await screen.findByRole("button", { name: /Вибрати модель/ }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
+    await checked();
+    expect(document.querySelector(".cmeta")).toHaveTextContent("2010–2011 · L319");
+  });
+
+  it("reads the codes again before a clear where the same car came back on the cable (2026-12-22)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key(/Несправності 1/));
+    car.set({ millivolts: 0 });
+    expect(await screen.findByText(/Кабель не в авто/)).toBeVisible();
+    car.set({ millivolts: 12_600 });
+    fireEvent.click(await screen.findByRole("button", { name: "Прочитати коди знову" }));
+    fireEvent.click(await screen.findByRole("button", { name: /Стерти коди в 1/ }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Стерти коди несправностей" })).getByRole("button", { name: "Стерти" }));
+    await waitFor(() => expect(car.requests.clears).toHaveLength(1));
+    expect(await screen.findByText(/Коди стерто/)).toBeVisible();
   });
 });

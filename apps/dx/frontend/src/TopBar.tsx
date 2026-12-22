@@ -27,7 +27,7 @@ export function TopBar({ state, view, onLanguage }: { state: SessionState; view:
         <div className="sub">
           {car === null
             ? T("Авто ще не впізнано")
-            : `${car.make} ${car.model} · ${stage >= 2 ? (named?.year ?? car.from) : yearsOf(car)} · ${car.programme}${says}`}
+            : `${car.make} ${car.model} · ${stage >= 2 && named?.decoded?.modelYear != null ? named.year : yearsOf(car)} · ${car.programme}${says}`}
         </div>
       </div>
       <div className="status">
@@ -149,7 +149,7 @@ export function ModelPlate({ state }: { state: SessionState }) {
 }
 
 /** What stands over every page: whose car this is not, a low battery, a line that is silent. */
-export function Plates({ state, view }: { state: SessionState; view: View | null }) {
+export function Plates({ state, view, onRecheck }: { state: SessionState; view: View | null; onRecheck?: () => void }) {
   const low = lowBattery(state.volts);
   const quiet = view !== null && state.stage === 3 ? state.quiet : [];
   const model = state.model !== null && state.connected;
@@ -165,9 +165,19 @@ export function Plates({ state, view }: { state: SessionState; view: View | null
       ) : null}
       {away ? (
         <div className="plate battwarn" role="status">
-          {!state.connected || state.supply === "none"
-            ? T("Кабель не в авто: прочитане лишається для перегляду. Стерти коди, запустити процедуру чи прочитати блоки можна, коли кабель знову буде в авто.")
-            : T("Авто на кабелі ще не впізнане як прочитане. Щоб працювати з ним, перевірте його ще раз.")}
+          {!state.connected || state.supply === "none" ? (
+            T("Кабель не в авто: прочитане лишається для перегляду. Стерти коди, запустити процедуру чи прочитати блоки можна, коли кабель знову буде в авто.")
+          ) : (
+            <>
+              {T("Авто на кабелі ще не впізнане як прочитане. Щоб працювати з ним, перевірте його ще раз.")}{" "}
+              {/* Where a whole line was silent the overview's own step offers it: one key, not two. */}
+              {onRecheck !== undefined && quiet.length === 0 ? (
+                <button className="secondary" type="button" onClick={onRecheck}>
+                  {T("Перевірити ще раз")}
+                </button>
+              ) : null}
+            </>
+          )}
         </div>
       ) : null}
       {model ? (
