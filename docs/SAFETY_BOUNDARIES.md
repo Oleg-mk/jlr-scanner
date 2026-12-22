@@ -92,7 +92,8 @@ never enter the library.
 - Automatic adapter detection, USB connection, and board-info never authorize
   or trigger vehicle CAN transmission - with one exception, ProwlOne DX, the
   application for the car's owner (`ADR-0049`, 2026-12-20): once its cable is
-  there it asks the car for its number, and of the car that has named itself it
+  in a car - it sees the car's battery, 9 V or more (`ADR-0030`, amended
+  2026-12-22) - it asks the car for its number, and of the car that has named itself it
   reads the configuration, every module's codes and the kilometres. All of it is
   `READ_ONLY`, by the ordinary prepared reads; a car that says nothing is asked
   for two minutes and then only when the person asks; nothing that changes a car

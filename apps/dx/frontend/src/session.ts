@@ -1,6 +1,7 @@
 import { carsOf, type Car } from "./cars";
 import type {
   AdapterSnapshot,
+  AdapterVoltageState,
   BatteryReadSnapshot,
   CaptureSnapshot,
   CarIdentificationSnapshot,
@@ -69,12 +70,34 @@ export interface Cleared {
   found: ModuleReadSnapshot["dtcs"];
 }
 
+/** What the cable says of a car's battery: seen, none - the cable is in no car - or not known yet. */
+export type Supply = "battery" | "none" | null;
+
+/** Once a battery was seen, this many readings under a battery's running before the cable is taken to be out of the car: starting the engine dips one. */
+export const BATTERY_GONE_AFTER = 3;
+
+/**
+ * The cable's word on a car's battery after one more answer (ADR-0030, ADR-0049,
+ * amended 2026-12-22). Under 9 V the core hands on no number: the cable is in the
+ * computer and in no car. Before a battery was seen that is said at once; after
+ * it, only when it holds. A cable that does not measure says nothing either way.
+ */
+export function supplyAfter(was: Supply, lows: number, state: AdapterVoltageState): { supply: Supply; lows: number } {
+  if (state === "MEASURED") return { supply: "battery", lows: 0 };
+  if (state !== "NO_BATTERY") return { supply: was, lows };
+  const more = lows + 1;
+  if (was === "battery" && more < BATTERY_GONE_AFTER) return { supply: "battery", lows: more };
+  return { supply: "none", lows: more };
+}
+
 export interface SessionState {
   data: { state: "reading" | "absent" | "refused" | "ready"; message: string | null };
   cars: Car[];
   programmes: ProgrammeEntry[];
   /** A cable is there, or the model in place of one. */
   connected: boolean;
+  /** What the cable says of a car's battery. */
+  supply: Supply;
   /** What the cable said when it could not be used, in the core's words. */
   trouble: string | null;
   model: Model | null;
@@ -121,7 +144,7 @@ export interface SessionState {
   names: NameTables;
 }
 
-const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "trouble" | "model" | "volts" | "general" | "names"> = {
+const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names"> = {
   stage: 0,
   named: null,
   naming: null,
@@ -157,6 +180,7 @@ export const FIRST_STATE: SessionState = {
   cars: [],
   programmes: [],
   connected: false,
+  supply: null,
   trouble: null,
   model: null,
   volts: [],
@@ -258,6 +282,10 @@ export class CarSession {
   private readonly liveSeen = new Map<string, number>();
   /** A start and a stop reach the core in the order they were made. */
   private liveCalls: Promise<unknown> = Promise.resolve();
+  /** Readings under a battery's, one after another. */
+  private lows = 0;
+  /** The car is met as soon as the cable sees a battery. */
+  private waitingForBattery = false;
 
   constructor(
     private readonly core: Core,
@@ -355,30 +383,49 @@ export class CarSession {
     const trouble = seen.state === "ERROR" ? (seen.error?.message ?? null) : null;
     if (trouble !== this.state.trouble) this.set({ trouble });
     if (connected && !this.state.connected) {
-      this.set({ connected: true, volts: [] });
-      void this.meet();
+      this.lows = 0;
+      this.set({ connected: true, supply: null, volts: [] });
+      // What the cable sees first decides: a car's battery, or nothing of a car's.
+      void this.readVoltage().then(() => this.meet());
     } else if (!connected && this.state.connected) this.cableGone();
   }
 
   /** The cable is out. What was read stays on the screen; what was being read is not a result. */
   private cableGone(): void {
     this.run += 1;
+    this.lows = 0;
+    this.waitingForBattery = false;
     const read = this.state.stage === 3;
-    this.set({ connected: false, volts: [], gateway: null, clearing: null, ...(read ? {} : EMPTY) });
+    this.set({ connected: false, supply: null, volts: [], gateway: null, clearing: null, ...(read ? {} : EMPTY) });
+  }
+
+  /** The cable is in the computer and sees no car's battery. What was read stays; nothing is asked until a battery is seen. */
+  private carGone(): void {
+    this.run += 1;
+    this.waitingForBattery = true;
+    const read = this.state.stage === 3;
+    this.set({ supply: "none", volts: [], gateway: null, clearing: null, ...(read ? {} : { ...EMPTY, stage: 1 }) });
   }
 
   private async watchVoltage(mine: number): Promise<void> {
     while (this.life === mine) {
       if (this.state.connected) await this.readVoltage();
-      await wait(this.pace.volts);
+      // While the cable waits for a car, the car is seen as soon as it is there.
+      await wait(this.state.supply === "none" ? this.pace.watch : this.pace.volts);
     }
   }
 
   private async readVoltage(): Promise<void> {
     try {
       const answer = await this.core.voltage();
-      if (answer.state !== "MEASURED" || answer.millivolts === null || !this.state.connected) return;
-      this.set({ volts: [...this.state.volts.slice(-59), answer.millivolts] });
+      if (!this.state.connected) return;
+      const was = this.state.supply;
+      const next = supplyAfter(was, this.lows, answer.state);
+      this.lows = next.lows;
+      if (next.supply === "none" && was !== "none") return this.carGone();
+      if (answer.state !== "MEASURED" || answer.millivolts === null) return;
+      this.set({ supply: "battery", volts: [...this.state.volts.slice(-59), answer.millivolts] });
+      if (was !== "battery" && this.waitingForBattery) void this.meet();
     } catch {
       // The next reading comes by itself.
     }
@@ -392,6 +439,13 @@ export class CarSession {
       if (this.state.stage === 0) this.set({ stage: 1 });
       return;
     }
+    // The cable is in the computer and in no car: nothing is asked until a battery is seen.
+    if (this.state.supply === "none") {
+      this.waitingForBattery = true;
+      if (this.state.stage === 0) this.set({ stage: 1 });
+      return;
+    }
+    this.waitingForBattery = false;
     const mine = ++this.run;
     const read = this.state.stage === 3 ? this.state.named : null;
     if (read === null) this.set({ ...EMPTY, stage: 1, naming: "asking" });
@@ -1016,7 +1070,9 @@ export class CarSession {
   async connectModel(car: Car): Promise<void> {
     const mine = ++this.run;
     const model: Model = { car, ignition: false, scenario: 1, lowBattery: false };
-    this.set({ ...EMPTY, model, volts: [], connected: false });
+    this.lows = 0;
+    this.waitingForBattery = false;
+    this.set({ ...EMPTY, model, supply: null, volts: [], connected: false });
     await this.core.disconnect();
     await this.core.beginSession();
     if (mine !== this.run) return;
@@ -1087,7 +1143,9 @@ export class CarSession {
 
   async disconnectModel(): Promise<void> {
     this.run += 1;
-    this.set({ ...EMPTY, connected: false, volts: [], trouble: null });
+    this.lows = 0;
+    this.waitingForBattery = false;
+    this.set({ ...EMPTY, connected: false, supply: null, volts: [], trouble: null });
     await this.core.disconnect();
     await this.core.beginSession();
     this.set({ model: null });

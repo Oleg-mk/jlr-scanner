@@ -255,6 +255,9 @@ describe("a read of the whole car that has ended", () => {
     const window = await screen.findByRole("dialog", { name: "The check is complete" });
     expect(within(window).getByText("No fault codes were found.")).toBeInTheDocument();
     expect(within(window).getAllByRole("button").map((key) => key.textContent)).toEqual(["Close"]);
+    // The window listens for the key once it has taken the focus: pressed before that,
+    // under a loaded processor, the key was nobody's (twice in the preflight, 2026-12-22).
+    await waitFor(() => expect(within(window).getByRole("button", { name: "Close" })).toHaveFocus());
     fireEvent.keyDown(globalThis.window, { key: "Escape" });
     noWindow();
     expect(scrolledTo).toEqual([]);

@@ -22,7 +22,8 @@ export interface ConnectorVoltageReading {
  * the value is not supported nothing more is asked on this connection; a
  * disconnect forgets the reading. An adapter that answers the end of its
  * scale has measured nothing (amended 2026-12-19): no reading is made of it,
- * and `offScale` says so.
+ * and `offScale` says so. Under 9 V the cable is in no car (amended
+ * 2026-12-22): the reading is forgotten, and `noBattery` says so.
  */
 export function useConnectorVoltage(
   client: AdapterClient,
@@ -64,6 +65,8 @@ export function useConnectorVoltage(
             atMs: answer.readUnixMs > 0 ? answer.readUnixMs : Date.now(),
             synthetic: answer.synthetic,
           });
+        } else if (answer.state === "NO_BATTERY") {
+          setReading(null);
         } else if (answer.state === "UNSUPPORTED") {
           setUnsupported(true);
         }
@@ -81,5 +84,11 @@ export function useConnectorVoltage(
     };
   }, [active, client, intervalMs, activity]);
 
-  return { reading, last, unsupported, offScale: last?.state === "OFF_SCALE" };
+  return {
+    reading,
+    last,
+    unsupported,
+    offScale: last?.state === "OFF_SCALE",
+    noBattery: last?.state === "NO_BATTERY",
+  };
 }

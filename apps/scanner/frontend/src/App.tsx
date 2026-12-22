@@ -733,6 +733,7 @@ export function App({
               disabledReason={batteryDisabledReason}
               volts={voltage}
               offScale={connectorVoltage.offScale}
+              noBattery={connectorVoltage.noBattery}
             />
             {/* The service mode (ADR-0036): one switch for the session, behind
                 one consent; while it is on the switch itself is red - no bands

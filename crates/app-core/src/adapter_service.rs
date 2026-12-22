@@ -13,6 +13,12 @@ use mongoose_jlr::{list_vehicle_routes, ConnectorVoltage, MongooseJlrDevice, Veh
 /// The status the vendor library words as "Parameter not supported by this
 /// device" (`docs/evidence/MONGOOSE_VBATT_2026-11-15.md`).
 pub const CONNECTOR_VOLTAGE_UNSUPPORTED: u32 = 1;
+
+/// Below this the connector carries no car's battery (ADR-0030, amended
+/// 2026-12-22). A real cable in no car read between 0 and 7.9 V, 130 times;
+/// a car's battery reads about 12 V, 11.7 V with its engine off on a
+/// tester's car. A reading under it is not handed on as the battery's.
+pub const NO_BATTERY_BELOW_MILLIVOLTS: u32 = 9_000;
 use mongoose_jlr::{
     ExchangeTrace, MongooseSubNetworkResult, MongooseUdsReadResult, MongooseUdsServiceResult,
     ProtocolError, RouteCapture, CAPTURE_IDLE_TIMEOUT, CAPTURE_MAX_FRAMES,

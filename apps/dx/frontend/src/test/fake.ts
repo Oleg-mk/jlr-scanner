@@ -645,10 +645,11 @@ export function fake(more: Partial<Car> = {}): Fake {
       }),
     connectModel: (scenario, low) => did(`model ${scenario}${low ? " low" : ""}`, () => adapter("CONNECTED")),
     disconnect: () => did("disconnect", () => adapter("NO_ADAPTER")),
+    // Under 9 V the core hands on no number: the cable is in no car.
     voltage: () =>
       Promise.resolve({
-        state: "MEASURED",
-        millivolts: car.millivolts,
+        state: car.millivolts < 9_000 ? "NO_BATTERY" : "MEASURED",
+        millivolts: car.millivolts < 9_000 ? null : car.millivolts,
         status: null,
         statusName: null,
         message: null,

@@ -536,6 +536,61 @@ fn a_cable_at_the_end_of_its_scale_hands_on_no_voltage() {
         .contains("\"state\":\"OFF_SCALE\",\"millivolts\":null"));
 }
 
+/// A cable whose connector carries what it is given: nothing of a car's, or a battery.
+struct Connector(u32);
+
+impl BenchBus for Connector {
+    fn on_frame(&mut self, _route: BenchRoute, _frame: &CanFrame) -> Vec<CanFrame> {
+        Vec::new()
+    }
+
+    fn connector_millivolts(&self) -> Option<u32> {
+        Some(self.0)
+    }
+
+    fn describe(&self) -> String {
+        format!("SYNTHETIC: a connector at {} mV", self.0)
+    }
+}
+
+/// ADR-0030, amended 2026-12-22: a real cable in no car read between 0 and
+/// 7.9 V. Under 9 V no number is handed on, so that nobody takes the noise for
+/// the battery's; the record says what was measured. At 9 V it is a battery.
+#[test]
+fn a_cable_in_no_car_hands_on_no_voltage() {
+    fn read(millivolts: u32) -> super::AdapterVoltageSnapshot {
+        let adapter = Mutex::new(AdapterService::new(SystemAdapterBackend::new(share_bus(
+            Box::new(Connector(millivolts)),
+        ))));
+        let connected = adapter
+            .lock()
+            .unwrap()
+            .connect_bench(bench_vehicle::SCENARIO_DEFAULT);
+        assert_eq!(connected.state, AdapterState::Connected, "{connected:?}");
+        super::read_adapter_voltage_now(&adapter)
+    }
+
+    let noise = read(7_900);
+    assert_eq!(noise.state, app_contracts::AdapterVoltageState::NoBattery);
+    assert_eq!(noise.millivolts, None);
+    assert_eq!(noise.status_name.as_deref(), Some("eSuccess"));
+    assert_eq!(
+        noise.message.as_deref(),
+        Some("7900 mV, less than a car's battery gives: the cable is not in a car, or its battery is flat")
+    );
+    assert!(noise.read_unix_ms > 0);
+    let words = serde_json::to_value(&noise).unwrap();
+    assert_eq!(words["state"], "NO_BATTERY");
+    assert!(words["millivolts"].is_null());
+
+    let nothing = read(0);
+    assert_eq!(nothing.state, app_contracts::AdapterVoltageState::NoBattery);
+
+    let battery = read(9_000);
+    assert_eq!(battery.state, app_contracts::AdapterVoltageState::Measured);
+    assert_eq!(battery.millivolts, Some(9_000));
+}
+
 /// ADR-0043, amendment of 2026-11-30, decision 12, through the whole stack:
 /// the bench does not answer a close, nor the stale close before the next
 /// open; the service says the adapter stopped answering, reconnects once,

@@ -77,7 +77,7 @@ function NextStep({ state, view, go, onRecheck, onReport }: Props) {
 
 /** Before a car is named: what is missing, and what the person does about it. */
 function Waiting({ state, onData, onAskAgain }: Props) {
-  const { data, stage, naming, model, trouble } = state;
+  const { data, stage, naming, model, trouble, supply } = state;
   let title = T("Під’єднайте кабель");
   let words = T("MongoosePro JLR — у діагностичний роз’єм під панеллю з боку водія. Далі все відбудеться само.");
   let button: React.ReactNode = null;
@@ -95,6 +95,10 @@ function Waiting({ state, onData, onAskAgain }: Props) {
   } else if (stage >= 1) {
     title = T("Увімкніть запалювання");
     words = T("Двигун заводити не треба. Щойно запалювання ввімкнеться, ProwlOne DX прочитає номер кузова і конфігурацію авто.");
+    if (model === null && supply === "none") {
+      title = T("Вставте кабель у діагностичний роз’єм авто");
+      words = T("Роз’єм — під панеллю з боку водія. Якщо кабель уже там, акумулятор розряджений повністю.");
+    }
     if (model === null && naming === "silent") {
       words = T("Авто не відповідає. Увімкніть запалювання, двигун заводити не треба, і спробуйте ще раз. Авто старше 2006 року можна вибрати ліворуч зі списку.");
       button = (

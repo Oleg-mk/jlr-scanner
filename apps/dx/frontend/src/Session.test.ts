@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enginesOf } from "./engines";
-import { CarSession, type Pace, type SessionState } from "./session";
+import { BATTERY_GONE_AFTER, CarSession, supplyAfter, type Pace, type SessionState } from "./session";
 import { BLOCKS, block, code, CONFIGURATION, DISCOVERY, fake, gone, named, read, silent, VIN, type Fake } from "./test/fake";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 60, volts: 5, restart: 1 };
@@ -312,5 +312,29 @@ describe("the digital model", () => {
     await session.connectModel(cars[0]);
     await session.switchIgnition(true);
     expect(session.getState()).toMatchObject({ stage: 3, named: { vin: null, car: { key: "L319 MY05", model: "Discovery 3" } } });
+  });
+});
+
+describe("what the cable says of a car's battery", () => {
+  it("is no car at once before a battery was seen", () => {
+    expect(supplyAfter(null, 0, "NO_BATTERY")).toEqual({ supply: "none", lows: 1 });
+  });
+
+  it("keeps a battery through a dip, as when the engine starts, and loses it only after readings running", () => {
+    let now = supplyAfter(null, 0, "MEASURED");
+    expect(now).toEqual({ supply: "battery", lows: 0 });
+    now = supplyAfter(now.supply, now.lows, "NO_BATTERY");
+    expect(now.supply).toBe("battery");
+    now = supplyAfter(now.supply, now.lows, "MEASURED");
+    expect(now).toEqual({ supply: "battery", lows: 0 });
+    for (let one = 1; one < BATTERY_GONE_AFTER; one += 1) now = supplyAfter(now.supply, now.lows, "NO_BATTERY");
+    expect(now.supply).toBe("battery");
+    now = supplyAfter(now.supply, now.lows, "NO_BATTERY");
+    expect(now.supply).toBe("none");
+  });
+
+  it("is not known on a cable that does not measure, and a busy cable changes nothing", () => {
+    expect(supplyAfter(null, 0, "OFF_SCALE")).toEqual({ supply: null, lows: 0 });
+    expect(supplyAfter("battery", 1, "BUSY")).toEqual({ supply: "battery", lows: 1 });
   });
 });

@@ -212,3 +212,24 @@ by «Після обслуговування» (his decision of 2026-12-21).
 
 `IMPLEMENTED`, `FIXTURE_TESTED`: the window's tests, and the built window on the models of
 the list. No procedure has run on a car yet.
+
+## Amendment, 2026-12-22 (afternoon): a car's battery before its number
+
+On the owner's «Так, роби», after the first real cable (journal, 2026-12-22, afternoon).
+
+- **Decision 4 is changed**: the window asks for the car's number once its cable sees a
+  car's battery, 9 V or more (`ADR-0030`, amended the same day), not once the cable is
+  there. While it sees none, the overview says to put the cable into the car's
+  diagnostic connector, and that a cable already there means a flat battery; the
+  voltage is `—`, and no warning is shown. The voltage is asked every 1.5 s while the
+  window waits for a car, so the car is met moments after the cable goes in, and the
+  two minutes of asking begin then.
+- **What was read stays when the cable leaves the car.** The battery is taken to be gone
+  after three readings running under 9 V, so that an engine's start is not taken for it;
+  when it is back, the car is asked for its number and the same car keeps what was read.
+- A cable that does not measure (`OFF_SCALE`, `UNSUPPORTED`) is asked as before.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the window's tests. With the real cable in no car the
+same day, the window said so from its first second, showed no voltage and no warning,
+and asked the car nothing in two and a half minutes; the digital model met, named and
+checked its car as before.

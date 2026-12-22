@@ -217,6 +217,26 @@ describe("battery", () => {
     expect(screen.getByRole("button")).toHaveAttribute("title", "from the OBD read");
   });
 
+  it("shows no number while the cable sees no car's battery, and says why", () => {
+    render(
+      <BatteryCard
+        snapshot={snapshot({ readings: [] })}
+        busy={false}
+        running={false}
+        onRead={() => {}}
+        onStop={() => {}}
+        disabledReason={null}
+        noBattery
+        volts={null}
+      />,
+    );
+    expect(screen.getByText("— V")).toBeVisible();
+    expect(screen.getByRole("button")).toHaveAttribute(
+      "title",
+      "No battery at the connector: the cable is not in a car, or the battery is completely flat.",
+    );
+  });
+
   it("says when the reading was taken and that a bench value is a bench value", () => {
     vi.useFakeTimers();
     const taken = Date.now() - 7 * 60_000;

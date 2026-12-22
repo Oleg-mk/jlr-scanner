@@ -697,3 +697,32 @@ what stands at the connector. Why this one's does is `UNKNOWN`.
 The rule is in the core, so both applications have it (`ADR-0047`).
 `IMPLEMENTED` / `FIXTURE_TESTED`: the bench answers with the last step and
 with the one before it. The answer itself is a car's, of 2026-12-17.
+
+## Amendment, 2026-12-22: under 9 V the cable is in no car
+
+Status: accepted on the owner's word («Так, роби», 2026-12-22), the day ProwlOne DX
+met a real cable for the first time (journal, 2026-12-22, afternoon).
+
+His MongoosePro JLR in a computer, nothing at its other end: every answer of the
+connector voltage was `eSuccess`, and the window showed 130 of them in turn,
+between 0 and 7.9 V, half at 1.1 V or under. The pin the adapter measures stands
+open there, and what it reads is noise. The window took it for the battery's,
+asked for the ignition and warned of a low battery. A car's battery reads about
+12 V: 11.7 V with the engine off on the tester's car of 2026-11-30.
+
+1. **Under 9,000 mV there is no battery at the connector**, on any adapter. The
+   answer has a state of its own, `NO_BATTERY`, beside `OFF_SCALE`, and carries no
+   number; what was measured is in the message and in the session's record.
+2. **9 V stands between the two with room on both sides**: 1.1 V above the highest
+   noise seen, about 3 V under a flat battery. A battery flat to under 9 V is said
+   the same way, and the words say both.
+3. **ProwlOne's key says `— V`** while no other read has brought a voltage, and its
+   tooltip why. ProwlOne DX says that the cable is in no car and asks the car
+   nothing until a battery is seen (`ADR-0049`, amended the same day).
+
+SDD too tells the person to put the cable into the car's connector; the voltage at
+which it does so was not found in its data, so the number is this measurement's.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: the bench at 7.9 V, at 0 and at 9 V.
+`HARDWARE_CONFIRMED` with the same cable in no car the same day: every answer
+`NO_BATTERY`, between 35 and 5,671 mV, and no number handed on.

@@ -24,6 +24,12 @@ interface BatteryCardProps {
    * that it is not known, rather than nothing.
    */
   offScale?: boolean;
+  /**
+   * The cable sees no car's battery (ADR-0030, amended 2026-12-22): under
+   * 9 V it is in no car, or the battery is flat. The key says so in place of
+   * a number that is only the cable's noise.
+   */
+  noBattery?: boolean;
 }
 
 /**
@@ -45,12 +51,13 @@ export function BatteryCard({
   disabledReason,
   volts = null,
   offScale = false,
+  noBattery = false,
 }: BatteryCardProps) {
   useLanguage();
   const charge = stateOfCharge(snapshot);
   const blocked = !running && (busy || disabledReason !== null);
   const word = running ? t("Stop") : t("Read");
-  const voltage = volts === null ? (offScale ? "—" : null) : volts.text;
+  const voltage = volts === null ? (offScale || noBattery ? "—" : null) : volts.text;
   return (
     <div className="battery-key">
       <button
@@ -63,9 +70,11 @@ export function BatteryCard({
           snapshot.error?.message ??
           (volts !== null
             ? voltageSourceText(volts)
-            : offScale
-              ? t("Voltage unknown: the adapter answers with the end of its scale, which is not a measurement.")
-              : undefined)
+            : noBattery
+              ? t("No battery at the connector: the cable is not in a car, or the battery is completely flat.")
+              : offScale
+                ? t("Voltage unknown: the adapter answers with the end of its scale, which is not a measurement.")
+                : undefined)
         }
         aria-label={
           charge === null

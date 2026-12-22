@@ -62,6 +62,33 @@ describe("the overview", () => {
     expect(await screen.findByText(/Низька напруга акумулятора: опустилася до 11,3 В, нижче 11,6 В/)).toBeVisible();
   });
 
+  it("says that the cable is in no car while it sees no battery, asks the car nothing, warns of nothing, and goes on by itself", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", millivolts: 3_400 });
+    open(car);
+    expect(await screen.findByRole("heading", { name: "Вставте кабель у діагностичний роз’єм авто" })).toBeVisible();
+    expect(screen.getByText(/Якщо кабель уже там, акумулятор розряджений повністю/)).toBeVisible();
+    expect(document.querySelector(".status")).toHaveTextContent("АКБ —");
+    expect(screen.queryByText(/Низька напруга акумулятора/)).toBeNull();
+    expect(car.asked).not.toContain("identify");
+    car.set({ millivolts: 12_600 });
+    await checked();
+    expect(car.asked).toContain("identify");
+    expect(screen.getByRole("heading", { name: "Discovery 4 5,0 V8" })).toBeVisible();
+  });
+
+  it("keeps what was read when the cable leaves the car, and meets the same car when it is back", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    car.set({ millivolts: 2_300 });
+    await waitFor(() => expect(document.querySelector(".status")).toHaveTextContent("АКБ —"));
+    expect(screen.getByRole("heading", { name: "Discovery 4 5,0 V8" })).toBeVisible();
+    const asked = car.asked.filter((one) => one === "identify").length;
+    car.set({ millivolts: 12_600 });
+    await waitFor(() => expect(car.asked.filter((one) => one === "identify").length).toBeGreaterThan(asked));
+    expect(screen.getByRole("heading", { name: "Discovery 4 5,0 V8" })).toBeVisible();
+  });
+
   it("asks for the data file when there is none", async () => {
     const car = fake({ data: "NOT_LOADED" });
     open(car);

@@ -815,6 +815,8 @@ const uk: Record<string, string> = {
   "measured by the adapter at the connector": "виміряно адаптером на роз'ємі",
   "Voltage unknown: the adapter answers with the end of its scale, which is not a measurement.":
     "Напруга невідома: адаптер віддає край своєї шкали, а це не вимір.",
+  "No battery at the connector: the cable is not in a car, or the battery is completely flat.":
+    "На роз'ємі немає акумулятора: кабель не в авто, або акумулятор розряджений повністю.",
   "The module did not answer this request. When a module does not have what is asked, it stays silent, so this alone is not a fault of the car or of the cable. If other requests go unanswered too, check that the ignition is on.":
     "Модуль не відповів на цей запит. Коли модуль не має того, що в нього питають, він мовчить, тож саме по собі це не несправність ні авто, ні кабелю. Якщо немає відповіді й на інші запити, перевірте, чи ввімкнене запалювання.",
   Quantities: "Величини",
@@ -2404,6 +2406,8 @@ const ru: Record<string, string> = {
   "measured by the adapter at the connector": "измерено адаптером на разъёме",
   "Voltage unknown: the adapter answers with the end of its scale, which is not a measurement.":
     "Напряжение неизвестно: адаптер отдаёт край своей шкалы, а это не измерение.",
+  "No battery at the connector: the cable is not in a car, or the battery is completely flat.":
+    "На разъёме нет аккумулятора: кабель не в автомобиле, или аккумулятор полностью разряжен.",
   "The module did not answer this request. When a module does not have what is asked, it stays silent, so this alone is not a fault of the car or of the cable. If other requests go unanswered too, check that the ignition is on.":
     "Модуль не ответил на этот запрос. Когда у модуля нет того, о чём спрашивают, он молчит, поэтому само по себе это не неисправность ни автомобиля, ни кабеля. Если нет ответа и на другие запросы, проверьте, включено ли зажигание.",
   Quantities: "Величины",

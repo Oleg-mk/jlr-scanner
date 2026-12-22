@@ -26,7 +26,7 @@ mod sub_network_service;
 
 use adapter_service::{
     lock_service, shared_service, AdapterService, SharedAdapterService, SystemAdapterBackend,
-    CONNECTOR_VOLTAGE_UNSUPPORTED,
+    CONNECTOR_VOLTAGE_UNSUPPORTED, NO_BATTERY_BELOW_MILLIVOLTS,
 };
 use app_contracts::{
     AdapterSnapshot, AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
@@ -1894,8 +1894,14 @@ fn read_adapter_voltage_now(adapter: &SharedAdapterService) -> AdapterVoltageSna
         Some(Some(Ok(voltage))) => {
             let (status, status_name) = words(voltage.status);
             let off_scale = voltage.millivolts.filter(|_| voltage.off_scale());
+            // Less than a battery gives: the cable is in no car.
+            let no_battery = voltage
+                .millivolts
+                .filter(|value| voltage.measured() && *value < NO_BATTERY_BELOW_MILLIVOLTS);
             let state = if off_scale.is_some() {
                 AdapterVoltageState::OffScale
+            } else if no_battery.is_some() {
+                AdapterVoltageState::NoBattery
             } else if voltage.measured() {
                 AdapterVoltageState::Measured
             } else if voltage.status == CONNECTOR_VOLTAGE_UNSUPPORTED {
@@ -1905,16 +1911,22 @@ fn read_adapter_voltage_now(adapter: &SharedAdapterService) -> AdapterVoltageSna
             };
             AdapterVoltageSnapshot {
                 state,
-                // The end of the scale is said in words only: whoever takes
-                // the number without its state must not take that one.
-                millivolts: voltage.millivolts.filter(|_| off_scale.is_none()),
+                // The end of the scale and a reading under a battery's are
+                // said in words only: whoever takes the number without its
+                // state must not take either for the battery's.
+                millivolts: voltage
+                    .millivolts
+                    .filter(|_| off_scale.is_none() && no_battery.is_none()),
                 status: Some(status),
                 status_name,
-                message: match off_scale {
-                    Some(value) => Some(format!(
+                message: match (off_scale, no_battery) {
+                    (Some(value), _) => Some(format!(
                         "{value} mV, the end of the adapter's scale: not a measurement"
                     )),
-                    None => (!voltage.message.is_empty()).then_some(voltage.message),
+                    (None, Some(value)) => Some(format!(
+                        "{value} mV, less than a car's battery gives: the cable is not in a car, or its battery is flat"
+                    )),
+                    (None, None) => (!voltage.message.is_empty()).then_some(voltage.message),
                 },
                 word: voltage.word.map(|word| format!("0x{word:08X}")),
                 read_unix_ms,
@@ -2750,6 +2762,7 @@ impl AppCore {
             snapshot.state,
             AdapterVoltageState::Measured
                 | AdapterVoltageState::OffScale
+                | AdapterVoltageState::NoBattery
                 | AdapterVoltageState::Refused
                 | AdapterVoltageState::Unsupported
                 | AdapterVoltageState::Failed

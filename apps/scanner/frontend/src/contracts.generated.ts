@@ -1343,7 +1343,7 @@ reason: string | null, };
  * What became of one ask for the voltage at the connector (ADR-0030,
  * amended 2026-11-15).
  */
-export type AdapterVoltageState = "NO_ADAPTER" | "BUSY" | "MEASURED" | "OFF_SCALE" | "REFUSED" | "UNSUPPORTED" | "FAILED";
+export type AdapterVoltageState = "NO_ADAPTER" | "BUSY" | "MEASURED" | "OFF_SCALE" | "NO_BATTERY" | "REFUSED" | "UNSUPPORTED" | "FAILED";
 
 /**
  * The battery voltage at the connector, as the adapter measures it

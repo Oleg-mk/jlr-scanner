@@ -2171,6 +2171,11 @@ pub enum AdapterVoltageState {
     /// measurement (ADR-0030, amended 2026-12-19): no value is carried, and
     /// the message says what the adapter answered.
     OffScale,
+    /// The adapter measured less than a car's battery gives (ADR-0030,
+    /// amended 2026-12-22): the cable is not in a car, or the car's battery is
+    /// flat to nothing. No value is carried; the message says what was
+    /// measured.
+    NoBattery,
     /// The firmware refused the read with another status, in its words.
     Refused,
     /// The firmware said the value is not supported; not asked again this
