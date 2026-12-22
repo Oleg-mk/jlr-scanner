@@ -106,11 +106,23 @@ struct Run {
 pub struct CcfService {
     run: Option<Run>,
     last_report: Option<Value>,
+    /// The link to the car the read in hand was made on (2026-12-22).
+    link: Option<u64>,
 }
 
 impl CcfService {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// The link to the car the read now begun is made on.
+    pub fn on_link(&mut self, link: u64) {
+        self.link = Some(link);
+    }
+
+    /// The read in hand was made of a car the cable has left since.
+    pub fn read_on_another_link(&self, link: u64) -> bool {
+        self.link.is_some_and(|read| read != link)
     }
 
     pub fn snapshot(&self) -> CcfReadSnapshot {

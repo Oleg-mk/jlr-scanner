@@ -46,6 +46,9 @@ impl Deref for KeptSurvey {
 struct ReadConfiguration {
     programme: String,
     options: BTreeMap<String, String>,
+    /// The link to the car it was read on (ADR-0036, amended 2026-12-22):
+    /// another car of the same programme is not taken for this one.
+    link: u64,
 }
 
 pub struct SessionService {
@@ -173,11 +176,13 @@ impl SessionService {
         &mut self,
         context: &VehicleContextInput,
         options: BTreeMap<String, String>,
+        link: u64,
     ) -> Option<ConfiguredRoutines> {
         let programme = context.vehicle_program.trim().to_string();
         self.configuration = Some(ReadConfiguration {
             programme: programme.clone(),
             options,
+            link,
         });
         let surveyed = self
             .last_context
@@ -205,6 +210,26 @@ impl SessionService {
             context: surveyed,
             modules,
         })
+    }
+
+    /// The configuration read of a car stands while the cable is on that car
+    /// (ADR-0036, amended 2026-12-22): read on another link, it is forgotten,
+    /// and the next check reads the car in hand. Describing the same car again
+    /// on the same link keeps it, as the rule of 2026-12-19 wants.
+    pub fn forget_configuration_unless_on(&mut self, link: u64) {
+        if self
+            .configuration
+            .as_ref()
+            .is_some_and(|read| read.link != link)
+        {
+            self.configuration = None;
+        }
+    }
+
+    /// Whether a configuration read of the car is held.
+    #[cfg(test)]
+    pub fn holds_configuration(&self) -> bool {
+        self.configuration.is_some()
     }
 
     /// Forget the survey of a session that ended; the library stays.

@@ -659,6 +659,30 @@ fn a_clear_needs_the_codes_read_on_the_same_link_to_the_car() {
     assert_eq!(cleared.state, DtcClearState::Cleared, "{cleared:?}");
 }
 
+/// ADR-0036, amended 2026-12-22: a configuration read of a car stands while
+/// the cable is on that car. Described again on the same link it is kept, as
+/// the rule of 2026-12-19 wants; read on another link, it is forgotten, and the
+/// read's own state is no longer shown as the car's.
+#[test]
+fn a_configuration_counts_on_the_link_it_was_read_on() {
+    let core = core_at(library(), vehicle());
+    let mut options = std::collections::BTreeMap::new();
+    options.insert("OPTION".to_string(), "VALUE".to_string());
+    let link = super::lock_service(&core.adapter).car_link();
+    super::lock_session(&core.session).settle_by_configuration(&vehicle(), options, link);
+    super::lock_ccf(&core.ccf).on_link(link);
+
+    core.survey_vehicle(vehicle()).unwrap();
+    assert!(super::lock_session(&core.session).holds_configuration());
+    assert!(!super::lock_ccf(&core.ccf).read_on_another_link(link));
+
+    super::lock_service(&core.adapter).car_link_ended();
+    core.get_ccf_state().unwrap();
+    assert!(!super::lock_ccf(&core.ccf).read_on_another_link(link + 1));
+    core.survey_vehicle(vehicle()).unwrap();
+    assert!(!super::lock_session(&core.session).holds_configuration());
+}
+
 /// ADR-0036, amended 2026-12-22: no clear goes out while a routine runs on
 /// the car, and a new session stops a routine still running before it drops
 /// what the session holds.
@@ -3748,7 +3772,7 @@ fn a_configuration_read_settles_the_resets_sdd_offers_by_the_configuration() {
         let between = ccf.lock().unwrap().snapshot();
         assert_eq!(between.state, CcfReadState::Running);
         assert_eq!((between.asked, between.routines), (between.planned, None));
-        super::settle_routines_by_configuration(&session, &ccf);
+        super::settle_routines_by_configuration(&session, &ccf, 0);
 
         let read = ccf.lock().unwrap().snapshot();
         assert_eq!(read.state, CcfReadState::Finished);

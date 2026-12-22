@@ -1336,3 +1336,30 @@ first.
 `IMPLEMENTED` / `FIXTURE_TESTED`: the core's tests of a refusal, of a read on
 another link, of a connector with no battery, of a clear under a routine and of a
 new session under one; the windows' tests of each.
+
+## Amendment, 2026-12-22 (later): the configuration read of a car goes with its link
+
+On the owner's choice of the three put to him («прив'язуємо конфігурацію до під'єднання
+авто, як коди»), the last step of the day's outside review.
+
+The second amendment of 2026-12-19 kept a configuration read of a car for every survey of
+"that car" in the session, so that describing the same car again - choosing its engine -
+works out SDD's resets with it and does not read it again. "That car" was known by its
+programme alone: a second car of the same programme checked in the same session, without
+"New session", was judged by the first car's options - which optional modules are fitted,
+which resets SDD's menu offers - and its own configuration was not read.
+
+The configuration now goes with the link to the car it was read on, as the codes do
+(the first amendment of this day): described again on the same link it stays, and the
+rule of 2026-12-19 holds for what it was made for; on another link - the cable taken out
+of the car, by the 9 V rule, or connected anew - it is forgotten, the configuration read's
+own state with it, and ProwlOne's next check reads the car in hand. Cost: one read of the
+configuration after the cable has moved, 4.7 s on the tester's car. Limit: an adapter that
+does not measure the connector's voltage cannot tell that the cable left the car; with it
+only a new connection or "New session" parts two cars.
+
+ProwlOne DX reads the configuration in every check and begins a session for every car
+that names itself: nothing changes for it.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: the core's test of a configuration on its link and on
+another; the window's test of the configuration forgotten.

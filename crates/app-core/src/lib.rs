@@ -423,8 +423,11 @@ fn survey_vehicle_now(
     build_state: &BenchBuild,
     scenario_state: &BenchScenario,
     context: VehicleContextInput,
+    link: u64,
 ) -> VehicleSurveySnapshot {
     let mut session = lock_session(state);
+    // A configuration read of a car the cable has left is not this car's.
+    session.forget_configuration_unless_on(link);
     let survey = session.survey(&context);
     // The bench follows the session: it answers for the vehicle just described.
     let _ = refresh_bench(bench, build_state, &session, bench_scenario(scenario_state));
@@ -1668,13 +1671,17 @@ fn start_mileage_survey_now(
     mileage_state: &SharedMileageService,
     request: MileageSurveyRequest,
 ) -> MileageSurveySnapshot {
-    let adapter = { lock_service(adapter_state).connected_adapter() };
+    let (adapter, link) = {
+        let service = lock_service(adapter_state);
+        (service.connected_adapter(), service.car_link())
+    };
     // Without an adapter the honest answer is that, not that the data
     // names no mileage.
     let Some(adapter) = adapter else {
         return lock_mileage(mileage_state).refuse(adapter_unavailable());
     };
     let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
     // Every module the survey reaches is asked; the point is breadth.
     let families: Vec<String> = session
         .survey(&request.context)
@@ -1755,13 +1762,17 @@ fn start_module_passport_now(
     passport_state: &SharedPassportService,
     request: ModulePassportRequest,
 ) -> ModulePassportSnapshot {
-    let adapter = { lock_service(adapter_state).connected_adapter() };
+    let (adapter, link) = {
+        let service = lock_service(adapter_state);
+        (service.connected_adapter(), service.car_link())
+    };
     // Without an adapter the honest answer is that, not that the data
     // names no identification.
     let Some(adapter) = adapter else {
         return lock_passport(passport_state).refuse(adapter_unavailable());
     };
     let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
     // The chosen modules, or every module the survey reaches.
     let families: Vec<String> = session
         .survey(&request.context)
@@ -1846,7 +1857,10 @@ fn start_ccf_read_now(
     ccf_state: &SharedCcfService,
     request: CcfReadRequest,
 ) -> CcfReadSnapshot {
-    let adapter = { lock_service(adapter_state).connected_adapter() };
+    let (adapter, link) = {
+        let service = lock_service(adapter_state);
+        (service.connected_adapter(), service.car_link())
+    };
     // Without an adapter the honest answer is that, not that the data
     // describes no configuration.
     let Some(adapter) = adapter else {
@@ -1854,6 +1868,7 @@ fn start_ccf_read_now(
     };
     let mut session = lock_session(session_state);
     let mut ccf = lock_ccf(ccf_state);
+    ccf.on_link(link);
     ccf.start(
         session.library_for(&request.context),
         Some(&adapter),
@@ -1869,12 +1884,13 @@ fn start_ccf_read_now(
 fn settle_routines_by_configuration(
     session_state: &SharedSessionService,
     ccf_state: &SharedCcfService,
+    link: u64,
 ) {
     let read = { lock_ccf(ccf_state).configuration_to_settle() };
     let Some((context, options)) = read else {
         return;
     };
-    let routines = { lock_session(session_state).settle_by_configuration(&context, options) };
+    let routines = { lock_session(session_state).settle_by_configuration(&context, options, link) };
     lock_ccf(ccf_state).set_routines(routines);
 }
 
@@ -1886,20 +1902,23 @@ fn ccf_read_step_now(
 ) -> CcfReadSnapshot {
     let due = { lock_ccf(ccf_state).next_due() };
     let Some(due) = due else {
-        let bench = lock_service(adapter_state).is_bench();
-        settle_routines_by_configuration(session_state, ccf_state);
+        let (bench, link) = {
+            let service = lock_service(adapter_state);
+            (service.is_bench(), service.car_link())
+        };
+        settle_routines_by_configuration(session_state, ccf_state, link);
         record_ccf_read(ccf_state, report_state, bench);
         return lock_ccf(ccf_state).snapshot();
     };
 
-    let (result, trace, bench) = {
+    let (result, trace, bench, link) = {
         let mut service = lock_service(adapter_state);
         let bench = service.is_bench();
         let result = service.execute_uds_read(&due.transaction, CCF_READ_TIMEOUT);
         let trace = service.last_exchange_trace();
         let result = result
             .map(|result| result.map_err(|error| map_live_error_with_trace(error, trace.as_ref())));
-        (result, trace, bench)
+        (result, trace, bench, service.car_link())
     };
     let connected = result.is_some();
     let outcome = result.unwrap_or_else(|| Err(adapter_unavailable()));
@@ -1916,7 +1935,7 @@ fn ccf_read_step_now(
             ccf.finish();
         }
     }
-    settle_routines_by_configuration(session_state, ccf_state);
+    settle_routines_by_configuration(session_state, ccf_state, link);
     record_ccf_read(ccf_state, report_state, bench);
     lock_ccf(ccf_state).snapshot()
 }
@@ -2035,13 +2054,17 @@ fn start_battery_read_now(
     battery_state: &SharedBatteryService,
     request: BatteryReadRequest,
 ) -> BatteryReadSnapshot {
-    let adapter = { lock_service(adapter_state).connected_adapter() };
+    let (adapter, link) = {
+        let service = lock_service(adapter_state);
+        (service.connected_adapter(), service.car_link())
+    };
     // Without an adapter the honest answer is that, not that the data
     // names no battery parameter.
     let Some(adapter) = adapter else {
         return lock_battery(battery_state).refuse(adapter_unavailable());
     };
     let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
     // The chosen modules, or every module the survey reaches.
     let families: Vec<String> = session
         .survey(&request.context)
@@ -2397,6 +2420,7 @@ impl AppCore {
         let bench = &self.bench;
         let build_state = &self.bench_build;
         let scenario_state = &self.bench_scenario;
+        let link = lock_service(&self.adapter).car_link();
 
         Ok(survey_vehicle_now(
             state,
@@ -2404,6 +2428,7 @@ impl AppCore {
             build_state,
             scenario_state,
             context,
+            link,
         ))
     }
 
@@ -2774,9 +2799,19 @@ impl AppCore {
     // SDD's own layout. Every value is what its type says; nothing is judged.
     // ---------------------------------------------------------------------------
     pub fn get_ccf_state(&self) -> Result<CcfReadSnapshot, String> {
-        let state = &self.ccf;
-
-        Ok(lock_ccf(state).snapshot())
+        // A read of a car the cable has left since is no longer shown as the
+        // car's (2026-12-22). Asked between operations only: a busy adapter
+        // leaves the read as it is.
+        let link = self
+            .adapter
+            .try_lock()
+            .ok()
+            .map(|service| service.car_link());
+        let mut ccf = lock_ccf(&self.ccf);
+        if link.is_some_and(|link| ccf.read_on_another_link(link)) {
+            *ccf = CcfService::new();
+        }
+        Ok(ccf.snapshot())
     }
 
     pub fn start_ccf_read(
@@ -2807,9 +2842,12 @@ impl AppCore {
         let ccf_state = &self.ccf;
         let report_state = &self.session_report;
 
-        let bench = lock_service(adapter_state).is_bench();
+        let (bench, link) = {
+            let service = lock_service(adapter_state);
+            (service.is_bench(), service.car_link())
+        };
         lock_ccf(ccf_state).finish();
-        settle_routines_by_configuration(&self.session, ccf_state);
+        settle_routines_by_configuration(&self.session, ccf_state, link);
         record_ccf_read(ccf_state, report_state, bench);
         Ok(lock_ccf(ccf_state).snapshot())
     }

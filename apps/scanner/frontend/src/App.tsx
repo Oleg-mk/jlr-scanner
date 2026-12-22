@@ -477,6 +477,12 @@ export function App({
     liveRead.running || capture.busy || check.progress !== null || behindGateway.inUse,
     session.snapshot,
   );
+  // What was read of a car stands while the cable is on that car (ADR-0036, amended 2026-12-22): its
+  // configuration with it. Taken out of the car or connected anew, the next check reads the car in hand.
+  const forgetConfiguration = ccf.forget;
+  useEffect(() => {
+    if (!adapterReady || connectorVoltage.noBattery) forgetConfiguration();
+  }, [adapterReady, connectorVoltage.noBattery, forgetConfiguration]);
   const [selectedModule, setSelectedModule] = useState<string | null>(null);
   const setModuleReadTarget = moduleRead.setEcuFamily;
   const forgetSilentBuses = check.forget;

@@ -77,6 +77,27 @@ describe("the configuration read", () => {
     window.localStorage.removeItem(LANGUAGE_STORAGE_KEY);
   });
 
+  it("forgets the configuration it read when it is told the cable left the car (2026-12-22)", async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new ScriptedClient();
+      const { result } = renderHook(() =>
+        useCcfController(client, createVehicleDescription(), 10),
+      );
+      await act(async () => {
+        await result.current.start();
+      });
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(200);
+      });
+      expect(result.current.snapshot.state).toBe("FINISHED");
+      act(() => result.current.forget());
+      expect(result.current.snapshot).toEqual(createCcfSnapshot());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("walks every planned block read and stops asking when the shell says it is finished", async () => {
     vi.useFakeTimers();
     try {

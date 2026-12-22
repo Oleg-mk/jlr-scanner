@@ -124,6 +124,16 @@ export function useCcfController(
     }
   }, [clearTimer, client, stepIntervalMs, vehicle]);
 
+  /**
+   * The cable has left the car it read, or was connected anew (ADR-0036,
+   * amended 2026-12-22): the configuration read of that car is not this
+   * car's, and the next check reads the car in hand.
+   */
+  const forget = useCallback(() => {
+    clearTimer();
+    setSnapshot(createCcfSnapshot());
+  }, [clearTimer]);
+
   return {
     snapshot,
     busy,
@@ -131,5 +141,6 @@ export function useCcfController(
     start,
     runToEnd,
     stop,
+    forget,
   };
 }
