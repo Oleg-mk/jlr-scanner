@@ -1,7 +1,7 @@
 import { currentLanguage, t } from "./i18n";
 import type { CcfReading, ConfigurationPresence } from "./contracts.generated";
 import type { GatewaySummary, ModuleSurveyEntry } from "./library";
-import type { ModuleReadSnapshot } from "./moduleRead";
+import { FAULT_CODE_OPERATIONS, type ModuleReadSnapshot } from "./moduleRead";
 import { mayBeTheGateways, readThroughGateway, type SubNetworkModuleRead } from "./subNetworkRead";
 import { refusalText } from "./refusals";
 
@@ -212,8 +212,11 @@ export function nodeStatus(
     }
     const faults = outcome.dtcs.length;
     const who = outcome.responder ?? t("the module");
-    const answered =
-      faults > 0
+    // An answer to another request than the codes says nothing of them (2026-12-22).
+    const ofCodes = FAULT_CODE_OPERATIONS.includes(outcome.operation);
+    const answered = !ofCodes
+      ? t("Answered from {who}.", { who })
+      : faults > 0
         ? t("Answered from {who} with {count} fault code(s).", { who, count: faults })
         : t("Answered from {who}; no fault codes.", { who });
     let detail = answered;

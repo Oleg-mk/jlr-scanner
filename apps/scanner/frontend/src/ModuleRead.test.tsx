@@ -416,6 +416,25 @@ describe("module read", () => {
     ).toBeNull();
   });
 
+  it("keeps a module's codes on the map and in the list after a read of another value (2026-12-22)", async () => {
+    const client = new ControlledModuleReadClient();
+    renderApp(client);
+    await screen.findByRole("button", { name: "Read" });
+    fireEvent.change(screen.getByLabelText("Programme"), { target: { value: "X250" } });
+    fireEvent.click(screen.getByRole("button", { name: "Survey modules" }));
+    fireEvent.click(await screen.findByRole("button", { name: "PCM: Reachable" }));
+    await screen.findByRole("heading", { name: "PCM" });
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(await screen.findByRole("button", { name: "PCM: 1 fault code" })).toBeVisible();
+
+    fireEvent.change(screen.getByLabelText("Operation"), { target: { value: "IDENTIFIER" } });
+    fireEvent.change(screen.getByLabelText("Which value"), { target: { value: "0x1945" } });
+    fireEvent.click(screen.getByRole("button", { name: "Read" }));
+    expect(await screen.findByText("1726 rpm")).toBeVisible();
+    expect(screen.getByRole("button", { name: "PCM: 1 fault code" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "1 fault code(s) in 1 module(s)" })).toBeVisible();
+  });
+
   it("requires an identifier for an identifier read", async () => {
     const client = new ControlledModuleReadClient();
     renderApp(client);

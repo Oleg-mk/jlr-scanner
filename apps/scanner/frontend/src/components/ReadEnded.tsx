@@ -30,7 +30,7 @@ interface Words {
 /** The list of what the car answered, by its heading. */
 export const FAULT_SUMMARY_HEADING = "fault-summary-title";
 
-function checkWords({ asked, answered, codes, withCodes, cableLost }: CheckEnd): Words {
+function checkWords({ asked, answered, refused, codes, withCodes, cableLost }: CheckEnd): Words {
   const lines = [
     cableLost !== null
       ? t("The cable was disconnected. {done} of {total} modules were asked.", {
@@ -39,10 +39,12 @@ function checkWords({ asked, answered, codes, withCodes, cableLost }: CheckEnd):
         })
       : t("{answered} of {asked} modules answered.", { answered, asked }),
   ];
+  // A refusal gave no codes: it is not a module without them (2026-12-22).
+  if (refused > 0) lines.push(t("Refused to give their codes: {refused}.", { refused }));
   if (codes > 0) {
     lines.push(t("Fault codes: {codes}, modules with codes: {modules}.", { codes, modules: withCodes }));
   } else if (answered > 0) {
-    lines.push(t("No fault codes were found."));
+    lines.push(refused > 0 ? t("No fault codes were found in the modules that gave them.") : t("No fault codes were found."));
   }
   return {
     title: cableLost !== null ? t("The check stopped") : t("The check is complete"),

@@ -25,6 +25,7 @@ import {
   type ModuleReadSnapshot,
 } from "./moduleRead";
 import { missingDetail } from "./missingDetail";
+import { FaultSummary } from "./components/FaultSummary";
 import { checkableModules, configurationWord, lanes, moduleReasons, nodeStatus } from "./networkMap";
 import { createCcfSnapshot, type CcfClient, type CcfReadSnapshot, type CcfReading } from "./ccf";
 import type { ConfigurationPresence } from "./contracts.generated";
@@ -617,6 +618,20 @@ describe("network check", () => {
         false,
       ),
     ).toMatchObject({ state: "declined", label: "Declined" });
+    // An answer to another request than the codes says nothing of them (2026-12-22).
+    expect(
+      nodeStatus(
+        surveyed[1],
+        {
+          ...createModuleReadSnapshot(),
+          state: "SUCCEEDED",
+          ecuFamily: "PCM",
+          operation: "Read identifier 0x1945",
+          dataHex: "1A F8",
+        },
+        false,
+      ),
+    ).toMatchObject({ state: "answered", label: "Answered", detail: "Answered from the module." });
   });
 
   it("draws a silent optional module as not fitted, and only a silent mandatory one as a fault", () => {
@@ -850,5 +865,27 @@ describe("a bus on which nothing answered", () => {
       ),
     ).toBeVisible();
     expect(listened).toEqual([["ms-can", 3]]);
+  });
+});
+
+describe("the list of what the car answered", () => {
+  it("counts a refusal apart, and says there are no codes only where the modules gave them (2026-12-22)", () => {
+    const read = (ecuFamily: string, more: Partial<ModuleReadSnapshot> = {}): ModuleReadSnapshot => ({
+      ...createModuleReadSnapshot(),
+      state: "SUCCEEDED",
+      ecuFamily,
+      operation: "Read fault codes",
+      ...more,
+    });
+    const refused = read("PCM", { negativeResponse: "ConditionsNotCorrect" });
+    const { rerender } = render(<FaultSummary results={{ PCM: refused }} modules={surveyed} onSelect={() => {}} />);
+    expect(screen.getByRole("heading", { name: "No module gave its fault codes" })).toBeVisible();
+    expect(screen.getByText("1 module(s) asked, 0 answered with nothing, 1 refused, 0 did not answer.")).toBeVisible();
+
+    rerender(<FaultSummary results={{ PCM: refused, ABS: read("ABS") }} modules={surveyed} onSelect={() => {}} />);
+    expect(screen.getByRole("heading", { name: "No fault codes among the modules that gave them" })).toBeVisible();
+
+    rerender(<FaultSummary results={{ ABS: read("ABS") }} modules={surveyed} onSelect={() => {}} />);
+    expect(screen.getByRole("heading", { name: "No fault codes" })).toBeVisible();
   });
 });

@@ -21,7 +21,10 @@ function failedCheck(ecuFamily: string, error: unknown): ModuleReadSnapshot {
 /** What a check that was let go to its end came to. */
 export interface CheckEnd {
   asked: number;
+  /** The modules that gave their codes, or said they hold none. */
   answered: number;
+  /** The modules that answered with a refusal: they gave no codes (2026-12-22). */
+  refused: number;
   /** The codes, and how many modules hold them. */
   codes: number;
   withCodes: number;
@@ -111,11 +114,13 @@ export function useNetworkCheckController(
       setProgress(null);
       // Stopped by the person: they know.
       if (stopRequested.current && lost === null) return null;
-      const answered = asked.filter(({ snapshot }) => snapshot.state === "SUCCEEDED");
+      const answered = asked.filter(({ snapshot }) => snapshot.state === "SUCCEEDED" && snapshot.negativeResponse === null);
+      const refused = asked.filter(({ snapshot }) => snapshot.state === "SUCCEEDED" && snapshot.negativeResponse !== null);
       const withCodes = answered.filter(({ snapshot }) => snapshot.dtcs.length > 0);
       return {
         asked: asked.length,
         answered: answered.length,
+        refused: refused.length,
         codes: withCodes.reduce((total, { snapshot }) => total + snapshot.dtcs.length, 0),
         withCodes: withCodes.length,
         cableLost: lost,

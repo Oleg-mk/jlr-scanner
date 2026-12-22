@@ -54,7 +54,7 @@ import { defaultDiagnosticClient } from "./diagnostic";
 import type { LibraryClient, ModuleSurveyEntry } from "./library";
 import { defaultLibraryClient, markerLabel } from "./library";
 import type { ModuleReadClient, ModuleReadSnapshot } from "./moduleRead";
-import { defaultModuleReadClient } from "./moduleRead";
+import { defaultModuleReadClient, FAULT_CODE_OPERATIONS } from "./moduleRead";
 import { missingDetail } from "./missingDetail";
 import { checkableModules, configurationWord, lanes } from "./networkMap";
 import { startNewSession } from "./newSession";
@@ -267,10 +267,18 @@ export function App({
   // Every module's latest read, from single reads and from the network check
   // alike; what the map colours its nodes by.
   const [results, setResults] = useState<Record<string, ModuleReadSnapshot>>({});
+  // Every module's latest read of its codes, kept apart: a read of a part number
+  // after it is the module's latest read, and leaves its codes where they were
+  // in the list and on the map (2026-12-22).
+  const [codeReads, setCodeReads] = useState<Record<string, ModuleReadSnapshot>>({});
   const recordResult = useCallback((snapshot: ModuleReadSnapshot) => {
     if (snapshot.ecuFamily === "") return;
     setResults((previous) => ({ ...previous, [snapshot.ecuFamily]: snapshot }));
+    if (FAULT_CODE_OPERATIONS.includes(snapshot.operation)) {
+      setCodeReads((previous) => ({ ...previous, [snapshot.ecuFamily]: snapshot }));
+    }
   }, []);
+  const mapResults = useMemo(() => ({ ...results, ...codeReads }), [results, codeReads]);
   const check = useNetworkCheckController(
     moduleReadClient,
     captureClient,
@@ -352,13 +360,25 @@ export function App({
   // the list and one whose codes returned at once stays on it. The read
   // that found the codes is in the report, whole, under the clear.
   const applyClear = useCallback((cleared: DtcClearSnapshot) => {
-    if (cleared.codesAfter === null) return;
+    const family = cleared.ecuFamily;
+    // Not read again after the clear: what the module holds now is not known, so it is
+    // neither on the list with the codes it had nor among the modules without any (2026-12-22).
+    if (cleared.codesAfter === null) {
+      setCodeReads((previous) => {
+        const known = previous[family];
+        if (known === undefined) return previous;
+        return { ...previous, [family]: { ...known, state: "FAILED", dtcs: [] } };
+      });
+      return;
+    }
     const dtcs = cleared.codesAfter;
-    setResults((previous) => {
-      const known = previous[cleared.ecuFamily];
-      if (known === undefined) return previous;
-      return { ...previous, [cleared.ecuFamily]: { ...known, dtcs } };
-    });
+    const after = (previous: Record<string, ModuleReadSnapshot>) => {
+      const known = previous[family];
+      if (known === undefined || !FAULT_CODE_OPERATIONS.includes(known.operation)) return previous;
+      return { ...previous, [family]: { ...known, dtcs } };
+    };
+    setResults(after);
+    setCodeReads(after);
   }, []);
   // The service mode (ADR-0036): the session's own switch, behind one
   // consent; the shell keeps the truth of it in the session snapshot.
@@ -480,6 +500,7 @@ export function App({
     // survey — this effect may run after a click that made it.
     const families = new Set((library.survey?.modules ?? []).map((module) => module.ecuFamily));
     setResults({});
+    setCodeReads({});
     forgetSilentBuses();
     forgetBehindGateway();
     forgetClear();
@@ -939,7 +960,7 @@ export function App({
                       survey={library.survey}
                       missing={missing}
                       onDescribe={library.describe}
-                      results={results}
+                      results={mapResults}
                       readingModule={readingModule}
                       selected={selectedModule}
                       adapterReady={adapterReady}
@@ -1011,7 +1032,7 @@ export function App({
                         check that found two dozen looked like one that found
                         none (the owner, 2026-09-18). */}
                     <FaultSummary
-                      results={results}
+                      results={codeReads}
                       modules={surveyModules}
                       throughGateway={behindGateway.rows}
                       onSelect={selectModule}

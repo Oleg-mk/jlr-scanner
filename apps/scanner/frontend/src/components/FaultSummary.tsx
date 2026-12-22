@@ -83,7 +83,9 @@ export function FaultSummary({
   );
   if (read.length === 0) return null;
 
-  const answered = read.filter((outcome) => outcome.state === "SUCCEEDED");
+  // A refusal is an answer that gave no codes: counted apart, never as a module without them (2026-12-22).
+  const answered = read.filter((outcome) => outcome.state === "SUCCEEDED" && outcome.negativeResponse === null);
+  const refused = read.filter((outcome) => outcome.state === "SUCCEEDED" && outcome.negativeResponse !== null).length;
   const withCodes = answered
     .filter((outcome) => outcome.dtcs.length > 0)
     .sort((left, right) => left.ecuFamily.localeCompare(right.ecuFamily));
@@ -94,7 +96,7 @@ export function FaultSummary({
   );
   const clearableCodes = clearable.reduce((total, outcome) => total + outcome.dtcs.length, 0);
   const clean = answered.length - withCodes.length;
-  const failed = read.length - answered.length;
+  const failed = read.length - answered.length - refused;
   const codes = withCodes.reduce((total, outcome) => total + outcome.dtcs.length, 0);
   const silentWhere = (test: (module: ModuleSurveyEntry) => boolean) =>
     read.filter(
@@ -119,12 +121,16 @@ export function FaultSummary({
         <div>
           <p className="eyebrow">{t("What the car answered")}</p>
           <h2 id="fault-summary-title">
-            {codes === 0
-              ? t("No fault codes")
-              : t("{codes} fault code(s) in {modules} module(s)", {
+            {codes > 0
+              ? t("{codes} fault code(s) in {modules} module(s)", {
                   codes,
                   modules: withCodes.length,
-                })}
+                })
+              : answered.length === 0
+                ? t("No module gave its fault codes")
+                : refused + failed > 0
+                  ? t("No fault codes among the modules that gave them")
+                  : t("No fault codes")}
           </h2>
         </div>
         {codes > 0 ? (
@@ -140,11 +146,18 @@ export function FaultSummary({
       </div>
 
       <p className="survey-summary">
-        {t("{read} module(s) asked, {clean} answered with nothing, {failed} did not answer.", {
-          read: read.length,
-          clean,
-          failed,
-        })}
+        {refused > 0
+          ? t("{read} module(s) asked, {clean} answered with nothing, {refused} refused, {failed} did not answer.", {
+              read: read.length,
+              clean,
+              refused,
+              failed,
+            })
+          : t("{read} module(s) asked, {clean} answered with nothing, {failed} did not answer.", {
+              read: read.length,
+              clean,
+              failed,
+            })}
         {optionalSilent > 0
           ? ` ${t("{count} of the silent are optional on this car: SDD shows them as not fitted, not as faults.", {
               count: optionalSilent,

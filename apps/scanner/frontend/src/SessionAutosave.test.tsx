@@ -5,7 +5,7 @@ import {
   type SessionReportClient,
   type SessionReportSnapshot,
 } from "./sessionReport";
-import { AUTOSAVE_DURING_CHECK_MS, useSessionReportController } from "./useSessionReportController";
+import { AUTOSAVE_DURING_CHECK_MS, AUTOSAVE_RETRY_MS, useSessionReportController } from "./useSessionReportController";
 
 /**
  * The session's own copy (2026-12-03) holds the whole session and is written
@@ -48,6 +48,18 @@ describe("the session's own copy", () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it("is tried again when a write failed, and what the failure said goes once one is written (2026-12-22)", async () => {
+    const { autosave, reads, result } = session();
+    autosave.mockImplementationOnce(() => Promise.reject(new Error("the disk is full")));
+    await reads(1);
+    expect(autosave).toHaveBeenCalledTimes(1);
+    expect(result.current.error).toBe("the disk is full");
+    await act(() => vi.advanceTimersByTimeAsync(AUTOSAVE_RETRY_MS));
+    expect(autosave).toHaveBeenCalledTimes(2);
+    expect(result.current.autosavedPath).toBe(PATH);
+    expect(result.current.error).toBeNull();
   });
 
   it("is written after every record while no check runs", async () => {

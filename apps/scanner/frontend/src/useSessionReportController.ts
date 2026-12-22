@@ -19,6 +19,9 @@ import {
 /** How often the session's own copy is written while a check is running. */
 export const AUTOSAVE_DURING_CHECK_MS = 10_000;
 
+/** A copy that could not be written is tried again this long after (2026-12-22). */
+export const AUTOSAVE_RETRY_MS = 10_000;
+
 /**
  * @param checking A check of every module is running: it records an answer
  * every second or so, and the copy, which holds the whole session, is written
@@ -41,6 +44,9 @@ export function useSessionReportController(client: SessionReportClient, checking
   const [autosavedPath, setAutosavedPath] = useState<string | null>(null);
   // What the copy held when it was last written, and when that was.
   const lastCopy = useRef<{ records: number; atMs: number } | null>(null);
+  // A copy that could not be written: tried again, and what it said cleared once one is.
+  const autosaveFailed = useRef(false);
+  const [retry, setRetry] = useState(0);
 
   const refresh = useCallback(async () => {
     try {
@@ -86,10 +92,21 @@ export function useSessionReportController(client: SessionReportClient, checking
       const ofThisSession = () => lastCopy.current !== null && lastCopy.current.atMs >= copy.atMs;
       void autosave()
         .then((path) => {
-          if (ofThisSession()) setAutosavedPath(path);
+          if (!ofThisSession()) return;
+          setAutosavedPath(path);
+          // Written after a write that failed: what that one said is over.
+          if (autosaveFailed.current) {
+            autosaveFailed.current = false;
+            setError(null);
+          }
         })
         .catch((caught: unknown) => {
-          if (ofThisSession()) setError(caught instanceof Error ? caught.message : String(caught));
+          if (!ofThisSession()) return;
+          setError(caught instanceof Error ? caught.message : String(caught));
+          autosaveFailed.current = true;
+          // Not written, so not counted as written: it is tried again in a while.
+          if (lastCopy.current === copy) lastCopy.current = { records: -1, atMs: copy.atMs };
+          window.setTimeout(() => setRetry((count) => count + 1), AUTOSAVE_RETRY_MS);
         });
     };
     const last = lastCopy.current;
@@ -100,7 +117,7 @@ export function useSessionReportController(client: SessionReportClient, checking
     }
     const timer = window.setTimeout(write, wait);
     return () => window.clearTimeout(timer);
-  }, [checking, client, recordCount, snapshot.mode, snapshot.reportAvailable]);
+  }, [checking, client, recordCount, retry, snapshot.mode, snapshot.reportAvailable]);
 
   const save = useCallback(async () => {
     setSaving(true);

@@ -114,6 +114,8 @@ const uk: Record<string, string> = {
   "{answered} of {asked} modules answered.": "Відповіли {answered} із {asked} модулів.",
   "Fault codes: {codes}, modules with codes: {modules}.": "Кодів несправностей: {codes}, у модулях: {modules}.",
   "No fault codes were found.": "Кодів несправностей не знайдено.",
+  "No fault codes were found in the modules that gave them.": "У блоках, що дали свої коди, несправностей не знайдено.",
+  "Refused to give their codes: {refused}.": "Відмовилися дати коди: {refused}.",
   "The mileage is read": "Пробіг прочитано",
   "The mileage was not read": "Пробіг не прочитано",
   "Show the mileage": "Показати пробіг",
@@ -340,6 +342,10 @@ const uk: Record<string, string> = {
     "У завантажених даних для цього авто не відомо жодного блока. Перевірте назву програми, маркер SDD і те, чи завантажена бібліотека.",
   "What the car answered": "ЩО ВІДПОВІВ АВТОМОБІЛЬ",
   "No fault codes": "Кодів несправностей немає",
+  "No module gave its fault codes": "Жоден блок не дав своїх кодів",
+  "No fault codes among the modules that gave them": "Серед блоків, що дали коди, несправностей немає",
+  "{read} module(s) asked, {clean} answered with nothing, {refused} refused, {failed} did not answer.":
+    "Опитано блоків: {read}. Без кодів відповіли {clean}, відмовили {refused}, не відповіли {failed}.",
   "{codes} fault code(s) in {modules} module(s)": "Кодів несправностей: {codes}, у блоках: {modules}",
   "{read} module(s) asked, {clean} answered with nothing, {failed} did not answer.":
     "Опитано блоків: {read}. Без кодів відповіли {clean}, не відповіли {failed}.",
@@ -426,6 +432,7 @@ const uk: Record<string, string> = {
     "Відповідь від {who}: кодів несправностей — {count}.",
   "Answered from {who}; no fault codes.":
     "Відповідь від {who}; кодів несправностей немає.",
+  "Answered from {who}.": "Відповідь від {who}.",
   "the module": "модуля",
   "No answer": "Немає відповіді",
   "No answer on the hypothesised route. Silence does not confirm it; the report records the attempt.":
@@ -1707,6 +1714,8 @@ const ru: Record<string, string> = {
   "{answered} of {asked} modules answered.": "Ответили {answered} из {asked} модулей.",
   "Fault codes: {codes}, modules with codes: {modules}.": "Кодов неисправностей: {codes}, в модулях: {modules}.",
   "No fault codes were found.": "Кодов неисправностей не найдено.",
+  "No fault codes were found in the modules that gave them.": "В блоках, которые дали свои коды, неисправностей не найдено.",
+  "Refused to give their codes: {refused}.": "Отказались дать коды: {refused}.",
   "The mileage is read": "Пробег прочитан",
   "The mileage was not read": "Пробег не прочитан",
   "Show the mileage": "Показать пробег",
@@ -1933,6 +1942,10 @@ const ru: Record<string, string> = {
     "В загруженных данных для этого автомобиля не известно ни одного блока. Проверьте название программы, маркер SDD и то, загружена ли библиотека.",
   "What the car answered": "ЧТО ОТВЕТИЛ АВТОМОБИЛЬ",
   "No fault codes": "Кодов неисправностей нет",
+  "No module gave its fault codes": "Ни один блок не дал своих кодов",
+  "No fault codes among the modules that gave them": "Среди блоков, которые дали коды, неисправностей нет",
+  "{read} module(s) asked, {clean} answered with nothing, {refused} refused, {failed} did not answer.":
+    "Опрошено блоков: {read}. Без кодов ответили {clean}, отказали {refused}, не ответили {failed}.",
   "{codes} fault code(s) in {modules} module(s)": "Кодов неисправностей: {codes}, в блоках: {modules}",
   "{read} module(s) asked, {clean} answered with nothing, {failed} did not answer.":
     "Опрошено блоков: {read}. Без кодов ответили {clean}, не ответили {failed}.",
@@ -2019,6 +2032,7 @@ const ru: Record<string, string> = {
     "Ответ от {who}: кодов неисправностей — {count}.",
   "Answered from {who}; no fault codes.":
     "Ответ от {who}; кодов неисправностей нет.",
+  "Answered from {who}.": "Ответ от {who}.",
   "the module": "модуля",
   "No answer": "Нет ответа",
   "No answer on the hypothesised route. Silence does not confirm it; the report records the attempt.":
