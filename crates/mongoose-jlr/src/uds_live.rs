@@ -38,6 +38,11 @@ use uds_execution::{
 pub const CONVERSATION_LASTS: Duration = Duration::from_secs(3);
 /// How long to keep waiting once a module has answered ResponsePending.
 pub const UDS_PENDING_TIMEOUT: Duration = Duration::from_secs(5);
+/// The longest one exchange may last, however often the module answers
+/// ResponsePending (2026-12-22): each answer restarted the wait, and a module
+/// that answered it for ever held the cable for ever. An operation given more
+/// time than this has its own time and one wait more.
+pub const UDS_PENDING_LIMIT: Duration = Duration::from_secs(30);
 /// ISO 15765-4 frames are eight bytes; JLR modules are strict about it.
 pub(crate) const PADDING: u8 = 0x00;
 
@@ -246,7 +251,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
                     open.as_bytes().to_vec(),
                     opened.raw_diagnostic_response.clone(),
                 ));
-                if !is_positive(&opened.raw_diagnostic_response) {
+                if !opened_session(&opened.raw_diagnostic_response, EXTENDED_DIAGNOSTIC_SESSION) {
                     return Err(MongooseDiagnosticError::UnsupportedTransaction(
                         "the module did not open the extended diagnostic session",
                     ));
@@ -274,7 +279,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
                     default.as_bytes().to_vec(),
                     entered.raw_diagnostic_response.clone(),
                 ));
-                if !is_positive(&entered.raw_diagnostic_response) {
+                if !opened_session(&entered.raw_diagnostic_response, DEFAULT_SESSION) {
                     return Err(MongooseDiagnosticError::UnsupportedTransaction(
                         "the module did not answer the request for its default session",
                     ));
@@ -339,7 +344,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             open.as_bytes().to_vec(),
             opened.raw_diagnostic_response.clone(),
         ));
-        if !is_positive(&opened.raw_diagnostic_response) {
+        if !opened_session(&opened.raw_diagnostic_response, EXTENDED_DIAGNOSTIC_SESSION) {
             return Err(MongooseDiagnosticError::UnsupportedTransaction(
                 "the module did not open the extended diagnostic session",
             ));
@@ -522,8 +527,16 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         let mut reassembler = isotp::Reassembler::new();
         // An answer of several frames under way: bytes received, bytes due.
         let mut under_way: Option<(usize, usize)> = None;
+        // However often the module says it is still working, the exchange ends
+        // at its limit (2026-12-22).
+        let first = Instant::now();
+        let limit = self.exchange_limit(timeout);
         loop {
-            let frame = match budget.checked_sub(started.elapsed()) {
+            let left = budget
+                .checked_sub(started.elapsed())
+                .zip(limit.checked_sub(first.elapsed()))
+                .map(|(wait, total)| wait.min(total));
+            let frame = match left {
                 Some(remaining) => self
                     .receive_frame(remaining)
                     .map_err(MongooseDiagnosticError::ResponseReception)?,
@@ -597,6 +610,13 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
 
 pub(crate) fn is_response_pending(payload: &[u8], service_id: u8) -> bool {
     matches!(payload, [0x7F, sid, 0x78, ..] if *sid == service_id)
+}
+
+/// The module's word that it is in the session asked for: `50` and that
+/// session's number (ISO 14229-1). A positive answer that says anything else is
+/// not that word, and nothing is sent on the strength of it (2026-12-22).
+pub(crate) fn opened_session(payload: &[u8], session: u8) -> bool {
+    matches!(payload, [0x50, opened, ..] if *opened == session)
 }
 
 /// A positive response: anything that is not a negative response frame.
@@ -721,6 +741,8 @@ mod tests {
         Silent,
         /// The link is dead from here on.
         Gone,
+        /// The next bytes come this much later, as a module's do.
+        Pause(Duration),
     }
 
     struct ScriptedTransport {
@@ -754,6 +776,13 @@ mod tests {
             match self.steps.front() {
                 Some(Step::Silent) | None => Err(TransportError::Timeout),
                 Some(Step::Gone) => Err(TransportError::Closed),
+                Some(Step::Pause(_)) => {
+                    let Some(Step::Pause(pause)) = self.steps.pop_front() else {
+                        unreachable!()
+                    };
+                    std::thread::sleep(pause);
+                    self.read(buffer)
+                }
                 Some(Step::Bytes(_)) => {
                     let Some(Step::Bytes(bytes)) = self.steps.pop_front() else {
                         unreachable!()
@@ -2126,6 +2155,95 @@ mod tests {
         // Board-info, open, pins, the entry, request, flow control, close;
         // then the same without the board-info.
         assert_eq!(writes.lock().unwrap().len(), 11 + 2 * E);
+    }
+
+    /// 2026-12-22: a module that answers ResponsePending again and again is
+    /// given up at the exchange's limit, not waited for as long as it keeps on.
+    #[test]
+    fn a_module_that_says_wait_on_and_on_is_given_up_at_the_limit() {
+        let mut steps = opened();
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            OUTBOUND_DATA_RESPONSE,
+            NEXT,
+            0,
+        )));
+        // A "wait" every tenth of a second, six times, and then the answer:
+        // past the limit, which is three tenths here.
+        for at in 0..6u32 {
+            steps.push(Step::Pause(Duration::from_millis(100)));
+            steps.push(Step::Bytes(inbound_can_frame(
+                CHANNEL,
+                0,
+                10 + at,
+                0x7E8,
+                &[0x03, 0x7F, 0x14, 0x78],
+            )));
+        }
+        steps.push(Step::Pause(Duration::from_millis(100)));
+        steps.push(Step::Bytes(inbound_can_frame(
+            CHANNEL,
+            0,
+            20,
+            0x7E8,
+            &[0x01, 0x54],
+        )));
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            CLOSE_CHANNEL_RESPONSE,
+            NEXT + 1,
+            0,
+        )));
+        let (transport, _writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+        device.set_pending_limit(Duration::from_millis(300));
+        // A clear, which is never sent twice: what the exchange took is its own.
+
+        let began = Instant::now();
+        let result =
+            device.execute_prepared_uds_service(&clear_service(), Duration::from_millis(250));
+        assert!(
+            matches!(result, Err(MongooseDiagnosticError::Timeout)),
+            "{result:?}"
+        );
+        // Given up at the limit: the answer that came after it is not taken, as it
+        // would have been when every "wait" restarted the waiting.
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            began.elapsed()
+        );
+    }
+
+    /// 2026-12-22: a positive answer to the session's request that names
+    /// another session is not the session opened: nothing is sent after it.
+    #[test]
+    fn a_session_answer_that_names_another_session_is_not_the_session() {
+        let mut steps = opened();
+        steps.extend(exchange(NEXT, 10, &[0x03, 0x7F, 0x14, 0x7F, 0, 0, 0, 0]));
+        steps.extend(exchange(
+            NEXT + 1,
+            20,
+            &[0x06, 0x50, 0x01, 0x00, 0x32, 0x01, 0xF4, 0],
+        ));
+        steps.push(Step::Bytes(command_response(
+            CHANNEL,
+            CLOSE_CHANNEL_RESPONSE,
+            NEXT + 2,
+            0,
+        )));
+        let (transport, writes) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+
+        let result =
+            device.execute_prepared_uds_service(&clear_service(), Duration::from_millis(250));
+        assert!(
+            matches!(result, Err(MongooseDiagnosticError::UnsupportedTransaction(why)) if why.contains("extended diagnostic session")),
+            "{result:?}"
+        );
+        // The opening, the clear, the request for the session, and the close: no
+        // second clear (the module that is returned writes 8 + E).
+        assert_eq!(writes.lock().unwrap().len(), 6 + E);
     }
 
     #[test]

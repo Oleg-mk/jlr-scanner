@@ -1273,8 +1273,11 @@ fn start_routine_run_now(
             drop(service);
             return refuse_routine(routine_state, report_state, &request, adapter_unavailable());
         };
-        let Some(result) = service.execute_uds_service(&prepared.start, ROUTINE_STEP_TIMEOUT)
-        else {
+        // The start may hold the module's "wait" for as long as the routine
+        // runs: it is given the routine's own time (2026-12-22).
+        let start_wait =
+            ROUTINE_STEP_TIMEOUT.max(Duration::from_millis(u64::from(prepared.time_ms)));
+        let Some(result) = service.execute_uds_service(&prepared.start, start_wait) else {
             drop(service);
             return refuse_routine(routine_state, report_state, &request, adapter_unavailable());
         };

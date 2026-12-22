@@ -609,3 +609,24 @@ read, and the next read, and the voltage, are answered through the whole
 stack; a cable gone, back on another port, still starting up, and held by
 another application; the check that stops. Not yet seen on a cable moved
 between two cars.
+
+## Amendment, 2026-12-22: one exchange has a limit, and a session is the one asked for
+
+From the outside review of the day (journal, 2026-12-22), on the owner's «Так, далі».
+
+1. **One exchange ends at its limit, however often the module says it is still
+   working.** Each ResponsePending (`0x78`) restarted the wait at five seconds, with
+   nothing above it: a module that said it for ever held the cable for ever, and the
+   window looked hung. The limit is 30 s over all the waits of one exchange, of a
+   UDS read, a clear, a routine's step and an OBD read alike; a routine's start is
+   given its own time from SDD's data, and one wait more, where that is longer. A
+   module that gives up nothing within it is recorded as not answering.
+2. **A session is opened only by its own answer.** Before the clear or a routine was
+   sent, the answer to the request for the extended session, or for the default one,
+   was taken for the session if it was positive at all. It is now taken only where it
+   is `50` with the session's own number; anything else ends the operation before it
+   is sent, as the reading behind a gateway already did.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: the transport's tests - a module that answers
+"wait" past the limit and then answers is given up at the limit; an answer that names
+another session sends nothing after it. No car has said "wait" for long yet.

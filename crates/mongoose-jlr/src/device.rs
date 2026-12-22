@@ -462,6 +462,9 @@ pub struct MongooseJlrDevice<T: ByteTransport> {
     /// The module a conversation was last opened with on a bus that wants
     /// one opened, and when something was last said to it.
     pub(crate) conversation: Option<(u32, Instant)>,
+    /// The longest one exchange may last, however often the module answers
+    /// that it is still working on it (2026-12-22).
+    pub(crate) pending_limit: Duration,
 }
 
 impl<T: ByteTransport> MongooseJlrDevice<T> {
@@ -479,7 +482,25 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             trace: ExchangeTrace::default(),
             narrow_answered: false,
             conversation: None,
+            pending_limit: crate::uds_live::UDS_PENDING_LIMIT,
         }
+    }
+
+    /// The longest one exchange may last, the module's answers that it is
+    /// still working counted in (2026-12-22): the device's limit, or, for an
+    /// operation given more time than that, its own time and one wait more.
+    pub(crate) fn exchange_limit(&self, timeout: Duration) -> Duration {
+        if timeout >= self.pending_limit {
+            timeout + crate::uds_live::UDS_PENDING_TIMEOUT
+        } else {
+            self.pending_limit
+        }
+    }
+
+    /// A shorter limit, for a test that is not to wait half a minute.
+    #[cfg(test)]
+    pub(crate) fn set_pending_limit(&mut self, limit: Duration) {
+        self.pending_limit = limit;
     }
 
     /// Whether an answer has come through a narrow entry on this adapter in

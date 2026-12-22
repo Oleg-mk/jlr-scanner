@@ -86,8 +86,16 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         let mut budget = timeout;
         let mut pending_responses = 0u32;
         let mut reassembler = isotp::Reassembler::new();
+        // However often the module says it is still working, the exchange ends
+        // at its limit (2026-12-22).
+        let first = Instant::now();
+        let limit = self.exchange_limit(timeout);
         loop {
-            let Some(remaining) = budget.checked_sub(started.elapsed()) else {
+            let left = budget
+                .checked_sub(started.elapsed())
+                .zip(limit.checked_sub(first.elapsed()))
+                .map(|(wait, total)| wait.min(total));
+            let Some(remaining) = left else {
                 return Err(MongooseDiagnosticError::Timeout);
             };
             let Some(frame) = self
