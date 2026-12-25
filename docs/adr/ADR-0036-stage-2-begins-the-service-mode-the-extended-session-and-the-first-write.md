@@ -1428,3 +1428,15 @@ configuration stands, as the rule of 2026-12-19 wants.
 `IMPLEMENTED` / `FIXTURE_TESTED`: the core's tests of a read on one link (settled), over
 two (nothing settled, the reason said), and finished from the window after the link
 moved; each seen to fail first.
+
+## Amendment, 2026-12-25: "busy" to a command is its answer
+
+A read whose module says "busy, repeat the request" is asked again from today
+(`ADR-0043`, decision 18), the three reading steps behind a gateway among them. A
+command is not: the clear, a routine's start and stop, the sessions and the gateway's
+mode around them go out once, and "busy" is told as what the module said. The person
+who confirmed it decides whether to do it again. A routine's question for its results
+is asked again as before (2026-12-19).
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: a clear answered "busy" is on the wire once, on CAN
+and on KWP2000. Not on a car.

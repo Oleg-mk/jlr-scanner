@@ -270,7 +270,12 @@ impl DidFormattingAdapter {
 
             let converter = converter_id.and_then(|id| self.converters.get(id));
             let unit = converter.and_then(|info| info.out_unit.clone());
-            let encoding = encoding_descriptor(parameter, data_size, converter_id, converter);
+            let encoding = encoding_descriptor(parameter, data_size, converter_id, converter)
+                .map_err(|reason| {
+                    KnowledgeError::Parse(format!(
+                        "ReadParameter {parameter_id} of '{keyed_id}' {reason}"
+                    ))
+                })?;
 
             insert_unique(
                 evidence,
@@ -346,13 +351,18 @@ fn encoding_descriptor(
     data_size: Option<i64>,
     converter_id: Option<&str>,
     converter: Option<&ConverterInfo>,
-) -> String {
+) -> Result<String, String> {
     let mut parts = Vec::new();
+    let mut width = data_size;
     if let (Some(lsb), Some(msb)) = (
         parameter.attribute("lsbNumber"),
         parameter.attribute("msbNumber"),
     ) {
         parts.push(format!("bytes={}..{}", lsb.trim(), msb.trim()));
+        width = match (lsb.trim().parse::<i64>(), msb.trim().parse::<i64>()) {
+            (Ok(lsb), Ok(msb)) => Some(msb - lsb + 1),
+            _ => None,
+        };
     }
     if let Some(size) = data_size {
         parts.push(format!("size={size}"));
@@ -363,6 +373,26 @@ fn encoding_descriptor(
             Ok(-1) => parts.push("mask=all".into()),
             Ok(value) if value >= 0 => parts.push(format!("mask=0x{value:x}")),
             _ => parts.push(format!("mask={mask}")),
+        }
+        // Where in its bytes the value sits: bit 0 unless SDD says otherwise.
+        // Written for every value that does not fill its bytes, so that a
+        // copy which says "bit 0" is told from one cut before 2026-12-25,
+        // which says nothing. A value that fills them has one place only.
+        let shift = match parameter.attribute("shift").map(str::trim) {
+            Some(shift) => shift
+                .parse::<u32>()
+                .map_err(|_| format!("has a shift that is no number of bits: '{shift}'"))?,
+            None => 0,
+        };
+        let fills = mask.parse::<i64>().is_ok_and(|mask| {
+            mask == -1
+                || mask == 0xFF && width.is_none()
+                || width.is_some_and(|width| {
+                    (1..8).contains(&width) && mask == (1_i64 << (8 * width)) - 1
+                })
+        });
+        if shift > 0 || !fills {
+            parts.push(format!("shift={shift}"));
         }
     }
     if let Some(converter) = converter_id {
@@ -403,7 +433,7 @@ fn encoding_descriptor(
             parts.push(format!("states={}", states.join("|")));
         }
     }
-    parts.join(";")
+    Ok(parts.join(";"))
 }
 
 /// Keep a state name from breaking the descriptor's own separators. The

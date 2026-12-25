@@ -12,6 +12,7 @@ import {
   type LiveReadEntryRequest,
 } from "./liveRead";
 import { dialEntries, liveCandidates, useLiveReadController } from "./useLiveReadController";
+import styles from "./styles.css?raw";
 
 /**
  * Live reading (ADR-0022): the interface owns the timer and nothing else. It
@@ -305,6 +306,73 @@ describe("live reading", () => {
     expect(buttons[0]).toBeDisabled();
     expect(buttons[0]).toHaveAttribute("title", "The set is full: 16 addresses.");
     expect(buttons[0].textContent).toBe("Choose all 0");
+  });
+
+  /**
+   * The first tester ticked nothing and started nothing on 1.2.27, twice asked
+   * for it (2026-12-23): "Start" stood under the tiles of all the modules, below
+   * his screen. It stands over them, stays in view with "Stop" and the count,
+   * and what is read comes right under it, where a person who pressed it looks.
+   */
+  it("keeps Start, Stop and the count over the list, and shows what is read under them", () => {
+    const shown = vi.fn();
+    const before = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = shown;
+    const onStart = vi.fn();
+    const reading = {
+      ...createLiveReadSnapshot(),
+      state: "RUNNING" as const,
+      values: [
+        {
+          ecuFamily: "PCM",
+          identifier: "0xDA48",
+          name: "Engine speed",
+          value: "750",
+          unit: "rpm",
+          state: null,
+          note: null,
+          raw: 3000,
+          minimum: 700,
+          maximum: 800,
+          samples: 3,
+          atMs: 100,
+          series: [],
+        },
+      ],
+    };
+    const page = (snapshot: LiveReadSnapshot, running: boolean) => (
+      <LiveReadPanel
+        snapshot={snapshot}
+        set={[{ ecuFamily: "PCM", identifier: "0xDA48" }]}
+        modules={[namedModule("PCM", [["0xDA48", "Engine speed", "module"]])]}
+        running={running}
+        busy={false}
+        adapterReady
+        {...idleHandlers}
+        onStart={onStart}
+      />
+    );
+    const { container, rerender } = render(page(createLiveReadSnapshot(), false));
+    const list = container.querySelector(".live-read-set")!;
+    const comesBefore = (first: Element, second: Element) =>
+      (first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0;
+    const start = screen.getByRole("button", { name: "Start" });
+    expect(comesBefore(start, list)).toBe(true);
+    // The three of them in one bar, and the bar stays.
+    const bar = start.closest(".live-read-keys");
+    expect(bar).toContainElement(screen.getByRole("button", { name: "Stop" }));
+    expect(bar).toHaveTextContent("1 of 16 chosen");
+    expect(styles).toMatch(/\.live-read-keys \{[^}]*position: sticky/);
+    expect(styles).toMatch(/\.live-read-module\[open\] \{[^}]*flex-basis: 100%/);
+    expect(shown).not.toHaveBeenCalled();
+
+    fireEvent.click(start);
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(shown).toHaveBeenCalledTimes(1);
+    rerender(page(reading, true));
+    const values = container.querySelector(".live-values")!;
+    expect(comesBefore(start, values) && comesBefore(values, list)).toBe(true);
+    Element.prototype.scrollIntoView = before;
   });
 
   /**

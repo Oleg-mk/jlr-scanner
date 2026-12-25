@@ -32,7 +32,9 @@ use diagnostic_environment::{DiagnosticEnvironmentResolver, ReadableParameter};
 use diagnostic_session::ccf::{
     block_bytes, decode, CcfParameter, LIST_ENTRY, LIST_HEADER, LIST_ROOM_UNIT, ROW_LENGTH,
 };
-use diagnostic_session::decode::{is_text, parameters_span, parse_encoding, placed_span, Encoding};
+use diagnostic_session::decode::{
+    full_width, is_text, parameters_span, parse_encoding, placed_span, Encoding,
+};
 use diagnostic_session::presence::{evaluate, Verdict};
 use diagnostic_session::{vehicle_context, CatalogueAssembly, KnowledgeLibrary, VehicleContext};
 use obd_j1979::bench::{
@@ -1827,6 +1829,21 @@ fn write_number(span: &mut [u8], mask: u64, value: u64) {
     }
 }
 
+/// Write a count where the decoder reads it: into the parameter's own bits,
+/// the others of its bytes as they are, another value's.
+fn write_count(span: &mut [u8], encoding: &Encoding, count: u64) {
+    let full = full_width(span.len());
+    let up = |number: u64| number.checked_shl(encoding.shift.unwrap_or(0)).unwrap_or(0) & full;
+    let own = up(encoding.mask.unwrap_or(full));
+    let held = span
+        .iter()
+        .fold(0u64, |number, byte| number << 8 | u64::from(*byte));
+    let number = held & !own | up(count) & own;
+    for (index, byte) in span.iter_mut().rev().take(8).enumerate() {
+        *byte = (number >> (8 * index)) as u8;
+    }
+}
+
 /// Whether a bench module clears its codes only in the extended session:
 /// half of them do, by the parity of their family's hash, so that a service
 /// operation's two paths - accepted at once, and accepted after the session
@@ -2031,11 +2048,7 @@ fn battery_bytes(value: f64, parameters: &[ReadableParameter], length: usize) ->
             let raw = counts(value, scale, &encoding)
                 .round()
                 .clamp(0.0, capacity_of(&encoding, to - from + 1) as f64);
-            write_number(
-                &mut bytes[from..=to],
-                encoding.mask.unwrap_or(0),
-                raw as u64,
-            );
+            write_count(&mut bytes[from..=to], &encoding, raw as u64);
         }
         // Bytes nothing describes are shown as bytes: the number itself.
         None => write_number(&mut bytes, 0, value.round().max(0.0) as u64),
@@ -2088,10 +2101,10 @@ fn placed_raw(raw: u64, parameters: &[ReadableParameter], length: usize) -> Vec<
     let placed = parameters.iter().find_map(|parameter| {
         let encoding = parse_encoding(parameter.encoding.as_deref()?);
         let (from, to) = placed_span(&encoding, bytes.len())?;
-        (from <= to && to < bytes.len()).then_some((from, to, encoding.mask.unwrap_or(0)))
+        (from <= to && to < bytes.len()).then_some((from, to, encoding))
     });
     match placed {
-        Some((from, to, mask)) => write_number(&mut bytes[from..=to], mask, raw),
+        Some((from, to, encoding)) => write_count(&mut bytes[from..=to], &encoding, raw),
         None => write_number(&mut bytes, 0, raw),
     }
     bytes
@@ -2250,27 +2263,18 @@ fn synthetic_reading(
         } else {
             counts_band(&parameter.name, family, tick, capacity)
         };
-        write_number(&mut bytes[from..=to], encoding.mask.unwrap_or(0), raw);
+        write_count(&mut bytes[from..=to], &encoding, raw);
     }
     Some(bytes)
 }
 
-/// The largest count the parameter's bytes can hold, as the decoder reads
-/// them: the mask's own span where there is one, the full width otherwise.
+/// The largest count the parameter's own bits can hold, as the decoder
+/// reads them.
 fn capacity_of(encoding: &Encoding, width: usize) -> u64 {
-    let full = if width >= 8 {
-        u64::MAX
-    } else {
-        (1u64 << (8 * width)) - 1
-    };
-    match encoding.mask {
-        Some(mask) if mask != 0 && width == 1 => {
-            let mask = mask & 0xFF;
-            mask >> mask.trailing_zeros()
-        }
-        Some(mask) if mask != 0 => mask.min(full),
-        _ => full,
-    }
+    let room = full_width(width)
+        .checked_shr(encoding.shift.unwrap_or(0))
+        .unwrap_or(0);
+    encoding.mask.map_or(room, |mask| mask & room)
 }
 
 /// The converter applied as the decoder applies it.
@@ -2601,6 +2605,70 @@ mod tests {
             .expect("a value")
             .parse()
             .expect("a number")
+    }
+
+    /// Values that share a byte are written each into its own bits and read
+    /// back as they were chosen: eight flags of one byte, a word split three
+    /// bits and thirteen, and a byte nobody names, which is the first.
+    #[test]
+    fn values_that_share_a_byte_come_back_as_they_were_written() {
+        let states = "states=0..0=Off|1..1=On";
+        let flags: Vec<ReadableParameter> = (0..8)
+            .map(|bit| {
+                placed(
+                    &format!("Switch {bit}"),
+                    &format!("bytes=1..1;size=4;mask=0x1;shift={bit};scale=1;offset=0;{states}"),
+                    "int",
+                )
+            })
+            .collect();
+        let chosen: Vec<&str> = flags
+            .iter()
+            .map(|flag| ["Off", "On"][fnv(&flag.name) as usize % 2])
+            .collect();
+        assert!(
+            chosen.contains(&"On") && chosen.contains(&"Off"),
+            "{chosen:?}"
+        );
+        let mut parameters = flags;
+        parameters.push(placed(
+            "First",
+            "size=4;mask=0xff;shift=0;scale=1;offset=0",
+            "pct",
+        ));
+        parameters.push(placed(
+            "Reaction",
+            "bytes=2..3;size=4;mask=0x1fff;shift=0;scale=1;offset=0",
+            "pct",
+        ));
+        parameters.push(placed(
+            "Application",
+            &format!("bytes=2..2;size=4;mask=0x7;shift=5;scale=1;offset=0;{states}"),
+            "int",
+        ));
+        assert_eq!(parameters_span(&parameters), Some(4));
+        for tick in [1, 9, 40] {
+            let bytes = synthetic_reading("PCM", &parameters, 4, tick, false, None).unwrap();
+            let read = decode_parameters(&parameters, &bytes);
+            for (value, chosen) in read.iter().zip(&chosen) {
+                assert_eq!(
+                    value.state.as_deref(),
+                    Some(*chosen),
+                    "{} of {bytes:02X?}",
+                    value.name
+                );
+            }
+            for value in &read[8..10] {
+                let percent: f64 = value.value.as_deref().unwrap().parse().unwrap();
+                assert!(
+                    (15.0..=85.0).contains(&percent),
+                    "{}: {percent} of {bytes:02X?}",
+                    value.name
+                );
+            }
+            let application = ["Off", "On"][fnv("Application") as usize % 2];
+            assert_eq!(read[10].state.as_deref(), Some(application), "{bytes:02X?}");
+        }
     }
 
     /// ADR-0020, amendment of 2026-09-17: a reading the bench makes up is a

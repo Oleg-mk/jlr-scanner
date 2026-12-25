@@ -411,3 +411,24 @@ interface reads the state. The same holds for the reads that walk a list
 once — mileage, passport, configuration, battery. `FIXTURE_TESTED`: the
 driver by its tests, each of the five runs on the bench in the built
 application (`CURRENT_STATE.md`, 2026-12-05).
+
+## Amendment, 2026-12-25: the keys stand over the list, and stay in view
+
+On the owner's «Так, робимо». The first tester was asked twice for a minute of live
+readings and sent two sessions without one (2026-12-20, 2026-12-23). In a window of
+1366 by 696 the released build had "Start" under the tiles of all the modules, below
+the screen before anything was ticked and after the last tick, and the lines he was
+asked for in a list 190 px high, a quarter of the page wide.
+
+1. **"Start", "Stop", the count of what is chosen and the pace stand over the list**
+   and stay at the page's edge while it is scrolled.
+2. **What is read comes right under them**, over the list. The "Start" a person
+   presses takes them to it; a start the dials make moves nothing.
+3. **An open module takes the whole width**, a value to a line, and shows ten at
+   that height where it showed five.
+
+`FIXTURE_TESTED`: one test, seen to fail first; and the letter's steps walked in the
+built window of that size. "Start" is on the screen at each of them and the first
+value is on it after the key; "Engine speed", the farthest of the four lines, is eight
+turns of the wheel away where it was forty-one. That it was the page that stopped him
+stays likely, not proved.

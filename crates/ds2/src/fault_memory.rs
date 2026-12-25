@@ -17,7 +17,7 @@
 //! hands back what it heard; the same reading over the recorded bytes gives
 //! the same faults, which is how a saved session is read again.
 
-use crate::{parse_leading_frame, strip_echo, Ds2Error, Ds2Frame, Ds2Request, REPLY_ACCEPTED};
+use crate::{answer_to, Ds2Error, Ds2Frame, Ds2Request, REPLY_ACCEPTED};
 use std::collections::VecDeque;
 
 /// One of the twelve ways, by the name SDD gives it.
@@ -389,12 +389,7 @@ impl FaultMemoryReading {
         let Some(request) = self.next_request() else {
             return;
         };
-        let answer = strip_echo(line, &request);
-        let frame = if answer.is_empty() {
-            Err(Ds2Error::EmptyReply)
-        } else {
-            parse_leading_frame(answer).map(|(frame, _)| frame)
-        };
+        let frame = answer_to(line, &request);
         let Some(step) = self.steps.pop_front() else {
             return;
         };

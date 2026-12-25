@@ -623,6 +623,147 @@ describe("a confirmation (2026-12-22)", () => {
   });
 });
 
+describe("the cable taken out of the car (2026-12-25)", () => {
+  /** What the core is asked next is held back until it is let go. */
+  const hold = (car: Fake, what: "clearCodes" | "readCodes" | "startPassports") => {
+    const core = car.core as unknown as Record<string, (...all: unknown[]) => Promise<unknown>>;
+    const answer = core[what];
+    let go = (): void => undefined;
+    const held = new Promise<void>((free) => (go = free));
+    core[what] = (...all) => {
+      core[what] = answer;
+      const said = answer(...all);
+      return held.then(() => said);
+    };
+    return () => act(async () => go());
+  };
+  const out = async (car: Fake) => {
+    car.set({ millivolts: 0 });
+    expect(await screen.findByText(/^Кабель не в авто: прочитане лишається/)).toBeVisible();
+  };
+  const twoCodes = { PCM: read("PCM", { dtcs: [code("P0171-00")] }), ABS: read("ABS", { dtcs: [code("C0030-00")] }) };
+
+  it("leaves an open report of the past the report of its own car, whatever car is put on after it", async () => {
+    const kept = {
+      startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+      answered: ["PCM"],
+      silent: [],
+      untold: [],
+      behindGateway: [],
+      notRead: [],
+      codes: [{ ecuFamily: "PCM", dtc: code("P9999-00"), late: false }],
+      cleared: [],
+      checkMillivolts: null,
+      runningMillivolts: null,
+      mileage: [],
+      gateways: [],
+      liveRead: false,
+      mayBeGateway: [],
+    };
+    const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [kept], unreadable: 0 } });
+    open(car);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(3));
+    fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[2]).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Відкрити звіт"));
+    const report = screen.getByRole("dialog");
+    expect(report).toHaveTextContent(VIN);
+    await out(car);
+    car.set({ millivolts: 12_600, identity: () => named(OTHER, DISCOVERY) });
+    // The other car is read to the end behind the report.
+    await waitFor(() => expect(car.asked.filter((what) => what === "keep")).toHaveLength(2));
+    expect(report).toHaveTextContent("P9999-00");
+    expect(report).toHaveTextContent(VIN);
+    expect(report).not.toHaveTextContent(OTHER);
+  });
+
+  it("does not make a clear that was answered, or may have been done, one to be made again", async () => {
+    for (const [state, told] of [
+      ["CLEARED", "Коди стерто в ABS, але прочитати знову не вдалося: що там тепер, невідомо. Не стерто: PCM."],
+      ["UNKNOWN", "Без відповіді на стирання, і прочитати знову не вдалося: ABS. Чи стерто, невідомо. Не стерто: PCM."],
+    ] as const) {
+      const car = fake({ cable: "ADAPTER_DETECTED", answers: twoCodes, clear: () => ({ state, codesAfter: null }) });
+      open(car);
+      await checked();
+      fireEvent.click(key(/Несправності 2/));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Вибрати блок PCM" }));
+      fireEvent.click(screen.getByRole("checkbox", { name: "Вибрати блок ABS" }));
+      fireEvent.click(key(/Стерти коди у вибраних блоках/));
+      const go = hold(car, "clearCodes");
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Стерти" }));
+      await waitFor(() => expect(car.asked).toContain("clear ABS"));
+      await out(car);
+      await go();
+      expect(await within(screen.getByRole("dialog")).findByText(told)).toBeVisible();
+      expect(car.asked.filter((what) => what.startsWith("clear"))).toEqual(["clear ABS"]);
+      cleanup();
+    }
+  });
+
+  it("does not call a procedure that was started one that could not be", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key("Тести та сервіс"));
+    const oil = screen.getAllByRole("row").find((row) => /Після заміни оливи/.test(row.textContent ?? "")) as HTMLElement;
+    fireEvent.click(within(oil).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Запустити"));
+    // The block works on it for as long as the cable is in the car.
+    const { startRoutine } = car.core;
+    car.core.startRoutine = async (request) => {
+      const started = await startRoutine(request);
+      car.core.routine = () => Promise.resolve(started);
+      return started;
+    };
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запустити" }));
+    await waitFor(() => expect(car.requests.routines).toHaveLength(1));
+    await out(car);
+    expect(await within(screen.getByRole("dialog")).findByText(/Невідомо, чи процедура виконалась/)).toBeVisible();
+    expect(screen.getByRole("dialog")).not.toHaveTextContent("спробуйте ще раз");
+  });
+
+  it("in the middle of a reading leaves nothing waiting: the codes and the blocks' numbers are read once it is back", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key(/Несправності 1/));
+    car.set({ link: 2 });
+    const go = hold(car, "readCodes");
+    const button = () => screen.findByRole("button", { name: "Прочитати коди знову" });
+    fireEvent.click(await button());
+    await out(car);
+    await go();
+    car.set({ millivolts: 12_600 });
+    expect(await button()).toBeEnabled();
+    fireEvent.click(await button());
+    expect(await screen.findByRole("button", { name: /Стерти коди в 1/ })).toBeEnabled();
+    const last = hold(car, "startPassports");
+    fireEvent.click(key("Конфігурація"));
+    fireEvent.click(screen.getByRole("button", { name: "Програми блоків" }));
+    const asked = () => car.asked.filter((what) => what.startsWith("passports")).length;
+    await waitFor(() => expect(asked()).toBe(1));
+    await out(car);
+    await last();
+    expect(tile("Програми блоків")).toHaveTextContent(/не прочитано$/);
+    car.set({ millivolts: 12_600 });
+    expect(await screen.findByText("AH22-12A650-AB")).toBeVisible();
+    expect(asked()).toBe(2);
+  });
+
+  it("offers no check of a car that is not there", async () => {
+    const mute = Object.fromEntries(["ABS", "PCM", "RLM"].map((id) => [id, silent(id)]));
+    const car = fake({ cable: "ADAPTER_DETECTED", identity: () => named(null, null), answers: mute });
+    open(car);
+    fireEvent.click(await screen.findByRole("button", { name: /Вибрати модель/ }));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
+    expect(await screen.findByRole("button", { name: "Перевірити ще раз" })).toBeEnabled();
+    await out(car);
+    expect(key("Перевірити ще раз")).toBeDisabled();
+  });
+});
+
 describe("what came of an operation (2026-12-22)", () => {
   const earlierWith = (more: object) => ({
     startedUnixMs: new Date(2026, 10, 14, 10).getTime(),

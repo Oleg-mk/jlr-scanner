@@ -165,6 +165,9 @@ pub struct ExchangeTrace {
     /// what asking for it once more brought (ADR-0043, amendment of
     /// 2026-12-15, decision 16); none when every answer came whole.
     pub broken_answer: Option<String>,
+    /// How many times a module said it was busy and had its question put
+    /// again (ADR-0043, amendment of 2026-12-25).
+    pub busy_answers: u32,
     /// What was done to bring the adapter back, step by step, and what it
     /// answered (decision 12).
     pub recovery: Vec<String>,
@@ -247,6 +250,9 @@ impl fmt::Display for ExchangeTrace {
         parts.push(format!("{} inbound frames", self.inbound_frames));
         if let Some(broken) = &self.broken_answer {
             parts.push(broken.clone());
+        }
+        if self.busy_answers > 0 {
+            parts.push(format!("busy, asked again {} time(s)", self.busy_answers));
         }
         if let Some(indication) = &self.last_indication {
             let by_status = self
@@ -465,6 +471,8 @@ pub struct MongooseJlrDevice<T: ByteTransport> {
     /// The longest one exchange may last, however often the module answers
     /// that it is still working on it (2026-12-22).
     pub(crate) pending_limit: Duration,
+    /// How long a module that says it is busy is asked again (2026-12-25).
+    pub(crate) busy_limit: Duration,
 }
 
 impl<T: ByteTransport> MongooseJlrDevice<T> {
@@ -483,6 +491,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             narrow_answered: false,
             conversation: None,
             pending_limit: crate::uds_live::UDS_PENDING_LIMIT,
+            busy_limit: crate::busy::BUSY_LIMIT,
         }
     }
 
@@ -501,6 +510,12 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
     #[cfg(test)]
     pub(crate) fn set_pending_limit(&mut self, limit: Duration) {
         self.pending_limit = limit;
+    }
+
+    /// The same for a module that says it is busy.
+    #[cfg(test)]
+    pub(crate) fn set_busy_limit(&mut self, limit: Duration) {
+        self.busy_limit = limit;
     }
 
     /// Whether an answer has come through a narrow entry on this adapter in
@@ -1331,6 +1346,11 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         ));
     }
 
+    /// A module said it was busy, and its question is put again.
+    pub(crate) fn note_busy(&mut self) {
+        self.trace.busy_answers += 1;
+    }
+
     /// Whether the last exchange ended on an answer that broke off.
     pub(crate) fn answer_broke_off(&self) -> bool {
         self.trace.broken_answer.is_some()
@@ -1370,6 +1390,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         self.trace.stale_frames += first.stale_frames;
         self.trace.dropped_frames += first.dropped_frames;
         self.trace.dropped_bytes += first.dropped_bytes;
+        self.trace.busy_answers += first.busy_answers;
         self.trace.network_opening = first.network_opening.or(self.trace.network_opening.take());
         let mut recovery = first.recovery;
         recovery.append(&mut self.trace.recovery);
@@ -2480,6 +2501,7 @@ mod tests {
             receive_filter_mode: Some("everything"),
             narrow_fallback: None,
             broken_answer: None,
+            busy_answers: 0,
             recovery: Vec::new(),
             network_opening: None,
             stage_ms: StageTimings::default(),

@@ -9,6 +9,7 @@
 //! whatever happens. The raw response is returned undecoded; decoding is the
 //! codec's own `obd_j1979::decode_response`, as the offline paths use it.
 
+use crate::busy::{is_busy, Busy};
 use crate::device::{ExchangeTrace, MongooseDiagnosticError, MongooseJlrDevice};
 use crate::passive::{self, CanIdFormat, VehicleRouteId};
 use diagnostic_execution::{
@@ -52,7 +53,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         self.open_route_internal(route_id, false, crate::device::ReceiveFilter::Everything)
             .map_err(MongooseDiagnosticError::CanConnection)?;
         let waiting = Instant::now();
-        let result = self.execute_j1979_inner(transaction, route_id, timeout);
+        let result = self.ask_j1979(transaction, route_id, timeout);
         self.note_wait(waiting);
         // An answer that was received stands; a failed close is in the trace
         // and the channel is remembered (ADR-0042, decision 5).
@@ -61,6 +62,26 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             result.trace = self.exchange_trace().clone();
             result
         })
+    }
+
+    /// The question and its answer. A module that says it is busy has it put
+    /// again; if it is silent then, its last word stands.
+    fn ask_j1979(
+        &mut self,
+        transaction: &PreparedDiagnosticTransaction,
+        route_id: VehicleRouteId,
+        timeout: Duration,
+    ) -> Result<MongooseJ1979ReadResult, MongooseDiagnosticError> {
+        let mode = transaction.protocol_request().mode();
+        let mut busy = Busy::for_up_to(self.busy_limit);
+        let mut answer = self.execute_j1979_inner(transaction, route_id, timeout)?;
+        while is_busy(&answer.raw_diagnostic_response, mode) && busy.once_more(self) {
+            match self.execute_j1979_inner(transaction, route_id, timeout) {
+                Err(MongooseDiagnosticError::Timeout) => break,
+                again => answer = again?,
+            }
+        }
+        Ok(answer)
     }
 
     fn execute_j1979_inner(
@@ -223,6 +244,8 @@ mod tests {
     #[derive(Default)]
     struct EngineController {
         pending: Vec<Vec<u8>>,
+        /// How many questions it is still too busy for.
+        busy: u32,
     }
 
     impl EngineController {
@@ -250,6 +273,15 @@ mod tests {
             match pci >> 4 {
                 0x0 => {
                     let length = usize::from(pci & 0x0F);
+                    if self.busy > 0 {
+                        self.busy -= 1;
+                        let busy = negative_response(frame.data[1], 0x21);
+                        return isotp::segment(&busy, Some(0))
+                            .unwrap()
+                            .into_iter()
+                            .map(reply)
+                            .collect();
+                    }
                     let Some(payload) = Self::answer(&frame.data[1..1 + length]) else {
                         return Vec::new();
                     };
@@ -309,6 +341,30 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
+    }
+
+    /// "Busy, repeat the request" refuses nothing: the question is put again.
+    #[test]
+    fn a_module_that_says_it_is_busy_is_asked_again() {
+        let engine = EngineController {
+            busy: 2,
+            ..EngineController::default()
+        };
+        let request = J1979Request::current_data(&[0x0C, 0x0D]).unwrap();
+        let transaction =
+            prepare_standard_obd_transaction(request, StandardObdResponder::new(0).unwrap())
+                .unwrap();
+        let result = MongooseJlrDevice::open(BenchTransport::new(share_bus(Box::new(engine))))
+            .execute_prepared_j1979_read(&transaction, Duration::from_secs(2))
+            .unwrap();
+        assert!(
+            matches!(
+                decode_response(request, &result.raw_diagnostic_response),
+                Ok(J1979Response::CurrentData(_))
+            ),
+            "{result:?}"
+        );
+        assert_eq!(result.trace.transmits, 3);
     }
 
     #[test]

@@ -22,6 +22,12 @@ pub const NETWORK_CLAIM: &str = "sdd_network";
 /// silent `optional` module as not fitted, and only a silent `mandatory`
 /// one as a fault.
 pub const FITMENT_CLAIM: &str = "sdd_fitment";
+/// Claim key under which the platform document's own condition on a module is
+/// recorded, `when=<ID=VALUE>`: SDD fits the module on a car whose
+/// configuration sets that qualifier to that value, and on no other
+/// (`<CCF_qualifier>` beside the module's `<fitment>`; ADR-0046, amended
+/// 2026-12-25).
+pub const FITMENT_CONDITION_CLAIM: &str = "sdd_fitment_condition";
 /// Claim key under which a module's `<method type="connect">` is recorded:
 /// the module SDD runs it through (`pwr_module`) and the method's name, as
 /// `module=BCM_SYSTEM_A;method=VIM_CONNECT_01`. SDD connects such a module
@@ -1111,6 +1117,30 @@ impl PlatformAdapter {
                     },
                     KnowledgeValue::Text {
                         value: fitment.to_string(),
+                    },
+                    base.clone(),
+                    evidence,
+                    records,
+                )?;
+            }
+            if let Some(condition) = child_element(module, "CCF_qualifier") {
+                let when = crate::presence::encode_condition(&[(
+                    require_attribute(condition, "type")?.trim().to_string(),
+                    require_attribute(condition, "value")?.trim().to_string(),
+                )]);
+                self.push(
+                    format!(
+                        "{}.module.{segment}.fitment_condition{suffix}",
+                        self.source.id.0
+                    ),
+                    format!("module_fitment/module[module_code_name/@acronym='{acronym}']/CCF_qualifier"),
+                    format!("{program} {acronym} fitted when {when}"),
+                    entity.clone(),
+                    ClaimKey::Custom {
+                        name: FITMENT_CONDITION_CLAIM.to_string(),
+                    },
+                    KnowledgeValue::Text {
+                        value: format!("when={when}"),
                     },
                     base.clone(),
                     evidence,

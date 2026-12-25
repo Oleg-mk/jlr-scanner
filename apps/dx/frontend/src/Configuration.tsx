@@ -222,9 +222,10 @@ function Details({ chosen, groups, rows, view, onChoose }: { chosen: string | nu
 
 export function Configuration({ state, view, go, tab, onTab, chosen, onChoose, onOpen }: ConfigurationProps) {
   const checked = view !== null && state.stage >= 3;
+  const { here } = state;
   useEffect(() => {
-    if (checked) onOpen();
-  }, [checked, onOpen]);
+    if (checked && here) onOpen();
+  }, [checked, here, onOpen]);
   if (view === null || state.stage < 3) {
     return (
       <>
@@ -241,10 +242,13 @@ export function Configuration({ state, view, go, tab, onTab, chosen, onChoose, o
   const rows = softwareOf(state.passports, view.blocks.filter((block) => ANSWERED.has(block.state)));
   const agree = rows.filter((row) => row.agrees).length;
   const why = configWhy(state, view);
-  const reading = state.software !== "done";
-  const progress = state.passports?.planned
-    ? T("Читаю програми блоків: {i} з {n}", { i: state.passports.asked, n: state.passports.planned })
-    : T("Читаю програми блоків.");
+  const told = state.software === "done";
+  // They are read while the car is in hand, and with it gone nothing is (2026-12-25).
+  const progress = !here
+    ? T("Програми блоків не прочитано.")
+    : state.passports?.planned
+      ? T("Читаю програми блоків: {i} з {n}", { i: state.passports.asked, n: state.passports.planned })
+      : T("Читаю програми блоків.");
   return (
     <>
       <Head page="configuration" go={go} />
@@ -269,9 +273,9 @@ export function Configuration({ state, view, go, tab, onTab, chosen, onChoose, o
                   d: rows.length - agree,
                   w: counts(rows.length - agree, "відрізняється", "відрізняються", "відрізняються"),
                 })
-              : reading
-                ? T("читаю програми блоків")
-                : T("у каталозі JLR записів немає"),
+              : told
+                ? T("у каталозі JLR записів немає")
+                : T(here ? "читаю програми блоків" : "не прочитано"),
           ]}
         />
         <Stat label="Редагування конфігурації" value={T("у планах")} words={[T("у Pro")]} tone="muted word" />
@@ -299,7 +303,7 @@ export function Configuration({ state, view, go, tab, onTab, chosen, onChoose, o
           ) : rows.length ? (
             <SoftwareTable rows={rows} view={view} chosen={chosen} onChoose={onChoose} />
           ) : (
-            <Empty>{reading ? progress : T("Для блоків цього авто в каталозі JLR записів немає.")}</Empty>
+            <Empty>{told ? T("Для блоків цього авто в каталозі JLR записів немає.") : progress}</Empty>
           )}
         </div>
         <div className="panel pgpanel" aria-live="polite">

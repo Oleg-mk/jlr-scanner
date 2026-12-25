@@ -242,6 +242,14 @@ pub fn strip_echo<'a>(stream: &'a [u8], request: &Ds2Request) -> &'a [u8] {
     }
 }
 
+/// What the module said to `request`: the frame behind the echo.
+pub fn answer_to(stream: &[u8], request: &Ds2Request) -> Result<Ds2Frame, Ds2Error> {
+    match strip_echo(stream, request) {
+        [] => Err(Ds2Error::EmptyReply),
+        answer => parse_leading_frame(answer).map(|(frame, _)| frame),
+    }
+}
+
 /// The printable text of a payload: ASCII `0x20..=0x7E` as it is, every
 /// other byte as `.`. Nothing is parsed out of it.
 pub fn printable_text(bytes: &[u8]) -> String {

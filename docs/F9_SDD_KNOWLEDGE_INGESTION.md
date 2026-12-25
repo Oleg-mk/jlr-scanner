@@ -100,6 +100,9 @@ carries the converter's arithmetic verbatim — `scale=`, `offset=` and
 and `states=low..high=name|…` for the converter's named raw-count ranges
 (`quantityState`, names escaped) — so a value can be presented as SDD presents
 it; see `F11_TESTER_APPLICATION.md` for what is applied and what is withheld.
+Since 2026-12-25 it also carries `shift=`, how far SDD moves the named bytes
+to the right before it masks them: for every value that does not fill its
+bytes, and nought where SDD gives none. Until that day the adapter dropped it.
 
 ### Qualification maps onto applicability
 

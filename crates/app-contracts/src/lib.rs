@@ -296,6 +296,11 @@ pub struct AdapterTrace {
     /// Absent when every answer came whole.
     #[serde(default)]
     pub broken_answer: Option<String>,
+    /// How many times the module said it was busy and had its question put
+    /// again (`ADR-0043`, amended 2026-12-25). Absent when it never did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, ts(optional))]
+    pub busy_answers: Option<u32>,
     /// What was done to bring the adapter back and what it answered, step
     /// by step (`ADR-0043`, amended 2026-11-30, decision 12).
     #[serde(default)]
@@ -2393,18 +2398,18 @@ pub struct CcfBlockRead {
 
 /// Whether the car's configuration says an optional module is fitted
 /// (ADR-0046), in SDD's own words: a qualifier the configuration sets, read
-/// against the qualifier SDD selects the module's definitions by or offers
-/// its configure-module procedures under.
+/// against the qualifier SDD fits the module on, selects its definitions by
+/// or offers its configure-module procedures under.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ConfigurationPresenceVerdict {
-    /// The configuration chose what the module needs against it: no
-    /// definition of the module is selected for this car, or no procedure
-    /// for it is offered.
+    /// The configuration chose what the module needs against it: SDD fits it
+    /// on another choice, no definition of it is selected for this car, or no
+    /// procedure for it is offered.
     NotFitted,
-    /// One of the module's definitions is selected by what the
-    /// configuration chose. Only a definition says this, never a procedure.
+    /// SDD fits the module on what the configuration chose, or one of its
+    /// definitions is selected by it. A procedure offered never says this.
     Fitted,
     /// Nothing the configuration holds decides it.
     Undetermined,
@@ -2415,6 +2420,9 @@ pub enum ConfigurationPresenceVerdict {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum ConfigurationPresenceStatement {
+    /// The qualifier SDD fits the module on, in the platform document's own
+    /// entry of it.
+    ModuleFitment,
     /// The qualifier SDD selects the module's definitions by.
     ModuleDefinition,
     /// The qualifier SDD offers to configure the module under.

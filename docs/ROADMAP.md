@@ -91,6 +91,7 @@ changed only by his word. The reasoning is where the last column says.
 | Reading on the move is allowed with a passenger at the laptop. | 2026-11-28 | `ADR-0022` |
 | A car proves a way or a function, once, for every model that goes by it. Nothing is planned, withheld or said to a user model by model. | 2026-12-06, 2026-12-19 | `CURRENT_STATE.md`, "What has answered, by way" |
 | A build is made when a tester's file has brought something or a stage is done, and not otherwise. | 2026-12-19 | the journal of that day |
+| A mending carries one test that failed before it, and rare cases are not hunted: what follows the mendings is a real car, not more tests. | 2026-12-25 | the journal of that day |
 | Two applications over one core: ProwlOne, the laboratory where every function is earned, and ProwlOne DX, in its Personal and Professional editions, for the car's owner, which takes only what ProwlOne has established; ProwlOne Cloud, the shared library. One repository, one core, never a fork. | 2026-12-06, 2026-12-09 | `ADR-0047` |
 | This project creates no account, buys no certificate and connects to no vehicle on the owner's behalf. | from the start | `CLAUDE.md` |
 
@@ -119,6 +120,7 @@ else's — a tester's file, the owner's word — is waited for, not worked aroun
 | A service that issues libraries | Not built; every copy is cut and stamped by hand (`ADR-0019`, amended 2026-10-12). | Stage 5 above, or real demand from testers before it. |
 | K-line on a car (`ADR-0029`) | Built; no K-line module has answered. | The first early L322 or L316 among the testers. |
 | The buses of the older Jaguars, SCP and NVJCOM | Not in the plan; the protocols are not written. | An owner's decision. |
+| The protection of a clear and a routine against a car changed in a short break of the link | Three days' work, 2026-12-23 to 25, kept apart from the branch: far more code than the danger is worth. What is open is in `CURRENT_STATE.md`, "Open", 7. | The owner, before ProwlOne DX goes to a tester: then the smallest change to each, with a test each. |
 | Step 4 of stage 2, the adaptations | Not started: the named procedures are knowledge the library does not hold. | That knowledge, then its amendment to `ADR-0036`. |
 | Waking a module through another (`VIM_CONNECT_01`) | Not built: SDD opens another module's security for it (2026-12-19), and this product opens none. | An owner's decision on security access, with an ADR of its own. |
 | Correcting SDD's data where a car has shown it wrong | Not decided; the mileage survey works around one case (`ADR-0024`, decision 10). | An ADR for the knowledge base. |

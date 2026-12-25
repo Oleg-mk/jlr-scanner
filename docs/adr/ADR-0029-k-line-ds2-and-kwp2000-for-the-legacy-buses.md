@@ -412,3 +412,39 @@ one of the twelve ways, the `FBH`'s: the other eleven are proved on bytes, not
 on the bench. It knew no module of a KWP2000 line by its address, and such a
 module was silent there whatever it was asked; it answers now, in its two
 blocks.
+
+## Amendment, 2026-12-25: the line is listened to until the module has answered
+
+The adapter hands back the bytes a serial line carried, and says nothing of
+where an answer ends. The listening ended with the first quiet gap of 120 ms
+once anything had been heard, and the echo of the request itself counted as
+heard: a module that took longer than that behind the echo was told as silent,
+and one that paused in the middle of its answer as broken. A KWP2000 module's
+"received, the answer follows" (`0x78`) ended the listening too, and was told as
+a refusal - of a clear as well, which such a module goes on to do.
+
+9. **The protocol says when the module has had its say**, not the line's
+   silence: a quiet gap ends the listening only behind a whole answer. Without
+   one the module has the time an answer has, a second for a read and two for a
+   clear, and then it is silent.
+10. **"Received, the answer follows" is waited for**: five seconds, ISO
+    14230-2's longest, anew after every such word, and thirty in all, as on the
+    CAN buses. A module that says it and never answers is told so, and is not
+    told as one that refused.
+
+What it costs: a silent module on a line with an echo takes its whole second,
+where it took a fifth of one.
+
+**Validation: `IMPLEMENTED` / `FIXTURE_TESTED`** - two tests over a stand-in
+line, both protocols, each seen to fail first: an answer three gaps behind the
+echo, one in two halves, and a module that says nothing; a read and a clear
+that say "wait" for more than a second. No car.
+
+The same evening, from the first tester's session of 2026-12-23 on a CAN car:
+
+11. **A KWP2000 module that says "busy, repeat the request" is asked again**, as
+    decision 18 of `ADR-0043` has it for the CAN buses: a read, after 100 ms and
+    for up to five seconds; a clear goes out once. SDD does the same on this
+    protocol and names no such time for DS2, where nothing changes.
+
+`IMPLEMENTED` / `FIXTURE_TESTED` over the stand-in line. No car.

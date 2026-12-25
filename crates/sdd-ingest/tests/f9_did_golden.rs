@@ -97,6 +97,47 @@ fn converter_supplies_the_unit_and_a_missing_one_is_not_invented() {
     assert!(encoding.as_deref().unwrap().contains("mask=all"));
 }
 
+/// A value that shares its byte with others is a mask and the number of bits
+/// it sits above bit 0. Both are written down, a value at bit 0 included, so
+/// that a copy which says nothing of the place is told from one that says
+/// "bit 0"; a value that fills its bytes needs neither (2026-12-25: until then
+/// the shift was dropped, and 4,968 of SDD's 15,281 parameters were read from
+/// bit 0). Where no byte is named, none is written.
+#[test]
+fn a_packed_values_own_bits_are_written_down() {
+    let packed = FORMATTING
+        .replace(
+            "<ReadParameter id=\"1\" mask=\"-1\" lsbNumber=\"0\" msbNumber=\"3\">",
+            "<ReadParameter id=\"1\" mask=\"7\" shift=\"5\" lsbNumber=\"2\" msbNumber=\"2\">",
+        )
+        .replace(
+            "<ReadParameter id=\"2\" mask=\"-1\" lsbNumber=\"4\" msbNumber=\"7\">",
+            "<ReadParameter id=\"2\" mask=\"1\">",
+        );
+    assert_ne!(packed, FORMATTING);
+    let adapter = DidFormattingAdapter::new(source(SourceType::Documented), converters()).unwrap();
+    let mut store = KnowledgeStore::new();
+    store.ingest(&adapter, &packed).unwrap();
+    let encoding = |id: &str| match &store.get_record(id).unwrap().value {
+        KnowledgeValue::IdentifierDefinition { encoding, .. } => encoding.clone().unwrap(),
+        _ => panic!("expected an identifier definition"),
+    };
+    assert!(
+        encoding("f9-did.did.did-0x0343.p1").starts_with("bytes=2..2;size=8;mask=0x7;shift=5;"),
+        "{}",
+        encoding("f9-did.did.did-0x0343.p1")
+    );
+    assert!(
+        encoding("f9-did.did.did-0x0343.p2").starts_with("size=8;mask=0x1;shift=0;"),
+        "{}",
+        encoding("f9-did.did.did-0x0343.p2")
+    );
+    // A shift that is no number of bits stops the import: a value read from
+    // a guessed place is worse than none.
+    assert!(reject(&packed.replace("shift=\"5\"", "shift=\"left\"")).contains("shift"));
+    assert!(reject(&packed.replace("shift=\"5\"", "shift=\"-1\"")).contains("shift"));
+}
+
 #[test]
 fn bit_packed_parameters_are_kept_apart_by_byte_range() {
     let store = ingest(SourceType::Documented);

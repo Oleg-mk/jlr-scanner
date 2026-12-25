@@ -610,6 +610,7 @@ impl Run {
                     Verdict::Undetermined => ConfigurationPresenceVerdict::Undetermined,
                 },
                 statement: found.statement.map(|statement| match statement {
+                    Statement::ModuleFitment => ConfigurationPresenceStatement::ModuleFitment,
                     Statement::ModuleDefinition => ConfigurationPresenceStatement::ModuleDefinition,
                     Statement::ConfigurationMenu => {
                         ConfigurationPresenceStatement::ConfigurationMenu

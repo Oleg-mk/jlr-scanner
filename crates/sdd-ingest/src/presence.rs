@@ -1,10 +1,11 @@
 //! Which optional module a car carries, as SDD's own data qualifies it.
 //!
-//! The platform document says a module is `optional`; it does not say on
-//! which car. Two other documents do, in the vocabulary the configuration
-//! file speaks — a choice in the car's configuration sets a qualifier
-//! (`PARAM_CCF_TV = TV_NO` sets `CM_QUAL_TV = VAL_N_TV`, `ccf.rs` records
-//! those maps):
+//! The platform document says a module is `optional`, and of 56 of them on
+//! which car (`<CCF_qualifier>`, recorded by `platform.rs`). Two other
+//! documents say it of more, in the same vocabulary, the one the
+//! configuration file speaks — a choice in the car's configuration sets a
+//! qualifier (`PARAM_CCF_TV = TV_NO` sets `CM_QUAL_TV = VAL_N_TV`, `ccf.rs`
+//! records those maps):
 //!
 //! - **The module's definitions**, `<PROGRAM>_<YEAR>/<MODULE>.xml`: every
 //!   `<ECU>` carries the qualifier SDD selects that definition by. The
@@ -456,7 +457,7 @@ fn applicability(
 }
 
 /// `ID=VALUE&ID=VALUE`, each part escaped.
-fn encode_condition(quals: &[(String, String)]) -> String {
+pub(crate) fn encode_condition(quals: &[(String, String)]) -> String {
     quals
         .iter()
         .map(|(kind, value)| format!("{}={}", escape(kind), escape(value)))

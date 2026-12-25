@@ -319,3 +319,22 @@ three gateway rows told apart, not, and not said; a missing, a broken and a mend
 folder - and the window's: the gateway's caveat in both reports, the kilometres up, down,
 the same, in miles and without a unit. Each but the cases added after the change was
 seen to fail first.
+
+## Amendment, 2026-12-25: a cable taken out in the middle of something
+
+- **A report is the document of its own session.** It is kept as the session stood
+  when it was opened: another car put on the cable while it is open changes nothing in
+  it. An open report of the past had taken the number of the car that came.
+- **What came of a clear is told, wherever the car is by then.** An answer that came
+  after the car had left the cable was dropped, and the window said that the codes could
+  not be cleared and to try again, also where they had been. It says now what the core
+  said, block by block, and which were not asked any more. A procedure the window lost
+  with the cable is one whose end is not known, and no longer one that could not be
+  started.
+- **Nothing waits for an answer that will not come.** The key that reads the codes
+  again, and the reading of what the blocks run, are free again when the car leaves, and
+  the second begins again by itself when the same car is back.
+- **No check is offered of a car that is not there**: with no battery behind the cable
+  the overview's key is off.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: five tests of the window, each seen to fail first.

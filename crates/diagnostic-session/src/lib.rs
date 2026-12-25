@@ -110,6 +110,9 @@ const GATEWAY_CLAIM: &str = "sdd_gateway";
 /// The platform document's `<fitment>` per module, verbatim (`sdd-ingest`'s
 /// `FITMENT_CLAIM`): `mandatory`, `optional` or `dealer`.
 const FITMENT_CLAIM: &str = "sdd_fitment";
+/// The platform document's own condition on a module (`sdd-ingest`'s
+/// `FITMENT_CONDITION_CLAIM`): the car's configuration SDD fits it on.
+const FITMENT_CONDITION_CLAIM: &str = "sdd_fitment_condition";
 /// The module SDD connects another through before reading it (`sdd-ingest`'s
 /// `CONNECT_METHOD_CLAIM`): `module=BCM_SYSTEM_A;method=VIM_CONNECT_01`.
 const CONNECT_METHOD_CLAIM: &str = "sdd_connect_method";
@@ -1852,9 +1855,9 @@ impl KnowledgeLibrary {
     }
 
     /// What SDD's data states about each optional module of this car in
-    /// the configuration's words (ADR-0046): the qualifier each of its
-    /// definitions is selected by, and each configure-module procedure is
-    /// offered under. Only modules the platform marks `optional`, and only
+    /// the configuration's words (ADR-0046): the platform document's own
+    /// condition on it, the qualifier each of its definitions is selected
+    /// by, and each configure-module procedure is offered under. Only modules the platform marks `optional`, and only
     /// definitions of the module code the platform names for them; a
     /// library from before these statements yields none.
     pub fn presence_rules(&self, context: &VehicleContext) -> presence::PresenceRules {
@@ -1910,6 +1913,13 @@ impl KnowledgeLibrary {
                         .entry(family)
                         .or_default()
                         .insert(value.trim().to_string());
+                }
+                FITMENT_CONDITION_CLAIM => {
+                    let statements = rules.families.entry(family).or_default();
+                    statements.fitments.push(presence::Alternative {
+                        label: String::new(),
+                        conditions,
+                    });
                 }
                 DEFINITION_CONDITION_CLAIM => definitions.push((
                     family,

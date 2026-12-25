@@ -74,6 +74,14 @@ pub trait BenchBus: Send {
         Vec::new()
     }
 
+    /// What comes on a serial line by itself, asked for each time its reader
+    /// finds the line quiet: an answer that was not behind the echo at once.
+    /// None by default.
+    fn on_quiet_line(&mut self, route: BenchRoute) -> Vec<u8> {
+        let _ = route;
+        Vec::new()
+    }
+
     /// Whether any module on the bench answers on this serial line. The
     /// wake-up of a line with nobody on it times out, which is what a real
     /// adapter reports and what a tester should see.

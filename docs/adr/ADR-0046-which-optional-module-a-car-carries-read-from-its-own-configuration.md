@@ -146,3 +146,43 @@ the FCDIM, whose item SDD's menu sets on every audio system but the one his
 car has. The FCDIM was silent in every session of his, and until now it was
 undetermined. Seven selected, the same seven; eight undetermined, the VIM the
 only silent one among them. A replay is not a car.
+
+## Amendment, 2026-12-25: the platform's own condition
+
+On the owner's word («Так, додаємо»), after an outside reading of SDD's data
+that he brought showed what the import passed by. The Context above says that
+the platform document marks a module `optional` and not which car has it. For
+56 of them it does say it: the module's own entry names one qualifier and one
+value (`CCF_qualifier`), and SDD fits the module where the car's configuration
+sets exactly that value. They stand in 32 documents of 16 programmes, on eight
+kinds of module, every one of them optional: the OCS under `CM_QUAL_OCS =
+VAL_OCS_FITTED`, the auxiliary heater under `CM_QUAL_AUXH = VAL_AUXH`, the
+AAM, FCDIM, NAV, NCM, IPMA and ARCM in the same way.
+
+1. **The library carries it** as a record beside the module's fitment
+   (`sdd_fitment_condition`, `when=QUALIFIER=VALUE`), for the same cars. An
+   entry that names the qualifier without its value refuses the document.
+2. **It speaks first.** The module is *fitted* where the car's configuration
+   sets the value named, *not fitted* where it sets another. Where the
+   configuration sets nothing of that qualifier, or sets it two ways, the
+   definitions and the menu are asked as before. "Fitted" is thus said by the
+   platform or by a definition and still never by the menu, which widens the
+   second of the owner's decisions above.
+3. **Where the platform and the other two contradict each other the module is
+   undetermined.** One does in the data: the FCDIM of the L550 of MY15, which
+   the platform fits with the high-line audio alone and whose definitions
+   include one for the low line. Until now that definition said "fitted".
+
+Counted over every option of a configuration that sets one of these
+qualifiers, 324 cases: the verdict is SDD's own in 263, where it was in 159;
+in 58 SDD's condition has no word either, for the option sets no value; three
+are the contradiction. The 104 gained are on 27 programme-years.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: a synthetic platform entry in the reader's
+test, its way through the library into the rules, and the verdict's own test.
+Three testers' configurations were replayed offline against the library
+exported this day, and **no verdict on them changed**: on the L319 of MY10 the
+OCS and the AHCM, on the X760 of MY16 the AAM and the FCDIM, were ruled out
+before by the other statements and are ruled out now by the platform's; those
+that were asked were silent. The X152 of MY14 has no such condition. What is
+gained is on models no tester has brought yet.

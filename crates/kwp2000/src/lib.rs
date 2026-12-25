@@ -54,6 +54,9 @@ pub const NEGATIVE_RESPONSE_SID: u8 = 0x7F;
 pub const POSITIVE_RESPONSE_OFFSET: u8 = 0x40;
 /// The response code that says the module has the request and answers later.
 pub const RESPONSE_PENDING: u8 = 0x78;
+/// "Busy, repeat the request": the module has not taken it, and asks for it
+/// again.
+pub const BUSY_REPEAT_REQUEST: u8 = 0x21;
 /// The group SDD names when it clears every code of a module.
 pub const CLEAR_EVERY_GROUP: u16 = 0xFFFF;
 /// Fast initialisation (ISO 14230-2): the line held low, then high, each
@@ -291,6 +294,57 @@ pub fn interpret(message: &KwpMessage, service: u8) -> Result<KwpReply, KwpError
     })
 }
 
+/// What the module said to `request`: the message behind the echo, past every
+/// "received, the answer follows" before it.
+pub fn answer_to(stream: &[u8], request: &KwpRequest) -> Result<KwpReply, KwpError> {
+    let mut nobody = KwpError::NoAnswer;
+    let mut rest = strip_echo(stream, request);
+    while !rest.is_empty() {
+        let (message, taken) = parse_leading_message(rest)?;
+        rest = &rest[taken..];
+        match interpret(&message, request.service_id())? {
+            KwpReply::Negative { code, .. } if code == RESPONSE_PENDING => {
+                nobody = KwpError::StillPending;
+            }
+            reply => return Ok(reply),
+        }
+    }
+    Err(nobody)
+}
+
+/// How what a line has carried so far stands to the request before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Heard {
+    /// The module has had its say, or what came is no message at all and
+    /// nothing better can follow it.
+    Enough,
+    /// Nothing of its answer, or a part of it.
+    NotYet,
+    /// "Received, the answer follows", and it has not yet.
+    Later,
+}
+
+pub fn heard_so_far(stream: &[u8], request: &KwpRequest) -> Heard {
+    match answer_to(stream, request) {
+        Err(KwpError::StillPending) => Heard::Later,
+        Err(KwpError::NoAnswer | KwpError::TooShort(_) | KwpError::Incomplete { .. }) => {
+            Heard::NotYet
+        }
+        _ => Heard::Enough,
+    }
+}
+
+/// Whether the module's say is that it is busy and wants the request again.
+pub fn said_busy(stream: &[u8], request: &KwpRequest) -> bool {
+    matches!(
+        answer_to(stream, request),
+        Ok(KwpReply::Negative {
+            code: BUSY_REPEAT_REQUEST,
+            ..
+        })
+    )
+}
+
 /// The module's side of the handshake: its two key bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StartCommunicationReply {
@@ -350,7 +404,7 @@ pub fn response_code_text(code: u8) -> &'static str {
         0x10 => "general reject",
         0x11 => "service not supported",
         0x12 => "sub-function not supported or invalid format",
-        0x21 => "busy, repeat the request",
+        BUSY_REPEAT_REQUEST => "busy, repeat the request",
         0x22 => "conditions not correct or request sequence error",
         0x31 => "request out of range",
         0x33 => "security access denied",
@@ -401,6 +455,8 @@ pub enum KwpError {
     Malformed(&'static str),
     /// Nothing came back on the line for a request.
     NoAnswer,
+    /// The module has the request and never said what came of it.
+    StillPending,
 }
 
 impl fmt::Display for KwpError {
@@ -435,6 +491,10 @@ impl fmt::Display for KwpError {
             ),
             Self::Malformed(what) => write!(f, "malformed KWP response: {what}"),
             Self::NoAnswer => write!(f, "the module did not answer"),
+            Self::StillPending => write!(
+                f,
+                "the module said that its answer follows, and no answer followed"
+            ),
         }
     }
 }

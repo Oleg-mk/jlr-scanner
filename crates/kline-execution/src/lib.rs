@@ -19,6 +19,8 @@ use diagnostic_environment::{
 use std::collections::BTreeMap;
 use std::fmt;
 
+pub use kwp2000::Heard;
+
 /// The addressing mode a K-line module carries (`ADR-0029`): the one-byte
 /// node address is the whole of the addressing. The word is the knowledge
 /// model's; a test asserts this literal agrees with it.
@@ -199,6 +201,32 @@ impl KlineRequest {
             Self::Kwp(request) => request.as_bytes(),
         }
     }
+
+    /// How what the line has carried since this request stands to it. Where a
+    /// frame ends, whose it is and whether it says "wait" is the protocol's
+    /// business; how long the line is listened to hangs on it.
+    pub fn heard_so_far(&self, line: &[u8]) -> Heard {
+        match self {
+            Self::Ds2(request) => match ds2::answer_to(line, request) {
+                Err(
+                    ds2::Ds2Error::EmptyReply
+                    | ds2::Ds2Error::TooShort(_)
+                    | ds2::Ds2Error::Incomplete { .. },
+                ) => Heard::NotYet,
+                _ => Heard::Enough,
+            },
+            Self::Kwp(request) => kwp2000::heard_so_far(line, request),
+        }
+    }
+
+    /// Whether the module's say is that it is busy and wants the request again.
+    /// KWP2000 has the word; SDD gives a DS2 module no time of that kind.
+    pub fn said_busy(&self, line: &[u8]) -> bool {
+        match self {
+            Self::Ds2(_) => false,
+            Self::Kwp(request) => kwp2000::said_busy(line, request),
+        }
+    }
 }
 
 /// The way a module on a serial line hands over its faults.
@@ -247,8 +275,7 @@ impl FaultReading {
                         status,
                     })
                 }
-                Err(ds2::Ds2Error::EmptyReply) => Err(DecodeError::NoAnswer),
-                Err(error) => Err(DecodeError::Ds2(error)),
+                Err(error) => Err(ds2_error(error)),
             },
             Self::Kwp(reading) => match reading.finish() {
                 Ok(faults) => Ok(KlineReadOutcome::KwpFaults(faults)),
@@ -256,8 +283,7 @@ impl FaultReading {
                     code,
                     text: kwp2000::response_code_text(code).to_string(),
                 }),
-                Err(kwp2000::KwpError::NoAnswer) => Err(DecodeError::NoAnswer),
-                Err(error) => Err(DecodeError::Kwp(error)),
+                Err(error) => Err(kwp_error(error)),
             },
         }
     }
@@ -864,11 +890,7 @@ pub fn decode_service_response(
 ) -> Result<KlineServiceOutcome, DecodeError> {
     match (&service.transaction.request, bytes) {
         (KlineRequest::Ds2(request), stream) => {
-            let rest = ds2::strip_echo(stream, request);
-            if rest.is_empty() {
-                return Err(DecodeError::NoAnswer);
-            }
-            let (frame, _) = ds2::parse_leading_frame(rest).map_err(DecodeError::Ds2)?;
+            let frame = ds2::answer_to(stream, request).map_err(ds2_error)?;
             if frame.accepted() {
                 Ok(KlineServiceOutcome::Ds2Cleared {
                     node_address: frame.node_address,
@@ -881,13 +903,7 @@ pub fn decode_service_response(
             }
         }
         (KlineRequest::Kwp(request), stream) => {
-            let rest = kwp2000::strip_echo(stream, request);
-            if rest.is_empty() {
-                return Err(DecodeError::NoAnswer);
-            }
-            let (message, _) = kwp2000::parse_leading_message(rest).map_err(DecodeError::Kwp)?;
-            let reply =
-                kwp2000::interpret(&message, request.service_id()).map_err(DecodeError::Kwp)?;
+            let reply = kwp2000::answer_to(stream, request).map_err(kwp_error)?;
             match reply {
                 kwp2000::KwpReply::Negative { code, .. } => Ok(KlineServiceOutcome::KwpNegative {
                     code,
@@ -925,11 +941,7 @@ pub fn decode_response(
         .unwrap_or_default();
     match (&transaction.request, bytes) {
         (KlineRequest::Ds2(request), stream) => {
-            let rest = ds2::strip_echo(stream, request);
-            if rest.is_empty() {
-                return Err(DecodeError::NoAnswer);
-            }
-            let (frame, _) = ds2::parse_leading_frame(rest).map_err(DecodeError::Ds2)?;
+            let frame = ds2::answer_to(stream, request).map_err(ds2_error)?;
             if !frame.accepted() {
                 return Ok(KlineReadOutcome::Ds2NotAccepted {
                     node_address: frame.node_address,
@@ -944,13 +956,7 @@ pub fn decode_response(
             })
         }
         (KlineRequest::Kwp(request), stream) => {
-            let rest = kwp2000::strip_echo(stream, request);
-            if rest.is_empty() {
-                return Err(DecodeError::NoAnswer);
-            }
-            let (message, _) = kwp2000::parse_leading_message(rest).map_err(DecodeError::Kwp)?;
-            let reply =
-                kwp2000::interpret(&message, request.service_id()).map_err(DecodeError::Kwp)?;
+            let reply = kwp2000::answer_to(stream, request).map_err(kwp_error)?;
             match &reply {
                 kwp2000::KwpReply::Negative { code, .. } => Ok(KlineReadOutcome::KwpNegative {
                     code: *code,
@@ -966,6 +972,22 @@ pub fn decode_response(
                 }
             }
         }
+    }
+}
+
+/// A silence is a silence in either protocol; everything else is in its own
+/// words.
+fn ds2_error(error: ds2::Ds2Error) -> DecodeError {
+    match error {
+        ds2::Ds2Error::EmptyReply => DecodeError::NoAnswer,
+        error => DecodeError::Ds2(error),
+    }
+}
+
+fn kwp_error(error: kwp2000::KwpError) -> DecodeError {
+    match error {
+        kwp2000::KwpError::NoAnswer => DecodeError::NoAnswer,
+        error => DecodeError::Kwp(error),
     }
 }
 

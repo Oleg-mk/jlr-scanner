@@ -14,10 +14,7 @@
 //! it heard, and the same conversation over the recorded bytes gives the same
 //! faults.
 
-use crate::{
-    interpret, parse_leading_message, strip_echo, KwpError, KwpReply, KwpRequest, RESPONSE_PENDING,
-    SID_READ_DATA_BY_LOCAL_IDENTIFIER,
-};
+use crate::{answer_to, KwpError, KwpReply, KwpRequest};
 
 /// How many bytes of a block hold faults.
 pub const FAULT_BLOCK_BYTES: usize = 12;
@@ -111,7 +108,7 @@ impl FaultBlocksReading {
         else {
             return;
         };
-        match answer(strip_echo(line, &request)).and_then(|reply| block_of(&reply, *block)) {
+        match answer_to(line, &request).and_then(|reply| block_of(&reply, *block)) {
             Ok(bytes) => self.given.push(bytes),
             Err(error) => self.failed = Some(error),
         }
@@ -144,23 +141,6 @@ impl FaultBlocksReading {
             }
         }
         Ok(faults)
-    }
-}
-
-/// The module's answer on the line: the first message that is one, past every
-/// "received, the answer follows" it was preceded by.
-fn answer(mut line: &[u8]) -> Result<KwpReply, KwpError> {
-    if line.is_empty() {
-        return Err(KwpError::NoAnswer);
-    }
-    loop {
-        let (message, taken) = parse_leading_message(line)?;
-        let reply = interpret(&message, SID_READ_DATA_BY_LOCAL_IDENTIFIER)?;
-        line = &line[taken..];
-        let later = matches!(reply, KwpReply::Negative { code, .. } if code == RESPONSE_PENDING);
-        if !later || line.is_empty() {
-            return Ok(reply);
-        }
     }
 }
 

@@ -511,7 +511,9 @@ does: click step 5, "Listen to a bus", and scroll up some ten turns of the
 wheel; the panel is called "The same reads, repeated" there.) They do what the
 Read button does, but round after round: open a module, tick the parameters you
 want — up to sixteen, from any modules the data describes — press Start, and the
-application asks for each in turn until you stop it. The table shows the
+application asks for each in turn until you stop it. (Start stands over the list
+and stays in view from 1.2.28; up to 1.2.27 it is under the tiles of all the
+modules, so scroll down past them.) The table shows the
 current value with the catalogue's unit, the smallest and largest of the
 run, how many readings there have been, and beside it **how long a round
 actually takes**. That is a measurement, not a promise: if a round takes two

@@ -97,7 +97,17 @@ known value — is a later slice; until then the unknown stays unknown.
 
 Parameters whose bytes the response does not contain, or which have no byte
 range or no scaling recorded, are shown with the reason instead of a value.
-Bit-level packing beyond byte ranges is not interpreted.
+
+**Values that share a byte, since 2026-12-25.** SDD takes such a value in
+three steps: the named bytes as one big-endian number, shifted right by the
+value's `shift`, then masked. Until that day the shift was dropped, so a value
+standing higher in its byte was read from the lowest bits, which are another
+value's. And a value of a byte or less for which SDD names no byte, in an
+answer longer than a byte, is the first byte: SDD's own lists name the second
+to the last and leave the first unnamed. This product took the whole answer
+for it. Together 5,830 of SDD's 15,281 parameters were read from the wrong
+place. A copy of the library cut before that day does not say the shift: a
+value that needs it is then not shown, and the note asks for a new copy.
 
 ## Slice 4 — one session, one report
 

@@ -13,11 +13,21 @@
 //! Map converters are recorded verbatim but not applied: their breakpoint
 //! values are not consistently in the declared unit (the signed engine-speed
 //! map lists y = 8 191 750 for x = 32 767, three orders beyond rpm), and what
-//! SDD does with them is not established. Bit-level packing beyond byte
-//! ranges is not interpreted.
+//! SDD does with them is not established.
+//!
+//! Values that share a byte are read as SDD's own program reads them
+//! (2026-12-25): the bytes as one number, shifted down by the parameter's
+//! `shift`, then masked. A value of a byte or less whose byte the catalogue
+//! does not name is the first of the answer. A copy of the library cut before
+//! the shift was written down gives no place for such a value, and none is
+//! shown from it.
 
 use diagnostic_environment::ReadableParameter;
 use std::collections::BTreeMap;
+
+/// Said of a value whose place the loaded copy of the library does not give.
+pub const OLDER_COPY: &str =
+    "Your copy of the library is older and does not hold SDD's data for this. Ask for a new copy.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct DecodedParameter {
@@ -51,6 +61,9 @@ pub struct Encoding {
     /// answer is exactly that long has only one reading (ADR-0030).
     pub size: Option<usize>,
     pub mask: Option<u64>,
+    /// How far above bit 0 of its bytes the value sits. None where the data
+    /// say nothing of it: the value fills its bytes, or the copy is older.
+    pub shift: Option<u32>,
     pub scale: Option<f64>,
     pub offset: Option<f64>,
     pub offset_first: bool,
@@ -103,6 +116,7 @@ pub fn parse_encoding(text: &str) -> Encoding {
                         .and_then(|hex| u64::from_str_radix(hex, 16).ok());
                 }
             }
+            "shift" => encoding.shift = value.trim().parse().ok(),
             "size" => encoding.size = value.trim().parse().ok(),
             "scale" => encoding.scale = value.trim().parse().ok(),
             "offset" => encoding.offset = value.trim().parse().ok(),
@@ -130,12 +144,26 @@ pub fn parse_encoding(text: &str) -> Encoding {
 
 /// Where a parameter sits in an answer of the given length: its byte range,
 /// or - where the data gives a size and no range and the answer is exactly
-/// that long - the whole answer (ADR-0030). None when it cannot be placed.
+/// that long - the whole answer (ADR-0030), and for a value of a byte or less
+/// its first byte: SDD's lists leave that one unnamed and number the others
+/// from the second on. None when it cannot be placed.
 pub fn placed_span(encoding: &Encoding, length: usize) -> Option<(usize, usize)> {
-    encoding.bytes.or_else(|| match encoding.size {
-        Some(size) if size > 0 && size == length => Some((0, size - 1)),
+    encoding.bytes.or(match encoding.size {
+        Some(size) if size > 0 && size == length => match encoding.mask {
+            Some(mask) if mask <= 0xFF => Some((0, 0)),
+            _ => Some((0, size - 1)),
+        },
         _ => None,
     })
+}
+
+/// The largest number so many bytes hold, eight at most.
+pub fn full_width(bytes: usize) -> u64 {
+    match bytes {
+        0 => 0,
+        1..=7 => (1 << (8 * bytes)) - 1,
+        _ => u64::MAX,
+    }
 }
 
 /// How many data bytes an identifier's parameters span, by the catalogue's
@@ -250,7 +278,12 @@ fn decode_one(parameter: &ReadableParameter, data: &[u8]) -> DecodedParameter {
         .iter()
         .fold(0u64, |acc, byte| (acc << 8) | u64::from(*byte));
     if let Some(mask) = encoding.mask {
-        raw &= mask;
+        let full = full_width(slice.len());
+        if encoding.shift.is_none() && mask & full != full {
+            decoded.note = Some(OLDER_COPY.into());
+            return decoded;
+        }
+        raw = raw.checked_shr(encoding.shift.unwrap_or(0)).unwrap_or(0) & mask;
     }
     decoded.raw = Some(raw);
     decoded.state = encoding
@@ -508,12 +541,135 @@ mod tests {
     #[test]
     fn a_mask_selects_the_packed_field_and_missing_scaling_is_named() {
         let decoded = decode_parameters(
-            &[parameter("Flag", "bytes=0..0;size=1;mask=0x0f", None)],
+            &[parameter(
+                "Flag",
+                "bytes=0..0;size=1;mask=0x0f;shift=0",
+                None,
+            )],
             &[0xA5],
         );
         assert_eq!(decoded[0].raw, Some(0x05));
         assert_eq!(decoded[0].value.as_deref(), Some("5"));
         assert!(decoded[0].note.as_deref().unwrap().contains("no scaling"));
+    }
+
+    /// Several values of one byte, each from its own bits: the byte is
+    /// shifted down, then masked.
+    #[test]
+    fn values_that_share_a_byte_are_read_each_from_its_own_bits() {
+        let flag = |name: &str, shift: u32| {
+            parameter(
+                name,
+                &format!("bytes=1..1;size=2;mask=0x1;shift={shift};scale=1;offset=0;offset_first=true;states=0..0=Inactive|1..1=Active"),
+                Some("int"),
+            )
+        };
+        let flags = [flag("a", 0), flag("b", 1), flag("c", 3), flag("d", 7)];
+        let read = |byte: u8| -> Vec<String> {
+            decode_parameters(&flags, &[0xFF, byte])
+                .into_iter()
+                .map(|value| value.state.unwrap())
+                .collect()
+        };
+        assert_eq!(
+            read(0b0000_1000),
+            ["Inactive", "Inactive", "Active", "Inactive"]
+        );
+        assert_eq!(
+            read(0b1000_0010),
+            ["Inactive", "Active", "Inactive", "Active"]
+        );
+        assert_eq!(
+            read(0b0000_0001),
+            ["Active", "Inactive", "Inactive", "Inactive"]
+        );
+        // Three bits at the top of a word, the thirteen below them another
+        // value's, as SDD lays out the suspension's list of invalid signals.
+        let word = [
+            parameter(
+                "Reaction",
+                "bytes=2..3;size=4;mask=0x1fff;shift=0;scale=1;offset=0",
+                None,
+            ),
+            parameter(
+                "Application",
+                "bytes=2..2;size=4;mask=0x7;shift=5;scale=1;offset=0",
+                None,
+            ),
+        ];
+        let decoded = decode_parameters(&word, &[0x00, 0x00, 0xA1, 0x23]);
+        assert_eq!((decoded[0].raw, decoded[1].raw), (Some(0x0123), Some(5)));
+    }
+
+    /// Where the data name no byte for a value of a byte or less, it is the
+    /// first of the answer: SDD's lists number the others from the second on.
+    /// The case is SAE J1979's `0x15`: the sensor's voltage is byte A, the
+    /// trim byte B.
+    #[test]
+    fn a_byte_nobody_names_is_the_first_of_the_answer() {
+        let sensor = [
+            parameter(
+                "Voltage",
+                "size=2;mask=0xff;shift=0;scale=0.005;offset=0;offset_first=true",
+                Some("V"),
+            ),
+            parameter(
+                "Trim",
+                "bytes=1..1;size=2;mask=0xff;shift=0;scale=1;offset=0;offset_first=true",
+                None,
+            ),
+        ];
+        let decoded = decode_parameters(&sensor, &[0x5A, 0xFF]);
+        assert_eq!(decoded[0].value.as_deref(), Some("0.450"));
+        assert_eq!(decoded[1].value.as_deref(), Some("255"));
+        let flag = [parameter(
+            "Flag",
+            "size=4;mask=0x1;shift=2;scale=1;offset=0",
+            None,
+        )];
+        assert_eq!(decode_parameters(&flag, &[0x04, 0, 0, 0])[0].raw, Some(1));
+        assert_eq!(decode_parameters(&flag, &[0, 0, 0, 0x04])[0].raw, Some(0));
+        // A value as wide as the answer is still the whole of it, and an
+        // answer of another length is still not placed.
+        let whole = [parameter(
+            "Whole",
+            "size=2;mask=0xffff;shift=0;scale=1;offset=0",
+            None,
+        )];
+        assert_eq!(
+            decode_parameters(&whole, &[0x12, 0x34])[0].raw,
+            Some(0x1234)
+        );
+        assert_eq!(decode_parameters(&flag, &[0x04])[0].raw, None);
+    }
+
+    /// A copy of the library cut before the place was written down says that
+    /// a value is narrower than its byte and not where in it. It is not
+    /// guessed; what fills its bytes is read as ever.
+    #[test]
+    fn a_copy_that_does_not_say_which_bits_shows_no_value_and_says_so() {
+        let older = [parameter(
+            "Flag",
+            "bytes=0..0;size=1;mask=0x1;scale=1;offset=0;offset_first=true;states=0..0=Off|1..1=On",
+            None,
+        )];
+        let decoded = decode_parameters(&older, &[0x01]);
+        assert_eq!(
+            (decoded[0].raw, &decoded[0].value, &decoded[0].state),
+            (None, &None, &None)
+        );
+        assert_eq!(decoded[0].note.as_deref(), Some(OLDER_COPY));
+        for full in [
+            "bytes=0..0;size=1;mask=0xff;scale=1;offset=0",
+            "bytes=0..0;size=1;mask=all;scale=1;offset=0",
+            "size=1;mask=0xff;scale=1;offset=0",
+        ] {
+            assert_eq!(
+                decode_parameters(&[parameter("Full", full, None)], &[0x7B])[0].raw,
+                Some(0x7B),
+                "{full}"
+            );
+        }
     }
 
     #[test]

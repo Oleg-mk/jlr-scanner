@@ -437,7 +437,7 @@ export class CarSession {
     this.lows = 0;
     this.waitingForBattery = false;
     const read = this.state.stage === 3;
-    this.set({ connected: false, supply: null, link: null, here: false, volts: [], gateway: null, clearing: null, ...(read ? {} : EMPTY) });
+    this.set({ connected: false, supply: null, link: null, here: false, volts: [], ...this.brokenOff(), ...(read ? {} : EMPTY) });
     this.liveSync();
   }
 
@@ -446,9 +446,15 @@ export class CarSession {
     this.run += 1;
     this.waitingForBattery = true;
     const read = this.state.stage === 3;
-    this.set({ supply: "none", here: false, volts: [], gateway: null, clearing: null, ...(read ? {} : { ...EMPTY, stage: 1 }) });
+    this.set({ supply: "none", here: false, volts: [], ...this.brokenOff(), ...(read ? {} : { ...EMPTY, stage: 1 }) });
     // The live values are of the car that was in hand: they stop with it (2026-12-22).
     this.liveSync();
+  }
+
+  /** What was being read of a car that was read already: it is waited for no longer, and can be asked for again (2026-12-25). */
+  private brokenOff(): Partial<SessionState> {
+    const { software } = this.state;
+    return { gateway: null, clearing: null, refreshing: null, software: software === "reading" ? "idle" : software };
   }
 
   /** The link the core holds, from a reading or a read: newer is later (2026-12-22). */
@@ -977,8 +983,8 @@ export class CarSession {
 
   /** Read the car again; on a cable, whichever car it is now. */
   async recheck(): Promise<void> {
-    const { model, named, connected } = this.state;
-    if (!connected) return;
+    const { model, named, connected, supply } = this.state;
+    if (!connected || supply === "none") return;
     if (model === null && named?.vin != null && named.decoded !== null) {
       this.set({ stage: 1 });
       return this.meet();
@@ -1074,8 +1080,9 @@ export class CarSession {
         this.set({ clearing: block });
         // The link of the read the person saw: the core sends nothing once the cable is on another (2026-12-22).
         const result = await this.core.clearCodes(block, context, this.state.answers.get(block)?.link ?? 0);
-        if (mine !== this.run) break;
+        // What came of it is told also where the cable was taken out meanwhile (2026-12-25); another car takes none of it.
         results.push(result);
+        if (this.state.named !== named) break;
         // A clear that went out and was not answered may have cleared: the block is what it was read with again,
         // or not known, and it is not among the blocks cleared (2026-12-22).
         if (result.state !== "CLEARED" && result.state !== "UNKNOWN") continue;
@@ -1097,7 +1104,7 @@ export class CarSession {
       this.set({ clearing: null });
     }
     await this.keep();
-    return results;
+    return results.length === 0 ? "another car" : results;
   }
 
   /**

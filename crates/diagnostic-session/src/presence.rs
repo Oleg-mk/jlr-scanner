@@ -2,23 +2,28 @@
 //! SDD's data qualifies the module (ADR-0046).
 //!
 //! A choice in the configuration sets a qualifier — `PARAM_CCF_TV = TV_NO`
-//! sets `CM_QUAL_TV = VAL_N_TV` — and SDD states two things in those words:
-//! the qualifier it selects each of a module's definitions by, and the
-//! qualifier it offers to configure the module under. Read against the
-//! configuration one car holds, they say three things and no more:
+//! sets `CM_QUAL_TV = VAL_N_TV` — and SDD states three things in those
+//! words: the qualifier it fits the module on, in the platform document's own
+//! entry of it (since 2026-12-25), the qualifier it selects each of the
+//! module's definitions by, and the qualifier it offers to configure the
+//! module under. Read against the configuration one car holds, they say three
+//! things and no more:
 //!
-//! - **not fitted**: a qualifier every one of the module's definitions (or,
-//!   failing a word from them, every configure-module procedure) asks for is
-//!   set by this car to a value none of them accepts — the television module
-//!   on a car whose configuration chose no television;
-//! - **fitted**: one of the module's definitions is selected by values this
-//!   car's configuration sets, every one of them. Only the definitions say
-//!   this; a procedure offered is not a module fitted (the FCDIM of the
-//!   first tester's L319 of 2010 was offered and never answered);
+//! - **not fitted**: the platform's qualifier, or one every one of the
+//!   module's definitions (or, failing a word from them, every
+//!   configure-module procedure) asks for, is set by this car to a value none
+//!   of them accepts — the television module on a car whose configuration
+//!   chose no television;
+//! - **fitted**: the platform's qualifier is set to the value it names, or one
+//!   of the module's definitions is selected by values this car's
+//!   configuration sets, every one of them. A procedure offered is not a
+//!   module fitted (the FCDIM of the first tester's L319 of 2010 was offered
+//!   and never answered);
 //! - **undetermined**: everything else — no statement, a definition for
 //!   every car, a qualifier the configuration does not set (SDD sets the
 //!   hardware ones from the module's own answer), two parameters setting one
-//!   qualifier two ways, no configuration read.
+//!   qualifier two ways, no configuration read, or the platform and another
+//!   of SDD's documents contradicting each other on this car.
 //!
 //! The qualifiers that select a variant by year or by hardware never rule a
 //! module out: a value they exclude names another variant, not an absence.
@@ -38,6 +43,8 @@ pub struct Alternative {
 /// What SDD's data states about one optional module on one programme-year.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct FamilyStatements {
+    /// The platform document's own condition on the module.
+    pub fitments: Vec<Alternative>,
     pub definitions: Vec<Alternative>,
     pub procedures: Vec<Alternative>,
 }
@@ -55,9 +62,10 @@ pub enum Verdict {
     Undetermined,
 }
 
-/// Which of SDD's two statements decided.
+/// Which of SDD's statements decided.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Statement {
+    ModuleFitment,
     ModuleDefinition,
     ConfigurationMenu,
 }
@@ -309,31 +317,34 @@ pub fn evaluate(
         .families
         .iter()
         .map(|(family, statements)| {
-            let verdict = |verdict, statement, causes| ModulePresence {
-                ecu_family: family.clone(),
-                verdict,
-                statement: Some(statement),
-                causes,
+            let says = |statement, alternatives: &[Alternative]| {
+                let rulings = rulings(alternatives, &reachable)?;
+                let (verdict, causes) = match ruled_out(&rulings, &held) {
+                    Some(causes) => (Verdict::NotFitted, causes),
+                    // A procedure offered is not a module fitted.
+                    None if statement == Statement::ConfigurationMenu => return None,
+                    None => (Verdict::Fitted, selected(alternatives, &held)?),
+                };
+                Some(ModulePresence {
+                    ecu_family: family.clone(),
+                    verdict,
+                    statement: Some(statement),
+                    causes,
+                })
             };
-            let definitions = rulings(&statements.definitions, &reachable);
-            if let Some(causes) = definitions.as_ref().and_then(|r| ruled_out(r, &held)) {
-                return verdict(Verdict::NotFitted, Statement::ModuleDefinition, causes);
-            }
-            if definitions.is_some() {
-                if let Some(causes) = selected(&statements.definitions, &held) {
-                    return verdict(Verdict::Fitted, Statement::ModuleDefinition, causes);
-                }
-            }
-            let procedures = rulings(&statements.procedures, &reachable);
-            if let Some(causes) = procedures.as_ref().and_then(|r| ruled_out(r, &held)) {
-                return verdict(Verdict::NotFitted, Statement::ConfigurationMenu, causes);
-            }
-            ModulePresence {
+            let own = says(Statement::ModuleFitment, &statements.fitments);
+            let other = says(Statement::ModuleDefinition, &statements.definitions)
+                .or_else(|| says(Statement::ConfigurationMenu, &statements.procedures));
+            let decided = match (own, other) {
+                (Some(own), Some(other)) if own.verdict != other.verdict => None,
+                (own, other) => own.or(other),
+            };
+            decided.unwrap_or_else(|| ModulePresence {
                 ecu_family: family.clone(),
                 verdict: Verdict::Undetermined,
                 statement: None,
                 causes: Vec::new(),
-            }
+            })
         })
         .collect()
 }
@@ -460,6 +471,7 @@ mod tests {
         families.insert(
             "SYNTHTV".to_string(),
             FamilyStatements {
+                fitments: Vec::new(),
                 definitions: vec![alternative(
                     "SYNTHTV_SYSTEM_A_4",
                     &[("CM_QUAL_SYNTH_TV", "VAL_TV")],
@@ -471,6 +483,7 @@ mod tests {
         families.insert(
             "SYNTHACM".to_string(),
             FamilyStatements {
+                fitments: Vec::new(),
                 definitions: ["VAL_LOW", "VAL_MID", "VAL_HIGH"]
                     .iter()
                     .map(|value| {
@@ -484,6 +497,7 @@ mod tests {
         families.insert(
             "SYNTHAMP".to_string(),
             FamilyStatements {
+                fitments: Vec::new(),
                 definitions: vec![alternative(
                     "SYNTHAMP_SYSTEM_A_3",
                     &[("CM_QUAL_SYNTH_AUDIO", "VAL_HIGH")],
@@ -495,6 +509,7 @@ mod tests {
         families.insert(
             "SYNTHHTR".to_string(),
             FamilyStatements {
+                fitments: Vec::new(),
                 definitions: vec![alternative("SYNTHHTR_SYSTEM_A_4", &[])],
                 procedures: vec![alternative(
                     "42850",
@@ -506,6 +521,7 @@ mod tests {
         families.insert(
             "SYNTHCCM".to_string(),
             FamilyStatements {
+                fitments: Vec::new(),
                 definitions: vec![alternative(
                     "SYNTHCCM_SYSTEM_A_3",
                     &[("CM_QUAL_CCF_MODEL_YEAR", "VAL_201000")],
@@ -517,6 +533,7 @@ mod tests {
         families.insert(
             "SYNTHVIM".to_string(),
             FamilyStatements {
+                fitments: Vec::new(),
                 definitions: vec![
                     alternative(
                         "SYNTHVIM_SYSTEM_A_3",
@@ -534,6 +551,7 @@ mod tests {
         families.insert(
             "SYNTHDIM".to_string(),
             FamilyStatements {
+                fitments: Vec::new(),
                 definitions: vec![alternative("SYNTHDIM_SYSTEM_A_2", &[])],
                 procedures: vec![alternative("40800", &[("CM_QUAL_SYNTH_AUDIO", "VAL_HIGH")])],
             },
@@ -673,6 +691,76 @@ mod tests {
         assert_eq!(undefined["SYNTHTV"].0, Verdict::Undetermined);
     }
 
+    /// The platform document's own condition on a module says both that it is
+    /// fitted and that it is not, where the other two statements know nothing
+    /// or, as the menu, never say "fitted". A car that sets nothing of it, or
+    /// sets it two ways, leaves the word to them; and where SDD's documents
+    /// contradict each other nothing is claimed.
+    #[test]
+    fn the_platforms_own_condition_says_fitted_and_not_fitted() {
+        let mut rules = PresenceRules::default();
+        let television = || vec![alternative("", &[("CM_QUAL_SYNTH_TV", "VAL_TV")])];
+        rules.families.insert(
+            "SYNTHTV".to_string(),
+            FamilyStatements {
+                fitments: television(),
+                definitions: vec![alternative("SYNTHTV_SYSTEM_A_4", &[])],
+                procedures: vec![alternative("42100", &[("CM_QUAL_SYNTH_TV", "VAL_TV")])],
+            },
+        );
+        rules.families.insert(
+            "SYNTHDIM".to_string(),
+            FamilyStatements {
+                fitments: television(),
+                definitions: vec![alternative(
+                    "SYNTHDIM_SYSTEM_A_2",
+                    &[("CM_QUAL_SYNTH_AUDIO", "VAL_HIGH")],
+                )],
+                procedures: Vec::new(),
+            },
+        );
+        let verdicts = |choices: &[(&str, &str)]| {
+            evaluate(&rules, &layout(), &car(choices))
+                .into_iter()
+                .map(|found| (found.verdict, found.statement, found.causes))
+                .collect::<Vec<_>>()
+        };
+        let screen = |option: &str, value: &str| {
+            vec![cause(
+                "PARAM_SYNTH_SCREEN",
+                option,
+                "CM_QUAL_SYNTH_TV",
+                value,
+            )]
+        };
+        let own = Some(Statement::ModuleFitment);
+        assert_eq!(
+            verdicts(&[("PARAM_SYNTH_SCREEN", "SCREEN")]),
+            vec![(Verdict::Fitted, own, screen("SCREEN", "VAL_TV")); 2]
+        );
+        assert_eq!(
+            verdicts(&[("PARAM_SYNTH_SCREEN", "NO_SCREEN")]),
+            vec![(Verdict::NotFitted, own, screen("NO_SCREEN", "VAL_N_TV")); 2]
+        );
+        let unknown = (Verdict::Undetermined, None, Vec::new());
+        let two_ways = [
+            ("PARAM_SYNTH_SCREEN", "NO_SCREEN"),
+            ("PARAM_SYNTH_TUNER", "TUNER"),
+        ];
+        assert_eq!(verdicts(&two_ways), vec![unknown.clone(); 2]);
+        // Two parameters disagree and the definitions still know their own.
+        let found = verdicts(&[&two_ways[..], &[("PARAM_SYNTH_AUDIO", "LOW")]].concat());
+        assert_eq!(found[0].0, Verdict::NotFitted);
+        assert_eq!(found[0].1, Some(Statement::ModuleDefinition));
+        // The platform says "not fitted" and a definition is selected.
+        let against = verdicts(&[
+            ("PARAM_SYNTH_SCREEN", "NO_SCREEN"),
+            ("PARAM_SYNTH_AUDIO", "HIGH"),
+        ]);
+        assert_eq!(against[0], unknown);
+        assert_eq!(against[1].0, Verdict::NotFitted);
+    }
+
     #[test]
     fn a_condition_reads_back_as_the_ingest_wrote_it() {
         assert_eq!(
@@ -694,6 +782,7 @@ mod tests {
         rules.families.insert(
             "SYNTHAUX".to_string(),
             FamilyStatements {
+                fitments: Vec::new(),
                 definitions: Vec::new(),
                 procedures: vec![alternative(
                     "41900",

@@ -56,7 +56,7 @@ function NextStep({ state, view, go, onRecheck, onReport }: Props) {
   if (view === null || state.stage < 3) return null;
   if (view.quiet.length > 0) {
     return (
-      <button className="primary" type="button" disabled={!state.connected} onClick={onRecheck}>
+      <button className="primary" type="button" disabled={!state.connected || state.supply === "none"} onClick={onRecheck}>
         {T("Перевірити ще раз")}
       </button>
     );

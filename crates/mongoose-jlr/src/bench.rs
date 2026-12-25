@@ -546,7 +546,8 @@ impl BenchTransport {
         ));
     }
 
-    /// Broadcast frames the vehicle emits on its own on every open route.
+    /// Broadcast frames the vehicle emits on its own on every open route, and
+    /// what a serial line carries by itself.
     fn poll_broadcast(&mut self) {
         let open: Vec<(u16, BenchRoute)> = self
             .channels
@@ -554,6 +555,18 @@ impl BenchTransport {
             .map(|(word, channel)| (*word, channel.route))
             .collect();
         for (word, route) in open {
+            if route.is_serial() {
+                let bytes = self
+                    .bus
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .on_quiet_line(route);
+                if !bytes.is_empty() {
+                    let tick = self.tick();
+                    self.emit(passive::inbound_line_bytes(word, 0, tick, &bytes));
+                }
+                continue;
+            }
             let frames = self
                 .bus
                 .lock()

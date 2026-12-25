@@ -121,6 +121,11 @@ narrowFallback: string | null,
  */
 brokenAnswer: string | null, 
 /**
+ * How many times the module said it was busy and had its question put
+ * again (`ADR-0043`, amended 2026-12-25). Absent when it never did.
+ */
+busyAnswers?: number, 
+/**
  * What was done to bring the adapter back and what it answered, step
  * by step (`ADR-0043`, amended 2026-11-30, decision 12).
  */
@@ -1498,15 +1503,15 @@ export type CcfBlockRead = { ecuFamily: string, role: string, identifier: string
 /**
  * Whether the car's configuration says an optional module is fitted
  * (ADR-0046), in SDD's own words: a qualifier the configuration sets, read
- * against the qualifier SDD selects the module's definitions by or offers
- * its configure-module procedures under.
+ * against the qualifier SDD fits the module on, selects its definitions by
+ * or offers its configure-module procedures under.
  */
 export type ConfigurationPresenceVerdict = "NOT_FITTED" | "FITTED" | "UNDETERMINED";
 
 /**
  * Which of SDD's statements decided.
  */
-export type ConfigurationPresenceStatement = "MODULE_DEFINITION" | "CONFIGURATION_MENU";
+export type ConfigurationPresenceStatement = "MODULE_FITMENT" | "MODULE_DEFINITION" | "CONFIGURATION_MENU";
 
 /**
  * A row of the configuration that decided, as the car holds it.

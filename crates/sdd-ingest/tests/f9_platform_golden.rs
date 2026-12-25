@@ -12,7 +12,7 @@ use knowledge::{
 };
 use sdd_ingest::{
     BatteryFormatting, ModelYearTimeline, PlatformAdapter, CONNECT_METHOD_CLAIM, FITMENT_CLAIM,
-    GATEWAY_CLAIM, NETWORK_CLAIM, PARAMETER_TEXT_NAMESPACE,
+    FITMENT_CONDITION_CLAIM, GATEWAY_CLAIM, NETWORK_CLAIM, PARAMETER_TEXT_NAMESPACE,
 };
 
 const FIXTURE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
@@ -148,6 +148,11 @@ fn a_module_carries_its_diagnostic_route_and_its_bus() {
         ))
     );
 
+    // Which car has the optional module, the platform does not say here.
+    assert!(store
+        .get_record("f9-plat.module.OTHERMOD.fitment_condition")
+        .is_none());
+
     // The module SDD connects OTHERMOD through before reading it, and the
     // method: recorded as text, never run. SYNTHMOD needs none.
     assert_eq!(
@@ -175,6 +180,44 @@ fn a_module_carries_its_diagnostic_route_and_its_bus() {
         panic!("expected diagnostic addressing");
     };
     assert_eq!(*can_id_format, Some(CanIdFormat::Extended29Bit));
+}
+
+/// On which car SDD fits an optional module, in the words of the car's own
+/// configuration (ADR-0046, amended 2026-12-25): recorded as stated, without
+/// the stray space SDD writes before a value. One that names no value is no
+/// condition anybody could read, and the document is refused.
+#[test]
+fn an_optional_module_is_recorded_with_the_configuration_it_is_fitted_on() {
+    let name = "OTHERMOD_SYSTEM_A</module_code_name>";
+    let with = |condition: &str| FIXTURE.replace(name, &format!("{name}{condition}"));
+    let platform = with(r#"<CCF_qualifier type="CM_QUAL_SYNTH_TV" value=" VAL_SYNTH_TV"/>"#);
+    let mut store = KnowledgeStore::new();
+    store
+        .ingest(
+            &PlatformAdapter::new(source(SourceType::Documented)).unwrap(),
+            &platform,
+        )
+        .unwrap();
+    let condition = store
+        .get_record("f9-plat.module.OTHERMOD.fitment_condition")
+        .expect("the condition is recorded");
+    let fitment = store.get_record("f9-plat.module.OTHERMOD.fitment").unwrap();
+    assert_eq!(
+        (&condition.key, &condition.value),
+        (
+            &ClaimKey::Custom {
+                name: FITMENT_CONDITION_CLAIM.into()
+            },
+            &KnowledgeValue::Text {
+                value: "when=CM_QUAL_SYNTH_TV=VAL_SYNTH_TV".into()
+            }
+        )
+    );
+    assert_eq!(
+        (&condition.entity, &condition.applicability),
+        (&fitment.entity, &fitment.applicability)
+    );
+    assert!(reject(&with(r#"<CCF_qualifier type="CM_QUAL_SYNTH_TV"/>"#)).contains("value"));
 }
 
 #[test]

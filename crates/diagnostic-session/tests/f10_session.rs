@@ -1112,6 +1112,39 @@ fn every_surveyed_module_carries_the_fitment_its_platform_document_states() {
     assert_eq!(fitment("TVMOD").as_deref(), Some("optional"));
 }
 
+/// The platform document's own condition on an optional module reaches the
+/// rules the car's configuration is read against (ADR-0046, amended
+/// 2026-12-25); a module without one has none.
+#[test]
+fn the_platforms_own_condition_on_a_module_reaches_the_rules() {
+    let name = "OTHERMOD_SYSTEM_A</module_code_name>";
+    let platform = PLATFORM.replace(
+        name,
+        &format!(r#"{name}<CCF_qualifier type="CM_QUAL_SYNTH_TV" value="VAL_SYNTH_TV"/>"#),
+    );
+    let batch = PlatformAdapter::new(synthetic_source("f10-session-plat", &platform))
+        .unwrap()
+        .with_timeline(timeline())
+        .parse(&platform)
+        .unwrap();
+    let manifest = serde_json::to_string(&batch).unwrap();
+    let library = KnowledgeLibrary::from_manifests([("platform.json", manifest.as_str())]);
+    let rules = library.presence_rules(&vehicle_context(&vehicle()));
+    let conditions: BTreeMap<&str, Vec<_>> = rules
+        .families
+        .iter()
+        .map(|(family, said)| {
+            let of = said.fitments.iter().map(|one| one.conditions.clone());
+            (family.as_str(), of.collect())
+        })
+        .collect();
+    let television = ("CM_QUAL_SYNTH_TV".to_string(), "VAL_SYNTH_TV".to_string());
+    assert_eq!(
+        conditions,
+        BTreeMap::from([("OTHERMOD", vec![vec![television]])])
+    );
+}
+
 /// The module SDD connects another through before reading it reaches the
 /// survey as what it is - the module and the method, by name - so a silent
 /// OTHERMOD is drawn as waiting for a wake-up this stage does not send.

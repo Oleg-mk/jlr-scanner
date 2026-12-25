@@ -13,7 +13,8 @@ import { codes, day, inBlocks, T, W, whole } from "./words";
 export type Dialog =
   | { kind: "clear"; blocks: string[]; chosen: boolean; basis: Basis }
   | { kind: "behind"; line: string; basis: Basis }
-  | { kind: "report"; session?: Sess }
+  /** The document of a session as it stood when it was opened: another car put on the cable changes nothing in it (2026-12-25). */
+  | { kind: "report"; state: SessionState; view: View; session?: Sess }
   | { kind: "routine"; proc: Proc; name: string; basis: Basis }
   | { kind: "pro" };
 
@@ -67,7 +68,7 @@ export function DialogWindow(props: Props) {
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgtitle" aria-describedby="dlgdesc" ref={box}>
         {dialog.kind === "clear" ? <Clear {...props} {...dialog} onBusy={setBusy} /> : null}
         {dialog.kind === "behind" ? <Behind {...props} line={dialog.line} basis={dialog.basis} /> : null}
-        {dialog.kind === "report" ? <Report {...props} chosen={dialog.session} /> : null}
+        {dialog.kind === "report" ? <Report {...props} state={dialog.state} view={dialog.view} chosen={dialog.session} /> : null}
         {dialog.kind === "routine" ? <Routine {...props} proc={dialog.proc} name={dialog.name} basis={dialog.basis} onBusy={setBusy} /> : null}
         {dialog.kind === "pro" ? <Pro onClose={onClose} /> : null}
       </div>
@@ -118,9 +119,8 @@ function Clear({
       const cleared = results.filter((result) => result.state === "CLEARED");
       // No answer came to these: whether they cleared is not known, and they are neither cleared nor kept (2026-12-22).
       const unanswered = results.filter((result) => result.state === "UNKNOWN");
-      const kept = results
-        .filter((result) => result.state !== "CLEARED" && result.state !== "UNKNOWN")
-        .map((result) => result.ecuFamily);
+      // Refused, or not asked any more once the car had left the cable (2026-12-25).
+      const kept = blocks.filter((id) => ![...cleared, ...unanswered].some((result) => result.ecuFamily === id));
       const left = cleared.reduce((count, result) => count + (result.codesAfter?.length ?? 0), 0);
       // Not read again: what such a block holds now is not known, and it is said so.
       const unread = cleared.filter((result) => result.codesAfter === null).map((result) => result.ecuFamily);

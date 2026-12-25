@@ -15,6 +15,7 @@ import type { PageId } from "./pages";
 import { startScroll, type Scroll } from "./scroll";
 import { Service } from "./Service";
 import type { CarSession } from "./session";
+import type { Sess } from "./sessionsView";
 import { Side, type Picking } from "./Side";
 import { Plates, TopBar } from "./TopBar";
 import { viewOf } from "./view";
@@ -129,6 +130,11 @@ export function App({ session }: { session: CarSession }) {
     opener.current = by;
     setDialog(next);
   }, []);
+  const report = (by: HTMLElement | null, chosen?: Sess) => {
+    if (view === null) return;
+    if (by !== null) opener.current = by;
+    setDialog({ kind: "report", state, view, session: chosen });
+  };
   const close = useCallback(() => {
     setDialog(null);
     requestAnimationFrame(() => {
@@ -231,7 +237,7 @@ export function App({ session }: { session: CarSession }) {
                   onData={() => void session.chooseData(T("Файл даних ProwlOne"))}
                   onAskAgain={() => session.askAgain()}
                   onRecheck={() => void session.recheck()}
-                  onReport={(by) => open({ kind: "report" }, by)}
+                  onReport={report}
                 />
               ) : page === "faults" ? (
                 <Faults
@@ -302,7 +308,7 @@ export function App({ session }: { session: CarSession }) {
                   }}
                   comparing={comparing}
                   onCompare={setComparing}
-                  onReport={(chosen, by) => open({ kind: "report", session: chosen }, by)}
+                  onReport={(chosen, by) => report(by, chosen)}
                   onPro={(by) => open({ kind: "pro" }, by)}
                 />
               ) : page === "live" ? (
@@ -332,7 +338,7 @@ export function App({ session }: { session: CarSession }) {
           state={state}
           view={view}
           onClose={close}
-          onReport={() => setDialog({ kind: "report" })}
+          onReport={() => report(null)}
         />
       ) : null}
     </>

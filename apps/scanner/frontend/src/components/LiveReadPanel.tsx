@@ -183,6 +183,13 @@ export function LiveReadPanel({
     entry === null
       ? null
       : { reading: chosen.has(entryKey(entry)), disabled: busy, onToggle: () => switchDial(entry) };
+  // What is read comes under the keys, over the list a person was ticking in:
+  // the start they pressed takes them to it. A start the dials make does not.
+  const plate = useRef<HTMLElement | null>(null);
+  const startAndShow = () => {
+    onStart();
+    plate.current?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+  };
   const offered = modules.filter((module) => module.readableIdentifiers.length > 0);
   const full = set.length >= LIVE_READ_MAX_ENTRIES;
   // Which identifiers the chooser offers. Quantities — what the catalogue
@@ -341,7 +348,7 @@ export function LiveReadPanel({
   };
 
   return (
-    <section className="live-read-panel" aria-labelledby="live-read-title">
+    <section className="live-read-panel" aria-labelledby="live-read-title" ref={plate}>
       <div className="section-heading section-heading--action">
         <div>
           <p className="eyebrow">{t("Engine speed, temperatures, voltages")}</p>
@@ -354,6 +361,234 @@ export function LiveReadPanel({
           "Open a module below, tick what you want to watch and press Start. ProwlOne asks for each value in turn, round after round, never more than ten a second, and writes nothing. On the move only with a passenger at the computer.",
         )}
       </p>
+
+      {/* What starts and stops the reading, and how much is chosen, stand over
+          everything they belong to and stay in view (2026-12-25): the key stood
+          under the tiles of all the modules, off a small screen. */}
+      <div className="live-read-keys">
+        <KeyRow>
+          <button
+            className="button button--primary"
+            type="button"
+            disabled={!adapterReady || busy || running || set.length === 0}
+            onClick={startAndShow}
+          >
+            {t("Start")}
+          </button>
+          <button className="button button--secondary" type="button" disabled={!running} onClick={onStop}>
+            {t("Stop")}
+          </button>
+          {set.length > 0 && !running ? (
+            <button className="button button--quiet" type="button" onClick={onClearSet}>
+              {t("Clear the set")}
+            </button>
+          ) : null}
+          {snapshot.samples > 0 && !running ? (
+            <button className="button button--quiet" type="button" onClick={onSaveCsv}>
+              {t("Save the series (CSV)")}
+            </button>
+          ) : null}
+        </KeyRow>
+        <div className="live-read-keys__state">
+          <p>{t("{count} of {max} chosen", { count: set.length, max: LIVE_READ_MAX_ENTRIES })}</p>
+          {!adapterReady ? <p>{t("Connect and verify the adapter, or the bench, first.")}</p> : null}
+          {snapshot.state !== "IDLE" ? (
+            <p className="live-read-cadence" role="status">
+              {t("{rounds} round(s), {samples} reading(s), {elapsed} s", {
+                rounds: slot(String(snapshot.rounds), 4),
+                samples: slot(String(snapshot.samples), 5),
+                elapsed: seconds(snapshot.elapsedMs),
+              })}
+              {snapshot.roundMs !== null ? (
+                <>
+                  {" · "}
+                  <strong>{t("a round every {round}", { round: cadence(snapshot.roundMs) })}</strong>
+                </>
+              ) : null}
+              {snapshot.stoppedReason !== null ? ` · ${t(snapshot.stoppedReason)}` : null}
+            </p>
+          ) : null}
+        </div>
+      </div>
+      {saved?.path !== undefined ? (
+        <p className="button-hint" role="status">
+          {t("Series written to {path}", { path: saved.path })}
+        </p>
+      ) : null}
+      {saved?.error !== undefined ? (
+        <p className="button-hint" role="status">
+          {saved.error}
+        </p>
+      ) : null}
+      {snapshot.error !== null ? (
+        <div className="error-banner" role="alert">
+          <h3>{t(snapshot.error.message)}</h3>
+          {snapshot.error.technicalDetails !== null ? <code>{snapshot.error.technicalDetails}</code> : null}
+        </div>
+      ) : null}
+
+      {snapshot.values.length > 0 && pinnedValues.length === 0 && plottedValues.length === 0 ? (
+        <p className="button-hint">
+          {t("Mark a row to see it in the table above or on the chart.")}
+        </p>
+      ) : null}
+
+      {snapshot.values.length > 0 ? (
+        <KeyRow>
+          <button
+            className="button button--quiet"
+            type="button"
+            aria-pressed={showAll}
+            onClick={() => setShowAll((current) => !current)}
+          >
+            <SwapLabel on={showAll} whenOn={t("Only informative")} whenOff={t("Show all")} />
+          </button>
+          {!showAll && hiddenCount > 0 ? (
+            <span className="button-hint">{t("{count} rows at zero hidden", { count: hiddenCount })}</span>
+          ) : null}
+          <button
+            className="button button--quiet"
+            type="button"
+            onClick={() => setPlotted(shownValues.map(markKey))}
+          >
+            {t("Mark all for the chart")}
+          </button>
+          {pinned.length > 0 || plotted.length > 0 ? (
+            <button
+              className="button button--quiet"
+              type="button"
+              onClick={() => {
+                setPinned([]);
+                setPlotted([]);
+              }}
+            >
+              {t("Clear marks")}
+            </button>
+          ) : null}
+          <button
+            className="button button--quiet live-dash-toggle"
+            type="button"
+            aria-pressed={dashboard}
+            onClick={toggleDashboard}
+          >
+            {t("Instrument panel")}
+          </button>
+        </KeyRow>
+      ) : null}
+
+      {dashboard && dialsHeld ? (
+        <p className="button-hint">
+          {t(
+            "SDD names a speed or an engine speed for this module type in general, not for this car itself, so the dials rest. Choose a parameter by hand.",
+          )}
+        </p>
+      ) : null}
+      {dashboard && (snapshot.values.length > 0 || dials.speed !== null || dials.engine !== null) ? (
+        <LiveDashboard
+          values={snapshot.values}
+          limits={limits}
+          dials={{ speed: dialControl(dials.speed), engine: dialControl(dials.engine) }}
+          odometer={odometer}
+        />
+      ) : null}
+
+      {pinnedValues.length > 0 ? (
+        <>
+          <LiveTiles values={pinnedValues} limits={limits} onLimits={changeLimits} />
+          <p className="button-hint">
+            {t(
+              "A cell of the table colours itself only against limits you set; SDD records no normal range, so none is drawn for you.",
+            )}
+          </p>
+        </>
+      ) : null}
+      {plottedValues.length > 0 ? <LiveChart values={plottedValues} /> : null}
+      {snapshot.values.length > 0 ? (
+        <table className="module-table live-values">
+          <thead>
+            <tr>
+              <th scope="col">{t("Parameter")}</th>
+              <th scope="col">{t("Value")}</th>
+              <th scope="col">{t("Min … max")}</th>
+              <th scope="col">{t("Module")}</th>
+              <th scope="col">{t("Show")}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {shownValues.map((value) => {
+              const key = markKey(value);
+              const onChart = plotted.indexOf(key);
+              const onTile = pinned.includes(key);
+              return (
+              <tr key={`${value.ecuFamily}-${value.identifier}-${value.name}`}>
+                <td>
+                  {onChart >= 0 ? (
+                    <span
+                      className="live-chart-swatch"
+                      style={{ background: chartColour(onChart) }}
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  {parameterName(value.name, value.nameTexts)}
+                  {value.note !== null ? (
+                    <div className="module-validation">{parameterNote(value.note)}</div>
+                  ) : null}
+                </td>
+                <td>
+                  <strong>{reading(value)}</strong>
+                </td>
+                <td>
+                  {span(value) ?? "—"}
+                  <div className="module-validation">
+                    {t("{count} reading(s)", { count: value.samples })}
+                  </div>
+                </td>
+                <td>
+                  {value.ecuFamily} <code>{value.identifier}</code>
+                </td>
+                <td className="live-marks">
+                  {/* Two marks milled into one plate, like the language
+                      switch in the header; each is its own lens, because a
+                      row may be a tile and on the chart at once. */}
+                  <div className="mark-switch" role="group" aria-label={t("Show")}>
+                    <button
+                      type="button"
+                      className="mark-switch__mark"
+                      aria-pressed={onTile}
+                      disabled={!onTile && pinned.length >= 8}
+                      onClick={() => setPinned((current) => flip(current, key))}
+                    >
+                      {t("Table")}
+                    </button>
+                    <button
+                      type="button"
+                      className="mark-switch__mark"
+                      aria-pressed={onChart >= 0}
+                      onClick={() => setPlotted((current) => flip(current, key))}
+                    >
+                      {t("Chart")}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      ) : null}
+
+      {snapshot.entries.some((entry) => entry.dropped) ? (
+        <ul className="live-read-dropped">
+          {snapshot.entries
+            .filter((entry) => entry.dropped)
+            .map((entry) => (
+              <li key={`${entry.ecuFamily}-${entry.identifier}`}>
+                {entry.ecuFamily} <code>{entry.identifier}</code> —{" "}
+                {entry.reason !== null ? liveReadReason(entry.reason, refusalText) : t("dropped from the set")}
+              </li>
+            ))}
+        </ul>
+      ) : null}
 
       {offered.length > 0 && anyQuantities ? (
         <div className="live-read-filter" role="group" aria-label={t("Which parameters")}>
@@ -592,230 +827,6 @@ export function LiveReadPanel({
           ))}
         </div>
       )}
-
-      <KeyRow>
-        <button
-          className="button button--primary"
-          type="button"
-          disabled={!adapterReady || busy || running || set.length === 0}
-          onClick={onStart}
-        >
-          {t("Start")}
-        </button>
-        <button className="button button--secondary" type="button" disabled={!running} onClick={onStop}>
-          {t("Stop")}
-        </button>
-        {set.length > 0 && !running ? (
-          <button className="button button--quiet" type="button" onClick={onClearSet}>
-            {t("Clear the set")}
-          </button>
-        ) : null}
-        {snapshot.samples > 0 && !running ? (
-          <button className="button button--quiet" type="button" onClick={onSaveCsv}>
-            {t("Save the series (CSV)")}
-          </button>
-        ) : null}
-      </KeyRow>
-      <p className="button-hint">
-        {t("{count} of {max} chosen", { count: set.length, max: LIVE_READ_MAX_ENTRIES })}
-      </p>
-      {!adapterReady ? <p className="button-hint">{t("Connect and verify the adapter, or the bench, first.")}</p> : null}
-      {saved?.path !== undefined ? (
-        <p className="button-hint" role="status">
-          {t("Series written to {path}", { path: saved.path })}
-        </p>
-      ) : null}
-      {saved?.error !== undefined ? (
-        <p className="button-hint" role="status">
-          {saved.error}
-        </p>
-      ) : null}
-      {snapshot.error !== null ? (
-        <div className="error-banner" role="alert">
-          <h3>{t(snapshot.error.message)}</h3>
-          {snapshot.error.technicalDetails !== null ? <code>{snapshot.error.technicalDetails}</code> : null}
-        </div>
-      ) : null}
-
-      {snapshot.state !== "IDLE" ? (
-        <p className="live-read-cadence" role="status">
-          {t("{rounds} round(s), {samples} reading(s), {elapsed} s", {
-            rounds: slot(String(snapshot.rounds), 4),
-            samples: slot(String(snapshot.samples), 5),
-            elapsed: seconds(snapshot.elapsedMs),
-          })}
-          {snapshot.roundMs !== null ? (
-            <>
-              {" · "}
-              <strong>{t("a round every {round}", { round: cadence(snapshot.roundMs) })}</strong>
-            </>
-          ) : null}
-          {snapshot.stoppedReason !== null ? ` · ${t(snapshot.stoppedReason)}` : null}
-        </p>
-      ) : null}
-
-      {snapshot.values.length > 0 && pinnedValues.length === 0 && plottedValues.length === 0 ? (
-        <p className="button-hint">
-          {t("Mark a row to see it in the table above or on the chart.")}
-        </p>
-      ) : null}
-
-      {snapshot.values.length > 0 ? (
-        <KeyRow>
-          <button
-            className="button button--quiet"
-            type="button"
-            aria-pressed={showAll}
-            onClick={() => setShowAll((current) => !current)}
-          >
-            <SwapLabel on={showAll} whenOn={t("Only informative")} whenOff={t("Show all")} />
-          </button>
-          {!showAll && hiddenCount > 0 ? (
-            <span className="button-hint">{t("{count} rows at zero hidden", { count: hiddenCount })}</span>
-          ) : null}
-          <button
-            className="button button--quiet"
-            type="button"
-            onClick={() => setPlotted(shownValues.map(markKey))}
-          >
-            {t("Mark all for the chart")}
-          </button>
-          {pinned.length > 0 || plotted.length > 0 ? (
-            <button
-              className="button button--quiet"
-              type="button"
-              onClick={() => {
-                setPinned([]);
-                setPlotted([]);
-              }}
-            >
-              {t("Clear marks")}
-            </button>
-          ) : null}
-          <button
-            className="button button--quiet live-dash-toggle"
-            type="button"
-            aria-pressed={dashboard}
-            onClick={toggleDashboard}
-          >
-            {t("Instrument panel")}
-          </button>
-        </KeyRow>
-      ) : null}
-
-      {dashboard && dialsHeld ? (
-        <p className="button-hint">
-          {t(
-            "SDD names a speed or an engine speed for this module type in general, not for this car itself, so the dials rest. Choose a parameter by hand.",
-          )}
-        </p>
-      ) : null}
-      {dashboard && (snapshot.values.length > 0 || dials.speed !== null || dials.engine !== null) ? (
-        <LiveDashboard
-          values={snapshot.values}
-          limits={limits}
-          dials={{ speed: dialControl(dials.speed), engine: dialControl(dials.engine) }}
-          odometer={odometer}
-        />
-      ) : null}
-
-      {pinnedValues.length > 0 ? (
-        <>
-          <LiveTiles values={pinnedValues} limits={limits} onLimits={changeLimits} />
-          <p className="button-hint">
-            {t(
-              "A cell of the table colours itself only against limits you set; SDD records no normal range, so none is drawn for you.",
-            )}
-          </p>
-        </>
-      ) : null}
-      {plottedValues.length > 0 ? <LiveChart values={plottedValues} /> : null}
-      {snapshot.values.length > 0 ? (
-        <table className="module-table live-values">
-          <thead>
-            <tr>
-              <th scope="col">{t("Parameter")}</th>
-              <th scope="col">{t("Value")}</th>
-              <th scope="col">{t("Min … max")}</th>
-              <th scope="col">{t("Module")}</th>
-              <th scope="col">{t("Show")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shownValues.map((value) => {
-              const key = markKey(value);
-              const onChart = plotted.indexOf(key);
-              const onTile = pinned.includes(key);
-              return (
-              <tr key={`${value.ecuFamily}-${value.identifier}-${value.name}`}>
-                <td>
-                  {onChart >= 0 ? (
-                    <span
-                      className="live-chart-swatch"
-                      style={{ background: chartColour(onChart) }}
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  {parameterName(value.name, value.nameTexts)}
-                  {value.note !== null ? (
-                    <div className="module-validation">{parameterNote(value.note)}</div>
-                  ) : null}
-                </td>
-                <td>
-                  <strong>{reading(value)}</strong>
-                </td>
-                <td>
-                  {span(value) ?? "—"}
-                  <div className="module-validation">
-                    {t("{count} reading(s)", { count: value.samples })}
-                  </div>
-                </td>
-                <td>
-                  {value.ecuFamily} <code>{value.identifier}</code>
-                </td>
-                <td className="live-marks">
-                  {/* Two marks milled into one plate, like the language
-                      switch in the header; each is its own lens, because a
-                      row may be a tile and on the chart at once. */}
-                  <div className="mark-switch" role="group" aria-label={t("Show")}>
-                    <button
-                      type="button"
-                      className="mark-switch__mark"
-                      aria-pressed={onTile}
-                      disabled={!onTile && pinned.length >= 8}
-                      onClick={() => setPinned((current) => flip(current, key))}
-                    >
-                      {t("Table")}
-                    </button>
-                    <button
-                      type="button"
-                      className="mark-switch__mark"
-                      aria-pressed={onChart >= 0}
-                      onClick={() => setPlotted((current) => flip(current, key))}
-                    >
-                      {t("Chart")}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-              );
-            })}
-          </tbody>
-        </table>
-      ) : null}
-
-      {snapshot.entries.some((entry) => entry.dropped) ? (
-        <ul className="live-read-dropped">
-          {snapshot.entries
-            .filter((entry) => entry.dropped)
-            .map((entry) => (
-              <li key={`${entry.ecuFamily}-${entry.identifier}`}>
-                {entry.ecuFamily} <code>{entry.identifier}</code> —{" "}
-                {entry.reason !== null ? liveReadReason(entry.reason, refusalText) : t("dropped from the set")}
-              </li>
-            ))}
-        </ul>
-      ) : null}
     </section>
   );
 }

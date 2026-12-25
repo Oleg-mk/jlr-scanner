@@ -282,8 +282,9 @@ export function outcomeOf(proc: Pick<Proc, "kind">, run: RoutineRunSnapshot): { 
     }
     return { done: true, text: T(KIND[proc.kind].done ?? "") };
   }
-  if (run.state === "UNKNOWN")
-    return { done: false, text: T("Невідомо, чи процедура виконалась: блок не відповів на запуск, або кабель тим часом під’єднали до авто знову.") };
+  // One still running here is one the window lost with the cable (2026-12-25).
+  if (run.state === "UNKNOWN" || run.state === "RUNNING")
+    return { done: false, text: T("Невідомо, чи процедура виконалась: блок не відповів на запуск, або кабель тим часом виймали з авто.") };
   if (run.state === "REFUSED") return { done: false, text: T("Блок відмовився виконати процедуру. Перевірте кроки перед запуском і спробуйте ще раз.") };
   if (run.state === "STOPPED") return { done: false, text: T("Процедуру зупинено.") };
   if (run.state === "TIMED_OUT") return { done: false, text: T("Блок не дав результату вчасно.") };

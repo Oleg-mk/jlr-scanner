@@ -645,3 +645,27 @@ is still sent once more after a reconnect, as decision 12 has it: it is a questi
 
 `IMPLEMENTED` / `FIXTURE_TESTED`: the bench's link dies after the read's close, and
 the clear that follows sends nothing; on the link that comes back it is sent once.
+
+## Amendment, 2026-12-25: a module that says it is busy is asked again
+
+On the owner's «Так, робимо», from the first tester's session of 2026-12-23 on
+1.2.27: the parking brake module of his X152 answered the question for its fault
+codes with `7F 19 21` - busy, repeat the request - and this product took the word
+for a refusal, the one such answer among the 597 in the testers' files. The module
+has refused nothing with it: it has not taken the question and asks for it again.
+
+SDD sends the same request again, on CAN (ISO 14229) and on KWP2000 alike, a tenth
+of a second after the word and for five seconds unless it is told otherwise. Its DS2
+gives no such time.
+
+**Decision 18.** A read answered `0x21` is put again after 100 ms, for as long as
+five seconds from the first such answer: a module's identifiers and fault codes, the
+reads behind a gateway, the standard OBD services and KWP2000. What the module says
+at the end of that time stands; if it is silent when asked again, "busy" stands, for
+the module is there. The record's `busyAnswers` says how often it was. A service
+operation goes out once, whatever is said to it: the clear, a routine's start and its
+steps, a gateway's mode and the sessions around it.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: a module busy twice and then free, on each of the
+four ways; one that is busy on and on, and one that falls silent; a clear answered
+"busy", sent once on CAN and on KWP2000. No car has been asked again yet.

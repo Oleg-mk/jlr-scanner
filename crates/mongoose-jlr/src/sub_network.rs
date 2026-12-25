@@ -11,6 +11,7 @@
 //! own only when it repeats what the question named; a whole answer that came
 //! too late is kept as that, and the rest of one that broke off is let go by.
 
+use crate::busy::{is_busy, Busy};
 use crate::device::{ExchangeTrace, MongooseDiagnosticError, MongooseJlrDevice, ReceiveFilter};
 use crate::passive::{CanIdFormat, VehicleRouteId};
 use crate::uds_live::{
@@ -68,7 +69,8 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
     /// the gateway's own part number, the extended session, the mode that
     /// passes requests on to that one module, the module's part number and
     /// its fault codes, the mode stopped and the default session asked for.
-    /// Nothing is sent twice. An error means that the route did not open and
+    /// Nothing that changes how the gateway stands is sent twice; a read that
+    /// was answered "busy" is. An error means that the route did not open and
     /// nothing was sent; whatever happened after it is in the exchanges.
     pub fn execute_prepared_sub_network_read(
         &mut self,
@@ -189,9 +191,27 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             late: Vec::new(),
             failure: None,
         };
-        if let Err(error) = self.question_and_answer(transaction, timeout, &mut exchange) {
-            result.link_lost = is_link_failure(&error);
-            exchange.failure = Some(error.to_string());
+        let reads = matches!(
+            step,
+            SubNetworkStep::GatewayPartNumber
+                | SubNetworkStep::PartNumber
+                | SubNetworkStep::FaultCodes
+        );
+        let mut busy = Busy::for_up_to(self.busy_limit);
+        loop {
+            let said = exchange.answer.take();
+            if let Err(error) = self.question_and_answer(transaction, timeout, &mut exchange) {
+                result.link_lost = is_link_failure(&error);
+                exchange.failure = Some(error.to_string());
+            }
+            let Some(answer) = &exchange.answer else {
+                // Silent when asked again: its last word stands.
+                exchange.answer = said;
+                break;
+            };
+            if !(reads && is_busy(answer, payload[0]) && busy.once_more(self)) {
+                break;
+            }
         }
         let answer = exchange.answer.clone();
         result.exchanges.push(exchange);

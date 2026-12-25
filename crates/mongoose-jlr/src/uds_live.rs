@@ -17,6 +17,7 @@
 //! to the default session before the route is closed. The read function
 //! opens no session - the guard reads its body to make sure.
 
+use crate::busy::{is_busy, Busy};
 use crate::device::{ExchangeTrace, MongooseDiagnosticError, MongooseJlrDevice, ReceiveFilter};
 use crate::passive::CanIdFormat;
 use crate::passive::{self, VehicleRouteId};
@@ -97,12 +98,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             .map_err(MongooseDiagnosticError::CanConnection)?;
         self.open_the_conversation(transaction, route_id, filter, timeout)?;
         let waiting = Instant::now();
-        let mut result = self.exchange_uds(
-            transaction,
-            transaction.encoded_payload(),
-            route_id,
-            timeout,
-        );
+        let mut result = self.exchange_uds_read(transaction, route_id, timeout);
         self.note_wait(waiting);
         // The answer began and broke off: the module is there and the entry
         // lets it through, so the same read is asked once more on the same
@@ -117,12 +113,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             match self.open_route_internal(route_id, false, filter) {
                 Ok(_) => {
                     let waiting = Instant::now();
-                    result = self.exchange_uds(
-                        transaction,
-                        transaction.encoded_payload(),
-                        route_id,
-                        timeout,
-                    );
+                    result = self.exchange_uds_read(transaction, route_id, timeout);
                     self.note_wait(waiting);
                     let outcome = match &result {
                         Ok(_) => "answered in full".to_string(),
@@ -164,12 +155,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
                             .to_string(),
                     );
                     let waiting = Instant::now();
-                    result = self.exchange_uds(
-                        transaction,
-                        transaction.encoded_payload(),
-                        route_id,
-                        timeout,
-                    );
+                    result = self.exchange_uds_read(transaction, route_id, timeout);
                     self.note_wait(waiting);
                 }
                 Err(error) => self.merge_fallback_trace(
@@ -185,6 +171,26 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             result.trace = self.exchange_trace().clone();
             result
         })
+    }
+
+    /// A read's question and its answer. A module that says it is busy has the
+    /// question put to it again; if it is silent then, its last word stands.
+    fn exchange_uds_read(
+        &mut self,
+        transaction: &PreparedUdsTransaction,
+        route_id: VehicleRouteId,
+        timeout: Duration,
+    ) -> Result<MongooseUdsReadResult, MongooseDiagnosticError> {
+        let question = transaction.encoded_payload();
+        let mut busy = Busy::for_up_to(self.busy_limit);
+        let mut answer = self.exchange_uds(transaction, question, route_id, timeout)?;
+        while is_busy(&answer.raw_diagnostic_response, question[0]) && busy.once_more(self) {
+            match self.exchange_uds(transaction, question, route_id, timeout) {
+                Err(MongooseDiagnosticError::Timeout) if !self.answer_broke_off() => break,
+                again => answer = again?,
+            }
+        }
+        Ok(answer)
     }
 
     /// Executes one prepared service operation (ADR-0036): the clear of the
@@ -2155,6 +2161,87 @@ mod tests {
         // Board-info, open, pins, the entry, request, flow control, close;
         // then the same without the board-info.
         assert_eq!(writes.lock().unwrap().len(), 11 + 2 * E);
+    }
+
+    const BUSY: &[u8; 8] = &[0x03, 0x7F, 0x19, 0x21, 0, 0, 0, 0];
+
+    /// A module that answers "busy, repeat the request" has refused nothing: it
+    /// is asked again, as SDD asks it. The parking brake module of an X152 said
+    /// so to the question for its codes, and was not asked again (2026-12-23).
+    #[test]
+    fn a_module_that_says_it_is_busy_is_asked_again() {
+        let mut steps = opened();
+        steps.extend(exchange(NEXT, 10, BUSY));
+        steps.extend(exchange(NEXT + 1, 20, BUSY));
+        steps.extend(exchange(NEXT + 2, 30, ONE_CODE));
+        steps.push(answered(NEXT + 3));
+        let (transport, _) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+        let read = device
+            .execute_prepared_uds_read(&dtc_transaction(), Duration::from_millis(250))
+            .unwrap();
+        assert_eq!(read.raw_diagnostic_response, ONE_CODE[1..]);
+        assert_eq!(read.trace.transmits, 3);
+        assert_eq!(read.trace.busy_answers, 2, "and the record says so");
+    }
+
+    /// One that is busy on and on is given up when its time is up, and one that
+    /// falls silent has said its last word: it is there, and busy.
+    #[test]
+    fn a_module_that_stays_busy_is_left_at_its_word() {
+        let mut busy_on = opened();
+        for at in 0..10 {
+            busy_on.extend(exchange(NEXT + at, 10 * u32::from(at + 1), BUSY));
+        }
+        let mut then_silent = opened();
+        then_silent.extend(exchange(NEXT, 10, BUSY));
+        then_silent.push(acknowledged(NEXT + 1, 20));
+        then_silent.push(Step::Silent);
+        for (steps, times) in [(busy_on, 1..=4), (then_silent, 1..=1)] {
+            let (transport, _) = ScriptedTransport::new(steps);
+            let mut device = MongooseJlrDevice::open(transport);
+            device.set_busy_limit(Duration::from_millis(250));
+            let read = device
+                .execute_prepared_uds_read(&dtc_transaction(), Duration::from_millis(60))
+                .unwrap();
+            assert_eq!(read.raw_diagnostic_response, BUSY[1..4]);
+            assert!(times.contains(&read.trace.busy_answers), "{:?}", read.trace);
+        }
+    }
+
+    /// The same behind a gateway, where the module's codes are asked for on a
+    /// route that stays open.
+    #[test]
+    fn a_busy_module_behind_a_gateway_is_asked_again() {
+        let result = Script::new()
+            .question(&[THE_GATEWAYS])
+            .question(&[SESSION_OPENED])
+            .question(&[PASSING_ON])
+            .question(&[THE_MODULES])
+            .question(&[BUSY])
+            .question(&[ONE_CODE])
+            .question(&[STOPPED])
+            .question(&[SESSION_LEFT])
+            .plays(&sub_network_read());
+        assert_eq!(result.exchanges[4].answer.as_deref(), Some(&ONE_CODE[1..]));
+        assert!(result.gateway_left && !result.link_lost);
+        assert_eq!(result.trace.transmits, 8);
+    }
+
+    /// A clear is sent once whatever the module says to it, "busy" too: the
+    /// person sees the word and decides.
+    #[test]
+    fn a_clear_the_module_is_too_busy_for_is_not_sent_again() {
+        let mut steps = opened();
+        steps.extend(exchange(NEXT, 10, &[0x03, 0x7F, 0x14, 0x21, 0, 0, 0, 0]));
+        steps.push(answered(NEXT + 1));
+        let (transport, _) = ScriptedTransport::new(steps);
+        let mut device = MongooseJlrDevice::open(transport);
+        let result = device
+            .execute_prepared_uds_service(&clear_service(), Duration::from_millis(250))
+            .unwrap();
+        assert_eq!(result.raw_diagnostic_response, [0x7F, 0x14, 0x21]);
+        assert_eq!(result.trace.transmits, 1);
     }
 
     /// 2026-12-22: a module that answers ResponsePending again and again is

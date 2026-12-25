@@ -1831,9 +1831,42 @@ button.node[aria-pressed="true"] {
   border-radius: var(--corner-tile);
 }
 
+/* An open one takes the plate's whole width: a value to a line. */
+.live-read-module[open] {
+  flex-basis: 100%;
+}
+
+/* What starts and stops the reading stays in view over all it belongs to, flush
+   with the page's edge: over the 10px the page keeps clear there. */
+.live-read-keys {
+  position: sticky;
+  top: -10px;
+  z-index: 2;
+  margin: 0 calc(-1 * var(--plate-side)) 14px;
+  padding: 10px var(--plate-side) 8px;
+  border-bottom: 1px solid var(--line-soft);
+  background: var(--plate);
+}
+
+.live-read-keys > .key-row {
+  margin: 0;
+}
+
+.live-read-keys__state {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 18px;
+  margin-top: 6px;
+  color: var(--ink-quiet);
+}
+
+.live-read-keys__state > p {
+  margin: 0;
+}
+
 table.live-read-identifiers {
   display: block;
-  max-height: 190px;
+  max-height: max(190px, 46vh);
   margin-top: 6px;
   overflow-y: auto;
 }
@@ -1857,7 +1890,9 @@ table.live-read-identifiers th:first-child {
   width: 26px;
 }
 
-table.live-read-identifiers td:nth-child(2) {
+/* the descriptions take what is left: a line is one row */
+table.live-read-identifiers td:nth-child(2),
+table.live-read-identifiers :is(th, td):nth-child(3) {
   white-space: nowrap;
 }
 
@@ -2369,7 +2404,8 @@ table.live-read-identifiers label {
     overflow: visible;
   }
 
-  .section-heading--pinned {
+  .section-heading--pinned,
+  .live-read-keys {
     top: var(--app-header-height, 0);
   }
 
