@@ -27,25 +27,26 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 1.2.27 (2026-12-20), a pre-release on the Releases page —
-  unsigned installers for Windows x64, Windows x86 and macOS (universal): what
-  three cars brought on 1.2.26, the build of the one look, within hours of it. The
-  data library is never with it; it is issued to each tester by name, since 1.2.19
-  as one file read by the car (`ADR-0048`), and opens in its archive since 1.2.27:
-  made anew for the owner and four testers on 2026-12-19, whose resets ask it for
-  the steps SDD has around them and whose configuration read asks it where a block
-  of the newer cars stands; the same copies serve 1.2.27. Builds 1.2.22 to 1.2.25
-  were published and sent to nobody: each took the place of the one before it
-  before the letters went.
+- **Released:** 1.2.28 (2026-12-25), a pre-release on the Releases page —
+  unsigned installers for Windows x64, Windows x86 and macOS (universal): values
+  packed together read each from its own bits, a busy module asked again, "Start"
+  of the live readings always in view, the clear bound to the car that was read.
+  The data library is never with it; it is issued to each tester by name, since
+  1.2.19 as one file read by the car (`ADR-0048`), and opens in its archive since
+  1.2.27: made anew for the owner and four testers on 2026-12-25. The version and
+  the copy go together: an older copy does not hold where the packed values stand,
+  and 1.2.28 does not show them from it. Builds 1.2.22 to 1.2.25 were published and
+  sent to nobody.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
-- **ProwlOne DX** (`ADR-0049`) is an application since 2026-12-20, on a branch and
-  on the bench: it meets the car, names it by its VIN, checks it and shows the
-  overview, the faults, the network, the live data, the tests and service, the
-  history of sessions, the mileage by block, the battery and the configuration with
-  the blocks' software: all nine pages (since 2026-12-22). It met a real cable on 2026-12-22, with no car at its other end; it has met no car and is
-  in nobody's hands. Since that night a confirmation acts only on the car in hand it was
+- **ProwlOne DX** (`ADR-0049`) is an application since 2026-12-20, in `main`
+  since 2026-12-25, without an installer and on the bench: it meets the car, names it
+  by its VIN, checks it and shows the overview, the faults, the network, the live
+  data, the tests and service, the history of sessions, the mileage by block, the
+  battery and the configuration with the blocks' software: all nine pages (since
+  2026-12-22). It met a real cable that day, with no car at its other end; it has met
+  no car and is in nobody's hands. Since that night a confirmation acts only on the car in hand it was
   given on, over reads made on the link the core holds (`ADR-0049`, amended): `FIXTURE_TESTED`.
 - **Cars so far: four.** Three are the first tester's, through a MongoosePro JLR
   on his SDD laptop: a Discovery 4 — L319, MY10, V8NA — in sessions since
@@ -137,7 +138,7 @@ left unanswered.
 | The interface's contract types generated from the core (`ADR-0045`) | in use | 110 types written by `app-contracts`; a test fails while the committed file differs. The commands' names and arguments are still written on both sides. |
 | A captured session replayed (`fixtures/captured/`) | in use | The first tester's session of 2026-12-03, 42 exchanges, identity removed, with his consent. It holds the modules' answers and the adapter's counts, not the adapter's bytes. `scripts/session_to_fixture.py` makes the next one. |
 | Installers: Windows x64, Windows x86, macOS universal | built by CI, unsigned | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |
-| The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Opened in the archive it is sent in since 2026-12-20 (`ADR-0048`, amended), walked in the built window, not released yet. Cut and stamped by hand for each tester; no issuing service is built. A folder loads whole in about 16 s and holds about 4 GB (45 s before 2026-12-09). One file (`ADR-0048`) is read by the car: 0.7 s and 227 MB at load, about 360 to 480 MB with a car surveyed and its codes described, the same answers as the folder (measured 2026-12-09 on the owner's copy, `FIXTURE_TESTED` in tests). Since 2026-12-21 only the car in hand stays in (`ADR-0048`, amended): ProwlOne DX held 407 to 501 MB through eleven models in turn and 506 MB after all 54, where it had grown to 1,777 MB; a car described again takes about 2 s. The built application runs on one: 258 MB at its highest after a start, against 4.3 GB on the folder (Windows, 2026-12-15). Every copy in use was re-issued as a file with 1.2.19, the first version that reads one; made anew on 2026-12-19 for 1.2.24, whose resets ask the library for SDD's own items and the steps around them; the copies made that day for 1.2.22 and 1.2.23 were never sent, and under 1.2.24 say of every reset that the copy is older. The set exported on 2026-12-25 adds where a packed value stands and the condition an optional module is fitted on, and nothing else; no copy is made of it yet. The first back from a tester's machine (2026-12-15) was read, and its check was held up by the help of fault codes: 81 s of 310 in one place. Mended in 1.2.20, for the copies already issued too. |
+| The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Opened in the archive it is sent in since 2026-12-20 (`ADR-0048`, amended), released in 1.2.27. Cut and stamped by hand for each tester; no issuing service is built. A folder loads whole in about 16 s and holds about 4 GB (45 s before 2026-12-09). One file (`ADR-0048`) is read by the car: 0.7 s and 227 MB at load, about 360 to 480 MB with a car surveyed and its codes described, the same answers as the folder (measured 2026-12-09 on the owner's copy, `FIXTURE_TESTED` in tests). Since 2026-12-21 only the car in hand stays in (`ADR-0048`, amended): ProwlOne DX held 407 to 501 MB through eleven models in turn and 506 MB after all 54, where it had grown to 1,777 MB; a car described again takes about 2 s. The built application runs on one: 258 MB at its highest after a start, against 4.3 GB on the folder (Windows, 2026-12-15). Every copy in use was re-issued as a file with 1.2.19, the first version that reads one; made anew on 2026-12-19 for 1.2.24, whose resets ask the library for SDD's own items and the steps around them; the copies made that day for 1.2.22 and 1.2.23 were never sent, and under 1.2.24 say of every reset that the copy is older. The set exported on 2026-12-25 adds where a packed value stands and the condition an optional module is fitted on, and nothing else; no copy is made of it yet. The first back from a tester's machine (2026-12-15) was read, and its check was held up by the help of fault codes: 81 s of 310 in one place. Mended in 1.2.20, for the copies already issued too. |
 | The window's content security policy | set, 2026-12-05 | Only the application's own script, stylesheet and font, and the shell's channel; nothing inline. Seen holding in the built application on Windows, no violation over a bench session; not seen on a Mac. |
 | The look, one for the three applications, with a night and a day (`ADR-0047`) | built, 2026-12-20 | Every word at 4.5 to 1 or more on what it stands on, in both; held by a test. ProwlOne wears it since 1.2.26, ProwlOne DX's page since the same day: both from `apps/look`. Its scroll took five times the processor time of the computer's own, and gives way to it on a small computer and on a slow one (2026-12-20). |
 | Interface languages: English, Ukrainian, Russian | built | SDD's own text exists in English and Russian only. |
