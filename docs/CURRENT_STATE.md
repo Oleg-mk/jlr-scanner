@@ -27,10 +27,11 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 1.2.28 (2026-12-25), a pre-release on the Releases page —
-  unsigned installers for Windows x64, Windows x86 and macOS (universal): values
-  packed together read each from its own bits, a busy module asked again, "Start"
-  of the live readings always in view, the clear bound to the car that was read.
+- **Released:** 2.2.1 (2026-12-26), a pre-release on the Releases page —
+  unsigned installers of both applications for Windows x64, Windows x86 and macOS
+  (universal), ProwlOne DX's for the first time, its data by a code from our server:
+  no battery measured where there is no sensor, silent modules not asked again, the
+  clear only on codes read since the last one.
   The data library is never with it; it is issued to each tester by name, since
   1.2.19 as one file read by the car (`ADR-0048`), and opens in its archive since
   1.2.27: made anew for the owner and four testers on 2026-12-25. The version and
@@ -141,7 +142,7 @@ left unanswered.
 | The bench: a virtual vehicle behind a stand-in adapter (`ADR-0020`) | in use | Never evidence about a car. Its adapter is a model; the replay below is what checks the model. Since 2026-12-20 its car names itself, and may be an ordinary one: ProwlOne DX's digital model. |
 | The interface's contract types generated from the core (`ADR-0045`) | in use | 123 types written by `app-contracts`; a test fails while the committed file differs. The commands' names and arguments are still written on both sides. |
 | A captured session replayed (`fixtures/captured/`) | in use | The first tester's session of 2026-12-03, 42 exchanges, identity removed, with his consent. It holds the modules' answers and the adapter's counts, not the adapter's bytes. `scripts/session_to_fixture.py` makes the next one. |
-| Installers of ProwlOne and of ProwlOne DX, each for Windows x64, Windows x86 and macOS universal | built by CI, unsigned; DX's by hand so far, for Windows, 2026-12-26; it has not been on a Mac | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |
+| Installers of ProwlOne and of ProwlOne DX, each for Windows x64, Windows x86 and macOS universal | built by CI, unsigned, both applications' since 2026-12-26; nobody has opened DX on a Mac | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |
 | The data library: issued by name, signed, expiring (`ADR-0019`) | in use | Opened in the archive it is sent in since 2026-12-20 (`ADR-0048`, amended), released in 1.2.27. Cut and stamped by hand for each tester until 2026-12-26; since then by a code, below. A folder loads whole in about 16 s and holds about 4 GB (45 s before 2026-12-09). One file (`ADR-0048`) is read by the car: 0.7 s and 227 MB at load, about 360 to 480 MB with a car surveyed and its codes described, the same answers as the folder (measured 2026-12-09 on the owner's copy, `FIXTURE_TESTED` in tests). Since 2026-12-21 only the car in hand stays in (`ADR-0048`, amended): ProwlOne DX held 407 to 501 MB through eleven models in turn and 506 MB after all 54, where it had grown to 1,777 MB; a car described again takes about 2 s. The built application runs on one: 258 MB at its highest after a start, against 4.3 GB on the folder (Windows, 2026-12-15). Every copy in use was re-issued as a file with 1.2.19, the first version that reads one; made anew on 2026-12-19 for 1.2.24, whose resets ask the library for SDD's own items and the steps around them; the copies made that day for 1.2.22 and 1.2.23 were never sent, and under 1.2.24 say of every reset that the copy is older. The set exported on 2026-12-25 adds where a packed value stands and the condition an optional module is fitted on, and nothing else; the copies for 1.2.28 are cut from it. The first back from a tester's machine (2026-12-15) was read, and its check was held up by the help of fault codes: 81 s of 310 in one place. Mended in 1.2.20, for the copies already issued too. |
 | The data by a code: ProwlOne DX asks our server for a card and for the parts of the library its car needs (`ADR-0050`) | `FIXTURE_TESTED` | Built 2026-12-26. 3.1 MB for one model where the file is 38; the same words as the whole file over 58 cars. The built window took its data from the service on the same computer, by a wrong code, a code for one model and one for all, and opened with the service off; the same day from the service on its own address, `cloud.prowlone.com`, by a tester's code, and opened with the internet off. |
 | The window's content security policy | set, 2026-12-05 | Only the application's own script, stylesheet and font, and the shell's channel; nothing inline; in ProwlOne DX our own server's address too (2026-12-26). Seen holding in the built application on Windows, no violation over a bench session; not seen on a Mac. |
@@ -174,7 +175,7 @@ left unanswered.
 6. **The third tester's findings of 2026-12-19:** the five faults and a sixth
    found on the way are mended in 1.2.25; his wishes of comfort - a menu, short pages, the VIN filled
    in by itself, a history - are ProwlOne DX's (the owner, the same day). **Of 2026-12-26,** mended the
-   same day and in no build yet: the battery of a car without a sensor, the silent modules asked again, the codes not named in ProwlOne's report.
+   same day and released in 2.2.1: the battery of a car without a sensor, the silent modules asked again, the codes not named in ProwlOne's report.
 
 7. **Three lesser findings of the third outside review (2026-12-23) are open:**
    an unanswered clear is in neither DX's report nor its history, ProwlOne's own
