@@ -93,6 +93,7 @@ export function PassportPanel({
 }: PassportPanelProps) {
   useLanguage();
   const families = Array.from(new Set(snapshot.readings.map((row) => row.ecuFamily)));
+  const silent = snapshot.silent ?? [];
   /*
    * A passport read of a whole car is a table per module and dozens of rows
    * in each: worth having, and not worth having on screen at all times. It
@@ -137,6 +138,12 @@ export function PassportPanel({
             modules: snapshot.modules,
             answered: snapshot.answered,
           })}
+        </p>
+      ) : null}
+      {silent.length > 0 ? (
+        <p className="button-hint">
+          {t("Kept silent, and so were not asked for the rest: {modules}.", { modules: silent.join(", ") })}{" "}
+          {t("To ask them again, check the modules again.")}
         </p>
       ) : null}
       {!adapterReady ? (

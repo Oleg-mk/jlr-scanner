@@ -533,6 +533,12 @@ export function App({
   const passportOver = recorded(passport.snapshot);
   const ccfOver = recorded(ccf.snapshot);
   const batteryOver = recorded(battery.snapshot);
+  // The configuration may say of a battery read before it that the car has no
+  // sensor to measure it with (ADR-0030, amended 2026-12-26).
+  const refreshBattery = battery.refresh;
+  useEffect(() => {
+    if (ccfOver !== null) void refreshBattery();
+  }, [ccfOver, refreshBattery]);
   useEffect(() => {
     void refreshSession();
   }, [

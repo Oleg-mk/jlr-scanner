@@ -1588,7 +1588,9 @@ fn configuration_as_fixed(
                     let option = parameter
                         .options
                         .iter()
-                        .find(|option| is_automatic_gearbox(option))
+                        .find(|option| {
+                            is_automatic_gearbox(option) || has_battery_sensor(parameter, option)
+                        })
                         .unwrap_or(drawn);
                     let value = fixed.get(&parameter.name).copied().unwrap_or(option.value);
                     write_number(span, parameter.mask, value);
@@ -1782,6 +1784,17 @@ fn is_automatic_gearbox(option: &diagnostic_session::ccf::CcfOption) -> bool {
         .qualifiers
         .iter()
         .any(|(qualifier, value)| qualifier == "CM_QUAL_TRANS_TYPE" && value == "VAL_AUTO")
+}
+
+/// The option that says the car has the sensor its battery monitor measures
+/// with. The bench's car always has it, for the bench answers what the sensor
+/// measures (ADR-0030, amended 2026-12-26).
+fn has_battery_sensor(
+    parameter: &diagnostic_session::ccf::CcfParameter,
+    option: &diagnostic_session::ccf::CcfOption,
+) -> bool {
+    let holds = BTreeMap::from([(parameter.name.clone(), option.name.clone())]);
+    diagnostic_session::has_battery_sensor(&holds) == Some(true)
 }
 
 /// The list of its blocks a newer car's answer opens with: the length of the
@@ -2413,6 +2426,22 @@ mod tests {
             let payload = synthetic_configuration(family, &blocks, &layout, BENCH_VIN);
             let gearbox = decode(&layout[0], &payload);
             assert_eq!(gearbox.option_name.as_deref(), Some("AUTO"), "{family}");
+        }
+        // And the battery sensor, for the bench answers what it measures.
+        let layout = [parse_parameter(
+            "CCF-CCF-PARAM_EUCD_CCF_BATTERY_MONITOR_SENSOR",
+            "block=CCF;bytes=0..0;bits=0..7;mask=0xFF;type=ENUM;\
+             options=0x01=N_BATTERY_MONITOR_SENSOR===|0x02=BATTERY_MONITOR_SENSOR===",
+        )
+        .expect("the layout of one parameter")];
+        for family in ["BCM", "GWM", "IPC", "PCM", "RSJB", "TCM"] {
+            let payload = synthetic_configuration(family, &blocks, &layout, BENCH_VIN);
+            let sensor = decode(&layout[0], &payload);
+            assert_eq!(
+                sensor.option_name.as_deref(),
+                Some("BATTERY_MONITOR_SENSOR"),
+                "{family}"
+            );
         }
     }
 

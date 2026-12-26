@@ -765,6 +765,7 @@ fn step_the_configuration(core: &AppCore) -> app_contracts::CcfReadSnapshot {
         &core.adapter,
         &core.session,
         &core.ccf,
+        &core.battery,
         &core.session_report,
     )
 }

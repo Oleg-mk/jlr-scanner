@@ -2,7 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import { CarSession, type Pace } from "./session";
-import { behind, code, CONFIGURATION, DISCOVERY, fake, kilometres, named, OTHER, read, setting, silent, VIN, type Fake } from "./test/fake";
+import { batteryRead, behind, charge, code, CONFIGURATION, DISCOVERY, fake, kilometres, named, OTHER, read, setting, silent, VIN, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5, restart: 1 };
@@ -309,6 +309,24 @@ describe("the window", () => {
     expect(screen.getByText("Напруга на роз’ємі")).toBeVisible();
   });
 
+  it("says of a car without a battery sensor that it has none, and grades nothing", async () => {
+    // What the core gives of it: the declared type, and no value for what the module answers in the sensor's place.
+    const none = { note: "this car has no battery sensor, its own configuration says: the answer is no measurement" };
+    const battery = batteryRead([
+      charge("PCM", "0x4028", null, none),
+      charge("PCM", "0x4025", null, none),
+      charge("PCM", "0x4058", "30", { parameter: "Battery Type", role: "CONFIGURATION", unit: null }),
+    ]);
+    open(fake({ cable: "ADAPTER_DETECTED", battery: { ...battery, sensor: false } }));
+    await checked();
+    fireEvent.click(key("Акумулятор"));
+    for (const label of ["Оцінка", "Заряд", "Витік на стоянці", "Вік"]) {
+      expect(tile(label)).toHaveTextContent(/—.*датчика акумулятора немає/);
+    }
+    expect(screen.getAllByText(/^У цьому авто немає датчика акумулятора/).length).toBeGreaterThan(0);
+    expect(screen.getByText("номер 30")).toBeVisible();
+  });
+
   it("shows the configuration in our words, and reads what the blocks say they are once the page is open", async () => {
     const car = fake({
       cable: "ADAPTER_DETECTED",
@@ -581,7 +599,7 @@ describe("a confirmation (2026-12-22)", () => {
     await waitFor(() => expect(car.requests.clears).toEqual([{ ecuFamily: "PCM", link: 2 }]));
   });
 
-  it("is offered again from the plate for a car that gives no number, back on the cable", async () => {
+  it("is offered again for a car that gives no number, back on the cable: by the plate, and on the overview by its own step", async () => {
     const car = fake({ cable: "ADAPTER_DETECTED", identity: () => named(null, null) });
     open(car);
     fireEvent.click(await screen.findByRole("button", { name: /Вибрати модель/ }));
@@ -592,7 +610,11 @@ describe("a confirmation (2026-12-22)", () => {
     expect(await screen.findByText(/Кабель не в авто/)).toBeVisible();
     const surveys = car.asked.filter((what) => what.startsWith("survey")).length;
     car.set({ millivolts: 12_600 });
-    fireEvent.click(await screen.findByRole("button", { name: "Перевірити ще раз" }));
+    const again = () => screen.findByRole("button", { name: "Перевірити ще раз" });
+    await waitFor(async () => expect(await again()).toHaveClass("primary"));
+    fireEvent.click(key(/^Несправності/));
+    expect((await again()).closest(".plate")).not.toBeNull();
+    fireEvent.click(await again());
     await waitFor(() => expect(car.asked.filter((what) => what.startsWith("survey")).length).toBe(surveys + 1));
   });
 });
@@ -963,3 +985,94 @@ describe("what came of an operation (2026-12-22)", () => {
   });
 });
 
+describe("the session's file (2026-12-26)", () => {
+  const FILE = String.raw`C:\Downloads\prowlone-session-1.json`;
+
+  it("is saved from the report, which stands beside the way to the codes, and is said to hold the VIN", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    expect(key("До кодів несправностей →")).toHaveClass("primary");
+    fireEvent.click(key("Звіт перевірки"));
+    const report = within(screen.getByRole("dialog"));
+    // The choice cancelled: nothing was saved and nothing is said.
+    fireEvent.click(report.getByRole("button", { name: "Зберегти файл сесії" }));
+    await waitFor(() => expect(car.asked).toContain("save Файл сесії ProwlOne"));
+    expect(report.queryByRole("status")).toBeNull();
+    car.set({ savedAt: FILE });
+    fireEvent.click(report.getByRole("button", { name: "Зберегти файл сесії" }));
+    expect(await report.findByRole("status")).toHaveTextContent(`Збережено: ${FILE} У файлі є VIN авто, якщо авто його назвало.`);
+    car.set({ saveFails: true });
+    fireEvent.click(report.getByRole("button", { name: "Зберегти файл сесії" }));
+    await waitFor(() => expect(report.getByRole("status")).toHaveTextContent(/^Файл не вдалося зберегти/));
+  });
+
+  it("is saved where the car does not answer, and where the data have no such car: we need it there most", async () => {
+    for (const number of [null, VIN]) {
+      open(fake({ cable: "ADAPTER_DETECTED", identity: () => named(number, null), savedAt: FILE }));
+      fireEvent.click(await screen.findByRole("button", { name: "Зберегти файл сесії" }));
+      expect(await screen.findByText(/^Збережено: .*json/)).toBeVisible();
+      cleanup();
+    }
+  });
+
+  it("is not offered for the digital model, nor in the report of an earlier session", async () => {
+    const car = fake({
+      cable: "ADAPTER_DETECTED",
+      history: {
+        kept: true,
+        sessions: [
+          {
+            startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+            answered: ["ABS", "PCM", "RLM"],
+            silent: [],
+            untold: [],
+            behindGateway: [],
+            notRead: [],
+            codes: [],
+            cleared: [],
+            checkMillivolts: null,
+            runningMillivolts: null,
+            mileage: [],
+            gateways: [],
+            liveRead: false,
+            mayBeGateway: [],
+          },
+        ],
+        unreadable: 0,
+      },
+    });
+    open(car);
+    await checked();
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(3));
+    fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[2]).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Відкрити звіт"));
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Зберегти файл сесії" })).toBeNull();
+    cleanup();
+    open(fake());
+    await waitFor(() => expect(key(/Під’єднати модель/)).toBeEnabled());
+    fireEvent.click(key(/Під’єднати модель/));
+    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
+    expect(screen.queryByRole("button", { name: "Зберегти файл сесії" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Запалювання" }));
+    await checked();
+    fireEvent.click(key("Звіт перевірки"));
+    expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Зберегти файл сесії" })).toBeNull();
+  });
+});
+
+describe("the check made again (2026-12-26)", () => {
+  it("is offered after a good one too, and begins with the car's number", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    const sessions = () => car.asked.filter((one) => one === "new session").length;
+    const before = sessions();
+    fireEvent.click(key("Перевірити ще раз"));
+    await waitFor(() => expect(sessions()).toBe(before + 1));
+    await checked();
+    expect(key("Перевірити ще раз")).toHaveClass("secondary");
+  });
+});

@@ -49,6 +49,7 @@ static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
 /// One read the run still owes, with the transaction prepared at planning.
 pub struct PassportDue {
     pub index: usize,
+    pub ecu_family: String,
     pub transaction: PreparedUdsTransaction,
 }
 
@@ -82,6 +83,8 @@ struct Run {
     records: Vec<ModuleReadReport>,
     /// Modules asked for but not planned, with the resolver's reason.
     refused: Vec<(String, String)>,
+    /// The entries not asked for, by their place: their modules kept silent.
+    passed_over: BTreeSet<usize>,
     asked: u32,
     answered: u32,
     synthetic: bool,
@@ -176,6 +179,7 @@ impl PassportService {
             catalogue,
             records: Vec::new(),
             refused,
+            passed_over: BTreeSet::new(),
             asked: 0,
             answered: 0,
             synthetic: false,
@@ -197,6 +201,24 @@ impl PassportService {
         self.snapshot()
     }
 
+    /// The modules that kept silent are not asked for what is left of them.
+    pub fn pass_over(&mut self, silent: &BTreeSet<String>) {
+        let Some(run) = self.run.as_mut() else { return };
+        if !matches!(run.state, ModulePassportState::Running) {
+            return;
+        }
+        for (index, entry) in run.entries.iter_mut().enumerate() {
+            if !entry.done && silent.contains(&entry.ecu_family) {
+                entry.done = true;
+                run.passed_over.insert(index);
+            }
+        }
+        if run.entries.iter().all(|entry| entry.done) {
+            run.finish();
+            self.rebuild_report();
+        }
+    }
+
     /// The next read the run owes, or `None` when it owes none.
     pub fn next_due(&mut self) -> Option<PassportDue> {
         let run = self.run.as_mut()?;
@@ -208,6 +230,7 @@ impl PassportService {
         run.asked += 1;
         Some(PassportDue {
             index,
+            ecu_family: run.entries[index].ecu_family.clone(),
             transaction: run.entries[index].transaction.clone(),
         })
     }
@@ -413,12 +436,30 @@ impl Run {
         self.state = ModulePassportState::Finished;
     }
 
+    /// The modules asked.
     fn modules(&self) -> u32 {
         self.entries
             .iter()
-            .map(|entry| entry.ecu_family.as_str())
+            .enumerate()
+            .filter(|(index, _)| !self.passed_over.contains(index))
+            .map(|(_, entry)| entry.ecu_family.as_str())
             .collect::<BTreeSet<_>>()
             .len() as u32
+    }
+
+    /// The modules that kept silent, and were not asked for the rest.
+    fn silent(&self) -> Vec<String> {
+        let silent: BTreeSet<&str> = self
+            .passed_over
+            .iter()
+            .map(|index| self.entries[*index].ecu_family.as_str())
+            .collect();
+        silent.into_iter().map(str::to_string).collect()
+    }
+
+    /// The reads there are to make.
+    fn planned(&self) -> usize {
+        self.entries.len() - self.passed_over.len()
     }
 
     fn snapshot(&self, report_available: bool) -> ModulePassportSnapshot {
@@ -445,10 +486,11 @@ impl Run {
                     )
                 })
                 .collect(),
-            planned: self.entries.len() as u32,
+            planned: self.planned() as u32,
             asked: self.asked,
             answered: self.answered,
             modules: self.modules(),
+            silent: self.silent(),
             route_validation: if self.synthetic {
                 "SYNTHETIC".into()
             } else {
@@ -477,7 +519,8 @@ fn build_report(run: &Run) -> Value {
         "vehicle_context": run.context,
         "adapter": run.adapter,
         "modules": run.modules(),
-        "planned": run.entries.len(),
+        "silent": run.silent(),
+        "planned": run.planned(),
         "asked": run.asked,
         "answered": run.answered,
         // Every row says what its value is worth, on the bench as on
@@ -511,6 +554,7 @@ fn idle(report_available: bool) -> ModulePassportSnapshot {
         asked: 0,
         answered: 0,
         modules: 0,
+        silent: Vec::new(),
         route_validation: String::new(),
         error: None,
         report_available,

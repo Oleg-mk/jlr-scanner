@@ -41,7 +41,9 @@ pub const NO_LIBRARY_YET: &str = "No library is open yet. Without one, ProwlOne 
 /// configuration (`ADR-0030`): the one number the interface may say a
 /// battery is low by, and it is SDD's, reached through the library the way
 /// the shell reaches everything the knowledge crate holds.
-pub use knowledge::battery::SDD_VOLTAGE_LOW_MAX_MV;
+pub use knowledge::battery::{
+    has_battery_sensor, is_of_the_battery_sensor, SDD_VOLTAGE_LOW_MAX_MV,
+};
 
 use app_contracts::{
     AcceptedOperationSummary, CatalogueComparison, GatewaySummary, LibraryIssue,

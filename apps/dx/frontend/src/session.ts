@@ -1097,6 +1097,11 @@ export class CarSession {
 
   // ---------------------------------------------------------------- what a person asks for
 
+  /** The session's file where the person chooses, to be sent to us (2026-12-26): its path, or nothing where the choice was cancelled. */
+  saveFile(label: string): Promise<string | null> {
+    return this.core.saveSession(label);
+  }
+
   /** Clear the codes of these blocks, each read again at once. The confirmation was the person's consent, and it ends here. */
   async clear(blocks: string[], basis: Basis): Promise<DtcClearSnapshot[] | NotDone> {
     const { named, stage } = this.state;

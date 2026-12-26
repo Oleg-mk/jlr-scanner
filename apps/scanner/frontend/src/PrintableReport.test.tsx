@@ -126,6 +126,59 @@ describe("the readable report", () => {
     ).toBeVisible();
   });
 
+  it("names the codes a read of a module brought, and says how each stands", () => {
+    const code = {
+      code: "B1A85",
+      failureType: "96",
+      status: "2E",
+      description: "Synthetic light sensor",
+      descriptionScope: "module",
+      failureTypeText: "Component internal failure",
+      failureTypeTexts: {},
+      descriptionTexts: {},
+      descriptionDataTexts: {},
+      help: [],
+      helpTexts: {},
+      helpNote: null,
+      helpPending: false,
+    };
+    const read = (ecuFamily: string, more: object) => ({
+      ecuFamily,
+      operation: "Read fault codes",
+      routeValidation: "SOURCE_BACKED",
+      timestampUnixMs: 1_788_479_000_000,
+      ...more,
+    });
+    render(
+      <PrintableReport
+        report={buildReport(
+          bundle({
+            module_reads: [
+              read("IPC", {
+                decodedResult: "2 fault code(s), availability mask 0x7F",
+                faultCodes: [code, { ...code, code: "U3003", failureType: "", status: "09", description: null }],
+              }),
+              read("ABS", { decodedResult: "0 fault code(s), availability mask 0x7F", faultCodes: [] }),
+              // A file written before the record named them.
+              read("TCM", { decodedResult: "1 fault code(s), availability mask 0x7F" }),
+            ],
+          }),
+          t,
+          false,
+        )}
+      />,
+    );
+
+    expect(
+      screen.getByText(
+        "B1A85-96 Synthetic light sensor, Component internal failure (Confirmed); " +
+          "U3003 Component internal failure (Present now)",
+      ),
+    ).toBeVisible();
+    expect(screen.getByText("no fault codes")).toBeVisible();
+    expect(screen.getByText("1 fault code(s), availability mask 0x7F")).toBeVisible();
+  });
+
   it("prints beside a mileage how it was set against the car's own counts (ADR-0024, amended 2026-12-05)", () => {
     const report = buildReport(
       bundle({

@@ -1659,9 +1659,10 @@ pub struct ModuleReadReport {
     /// a run, and in files from before 1.2.21.
     #[serde(default)]
     pub timing: Option<ReadTiming>,
-    /// The codes a read of them over a K-line brought, as the read gave them
-    /// (2026-12-22): the history takes a K-line module's codes from here.
-    /// Absent on other reads, and in files written before.
+    /// The codes a read of them brought, without SDD's help on each: the
+    /// session's printed report names them from here (2026-12-26), and the
+    /// history takes a K-line module's codes from here (2026-12-22). Absent
+    /// on other reads, and in files written before.
     #[serde(default)]
     pub fault_codes: Option<Vec<DtcSummary>>,
     pub execution_stage: DiagnosticExecutionStage,
@@ -2116,8 +2117,13 @@ pub struct ModulePassportSnapshot {
     pub planned: u32,
     pub asked: u32,
     pub answered: u32,
-    /// Modules the run covers.
+    /// Modules asked.
     pub modules: u32,
+    /// The modules that kept silent, to the check or to their first request
+    /// here, and were not asked for the rest (2026-12-26).
+    #[serde(default)]
+    #[cfg_attr(test, ts(as = "Option<Vec<String>>", optional))]
+    pub silent: Vec<String>,
     /// `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
     pub route_validation: String,
     pub error: Option<DiagnosticError>,
@@ -2280,6 +2286,14 @@ pub struct BatteryReadSnapshot {
     /// means no band is known and nothing is said.
     #[serde(default)]
     pub sdd_low_voltage_max_mv: u32,
+    /// Whether the car has the sensor its battery monitor measures with, as
+    /// its own configuration says (`ADR-0030`, amended 2026-12-26). On a car
+    /// without it the module may answer all the same: such a reading carries
+    /// its bytes, a note and no value. Absent while the configuration has
+    /// not been read, and where it does not say.
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub sensor: Option<bool>,
     /// Modules asked for but not planned, each with the resolver's reason.
     pub refused: Vec<ModuleRefusal>,
     pub error: Option<DiagnosticError>,

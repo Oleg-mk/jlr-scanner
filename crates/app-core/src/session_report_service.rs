@@ -254,8 +254,28 @@ impl SessionReportService {
         Ok(())
     }
 
+    /// One reading of the battery. One said anew, once the car's configuration
+    /// was read (ADR-0030, amended 2026-12-26), takes the place it had.
     pub fn add_battery_read(&mut self, json: &str) -> Result<(), String> {
-        self.battery_reads.push(record(json)?);
+        #[derive(serde::Deserialize)]
+        struct Named {
+            battery_read_id: Option<String>,
+        }
+        let id = |json: &str| {
+            serde_json::from_str::<Named>(json)
+                .ok()
+                .and_then(|named| named.battery_read_id)
+        };
+        let read = record(json)?;
+        let its = id(&read);
+        match self
+            .battery_reads
+            .iter_mut()
+            .find(|kept| its.is_some() && id(kept) == its)
+        {
+            Some(kept) => *kept = read,
+            None => self.battery_reads.push(read),
+        }
         Ok(())
     }
 
@@ -375,6 +395,11 @@ fn many(records: &[Record]) -> Field {
 }
 
 impl SessionBundle {
+    /// The name its file goes by.
+    pub fn file_name(&self) -> String {
+        session_file_name(self.started_unix_ms)
+    }
+
     /// The bundle as one JSON document, a field to a line.
     pub fn write_to(&self, out: &mut dyn Write) -> std::io::Result<()> {
         out.write_all(b"{")?;
@@ -418,10 +443,15 @@ pub fn autosave_folder(base: &Path) -> PathBuf {
     base.join("ProwlOne")
 }
 
+/// The name a session's file goes by: the moment the session began.
+pub fn session_file_name(started_unix_ms: u128) -> String {
+    format!("prowlone-session-{started_unix_ms}.json")
+}
+
 /// Where a session's own copy lives: one file per session, named by the
 /// moment the session began, so every write replaces the last.
 pub fn autosave_path(base: &Path, started_unix_ms: u128) -> PathBuf {
-    autosave_folder(base).join(format!("prowlone-session-{started_unix_ms}.json"))
+    autosave_folder(base).join(session_file_name(started_unix_ms))
 }
 
 /// Write the session's copy of itself. On 2026-12-03 a tester's laptop shut
@@ -435,6 +465,13 @@ pub fn write_autosave(base: &Path, bundle: &SessionBundle) -> Result<PathBuf, St
     std::fs::create_dir_all(&folder)
         .map_err(|error| format!("could not create {}: {error}", folder.display()))?;
     let path = autosave_path(base, bundle.started_unix_ms);
+    write_whole(&path, bundle)?;
+    Ok(path)
+}
+
+/// A session's file, written to a temporary one first and then into place:
+/// what stands under its name is the whole of it or the last whole one.
+pub fn write_whole(path: &Path, bundle: &SessionBundle) -> Result<(), String> {
     let staging = path.with_extension("json.part");
     std::fs::File::create(&staging)
         .and_then(|file| {
@@ -443,9 +480,8 @@ pub fn write_autosave(base: &Path, bundle: &SessionBundle) -> Result<PathBuf, St
             file.flush()
         })
         .map_err(|error| format!("could not write {}: {error}", staging.display()))?;
-    std::fs::rename(&staging, &path)
-        .map_err(|error| format!("could not replace {}: {error}", path.display()))?;
-    Ok(path)
+    std::fs::rename(&staging, path)
+        .map_err(|error| format!("could not replace {}: {error}", path.display()))
 }
 
 /// A record as it is kept: checked to be JSON, and its line breaks and

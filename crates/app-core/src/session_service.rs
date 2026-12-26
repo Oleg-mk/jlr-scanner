@@ -7,7 +7,7 @@ use app_contracts::{
     ConfiguredModuleRoutines, ConfiguredRoutines, LibrarySnapshot, VehicleCatalogueSnapshot,
     VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
-use diagnostic_session::KnowledgeLibrary;
+use diagnostic_session::{has_battery_sensor, KnowledgeLibrary};
 use std::collections::BTreeMap;
 use std::ops::Deref;
 use std::path::Path;
@@ -224,6 +224,17 @@ impl SessionService {
         {
             self.configuration = None;
         }
+    }
+
+    /// Whether the car described has the sensor its battery monitor measures
+    /// with, as the configuration read out of it says (ADR-0030, amended
+    /// 2026-12-26).
+    pub fn battery_sensor(&self, context: &VehicleContextInput) -> Option<bool> {
+        let read = self.configuration.as_ref()?;
+        if read.programme != context.vehicle_program.trim() {
+            return None;
+        }
+        has_battery_sensor(&read.options)
     }
 
     /// Whether a configuration read of the car is held.

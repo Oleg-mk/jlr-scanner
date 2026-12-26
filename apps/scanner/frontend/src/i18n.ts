@@ -1043,7 +1043,13 @@ const uk: Record<string, string> = {
   "What the battery monitor holds": "Що тримає монітор акумулятора",
   "Every battery parameter the loaded data names for this car, module by module: how full it is, what it is doing now, what it leaks while parked, how it has aged, and what the car remembers about it. The cell on the plate carries the level and starts the read. Read-only; nothing is written anywhere.": "Кожен параметр акумулятора, який завантажені дані називають для цього авто, модуль за модулем: наскільки він заряджений, що робить зараз, скільки втрачає на стоянці, як постарів і що пам'ятає про нього авто. Комірка на листі тримає рівень і запускає зчитування. Лише читання; нікуди нічого не записується.",
   "{asked} of {planned} reads, {answered} answered": "{asked} з {planned} читань, відповіли {answered}",
-  "Show the {count} rows that answered nothing": "Показати {count} рядків, які нічого не відповіли",
+  "Show the {count} rows without a value": "Показати рядки без значення: {count}",
+  "This car has no battery sensor: its own configuration says so. What a module answers in its place is no measurement, so no value is shown for it.":
+    "У цьому авто немає датчика акумулятора: так записано в його власній конфігурації. Те, що модуль відповідає замість нього, не є виміром, тому такі значення не показано.",
+  "this car has no battery sensor, its own configuration says: the answer is no measurement":
+    "у цьому авто немає датчика акумулятора, так записано в його власній конфігурації: ця відповідь не є виміром",
+  "Kept silent, and so were not asked for the rest: {modules}.": "Мовчали, тому решту в них не питали: {modules}.",
+  "To ask them again, check the modules again.": "Щоб запитати їх знову, перевірте модулі ще раз.",
   "Read the battery": "Прочитати акумулятор",
   "Read again": "Прочитати ще раз",
   "read just now": "щойно зчитано",
@@ -2652,7 +2658,14 @@ const ru: Record<string, string> = {
   "What the battery monitor holds": "Что хранит монитор аккумулятора",
   "Every battery parameter the loaded data names for this car, module by module: how full it is, what it is doing now, what it leaks while parked, how it has aged, and what the car remembers about it. The cell on the plate carries the level and starts the read. Read-only; nothing is written anywhere.": "Каждый параметр аккумулятора, который загруженные данные называют для этого автомобиля, модуль за модулем: насколько он заряжен, что делает сейчас, сколько теряет на стоянке, как постарел и что помнит о нём автомобиль. Ячейка на листе хранит уровень и запускает считывание. Только чтение; никуда ничего не записывается.",
   "{asked} of {planned} reads, {answered} answered": "{asked} из {planned} чтений, ответили {answered}",
-  "Show the {count} rows that answered nothing": "Показать {count} строк, которые ничего не ответили",
+  "Show the {count} rows without a value": "Показать строки без значения: {count}",
+  "This car has no battery sensor: its own configuration says so. What a module answers in its place is no measurement, so no value is shown for it.":
+    "В этом автомобиле нет датчика аккумулятора: так записано в его собственной конфигурации. То, что модуль отвечает вместо него, не является измерением, поэтому такие значения не показаны.",
+  "this car has no battery sensor, its own configuration says: the answer is no measurement":
+    "в этом автомобиле нет датчика аккумулятора, так записано в его собственной конфигурации: этот ответ не является измерением",
+  "Kept silent, and so were not asked for the rest: {modules}.":
+    "Молчали, поэтому остальное у них не спрашивали: {modules}.",
+  "To ask them again, check the modules again.": "Чтобы спросить их снова, проверьте модули ещё раз.",
   "Read the battery": "Прочитать аккумулятор",
   "Read again": "Прочитать ещё раз",
   "read just now": "только что считано",

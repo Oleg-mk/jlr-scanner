@@ -1068,9 +1068,10 @@ adapterTrace: AdapterTrace | null,
  */
 timing: ReadTiming | null, 
 /**
- * The codes a read of them over a K-line brought, as the read gave them
- * (2026-12-22): the history takes a K-line module's codes from here.
- * Absent on other reads, and in files written before.
+ * The codes a read of them brought, without SDD's help on each: the
+ * session's printed report names them from here (2026-12-26), and the
+ * history takes a K-line module's codes from here (2026-12-22). Absent
+ * on other reads, and in files written before.
  */
 faultCodes: Array<DtcSummary> | null, executionStage: DiagnosticExecutionStage, };
 
@@ -1302,9 +1303,14 @@ assemblies?: Record<string, Array<string>>,
  */
 planned: number, asked: number, answered: number, 
 /**
- * Modules the run covers.
+ * Modules asked.
  */
 modules: number, 
+/**
+ * The modules that kept silent, to the check or to their first request
+ * here, and were not asked for the rest (2026-12-26).
+ */
+silent?: Array<string>, 
 /**
  * `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
  */
@@ -1436,6 +1442,14 @@ readUnixMs: number | null,
  * means no band is known and nothing is said.
  */
 sddLowVoltageMaxMv: number, 
+/**
+ * Whether the car has the sensor its battery monitor measures with, as
+ * its own configuration says (`ADR-0030`, amended 2026-12-26). On a car
+ * without it the module may answer all the same: such a reading carries
+ * its bytes, a note and no value. Absent while the configuration has
+ * not been read, and where it does not say.
+ */
+sensor?: boolean | null, 
 /**
  * Modules asked for but not planned, each with the resolver's reason.
  */

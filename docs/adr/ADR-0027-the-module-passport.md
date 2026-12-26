@@ -151,3 +151,14 @@ decoder can only show as bytes. That is a separate decision.
   inconsistently across modules (`0xF108`, `0xF0E8`). Three interface tests.
 - **Registry.** `module_passports` in `SAFETY_BOUNDARIES.md`, class
   `READ_ONLY`.
+
+## Amendment, 2026-12-26: the modules silent to the check are passed over
+
+A passport asks some eighteen texts of a module (668 of 37 modules on the bench's L319), and
+a module that is not there costs its time-out for each: on the first car read, 323 of the
+333 seconds. A module silent to the check is not asked for its texts (`ADR-0024`,
+decision 14). The snapshot and the record list such modules
+in `silent`; the window and the printed report name them, and say that a new check asks them
+again.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`.

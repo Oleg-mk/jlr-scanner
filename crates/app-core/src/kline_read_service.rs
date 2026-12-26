@@ -14,7 +14,8 @@
 //! guessed at with a default option.
 
 use crate::module_read_service::{
-    hex, preparation_error, DS2_FAULT_MEMORY_OPERATION, KWP_FAULT_CODES_OPERATION,
+    codes_for_the_record, hex, preparation_error, DS2_FAULT_MEMORY_OPERATION,
+    KWP_FAULT_CODES_OPERATION,
 };
 use crate::read_record::{serial_read_record, ReadIdentity, SerialOutcome, SerialRead};
 use app_contracts::ModuleReadReport;
@@ -267,13 +268,10 @@ impl KlineReadService {
         };
         // The codes it brought go with the record: the history reads a K-line
         // module's codes from there (2026-12-22).
-        let mut record = record;
-        if request.kind == ModuleReadKind::FaultCodes
-            && snapshot.error.is_none()
-            && snapshot.negative_response.is_none()
-        {
-            record.fault_codes = Some(snapshot.dtcs.clone());
-        }
+        let record = ModuleReadReport {
+            fault_codes: codes_for_the_record(request.kind, &snapshot),
+            ..record
+        };
         (snapshot, record)
     }
 }

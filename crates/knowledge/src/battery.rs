@@ -26,6 +26,8 @@
 //! counts in (ADR-0030, amended 2026-12-15). SDD's name stays the row's name
 //! in every record.
 
+use std::collections::BTreeMap;
+
 /// What a battery parameter is for — the group it belongs to on the card.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum BatteryRole {
@@ -204,6 +206,48 @@ pub fn is_headline(identifier: u16) -> bool {
         .any(|(candidate, _, headline)| *candidate == identifier && *headline)
 }
 
+/// How a car's own configuration says whether it has the sensor its battery
+/// monitor measures with (ADR-0030, amended 2026-12-26): the parameter, by the
+/// end of its name, for the documents that write it differ in the beginning,
+/// and the option of each answer.
+const SENSOR_PARAMETER: &str = "_BATTERY_MONITOR_SENSOR";
+const WITH_SENSOR: &str = "BATTERY_MONITOR_SENSOR";
+const WITHOUT_SENSOR: &str = "N_BATTERY_MONITOR_SENSOR";
+
+/// Whether the car has the sensor its battery monitor measures with, by the
+/// option each parameter of its own configuration holds. `None` where the
+/// configuration does not say: 40 of the 47 programme-years whose
+/// configuration SDD describes have the parameter.
+pub fn has_battery_sensor(options: &BTreeMap<String, String>) -> Option<bool> {
+    options
+        .iter()
+        .filter(|(parameter, _)| parameter.ends_with(SENSOR_PARAMETER))
+        .find_map(|(_, option)| match option.as_str() {
+            WITH_SENSOR => Some(true),
+            WITHOUT_SENSOR => Some(false),
+            _ => None,
+        })
+}
+
+/// What the table holds beside the monitor's own values: the generator's set
+/// point and its faults, the faults of a second battery, what the relay box
+/// counts of itself, and the odometer at the last shutdowns.
+const NOT_OF_THE_SENSOR: &[u16] = &[
+    0x0304, 0x414D, 0x41DA, 0x41EF, 0x41F3, 0x41F4, 0x41F5, 0x41F6, 0x41F7, 0x41F8, 0x41FB, 0x422C,
+];
+
+/// Whether a battery value is one the monitor's sensor measures, or is counted
+/// from what it measures. A car without the sensor may answer it all the
+/// same: a Discovery 4 of 2010 gave a charge of 90 %, no current and a drain
+/// of a raw zero, twelve minutes apart and the engine running (2026-12-24).
+pub fn is_of_the_battery_sensor(identifier: u16) -> bool {
+    !NOT_OF_THE_SENSOR.contains(&identifier)
+        && BATTERY_IDENTIFIERS.iter().any(|(candidate, role, _)| {
+            *candidate == identifier
+                && !matches!(role, BatteryRole::Configuration | BatteryRole::Hybrid)
+        })
+}
+
 /// Whether SDD's own name for a parameter names the battery or the charging
 /// system.
 pub fn names_the_battery(parameter: &str) -> bool {
@@ -314,6 +358,37 @@ mod tests {
             battery_role(0x4818, "Battery Maintanence Mode Status"),
             Some(BatteryRole::Hybrid)
         );
+    }
+
+    /// ADR-0030, amended 2026-12-26: the car's own configuration says whether
+    /// it has the sensor, under either of the names SDD gives the parameter,
+    /// and nothing that only resembles it says so.
+    #[test]
+    fn the_configuration_says_whether_the_car_has_the_battery_sensor() {
+        let said = |parameter: &str, option: &str| {
+            has_battery_sensor(&BTreeMap::from([(parameter.into(), option.into())]))
+        };
+        for parameter in [
+            "PARAM_EUCD_CCF_BATTERY_MONITOR_SENSOR",
+            "PARAM_CCF_EUCD_BATTERY_MONITOR_SENSOR",
+        ] {
+            assert_eq!(said(parameter, "N_BATTERY_MONITOR_SENSOR"), Some(false));
+            assert_eq!(said(parameter, "BATTERY_MONITOR_SENSOR"), Some(true));
+            assert_eq!(said(parameter, "UNDEF"), None);
+        }
+        assert_eq!(
+            said(
+                "PARAM_CCF_BATTERY_MONITOR_SYSTEM_RESERVED",
+                "N_BATTERY_MONITOR_SENSOR"
+            ),
+            None
+        );
+        for identifier in [0x4028, 0x402A, 0x4090, 0x4025, 0x4027, 0x4020] {
+            assert!(is_of_the_battery_sensor(identifier), "0x{identifier:04X}");
+        }
+        for identifier in [0x4058, 0x0304, 0x41F5, 0x4801, 0x1945] {
+            assert!(!is_of_the_battery_sensor(identifier), "0x{identifier:04X}");
+        }
     }
 
     /// ADR-0030, amended 2026-12-15: `0x402E` is the charge taken before the

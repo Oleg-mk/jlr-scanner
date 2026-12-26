@@ -571,6 +571,8 @@ html{overscroll-behavior-y:none}.picklist,.lvlist,.dialog,.faultlist > .scroll{o
 .choice input{width:18px;height:18px;accent-color:var(--gold)}
 .choice select{min-height:44px;background:var(--well);border:1px solid var(--line-strong);border-radius:5px;color:var(--ink-body);padding:0 10px;max-width:100%}
 .dialogbtns{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+/* what came of saving a file: a line of its own over the keys it stands among (2026-12-26) */
+p.said{flex:1 1 100%;order:-1;margin:0;color:var(--ink-body);line-height:1.6;overflow-wrap:anywhere}
 .protable td,.protable th{padding:7px 10px}
 .protable td.mark{text-align:center;white-space:nowrap}
 .protable td.pro{color:var(--gold)}

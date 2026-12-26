@@ -128,6 +128,14 @@ export function BatteryPanel({
         </div>
       ) : null}
 
+      {snapshot.sensor === false ? (
+        <p className="survey-summary">
+          {t(
+            "This car has no battery sensor: its own configuration says so. What a module answers in its place is no measurement, so no value is shown for it.",
+          )}
+        </p>
+      ) : null}
+
       {silent > 0 ? (
         <label className="check-option">
           <input
@@ -135,7 +143,7 @@ export function BatteryPanel({
             checked={showSilent}
             onChange={(event) => setShowSilent(event.target.checked)}
           />
-          <span>{t("Show the {count} rows that answered nothing", { count: silent })}</span>
+          <span>{t("Show the {count} rows without a value", { count: silent })}</span>
         </label>
       ) : null}
 

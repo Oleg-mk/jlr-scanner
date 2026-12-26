@@ -225,7 +225,8 @@ export function App({ session }: { session: CarSession }) {
               setTongue(next);
             }}
           />
-          <Plates state={state} view={view} onRecheck={() => void session.recheck()} />
+          {/* The overview's own step offers the check again: one key on a page, not two. */}
+          <Plates state={state} view={view} onRecheck={page === "overview" ? undefined : () => void session.recheck()} />
           <div className="workspace">
             <section className="screen visible" id={page} key={page}>
               {page === "overview" ? (
@@ -238,6 +239,7 @@ export function App({ session }: { session: CarSession }) {
                   onAskAgain={() => session.askAgain()}
                   onRecheck={() => void session.recheck()}
                   onReport={report}
+                  onSave={(label) => session.saveFile(label)}
                 />
               ) : page === "faults" ? (
                 <Faults

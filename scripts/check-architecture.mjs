@@ -972,9 +972,9 @@ if ((appCoreSource.match(/\bidentify_vehicle_now\(/g) ?? []).length !== 2 ||
     !/pub fn identify_vehicle\(&self\) -> Result<CarIdentificationSnapshot, String> \{\n\s*let _reading = self\.reading\(\);\n\s*Ok\(identify_vehicle_now\(/.test(appCoreSource)) {
   failures.push("the core must ask the car for its number in one place, when identify_vehicle asks, and take nothing from the caller (ADR-0049)");
 }
-// What ProwlOne DX's window may ask of the core: the commands of its pages. A
-// routine run, an engine's calibration read, a report written where the caller
-// says - whatever else the core can do - comes with the page that uses it.
+// What ProwlOne DX's window may ask of the core: the commands of its pages. An
+// engine's calibration read, a text of the window's own written to a file -
+// whatever else the core or a shell can do - comes with the page that uses it.
 const dxShell = (await readFile(new URL("apps/dx/src-tauri/src/lib.rs", root), "utf8")).replaceAll("\r\n", "\n");
 const dxCommands = (/generate_handler!\[([\s\S]*?)\]/.exec(dxShell)?.[1] ?? "").split(",").map((name) => name.trim()).filter(Boolean);
 const DX_COMMANDS = [
@@ -984,7 +984,7 @@ const DX_COMMANDS = [
   "start_mileage_survey", "get_mileage_state", "start_battery_read", "get_battery_state", "start_module_passport", "get_passport_state",
   "start_live_read", "get_live_read_state", "stop_live_read", "get_generic_identifiers", "get_parameter_names",
   "set_service_mode", "clear_dtcs", "start_routine_run", "get_routine_run_state", "stop_routine_run", "start_sub_network_read", "get_sub_network_state", "finish_sub_network_read",
-  "begin_session", "begin_session_for_named_car", "autosave_session_report", "get_session_history",
+  "begin_session", "begin_session_for_named_car", "autosave_session_report", "save_session_file", "get_session_history",
 ];
 const dxOther = dxCommands.filter((name) => !DX_COMMANDS.includes(name));
 if (dxCommands.length === 0 || dxOther.length > 0) {

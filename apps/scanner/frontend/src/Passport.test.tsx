@@ -1,13 +1,14 @@
 import { act, fireEvent, render, renderHook, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PassportPanel } from "./components/PassportPanel";
-import { LANGUAGE_STORAGE_KEY, passportLabel, setCurrentLanguage } from "./i18n";
+import { LANGUAGE_STORAGE_KEY, passportLabel, setCurrentLanguage, t } from "./i18n";
 import { createVehicleDescription } from "./library";
 import {
   createPassportSnapshot,
   type PassportClient,
   type PassportReading,
 } from "./passport";
+import { buildReport } from "./printableReport";
 import { usePassportController } from "./usePassportController";
 
 /**
@@ -172,6 +173,22 @@ describe("the module passport", () => {
     putThePassportsAway();
     expect(screen.queryByRole("heading", { name: "PCM" })).toBeNull();
     expect(screen.getByText(/4 of 4 identifier reads over 2 modules, 3 answered/)).toBeInTheDocument();
+  });
+
+  it("names the modules that kept silent and were not asked for the rest", () => {
+    const silent = ["ABS", "TCM"];
+    render(
+      <PassportPanel
+        snapshot={{ ...createPassportSnapshot(), state: "FINISHED", readings: [reading({})], silent }}
+        running={false}
+        adapterReady
+        surveyed
+      />,
+    );
+    expect(screen.getByText(/^Kept silent, .*: ABS, TCM\./)).toBeVisible();
+    // And on paper, where its rows of nothing stood before.
+    const report = buildReport({ module_passports: [{ readings: [reading({})], silent }] }, t, false);
+    expect(report.sections[0].note).toMatch(/Kept silent, .*: ABS, TCM\.$/);
   });
 
   it("sets each number against JLR's catalogue in four states and calls none of them a fault", () => {

@@ -102,11 +102,26 @@ export function useBatteryController(
     }
   }, [clearTimer, client, stepIntervalMs, vehicle]);
 
+  /**
+   * The run as the core says it now: a configuration read after the battery
+   * may say of the car that it has no battery sensor (ADR-0030, amended
+   * 2026-12-26).
+   */
+  const refresh = useCallback(async () => {
+    if (timer.current !== null) return;
+    try {
+      setSnapshot(await client.getState());
+    } catch (error) {
+      setSnapshot(failed(error));
+    }
+  }, [client]);
+
   return {
     snapshot,
     busy,
     running: snapshot.state === "RUNNING",
     start,
     stop,
+    refresh,
   };
 }

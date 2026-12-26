@@ -14,7 +14,7 @@
 //! The shape is the live read's: the shell owns the plan and the rules, the
 //! interface asks for one step at a time.
 
-use crate::module_read_service::{ModuleReadService, PreparedModuleRead};
+use crate::module_read_service::{ModuleReadService, PreparedModuleRead, SILENT_BEFORE};
 use crate::read_record::{read_record, ReadIdentity, ReadOutcome};
 use app_contracts::{
     AdapterInfo, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage, MileageKind,
@@ -41,6 +41,7 @@ static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
 /// One read the survey still owes, with the transaction prepared at planning.
 pub struct MileageDue {
     pub index: usize,
+    pub ecu_family: String,
     pub transaction: PreparedUdsTransaction,
 }
 
@@ -85,6 +86,8 @@ struct Run {
     records: Vec<ModuleReadReport>,
     /// Modules the data describes but whose route could not be planned.
     refused: Vec<(String, String)>,
+    /// The entries not asked for, by their place: their modules kept silent.
+    passed_over: BTreeSet<usize>,
     asked: u32,
     answered: u32,
     synthetic: bool,
@@ -193,6 +196,7 @@ impl MileageService {
             not_compared: BTreeSet::new(),
             records: Vec::new(),
             refused,
+            passed_over: BTreeSet::new(),
             asked: 0,
             answered: 0,
             synthetic: false,
@@ -214,6 +218,24 @@ impl MileageService {
         self.snapshot()
     }
 
+    /// The modules that kept silent are not asked for what is left of them.
+    pub fn pass_over(&mut self, silent: &BTreeSet<String>) {
+        let Some(run) = self.run.as_mut() else { return };
+        if !matches!(run.state, MileageSurveyState::Running) {
+            return;
+        }
+        for (index, entry) in run.entries.iter_mut().enumerate() {
+            if !entry.done && silent.contains(&entry.ecu_family) {
+                entry.done = true;
+                run.passed_over.insert(index);
+            }
+        }
+        if run.entries.iter().all(|entry| entry.done) {
+            run.finish();
+            self.rebuild_report();
+        }
+    }
+
     /// The next read the survey owes, or `None` when it owes none.
     pub fn next_due(&mut self) -> Option<MileageDue> {
         let run = self.run.as_mut()?;
@@ -225,6 +247,7 @@ impl MileageService {
         run.asked += 1;
         Some(MileageDue {
             index,
+            ecu_family: run.entries[index].ecu_family.clone(),
             transaction: run.entries[index].transaction.clone(),
         })
     }
@@ -311,6 +334,32 @@ impl Entry {
             done: false,
         }
     }
+
+    /// A row for each of its mileages, before anything is known of them.
+    fn rows(&self) -> Vec<MileageReading> {
+        self.wanted
+            .iter()
+            .map(|wanted| MileageReading {
+                ecu_family: self.ecu_family.clone(),
+                identifier: format!("0x{:04X}", self.identifier),
+                parameter: wanted.parameter.clone(),
+                parameter_texts: wanted.parameter_texts.clone(),
+                kind: wanted.kind,
+                state: ModuleReadState::Failed,
+                value: None,
+                unit: None,
+                number: None,
+                raw: None,
+                difference: None,
+                route_id: self.route_id.clone(),
+                route_validation: self.route_validation.clone(),
+                raw_response_hex: None,
+                negative_response: None,
+                note: None,
+                reason: None,
+            })
+            .collect()
+    }
 }
 
 impl Run {
@@ -323,7 +372,6 @@ impl Run {
         let Some(entry) = self.entries.get(index) else {
             return;
         };
-        let identifier = format!("0x{:04X}", entry.identifier);
         // The record first, from what was sent and what came back.
         let identity = ReadIdentity {
             context: &self.context,
@@ -342,29 +390,7 @@ impl Run {
         };
         let record = read_record(identity, &entry.transaction, outcome, None, trace);
         self.records.push(record);
-        let mut rows: Vec<MileageReading> = entry
-            .wanted
-            .iter()
-            .map(|wanted| MileageReading {
-                ecu_family: entry.ecu_family.clone(),
-                identifier: identifier.clone(),
-                parameter: wanted.parameter.clone(),
-                parameter_texts: wanted.parameter_texts.clone(),
-                kind: wanted.kind,
-                state: ModuleReadState::Failed,
-                value: None,
-                unit: None,
-                number: None,
-                raw: None,
-                difference: None,
-                route_id: entry.route_id.clone(),
-                route_validation: entry.route_validation.clone(),
-                raw_response_hex: None,
-                negative_response: None,
-                note: None,
-                reason: None,
-            })
-            .collect();
+        let mut rows = entry.rows();
 
         match result {
             Ok(raw) => {
@@ -491,7 +517,24 @@ impl Run {
     }
 
     fn finish(&mut self) {
+        if matches!(self.state, MileageSurveyState::Finished) {
+            return;
+        }
         self.state = MileageSurveyState::Finished;
+        // The modules not asked again may keep a mileage, and that is said:
+        // after those that were asked.
+        for index in &self.passed_over {
+            let mut rows = self.entries[*index].rows();
+            set_reason(&mut rows, SILENT_BEFORE);
+            self.as_scaled.extend(rows.iter().map(AsScaled::of));
+            self.readings.extend(rows);
+        }
+        self.recompute_differences();
+    }
+
+    /// The reads there are to make.
+    fn planned(&self) -> usize {
+        self.entries.len() - self.passed_over.len()
     }
 
     /// The highest running total that carries a unit. A raw count the
@@ -537,7 +580,7 @@ impl Run {
                     row
                 })
                 .collect(),
-            planned: self.entries.len() as u32,
+            planned: self.planned() as u32,
             asked: self.asked,
             answered: self.answered,
             highest: highest.map(|(_, number)| number),
@@ -811,7 +854,7 @@ fn build_report(run: &Run) -> Value {
         "started_unix_ms": run.started_unix_ms,
         "vehicle_context": run.context,
         "adapter": run.adapter,
-        "planned": run.entries.len(),
+        "planned": run.planned(),
         "asked": run.asked,
         "answered": run.answered,
         "highest": run.highest().map(|(row, number)| json!({
@@ -999,6 +1042,7 @@ mod tests {
             readings,
             records: Vec::new(),
             refused: Vec::new(),
+            passed_over: BTreeSet::new(),
             asked: 0,
             answered: 0,
             synthetic: false,

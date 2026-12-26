@@ -170,8 +170,7 @@ export function Plates({ state, view, onRecheck }: { state: SessionState; view: 
           ) : (
             <>
               {T("Авто на кабелі ще не впізнане як прочитане. Щоб працювати з ним, перевірте його ще раз.")}{" "}
-              {/* Where a whole line was silent the overview's own step offers it: one key, not two. */}
-              {onRecheck !== undefined && quiet.length === 0 ? (
+              {onRecheck !== undefined ? (
                 <button className="secondary" type="button" onClick={onRecheck}>
                   {T("Перевірити ще раз")}
                 </button>

@@ -5,6 +5,7 @@
 //
 //   node scripts/dx.mjs dev
 //   node scripts/dx.mjs build --no-bundle
+//   node scripts/dx.mjs build --no-sign --config apps/dx/src-tauri/tauri.alpha.conf.json   (its installer)
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";

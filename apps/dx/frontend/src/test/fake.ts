@@ -508,6 +508,9 @@ interface Car {
   /** Reading them fails, or writing the session's own copy does. */
   historyFails?: boolean;
   keepFails?: boolean;
+  /** Where the person puts the session's file; nothing where the choice is cancelled. */
+  savedAt?: string | null;
+  saveFails?: boolean;
 }
 
 export function fake(more: Partial<Car> = {}): Fake {
@@ -805,6 +808,11 @@ export function fake(more: Partial<Car> = {}): Fake {
       did("keep", () => {
         if (car.keepFails) throw new Error("the disk is full");
         return null;
+      }),
+    saveSession: (label) =>
+      did(`save ${label}`, () => {
+        if (car.saveFails) throw new Error("the folder is the library's");
+        return car.savedAt ?? null;
       }),
   };
   return {

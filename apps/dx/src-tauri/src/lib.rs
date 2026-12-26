@@ -2,7 +2,7 @@
 //! owner (ADR-0047). The services and their composition are `app-core`'s, the
 //! same that ProwlOne holds; each command here answers the window with the
 //! core's method of the same name, and the shell keeps what is the platform's
-//! own - the one dialog, the folder of the kept sessions.
+//! own - the two dialogs, the folder of the kept sessions.
 //!
 //! What it offers the window is what its pages use and no more. Beyond
 //! ProwlOne's commands it has one: `identify_vehicle`, by which the connected
@@ -378,6 +378,37 @@ async fn autosave_session_report(
     .await
 }
 
+/// The session's file where the person chooses, to be sent to us: the name and
+/// what is in it are the core's, and so are its refusals - of the digital
+/// model's session, and of the folder the data are in. The dialog opens in
+/// Downloads. Resolves to the path, or `None` when the choice was cancelled.
+#[tauri::command]
+async fn save_session_file(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<AppCore>>,
+    label: String,
+) -> Result<Option<String>, String> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::DialogExt;
+    at_work(&core, move |core| {
+        core.save_session_report(|name| {
+            let mut dialog = app
+                .dialog()
+                .file()
+                .set_file_name(name)
+                .add_filter(label, &["json"]);
+            if let Ok(folder) = app.path().download_dir() {
+                dialog = dialog.set_directory(folder);
+            }
+            dialog
+                .blocking_save_file()
+                .map(|chosen| chosen.into_path().map_err(|error| error.to_string()))
+                .transpose()
+        })
+    })
+    .await
+}
+
 /// The car's sessions kept on this computer, in the folder the session's own
 /// copy is written to; none for the digital model, which keeps nothing.
 #[tauri::command]
@@ -440,6 +471,7 @@ pub fn run() {
             begin_session,
             begin_session_for_named_car,
             autosave_session_report,
+            save_session_file,
             get_session_history
         ])
         .run(tauri::generate_context!())

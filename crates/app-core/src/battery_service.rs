@@ -16,7 +16,7 @@
 //! number it describes, a value it does not is the bytes it is, and no
 //! threshold of this product's own is applied to either.
 
-use crate::module_read_service::{ModuleReadService, PreparedModuleRead};
+use crate::module_read_service::{ModuleReadService, PreparedModuleRead, SILENT_BEFORE};
 use crate::read_record::{read_record, ReadIdentity, ReadOutcome};
 use app_contracts::{
     AdapterInfo, BatteryReadSnapshot, BatteryReadState, BatteryReading, DiagnosticError,
@@ -24,7 +24,7 @@ use app_contracts::{
     ModuleReadRequest, ModuleReadState, ModuleRefusal, VehicleContextInput,
 };
 use diagnostic_session::decode::decode_parameters;
-use diagnostic_session::{vehicle_context, KnowledgeLibrary};
+use diagnostic_session::{is_of_the_battery_sensor, vehicle_context, KnowledgeLibrary};
 use mongoose_jlr::{ExchangeTrace, MongooseUdsReadResult};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,11 +54,18 @@ fn said_of_the_count(identifier: u16, raw: Option<u64>) -> Option<String> {
     })
 }
 
+/// Said of what a module answers in place of a measurement, on a car whose own
+/// configuration says that it has no battery sensor (ADR-0030, amended
+/// 2026-12-26).
+const NO_SENSOR: &str =
+    "this car has no battery sensor, its own configuration says: the answer is no measurement";
+
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// One read the run still owes, with the transaction prepared at planning.
 pub struct BatteryDue {
     pub index: usize,
+    pub ecu_family: String,
     pub transaction: PreparedUdsTransaction,
 }
 
@@ -99,9 +106,15 @@ struct Run {
     records: Vec<ModuleReadReport>,
     /// Modules asked for but not planned, with the resolver's reason.
     refused: Vec<ModuleRefusal>,
+    /// The entries not asked for, by their place: their modules kept silent.
+    passed_over: BTreeSet<usize>,
     asked: u32,
     answered: u32,
     synthetic: bool,
+    /// The link to the car the run is made on, and whether that car has the
+    /// sensor, as its own configuration says.
+    link: u64,
+    sensor: Option<bool>,
     error: Option<DiagnosticError>,
 }
 
@@ -197,9 +210,12 @@ impl BatteryService {
             readings: Vec::new(),
             records: Vec::new(),
             refused,
+            passed_over: BTreeSet::new(),
             asked: 0,
             answered: 0,
             synthetic: false,
+            link: 0,
+            sensor: None,
             error: None,
         };
         if !planned {
@@ -218,6 +234,45 @@ impl BatteryService {
         self.snapshot()
     }
 
+    /// The run just planned is made on `link`, and the car on it has the
+    /// battery sensor or not, as far as its configuration was read.
+    pub fn made_on(&mut self, link: u64, sensor: Option<bool>) -> BatteryReadSnapshot {
+        if let Some(run) = self.run.as_mut() {
+            run.link = link;
+            run.sensor = sensor;
+        }
+        self.snapshot()
+    }
+
+    /// The configuration of the car on `link` was read after its battery:
+    /// what was answered is said anew by it, on the session's record too.
+    pub fn car_says_of_its_sensor(&mut self, link: u64, sensor: Option<bool>) {
+        let Some(run) = self.run.as_mut() else { return };
+        if run.link != link || run.sensor == sensor {
+            return;
+        }
+        run.sensor = sensor;
+        self.rebuild_report();
+    }
+
+    /// The modules that kept silent are not asked for what is left of them.
+    pub fn pass_over(&mut self, silent: &BTreeSet<String>) {
+        let Some(run) = self.run.as_mut() else { return };
+        if !matches!(run.state, BatteryReadState::Running) {
+            return;
+        }
+        for (index, entry) in run.entries.iter_mut().enumerate() {
+            if !entry.done && silent.contains(&entry.ecu_family) {
+                entry.done = true;
+                run.passed_over.insert(index);
+            }
+        }
+        if run.entries.iter().all(|entry| entry.done) {
+            run.finish();
+            self.rebuild_report();
+        }
+    }
+
     /// The next read the run owes, or `None` when it owes none. An
     /// identifier already asked of the same module is not asked again: its
     /// other parameters are decoded from the same answer.
@@ -231,6 +286,7 @@ impl BatteryService {
         run.asked += 1;
         Some(BatteryDue {
             index,
+            ecu_family: run.entries[index].ecu_family.clone(),
             transaction: run.entries[index].transaction.clone(),
         })
     }
@@ -330,6 +386,31 @@ impl Entry {
             done: false,
         }
     }
+
+    /// A row for each parameter it carries, before anything is known of them.
+    fn rows(&self) -> Vec<BatteryReading> {
+        self.parameters
+            .iter()
+            .map(|parameter| BatteryReading {
+                ecu_family: self.ecu_family.clone(),
+                identifier: format!("0x{:04X}", self.identifier),
+                parameter: parameter.parameter.clone(),
+                parameter_texts: parameter.parameter_texts.clone(),
+                role: parameter.role.clone(),
+                headline: parameter.headline,
+                state: ModuleReadState::Failed,
+                value: None,
+                named: None,
+                unit: parameter.unit.clone(),
+                route_id: self.route_id.clone(),
+                route_validation: self.route_validation.clone(),
+                raw_response_hex: None,
+                negative_response: None,
+                note: None,
+                reason: None,
+            })
+            .collect()
+    }
 }
 
 impl Run {
@@ -403,32 +484,12 @@ impl Run {
         // one answer; the read itself is counted once.
         let entry = &self.entries[index];
         let mut answered_this_read = false;
-        let mut rows = Vec::new();
-        for parameter in &entry.parameters {
-            let mut row = BatteryReading {
-                ecu_family: entry.ecu_family.clone(),
-                identifier: format!("0x{:04X}", entry.identifier),
-                parameter: parameter.parameter.clone(),
-                parameter_texts: parameter.parameter_texts.clone(),
-                role: parameter.role.clone(),
-                headline: parameter.headline,
-                state: ModuleReadState::Failed,
-                value: None,
-                named: None,
-                unit: parameter.unit.clone(),
-                route_id: entry.route_id.clone(),
-                route_validation: entry.route_validation.clone(),
-                raw_response_hex: raw_hex.clone(),
-                negative_response: None,
-                note: None,
-                reason: None,
-            };
+        let mut rows = entry.rows();
+        for row in rows.iter_mut() {
+            row.raw_response_hex = raw_hex.clone();
             match &decoded {
                 Decoded::Values(values) => {
-                    match values
-                        .iter()
-                        .find(|value| value.name == parameter.parameter)
-                    {
+                    match values.iter().find(|value| value.name == row.parameter) {
                         Some(value) => {
                             row.state = ModuleReadState::Succeeded;
                             row.value = value.value.clone();
@@ -449,7 +510,6 @@ impl Run {
                 }
                 Decoded::Reason(reason) => row.reason = Some(reason.clone()),
             }
-            rows.push(row);
         }
         // `asked` and `answered` both count reads, never parameters: the
         // lesson the mileage survey taught on 2026-09-12.
@@ -461,13 +521,54 @@ impl Run {
     }
 
     fn finish(&mut self) {
+        if matches!(self.state, BatteryReadState::Finished) {
+            return;
+        }
         self.state = BatteryReadState::Finished;
+        // What was not asked for is said, after what was.
+        for index in &self.passed_over {
+            let mut rows = self.entries[*index].rows();
+            for row in rows.iter_mut() {
+                row.reason = Some(SILENT_BEFORE.to_string());
+            }
+            self.readings.extend(rows);
+        }
     }
 
+    /// The reads there are to make.
+    fn planned(&self) -> usize {
+        self.entries.len() - self.passed_over.len()
+    }
+
+    /// The readings as they are shown and recorded: the bench's are synthetic,
+    /// and an answer in place of a measurement is no value.
+    fn said(&self) -> Vec<BatteryReading> {
+        let mut rows = self.readings.clone();
+        for row in rows.iter_mut() {
+            if self.synthetic {
+                row.route_validation = "SYNTHETIC".into();
+            }
+            let answered = row.reason.is_none() && row.negative_response.is_none();
+            let identifier = u16::from_str_radix(row.identifier.trim_start_matches("0x"), 16);
+            if self.sensor == Some(false)
+                && answered
+                && identifier.is_ok_and(is_of_the_battery_sensor)
+            {
+                row.value = None;
+                row.named = None;
+                row.note = Some(NO_SENSOR.into());
+            }
+        }
+        rows
+    }
+
+    /// The modules asked.
     fn modules(&self) -> u32 {
         self.entries
             .iter()
-            .map(|entry| entry.ecu_family.as_str())
+            .enumerate()
+            .filter(|(index, _)| !self.passed_over.contains(index))
+            .map(|(_, entry)| entry.ecu_family.as_str())
             .collect::<BTreeSet<_>>()
             .len() as u32
     }
@@ -475,18 +576,8 @@ impl Run {
     fn snapshot(&self, report_available: bool) -> BatteryReadSnapshot {
         BatteryReadSnapshot {
             state: self.state,
-            readings: self
-                .readings
-                .iter()
-                .cloned()
-                .map(|mut row| {
-                    if self.synthetic {
-                        row.route_validation = "SYNTHETIC".into();
-                    }
-                    row
-                })
-                .collect(),
-            planned: self.entries.len() as u32,
+            readings: self.said(),
+            planned: self.planned() as u32,
             asked: self.asked,
             answered: self.answered,
             modules: self.modules(),
@@ -499,6 +590,7 @@ impl Run {
                     .unwrap_or_default()
             },
             read_unix_ms: u64::try_from(self.started_unix_ms).ok(),
+            sensor: self.sensor,
             sdd_low_voltage_max_mv: diagnostic_session::SDD_VOLTAGE_LOW_MAX_MV,
             refused: self.refused.clone(),
             error: self.error.clone(),
@@ -528,17 +620,15 @@ fn build_report(run: &Run) -> Value {
         "vehicle_context": run.context,
         "adapter": run.adapter,
         "modules": run.modules(),
-        "planned": run.entries.len(),
+        "planned": run.planned(),
         "asked": run.asked,
         "answered": run.answered,
+        // Whether the car has the sensor these are measured with, by its own
+        // configuration; null where that was not read or does not say.
+        "battery_sensor": run.sensor,
         // Every row says what its value is worth, on the bench as on
         // screen (ADR-0020, decision 6).
-        "readings": run.readings.iter().cloned().map(|mut row| {
-            if run.synthetic {
-                row.route_validation = "SYNTHETIC".into();
-            }
-            row
-        }).collect::<Vec<_>>(),
+        "readings": run.said(),
         // Every read as a single read records it, for the intake.
         "reads": run.records.iter().cloned().map(|mut record| {
             if run.synthetic {
@@ -560,6 +650,7 @@ fn idle(report_available: bool) -> BatteryReadSnapshot {
         modules: 0,
         route_validation: String::new(),
         read_unix_ms: None,
+        sensor: None,
         sdd_low_voltage_max_mv: diagnostic_session::SDD_VOLTAGE_LOW_MAX_MV,
         refused: Vec::new(),
         error: None,

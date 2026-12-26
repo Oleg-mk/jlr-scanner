@@ -288,6 +288,31 @@ describe("battery", () => {
     expect(screen.queryByText("1287")).toBeNull();
   });
 
+  it("says that a car without a battery sensor has nothing measured, once its configuration has told", async () => {
+    const client = new ScriptedClient();
+    const read = snapshot({ readings: [reading({})] });
+    let state = read;
+    client.getState = () => Promise.resolve(state);
+    const vehicle = createVehicleDescription();
+    const { result } = renderHook(() => useBatteryController(client, vehicle));
+    await act(async () => {});
+    const panel = () => (
+      <BatteryPanel snapshot={result.current.snapshot} running={false} adapterReady surveyed />
+    );
+    const { rerender } = render(panel());
+    expect(screen.getByText("78 %")).toBeVisible();
+    expect(screen.queryByText(/has no battery sensor/)).toBeNull();
+
+    // The configuration is read after the battery: the core says it anew.
+    const note = "this car has no battery sensor, its own configuration says: the answer is no measurement";
+    state = { ...read, sensor: false, readings: [reading({ value: null, note })] };
+    await act(async () => result.current.refresh());
+    rerender(panel());
+    expect(screen.queryByText("78 %")).toBeNull();
+    expect(screen.getByText(/^This car has no battery sensor/)).toBeVisible();
+    expect(stateOfCharge(result.current.snapshot)).toBeNull();
+  });
+
   it("says why it cannot read instead of hiding the button", () => {
     render(
       <BatteryCard

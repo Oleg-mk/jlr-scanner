@@ -33,16 +33,21 @@ const GradePlate = ({ grade }: { grade: Grade }) => <span className={`state ${gr
 /** Why a value the page names is not there. */
 const whyNot = (battery: BatteryView): string =>
   T(
-    !battery.has
-      ? W("авто його не рахує")
-      : battery.unread
-        ? W("блок поки не читаємо")
-        : battery.withheld
-          ? W("блок не дав цих даних")
-          : W("блок не відповів"),
+    battery.unfitted
+      ? W("датчика акумулятора немає")
+      : !battery.has
+        ? W("авто його не рахує")
+        : battery.unread
+          ? W("блок поки не читаємо")
+          : battery.withheld
+            ? W("блок не дав цих даних")
+            : W("блок не відповів"),
   );
 
 function noticeOf(battery: BatteryView): string {
+  if (battery.unfitted) {
+    return T("У цьому авто немає датчика акумулятора: так записано в його конфігурації. Тому заряд, витік і вік авто не рахує. Напругу міряє кабель.");
+  }
   if (battery.unread) return T("Блок, який веде дані про акумулятор, поки не читаємо. Напругу міряє кабель.");
   if (battery.silent) return T("Блок, який веде дані про акумулятор, не відповів. Напругу міряє кабель.");
   if (battery.withheld) return T("Блок, який веде дані про акумулятор, не дав цих даних. Напругу міряє кабель.");

@@ -274,3 +274,28 @@ procedure, so that a store that stands alone gets its value too; that is for the
 next export and no copy is issued for it.
 
 `IMPLEMENTED` / `FIXTURE_TESTED`, on the numbers the car gave.
+
+## Amendment, 2026-12-26: who kept silent to the check is not asked again
+
+In six runs on three cars not one module that was silent to the check answered a mileage
+or a passport asked after it, and not one that had answered was silent to them. Each silent
+one costs its time-out for every value asked of it: 40 of the 41 seconds of a mileage, 323
+of the 333 of the passports, on a Discovery 4 of 2010.
+
+### Decision 14 - the check says who is there
+
+1. The core remembers which modules answered and which kept silent, for the connection it
+   heard them on. A refusal is an answer. The last read of the fault codes has the last word;
+   any other read marks only a module nobody has asked yet.
+2. The mileage, the passports (`ADR-0027`) and the battery (`ADR-0030`) pass a silent
+   module over and say so: the mileage and the battery by a row with the reason, the
+   passports by a list. A read not made is not counted among the planned.
+3. A new check asks every module again; a new session or a new connection forgets. Where no
+   module of the car has answered on the connection, all are asked: the ignition was off,
+   and the silence says nothing of them.
+4. A module read by itself, by hand, is always asked.
+
+What this leaves: after a check with the ignition off to which some modules did answer, the
+others count as silent until the next check, though the ignition be switched on.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`.

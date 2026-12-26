@@ -3,7 +3,7 @@ import { pictureOf } from "./cars";
 import { EngineField } from "./EngineField";
 import { engineInNumber, enginePicture, engineShort, engineWords, enginesOf, fuelWord, type Engine } from "./engines";
 import { EngineOutline } from "./icons";
-import { Empty, FaultCard, Head, Legend, Stat, type Go } from "./parts";
+import { Empty, FaultCard, Head, Legend, SaveFile, Stat, type Go } from "./parts";
 import { noCodes, unitText } from "./sayings";
 import { LISTEN_SECONDS, type SessionState } from "./session";
 import { ANSWERED, answerText, blockTitleOf, lineName, linesOf, routeName, SILENT, type Block, type View } from "./view";
@@ -35,6 +35,7 @@ interface Props {
   onAskAgain: () => void;
   onRecheck: () => void;
   onReport: (opener: HTMLElement) => void;
+  onSave: (label: string) => Promise<string | null>;
 }
 
 export function Overview(props: Props) {
@@ -51,36 +52,51 @@ export function Overview(props: Props) {
   );
 }
 
-/** One main step, by what the check found: to the codes, to the report, or the reading again where a whole line was silent. */
+/**
+ * After the check, one main step by what it found: to the codes, to the report, or the check again where a whole line was
+ * silent or the car on the cable has still to be met. The report and the check again stand beside it always (2026-12-26).
+ */
 function NextStep({ state, view, go, onRecheck, onReport }: Props) {
   if (view === null || state.stage < 3) return null;
-  if (view.quiet.length > 0) {
-    return (
-      <button className="primary" type="button" disabled={!state.connected || state.supply === "none"} onClick={onRecheck}>
-        {T("Перевірити ще раз")}
-      </button>
-    );
-  }
-  if (view.faults.length > 0 && state.cleared.size === 0) {
-    return (
-      <button className="primary" type="button" onClick={() => go("faults")}>
-        {T("До кодів несправностей →")}
-      </button>
-    );
-  }
-  return (
-    <button className="primary" type="button" onClick={(event) => onReport(event.currentTarget)}>
+  const { connected, supply, model, here } = state;
+  // Not without a car, nor over a reading that is under way.
+  const ready = connected && supply !== "none" && state.gateway === null && state.refreshing === null;
+  const main =
+    view.quiet.length > 0 || (ready && model === null && !here)
+      ? "again"
+      : view.faults.length > 0 && state.cleared.size === 0
+        ? "codes"
+        : "report";
+  const again = (
+    <button key="again" className={main === "again" ? "primary" : "secondary"} type="button" disabled={!ready} onClick={onRecheck}>
+      {T("Перевірити ще раз")}
+    </button>
+  );
+  const report = (
+    <button key="report" className={main === "report" ? "primary" : "secondary"} type="button" onClick={(event) => onReport(event.currentTarget)}>
       {T("Звіт перевірки")}
     </button>
   );
+  // The main one stands last, as in a dialog.
+  if (main === "again") return [report, again];
+  if (main === "report") return [again, report];
+  return [
+    again,
+    report,
+    <button key="codes" className="primary" type="button" onClick={() => go("faults")}>
+      {T("До кодів несправностей →")}
+    </button>,
+  ];
 }
 
 /** Before a car is named: what is missing, and what the person does about it. */
-function Waiting({ state, onData, onAskAgain }: Props) {
+function Waiting({ state, onData, onAskAgain, onSave }: Props) {
   const { data, stage, naming, model, trouble, supply } = state;
   let title = T("Під’єднайте кабель");
   let words = T("MongoosePro JLR — у діагностичний роз’єм під панеллю з боку водія. Далі все відбудеться само.");
   let button: React.ReactNode = null;
+  // What was asked and what came back is in the session's file: where the car is not known, we need it most (2026-12-26).
+  let file: React.ReactNode = null;
   if (data.state === "absent" || data.state === "refused") {
     title = T("Оберіть файл даних");
     words =
@@ -106,10 +122,12 @@ function Waiting({ state, onData, onAskAgain }: Props) {
           {T("Спробувати ще раз")}
         </button>
       );
+      file = <SaveFile save={onSave} />;
     }
     if (naming === "stranger") {
       title = T("Такого авто в даних немає");
       words = T("Авто назвало свій VIN: {vin}. Якщо ви знаєте модель і рік, виберіть їх ліворуч зі списку.", { vin: state.stranger ?? "" });
+      if (model === null) file = <SaveFile save={onSave} />;
     }
   }
   return (
@@ -121,7 +139,12 @@ function Waiting({ state, onData, onAskAgain }: Props) {
         <h3>{title}</h3>
         <div className="model">{words}</div>
         {trouble !== null && stage === 0 ? <div className="model muted">{T("Кабель є, але під’єднатися не вдалося. Вийміть його з комп’ютера і вставте знову.")}</div> : null}
-        {button !== null ? <div className="herostep">{button}</div> : null}
+        {button !== null || file !== null ? (
+          <div className="herostep headbtns">
+            {button}
+            {file}
+          </div>
+        ) : null}
       </div>
       <div className="car">
         <Emblem />

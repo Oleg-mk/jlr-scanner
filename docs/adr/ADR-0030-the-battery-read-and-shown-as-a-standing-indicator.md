@@ -726,3 +726,38 @@ which it does so was not found in its data, so the number is this measurement's.
 `IMPLEMENTED` / `FIXTURE_TESTED`: the bench at 7.9 V, at 0 and at 9 V.
 `HARDWARE_CONFIRMED` with the same cable in no car the same day: every answer
 `NO_BATTERY`, between 35 and 5,671 mV, and no number handed on.
+
+## Amendment, 2026-12-26: a car without the battery's sensor measures nothing
+
+Status: accepted on the owner's word («так, виправляємо всі три», 2026-12-26).
+
+The BCM of a Discovery 4 of 2010 answered 13 of its 19 battery values: a charge of 90 %,
+no current, no day of service, a drain whose raw zero scales to -250 mA, byte for byte the
+same twelve minutes later and with the engine running (2026-12-24). Its configuration holds
+the row of the battery monitor's sensor and says: without. On the X152 whose values were
+alive on 2026-12-20 the same row says: with. SDD's data gives it to 40 of the 47
+programme-years that have a configuration. Shown as measured, these numbers made a battery
+nobody measures look drained.
+
+1. **The car's own configuration says whether the sensor is there.** Where it says that
+   there is none, a value the sensor measures, or one counted from what it measures, has no
+   value and no name, and its note says why. What the module answered stays in the record as
+   the bytes it is.
+2. **The answer has a field of its own**, `sensor`: yes, no, or nothing, where no
+   configuration has been read or it has no such row. Nothing is taken from silence: then
+   the values are shown as before.
+3. **It belongs to the connection the configuration was read on**, as the configuration
+   itself does. A configuration read after the battery puts the battery's read of the same
+   connection right, in the window and in the session's record.
+4. **What no sensor measures stays**: the type and the capacity the car was told of, the
+   generator's set point and its faults, a second battery's faults, what the relay box
+   counts, the odometer at the last shutdowns, a hybrid's traction battery.
+5. **`0x402A` goes with the sensor's values.** The documents call it the vehicle battery
+   voltage and no more; no car without the sensor has answered it. The connector voltage is
+   the adapter's and is not touched.
+6. **No grade without a measurement**: ProwlOne DX gives such a battery none (`ADR-0049`)
+   and says that the car has no sensor for it.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`. The bench always has the sensor, so that a whole battery
+can be seen on it. Set against that car's recorded session, eleven values lose their number
+and the declared type stays.

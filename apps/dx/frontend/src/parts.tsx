@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, useRef, useState } from "react";
 import { PAGES, type PageId } from "./pages";
 import { faultWord } from "./sayings";
 import { ANSWER, routeName, type Block, type BlockState, type Fault, type FaultState, type View } from "./view";
@@ -37,6 +37,47 @@ export function Head({ page, go, children }: { page: PageId; go: Go; children?: 
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The session's file where the person chooses, to be sent to us (2026-12-26): the key, and a line over the keys it stands
+ * among that says where the file is and that the car's VIN may be in it, before it goes to anyone.
+ */
+export function SaveFile({ save }: { save: (label: string) => Promise<string | null> }) {
+  const [came, setCame] = useState<{ at: string } | "failed" | null>(null);
+  const choosing = useRef(false);
+  const press = async () => {
+    // The place is asked for in the system's own window: one at a time.
+    if (choosing.current) return;
+    choosing.current = true;
+    setCame(null);
+    try {
+      const at = await save(T("Файл сесії ProwlOne"));
+      if (at !== null) setCame({ at });
+    } catch {
+      setCame("failed");
+    }
+    choosing.current = false;
+  };
+  return (
+    <>
+      <button className="secondary" type="button" onClick={() => void press()}>
+        {T("Зберегти файл сесії")}
+      </button>
+      {came === null ? null : (
+        <p className="said" role="status">
+          {came === "failed" ? (
+            T("Файл не вдалося зберегти. Спробуйте ще раз і виберіть папку «Завантаження».")
+          ) : (
+            <>
+              {T("Збережено: {path}", { path: came.at })} <br />
+              {T("У файлі є VIN авто, якщо авто його назвало.")}
+            </>
+          )}
+        </p>
+      )}
+    </>
   );
 }
 

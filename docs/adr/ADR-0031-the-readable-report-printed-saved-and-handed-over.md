@@ -104,4 +104,16 @@
   bundle alone, a session that recorded nothing, the document in the user's
   language, and one that fails if the document ever draws a conclusion.
 
+## Amendment, 2026-12-26: a module's fault codes by their names
+
+The report wrote "1 fault code(s)" of a module and not which: the session's record held the
+number alone, and the raw bytes. A tester's report was of no use without the file beside it.
+
+1. The record of a read of the fault codes, by CAN or by K-line, holds the codes: each with
+   its failure type, its state and SDD's name for both, without the help texts.
+2. The document writes them in the module's own row, and "no fault codes" for a module that
+   gave an empty list. A session written before keeps the number it has.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`.
+
 See `CURRENT_STATE.md`.

@@ -366,3 +366,27 @@ On the owner's word («я закрив би ці три вади, по одно�
 
 `IMPLEMENTED` / `FIXTURE_TESTED`: three tests of the window, each seen to fail first. No
 cable was pulled for them, and no car.
+
+## Amendment, 2026-12-26: the session's file for us, the check made again, an installer
+
+On the owner's word («далі інсталятор DX»): what a tester's first car needs of the
+application.
+
+- **The session's file is saved where the person chooses** (`save_session_file`). Its
+  name and what is in it are the core's, as in the session's own copy
+  (`AppCore::save_session_report`); the shell asks for the place, in Downloads first, and
+  the window hands over no text of its own. Refused for the digital model, which writes
+  nothing (`ADR-0020`), and in the folder the data are in, where a file more stops them
+  loading. The key stands in the report of the session under way - not of an earlier one,
+  nor of this one once another car has begun its own - and on the overview where the car
+  gave no number, or one the data do not know: what was asked and what came back is in
+  that file, and it is there that we need it most. The window says where the file is, and
+  that the car's VIN is in it if the car gave it.
+- **After every check the report and the check made again are offered**, beside the one
+  main step. The check again was offered only where a whole line had been silent, and the
+  report only where there were no codes. It is the main step where the car on the cable
+  has still to be met; it is off without a car, and over a reading that is under way.
+- **An installer**, unsigned, for 64-bit Windows, made as ProwlOne's testers' one is
+  (`apps/dx/src-tauri/tauri.alpha.conf.json`) and by the same job of CI, under a name of
+  its own. The data are never in it. The window opens in the middle of the screen and no
+  larger than its room: 1440 by 900 is more than a laptop of 1366 by 768 has.

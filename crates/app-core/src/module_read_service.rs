@@ -14,7 +14,7 @@ use diagnostic_environment::{DiagnosticEnvironmentResolution, DiagnosticEnvironm
 use diagnostic_session::decode::decode_parameters;
 use diagnostic_session::{validation_label, vehicle_context, KnowledgeLibrary};
 use mongoose_jlr::{ExchangeTrace, MongooseDiagnosticError, MongooseUdsReadResult};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -42,6 +42,10 @@ pub struct PreparedModuleRead {
     pub route_validation: String,
 }
 
+/// Why a module is not asked: it kept silent when it was asked before.
+pub(crate) const SILENT_BEFORE: &str =
+    "the module kept silent when it was asked before, so it was not asked again";
+
 #[derive(Default)]
 pub struct ModuleReadService {
     last: Option<(ModuleReadSnapshot, ModuleReadReport)>,
@@ -53,6 +57,9 @@ pub struct ModuleReadService {
     /// 2026-12-22), and the link of the read in hand.
     links: BTreeMap<String, u64>,
     link: u64,
+    /// Whether each module answered when it was last asked, and on which link
+    /// to the car: see `hear`.
+    presence: BTreeMap<String, (u64, bool)>,
 }
 
 impl ModuleReadService {
@@ -321,9 +328,63 @@ impl ModuleReadService {
             decoded_result,
             trace.as_ref(),
         );
+        self.hear(
+            &request.ecu_family,
+            self.link,
+            request.kind == ModuleReadKind::FaultCodes,
+            snapshot.error.as_ref(),
+        );
         self.last = Some((snapshot.clone(), report));
         self.remember_fault_codes();
         snapshot
+    }
+
+    /// What a read told of its module being there: an answer, a refusal too,
+    /// or silence (2026-12-26). The check asks for the codes, and its word is
+    /// the last one; any other read that meets silence says so only of a
+    /// module nobody has asked yet, for one that answered the check and is
+    /// silent to one identifier is there. A read that failed before the module
+    /// says nothing of it.
+    pub fn hear(
+        &mut self,
+        ecu_family: &str,
+        link: u64,
+        check: bool,
+        error: Option<&DiagnosticError>,
+    ) {
+        let answered = match error.map(|error| error.category) {
+            None | Some(DiagnosticErrorCategory::MalformedDiagnosticResponse) => true,
+            Some(DiagnosticErrorCategory::NoResponseFromEcu) => false,
+            Some(_) => return,
+        };
+        let asked = self
+            .presence
+            .get(ecu_family)
+            .is_some_and(|(on, _)| *on == link);
+        if answered || check || !asked {
+            self.presence
+                .insert(ecu_family.to_string(), (link, answered));
+        }
+    }
+
+    /// The modules that kept silent on this link: what else they may hold is
+    /// not asked for. Two seconds each, for every identifier, were 323 of the
+    /// 333 the third tester waited for the passports.
+    pub fn silent_on(&self, link: u64) -> BTreeSet<String> {
+        self.presence
+            .iter()
+            .filter(|(_, known)| **known == (link, false))
+            .map(|(family, _)| family.clone())
+            .collect()
+    }
+
+    /// A run over the modules begins. Where none has answered on this link the
+    /// silence was the car's and no module's own - the ignition was off - and
+    /// every module is asked anew.
+    pub fn forget_a_silent_car(&mut self, link: u64) {
+        if !self.presence.values().any(|known| *known == (link, true)) {
+            self.presence.clear();
+        }
     }
 
     /// The last read was answered by the bench (ADR-0020): its validation is
@@ -459,6 +520,31 @@ pub fn adapter_unavailable() -> DiagnosticError {
         technical_details: Some("connect and verify the adapter before reading a module".into()),
         stage: DiagnosticExecutionStage::AdapterValidation,
     }
+}
+
+/// The codes a read of them brought, for its record: `None` where the module
+/// gave none to tell of, and no code where it said it holds none. SDD's help
+/// on each stays in the library, being most of the text.
+pub(crate) fn codes_for_the_record(
+    kind: ModuleReadKind,
+    snapshot: &ModuleReadSnapshot,
+) -> Option<Vec<DtcSummary>> {
+    let given = kind == ModuleReadKind::FaultCodes
+        && snapshot.error.is_none()
+        && snapshot.negative_response.is_none();
+    given.then(|| {
+        snapshot
+            .dtcs
+            .iter()
+            .map(|dtc| DtcSummary {
+                help: Vec::new(),
+                help_texts: BTreeMap::new(),
+                help_note: None,
+                help_pending: false,
+                ..dtc.clone()
+            })
+            .collect()
+    })
 }
 
 /// The codes of one answer, worded as the loaded data words them for the
@@ -638,7 +724,7 @@ fn build_report(
             .map(app_contracts::DiagnosticError::words),
         adapter_trace: trace.or(raw.map(|value| &value.trace)).map(adapter_trace),
         timing: None,
-        fault_codes: None,
+        fault_codes: codes_for_the_record(request.kind, snapshot),
         execution_stage: snapshot
             .error
             .as_ref()

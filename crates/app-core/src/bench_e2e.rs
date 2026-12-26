@@ -22,13 +22,14 @@ use super::{
     BenchBuild,
 };
 use app_contracts::{
-    AdapterErrorCode, AdapterInfo, AdapterState, BatteryReadState, CarIdentificationState,
-    CarNumberOutcome, CcfReadState, DiagnosticErrorCategory, LiveReadEntryRequest, LiveReadRequest,
-    LiveReadState, MileageKind, MileageSurveyState, ModulePassportState, ModuleReadKind,
-    ModuleReadRequest, ModuleReadState, RouteStatus, RoutineRunRequest, RoutineRunState,
-    RoutineVerdict, RoutineWithheld, StandardObdReadKind, StandardObdRequest, SubNetworkModuleRead,
-    SubNetworkOutcome, SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState,
-    VehicleContextInput,
+    AdapterErrorCode, AdapterInfo, AdapterState, BatteryReadRequest, BatteryReadSnapshot,
+    BatteryReadState, CarIdentificationState, CarNumberOutcome, CcfReadRequest, CcfReadState,
+    DiagnosticErrorCategory, LiveReadEntryRequest, LiveReadRequest, LiveReadState, MileageKind,
+    MileageSurveyRequest, MileageSurveyState, ModulePassportRequest, ModulePassportState,
+    ModuleReadKind, ModuleReadRequest, ModuleReadState, RouteStatus, RoutineRunRequest,
+    RoutineRunState, RoutineVerdict, RoutineWithheld, StandardObdReadKind, StandardObdRequest,
+    SubNetworkModuleRead, SubNetworkOutcome, SubNetworkReadRequest, SubNetworkReadSnapshot,
+    SubNetworkReadState, VehicleContextInput,
 };
 use app_contracts::{DtcClearRequest, DtcClearState};
 use bench_vehicle::BenchMood;
@@ -156,6 +157,17 @@ fn library_configured(
     quals: &str,
     ccf: &str,
 ) -> KnowledgeLibrary {
+    library_described(platform_text, profile, quals, ccf, DIDS)
+}
+
+/// The same car, its identifiers described by `did_text`.
+fn library_described(
+    platform_text: &str,
+    profile: &str,
+    quals: &str,
+    ccf: &str,
+    did_text: &str,
+) -> KnowledgeLibrary {
     let mut timeline = ModelYearTimeline::new();
     for marker in ["MY08", "MY10", "MY12"] {
         timeline.observe("SYNTHA", marker).unwrap();
@@ -192,11 +204,11 @@ fn library_configured(
     let mut converters = ConverterCatalogue::new();
     converters.insert_from_xml(CONVERTER).unwrap();
     converters.insert_from_xml(CONVERTER_KM).unwrap();
-    let dids = DidFormattingAdapter::new(synthetic_source("bench-did", DIDS), converters)
+    let dids = DidFormattingAdapter::new(synthetic_source("bench-did", did_text), converters)
         .unwrap()
         .with_timeline(timeline.clone());
     let platform_batch = platform.parse(platform_text).unwrap();
-    let did_batch = dids.parse(DIDS).unwrap();
+    let did_batch = dids.parse(did_text).unwrap();
     let mut russian_converters = ConverterCatalogue::new();
     russian_converters.insert_from_xml(CONVERTER_RUS).unwrap();
     let did_rus_batch = DidFormattingAdapter::new(
@@ -3062,6 +3074,65 @@ fn the_sessions_own_copy_is_written_with_nothing_held() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// The session's file where a person chooses (2026-12-26): the core gives the
+/// name and the contents, the shell only asks for the place, with nothing held
+/// meanwhile. A choice cancelled writes nothing. The library's own folder is
+/// refused; the bench, and a session with nothing in it, are refused before the
+/// place is asked for.
+#[test]
+fn a_sessions_file_is_saved_where_a_person_chooses() {
+    let core = AppCore::new();
+    let unasked = |_: &str| -> Result<Option<std::path::PathBuf>, String> {
+        panic!("no place is asked for where there is nothing to save")
+    };
+    assert!(core.save_session_report(unasked).is_err());
+    {
+        let mut report = lock_session_report(&core.session_report);
+        report.set_mode(SESSION_MODE_REAL);
+        report.add_module_read(r#"{"session":"read-1"}"#).unwrap();
+    }
+    let base = std::env::temp_dir().join(format!("prowlone-saved-{}", std::process::id()));
+    let library = base.join("library");
+    std::fs::create_dir_all(&library).unwrap();
+    assert_eq!(core.save_session_report(|_| Ok(None)), Ok(None));
+
+    let saved = core
+        .save_session_report(|name| {
+            assert!(core.adapter.try_lock().is_ok());
+            assert!(core.session.try_lock().is_ok());
+            core.session_report
+                .try_lock()
+                .expect("the session goes on while the place is chosen")
+                .add_module_read(r#"{"session":"read-2"}"#)
+                .unwrap();
+            Ok(Some(base.join(name)))
+        })
+        .unwrap()
+        .expect("a place was chosen");
+    let written: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&saved).unwrap()).unwrap();
+    assert_eq!(written["module_reads"].as_array().unwrap().len(), 1);
+    assert_eq!(written["module_reads"][0]["session"], "read-1");
+    let started = &written["session_started_unix_ms"];
+    assert!(
+        saved.ends_with(&format!("prowlone-session-{started}.json")),
+        "{saved}"
+    );
+    // Nothing is left beside it.
+    assert_eq!(std::fs::read_dir(&base).unwrap().count(), 2);
+
+    core.load_data_library(library.display().to_string())
+        .unwrap();
+    assert!(core.is_library_folder(&library));
+    let refused = core.save_session_report(|name| Ok(Some(library.join(name))));
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(std::fs::read_dir(&library).unwrap().count(), 0);
+
+    lock_session_report(&core.session_report).set_mode(SESSION_MODE_BENCH);
+    assert!(core.save_session_report(unasked).is_err());
+    std::fs::remove_dir_all(&base).ok();
+}
+
 /// A new session forgets every read of the last car, its battery with them:
 /// ProwlOne DX's battery page was given the numbers of the car before
 /// (2026-12-21).
@@ -3080,6 +3151,194 @@ fn a_new_session_forgets_the_last_cars_battery() {
     let next = lock_battery(&core.battery).snapshot();
     assert_eq!(next.state, BatteryReadState::Idle);
     assert!(next.readings.is_empty() && next.error.is_none());
+}
+
+/// A run the core drives by itself, waited for to its end and to the end of
+/// the step that ended it, which is when the session has it.
+fn to_its_end<T>(core: &AppCore, state: impl Fn() -> T, running: impl Fn(&T) -> bool) -> T {
+    loop {
+        let seen = state();
+        if !running(&seen) {
+            drop(core.reads.write().unwrap());
+            return seen;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// ADR-0030, amended 2026-12-26: a car whose own configuration says that it
+/// has no battery sensor is given no measurement of its battery, though the
+/// module answers. The third tester's Discovery 4 was given a drain of 250 mA
+/// for a raw zero. The same whichever of the two is read first, in the state
+/// and in the session's file; the bytes stay.
+#[test]
+fn a_car_without_a_battery_sensor_is_given_no_measurement_of_its_battery() {
+    let ccf = CCF
+        .replace(
+            "PARAM_SYNTH_HEATED_SEATS",
+            "PARAM_SYNTH_BATTERY_MONITOR_SENSOR",
+        )
+        .replace("name=\"FALSE\"", "name=\"N_BATTERY_MONITOR_SENSOR\"")
+        .replace("name=\"TRUE\"", "name=\"N_BATTERY_MONITOR_SENSOR\"");
+    for battery_first in [false, true] {
+        let car = library_configured(PLATFORM, RUN_PROFILE, "", &ccf);
+        let core = Arc::new(core_at(car, vehicle()));
+        let read_battery = || {
+            core.start_battery_read(BatteryReadRequest {
+                context: vehicle(),
+                ecu_families: None,
+            })
+            .unwrap();
+            to_its_end(
+                &core,
+                || core.get_battery_state().unwrap(),
+                |seen| seen.state == BatteryReadState::Running,
+            )
+        };
+        let charge = |seen: &BatteryReadSnapshot| {
+            let row = seen.readings.iter().find(|row| row.role == "CHARGE");
+            row.expect("SYNTHMOD names its charge").clone()
+        };
+        if battery_first {
+            assert!(charge(&read_battery()).value.is_some());
+        }
+        core.start_ccf_read(CcfReadRequest { context: vehicle() })
+            .unwrap();
+        to_its_end(
+            &core,
+            || core.get_ccf_state().unwrap(),
+            |seen| seen.state == CcfReadState::Running,
+        );
+        if !battery_first {
+            read_battery();
+        }
+
+        let seen = core.get_battery_state().unwrap();
+        assert_eq!(seen.sensor, Some(false), "battery first: {battery_first}");
+        let row = charge(&seen);
+        assert_eq!(row.value, None, "battery first: {battery_first}: {row:?}");
+        assert!(row.raw_response_hex.is_some() && row.note.is_some());
+        let session: serde_json::Value =
+            serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
+        let kept = session["battery_reads"].as_array().unwrap();
+        assert_eq!(kept.len(), 1, "battery first: {battery_first}");
+        let rows = kept[0]["readings"].as_array().unwrap();
+        let row = rows.iter().find(|row| row["role"] == "CHARGE").unwrap();
+        assert!(row["value"].is_null(), "{row}");
+    }
+}
+
+/// 2026-12-26: a module that kept silent to the check is not asked again for
+/// its mileage and its passport, and one nobody has asked yet is asked once
+/// and not for every identifier it may hold. 323 of the 333 seconds the third
+/// tester waited for the passports went on modules that had said nothing. It
+/// is still listed among those that gave no mileage.
+#[test]
+fn a_module_that_kept_silent_is_not_asked_again() {
+    // OTHERMOD is said to keep a mileage where SYNTHMOD does.
+    let its = "<KeyedData id=\"DID 0xDD01 SYNTHMOD\">";
+    let from = DIDS.find(its).unwrap();
+    let to = from + DIDS[from..].find("</KeyedData>").unwrap() + "</KeyedData>".len();
+    let mileage = &DIDS[from..to];
+    let others = mileage.replace("SYNTHMOD", "OTHERMOD");
+    let dids = DIDS.replace(mileage, &format!("{mileage}{others}"));
+    for checked in [true, false] {
+        // The bench is a car on which OTHERMOD has no way to answer; the
+        // data in hand then place it on a line that is read.
+        let core = Arc::new(core_at(library(), vehicle()));
+        let placed = PLATFORM.replace("<network>CAN_MS</network>", "<network>CAN_HS</network>");
+        *super::lock_session(&core.session) =
+            SessionService::with_library(library_described(&placed, RUN_PROFILE, "", CCF, &dids));
+        let reads: &[&str] = if checked {
+            &["SYNTHMOD", "OTHERMOD"]
+        } else {
+            &[]
+        };
+        for family in reads {
+            core.read_module(ModuleReadRequest {
+                ecu_family: (*family).into(),
+                kind: ModuleReadKind::FaultCodes,
+                identifier: None,
+                context: vehicle(),
+            })
+            .unwrap();
+        }
+        core.start_module_passport(ModulePassportRequest {
+            context: vehicle(),
+            ecu_families: None,
+        })
+        .unwrap();
+        let passports = to_its_end(
+            &core,
+            || core.get_passport_state().unwrap(),
+            |seen| seen.state == ModulePassportState::Running,
+        );
+        core.start_mileage_survey(MileageSurveyRequest { context: vehicle() })
+            .unwrap();
+        let mileage = to_its_end(
+            &core,
+            || core.get_mileage_state().unwrap(),
+            |seen| seen.state == MileageSurveyState::Running,
+        );
+
+        let session: serde_json::Value =
+            serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
+        let asked = |run: &str, family: &str| {
+            session[run][0]["reads"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|read| read["ecuFamily"] == family)
+                .count()
+        };
+        assert!(asked("module_passports", "SYNTHMOD") > 1);
+        assert_eq!(
+            asked("module_passports", "OTHERMOD"),
+            usize::from(!checked),
+            "checked: {checked}"
+        );
+        assert_eq!(asked("mileage_surveys", "SYNTHMOD"), 1);
+        assert_eq!(asked("mileage_surveys", "OTHERMOD"), 0, "{checked}");
+        assert_eq!(passports.asked, passports.planned, "{passports:?}");
+        assert_eq!(passports.silent, ["OTHERMOD"]);
+        assert_eq!(mileage.asked, mileage.planned, "{mileage:?}");
+        let silent = mileage
+            .readings
+            .iter()
+            .find(|row| row.ecu_family == "OTHERMOD")
+            .expect("it may keep a mileage, and that is said");
+        assert!(silent.value.is_none() && silent.reason.is_some());
+    }
+}
+
+/// 2026-12-26: the record of a read of codes names them, so that the session's
+/// printed report does: the third tester's said "1 fault code(s)" and not
+/// which. SDD's help on each stays out of the file.
+#[test]
+fn the_record_of_a_read_of_codes_names_them() {
+    let core = core_at(library(), vehicle());
+    let read = core
+        .read_module(ModuleReadRequest {
+            ecu_family: "SYNTHMOD".into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: vehicle(),
+        })
+        .unwrap();
+    assert!(!read.dtcs.is_empty(), "{read:?}");
+    let session: serde_json::Value =
+        serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
+    let kept = &session["module_reads"][0]["faultCodes"];
+    let named = kept
+        .as_array()
+        .unwrap_or_else(|| panic!("no codes: {kept}"));
+    assert_eq!(named.len(), read.dtcs.len());
+    for (kept, read) in named.iter().zip(&read.dtcs) {
+        assert_eq!(kept["code"], read.code.as_str());
+        assert_eq!(kept["failureType"], read.failure_type.as_str());
+        assert_eq!(kept["description"], serde_json::json!(read.description));
+        assert_eq!(kept["help"], serde_json::json!([]));
+    }
 }
 
 /// Every read of a module says when it was asked for, when its request was
@@ -3823,7 +4082,13 @@ fn a_configuration_read_settles_the_resets_sdd_offers_by_the_configuration() {
         let between = ccf.lock().unwrap().snapshot();
         assert_eq!(between.state, CcfReadState::Running);
         assert_eq!((between.asked, between.routines), (between.planned, None));
-        super::settle_routines_by_configuration(&session, &ccf, 0);
+        super::settle_by_configuration(
+            &session,
+            &ccf,
+            &Mutex::new(BatteryService::new()),
+            &Mutex::new(SessionReportService::new()),
+            (true, 0),
+        );
 
         let read = ccf.lock().unwrap().snapshot();
         assert_eq!(read.state, CcfReadState::Finished);

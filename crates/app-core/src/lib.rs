@@ -59,7 +59,9 @@ use module_read_service::{
     adapter_unavailable, map_live_error, map_live_error_with_trace, ModuleReadService,
 };
 use mongoose_jlr::bench::{share_bus, SharedBenchBus};
-use mongoose_jlr::{status_name, ExchangeTrace, MongooseDiagnosticError, VehicleRouteId};
+use mongoose_jlr::{
+    status_name, ExchangeTrace, MongooseDiagnosticError, MongooseUdsReadResult, VehicleRouteId,
+};
 use passport_service::{PassportService, PASSPORT_READ_TIMEOUT};
 use routine_run_service::{RoutineDue, RoutineRunService, ROUTINE_STEP_TIMEOUT};
 use run_driver::{
@@ -70,12 +72,13 @@ use session_report_service::SessionReportService;
 use session_report_service::{SESSION_MODE_BENCH, SESSION_MODE_REAL};
 use session_service::SessionService;
 use standard_obd_service::{StandardObdService, STANDARD_OBD_TIMEOUT};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use sub_network_service::{SubNetworkDue, SubNetworkService, SUB_NETWORK_STEP_TIMEOUT};
 use transport_api::{BenchBus, EmptyBench};
+use uds_execution::PreparedUdsTransaction;
 
 /// A test's hold on an operation at a named point (2026-12-22): the
 /// interleavings of the re-audit - a second clear, a routine, a new session,
@@ -1898,6 +1901,53 @@ fn stop_live_read_now(
     lock_live_read(live_state).snapshot()
 }
 
+/// What came of one read of a run over many modules.
+struct Asked {
+    outcome: Result<MongooseUdsReadResult, DiagnosticError>,
+    trace: Option<ExchangeTrace>,
+    bench: bool,
+    /// False where the adapter is gone: it will not come back for the next read.
+    connected: bool,
+}
+
+/// One read of a run over many modules, and what it told of its module being
+/// there: one that keeps silent is not asked for the rest (2026-12-26).
+fn ask_in_a_run(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    ecu_family: &str,
+    transaction: &PreparedUdsTransaction,
+    timeout: Duration,
+) -> Asked {
+    let (result, trace, bench, link) = {
+        let mut service = lock_service(adapter_state);
+        let bench = service.is_bench();
+        let result = service.execute_uds_read(transaction, timeout);
+        let trace = service.last_exchange_trace();
+        let result = result
+            .map(|result| result.map_err(|error| map_live_error_with_trace(error, trace.as_ref())));
+        (result, trace, bench, service.car_link())
+    };
+    let connected = result.is_some();
+    let outcome = result.unwrap_or_else(|| Err(adapter_unavailable()));
+    lock_module_read(module_read_state).hear(ecu_family, link, false, outcome.as_ref().err());
+    Asked {
+        outcome,
+        trace,
+        bench,
+        connected,
+    }
+}
+
+/// The modules that kept silent on the link in hand.
+fn silent_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+) -> BTreeSet<String> {
+    let link = { lock_service(adapter_state).car_link() };
+    lock_module_read(module_read_state).silent_on(link)
+}
+
 /// A finished survey joins the session bundle once.
 fn record_mileage_survey(
     mileage_state: &SharedMileageService,
@@ -1919,6 +1969,7 @@ fn record_mileage_survey(
 fn start_mileage_survey_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
     mileage_state: &SharedMileageService,
     request: MileageSurveyRequest,
 ) -> MileageSurveySnapshot {
@@ -1931,6 +1982,7 @@ fn start_mileage_survey_now(
     let Some(adapter) = adapter else {
         return lock_mileage(mileage_state).refuse(adapter_unavailable());
     };
+    lock_module_read(module_read_state).forget_a_silent_car(link);
     let mut session = lock_session(session_state);
     session.forget_configuration_unless_on(link);
     // Every module the survey reaches is asked; the point is breadth.
@@ -1951,41 +2003,42 @@ fn start_mileage_survey_now(
 
 fn mileage_survey_step_now(
     adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
     mileage_state: &SharedMileageService,
     report_state: &SharedSessionReportService,
 ) -> MileageSurveySnapshot {
-    let due = { lock_mileage(mileage_state).next_due() };
+    let silent = silent_now(adapter_state, module_read_state);
+    let due = {
+        let mut mileage = lock_mileage(mileage_state);
+        mileage.pass_over(&silent);
+        mileage.next_due()
+    };
     let Some(due) = due else {
         let bench = lock_service(adapter_state).is_bench();
         record_mileage_survey(mileage_state, report_state, bench);
         return lock_mileage(mileage_state).snapshot();
     };
 
-    let (result, trace, bench) = {
-        let mut service = lock_service(adapter_state);
-        let bench = service.is_bench();
-        let result = service.execute_uds_read(&due.transaction, MILEAGE_READ_TIMEOUT);
-        let trace = service.last_exchange_trace();
-        let result = result
-            .map(|result| result.map_err(|error| map_live_error_with_trace(error, trace.as_ref())));
-        (result, trace, bench)
-    };
-    let connected = result.is_some();
-    let outcome = result.unwrap_or_else(|| Err(adapter_unavailable()));
-
+    let asked = ask_in_a_run(
+        adapter_state,
+        module_read_state,
+        &due.ecu_family,
+        &due.transaction,
+        MILEAGE_READ_TIMEOUT,
+    );
     {
         let mut mileage = lock_mileage(mileage_state);
-        mileage.record(due.index, outcome, trace);
-        if bench {
+        mileage.record(due.index, asked.outcome, asked.trace);
+        if asked.bench {
             mileage.mark_synthetic();
         }
         // An adapter that is gone will not come back for the next module;
         // what was read stays, as the live read does.
-        if !connected {
+        if !asked.connected {
             mileage.finish();
         }
     }
-    record_mileage_survey(mileage_state, report_state, bench);
+    record_mileage_survey(mileage_state, report_state, asked.bench);
     lock_mileage(mileage_state).snapshot()
 }
 
@@ -2010,6 +2063,7 @@ fn record_module_passport(
 fn start_module_passport_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
     passport_state: &SharedPassportService,
     request: ModulePassportRequest,
 ) -> ModulePassportSnapshot {
@@ -2022,6 +2076,7 @@ fn start_module_passport_now(
     let Some(adapter) = adapter else {
         return lock_passport(passport_state).refuse(adapter_unavailable());
     };
+    lock_module_read(module_read_state).forget_a_silent_car(link);
     let mut session = lock_session(session_state);
     session.forget_configuration_unless_on(link);
     // The chosen modules, or every module the survey reaches.
@@ -2046,41 +2101,42 @@ fn start_module_passport_now(
 
 fn module_passport_step_now(
     adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
     passport_state: &SharedPassportService,
     report_state: &SharedSessionReportService,
 ) -> ModulePassportSnapshot {
-    let due = { lock_passport(passport_state).next_due() };
+    let silent = silent_now(adapter_state, module_read_state);
+    let due = {
+        let mut passport = lock_passport(passport_state);
+        passport.pass_over(&silent);
+        passport.next_due()
+    };
     let Some(due) = due else {
         let bench = lock_service(adapter_state).is_bench();
         record_module_passport(passport_state, report_state, bench);
         return lock_passport(passport_state).snapshot();
     };
 
-    let (result, trace, bench) = {
-        let mut service = lock_service(adapter_state);
-        let bench = service.is_bench();
-        let result = service.execute_uds_read(&due.transaction, PASSPORT_READ_TIMEOUT);
-        let trace = service.last_exchange_trace();
-        let result = result
-            .map(|result| result.map_err(|error| map_live_error_with_trace(error, trace.as_ref())));
-        (result, trace, bench)
-    };
-    let connected = result.is_some();
-    let outcome = result.unwrap_or_else(|| Err(adapter_unavailable()));
-
+    let asked = ask_in_a_run(
+        adapter_state,
+        module_read_state,
+        &due.ecu_family,
+        &due.transaction,
+        PASSPORT_READ_TIMEOUT,
+    );
     {
         let mut passport = lock_passport(passport_state);
-        passport.record(due.index, outcome, trace);
-        if bench {
+        passport.record(due.index, asked.outcome, asked.trace);
+        if asked.bench {
             passport.mark_synthetic();
         }
         // An adapter that is gone will not come back for the next read;
         // what was read stays, as the mileage survey does.
-        if !connected {
+        if !asked.connected {
             passport.finish();
         }
     }
-    record_module_passport(passport_state, report_state, bench);
+    record_module_passport(passport_state, report_state, asked.bench);
     lock_passport(passport_state).snapshot()
 }
 
@@ -2132,10 +2188,12 @@ fn start_ccf_read_now(
 /// keeps it, makes its survey of the car again with it, and the read's
 /// snapshot carries what that changed. One lock at a time, in the order the
 /// start of a read takes them.
-fn settle_routines_by_configuration(
+fn settle_by_configuration(
     session_state: &SharedSessionService,
     ccf_state: &SharedCcfService,
-    link: u64,
+    battery_state: &SharedBatteryService,
+    report_state: &SharedSessionReportService,
+    (bench, link): (bool, u64),
 ) {
     let read = {
         let mut ccf = lock_ccf(ccf_state);
@@ -2150,7 +2208,15 @@ fn settle_routines_by_configuration(
     let Some((context, options)) = read else {
         return;
     };
-    let routines = { lock_session(session_state).settle_by_configuration(&context, options, link) };
+    let (routines, sensor) = {
+        let mut session = lock_session(session_state);
+        let routines = session.settle_by_configuration(&context, options, link);
+        (routines, session.battery_sensor(&context))
+    };
+    // A battery read before its car's configuration is said anew by it
+    // (ADR-0030, amended 2026-12-26), before this read is said to be over.
+    lock_battery(battery_state).car_says_of_its_sensor(link, sensor);
+    record_battery_read(battery_state, report_state, bench);
     lock_ccf(ccf_state).set_routines(routines);
 }
 
@@ -2158,6 +2224,7 @@ fn ccf_read_step_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
     ccf_state: &SharedCcfService,
+    battery_state: &SharedBatteryService,
     report_state: &SharedSessionReportService,
 ) -> CcfReadSnapshot {
     // The link moved since the read began: nothing more is read of the car on
@@ -2173,9 +2240,14 @@ fn ccf_read_step_now(
     }
     let due = { lock_ccf(ccf_state).next_due() };
     let Some(due) = due else {
-        let (bench, link) = (bench_now, link_now);
-        settle_routines_by_configuration(session_state, ccf_state, link);
-        record_ccf_read(ccf_state, report_state, bench);
+        settle_by_configuration(
+            session_state,
+            ccf_state,
+            battery_state,
+            report_state,
+            (bench_now, link_now),
+        );
+        record_ccf_read(ccf_state, report_state, bench_now);
         return lock_ccf(ccf_state).snapshot();
     };
 
@@ -2203,7 +2275,13 @@ fn ccf_read_step_now(
             ccf.finish();
         }
     }
-    settle_routines_by_configuration(session_state, ccf_state, link);
+    settle_by_configuration(
+        session_state,
+        ccf_state,
+        battery_state,
+        report_state,
+        (bench, link),
+    );
     record_ccf_read(ccf_state, report_state, bench);
     lock_ccf(ccf_state).snapshot()
 }
@@ -2326,6 +2404,7 @@ fn record_battery_read(
 fn start_battery_read_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
     battery_state: &SharedBatteryService,
     request: BatteryReadRequest,
 ) -> BatteryReadSnapshot {
@@ -2338,6 +2417,7 @@ fn start_battery_read_now(
     let Some(adapter) = adapter else {
         return lock_battery(battery_state).refuse(adapter_unavailable());
     };
+    lock_module_read(module_read_state).forget_a_silent_car(link);
     let mut session = lock_session(session_state);
     session.forget_configuration_unless_on(link);
     // The chosen modules, or every module the survey reaches.
@@ -2351,52 +2431,55 @@ fn start_battery_read_now(
             None => true,
         })
         .collect();
+    let sensor = session.battery_sensor(&request.context);
     let mut battery = lock_battery(battery_state);
     battery.start(
         session.library(),
         Some(&adapter),
         &request.context,
         &families,
-    )
+    );
+    battery.made_on(link, sensor)
 }
 
 fn battery_read_step_now(
     adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
     battery_state: &SharedBatteryService,
     report_state: &SharedSessionReportService,
 ) -> BatteryReadSnapshot {
-    let due = { lock_battery(battery_state).next_due() };
+    let silent = silent_now(adapter_state, module_read_state);
+    let due = {
+        let mut battery = lock_battery(battery_state);
+        battery.pass_over(&silent);
+        battery.next_due()
+    };
     let Some(due) = due else {
         let bench = lock_service(adapter_state).is_bench();
         record_battery_read(battery_state, report_state, bench);
         return lock_battery(battery_state).snapshot();
     };
 
-    let (result, trace, bench) = {
-        let mut service = lock_service(adapter_state);
-        let bench = service.is_bench();
-        let result = service.execute_uds_read(&due.transaction, BATTERY_READ_TIMEOUT);
-        let trace = service.last_exchange_trace();
-        let result = result
-            .map(|result| result.map_err(|error| map_live_error_with_trace(error, trace.as_ref())));
-        (result, trace, bench)
-    };
-    let connected = result.is_some();
-    let outcome = result.unwrap_or_else(|| Err(adapter_unavailable()));
-
+    let asked = ask_in_a_run(
+        adapter_state,
+        module_read_state,
+        &due.ecu_family,
+        &due.transaction,
+        BATTERY_READ_TIMEOUT,
+    );
     {
         let mut battery = lock_battery(battery_state);
-        battery.record(due.index, outcome, trace);
-        if bench {
+        battery.record(due.index, asked.outcome, asked.trace);
+        if asked.bench {
             battery.mark_synthetic();
         }
         // An adapter that is gone will not come back for the next read;
         // what was read stays.
-        if !connected {
+        if !asked.connected {
             battery.finish();
         }
     }
-    record_battery_read(battery_state, report_state, bench);
+    record_battery_read(battery_state, report_state, asked.bench);
     lock_battery(battery_state).snapshot()
 }
 
@@ -3070,16 +3153,26 @@ impl AppCore {
         self: &Arc<Self>,
         request: MileageSurveyRequest,
     ) -> Result<MileageSurveySnapshot, String> {
-        let snapshot =
-            start_mileage_survey_now(&self.adapter, &self.session, &self.mileage, request);
+        let snapshot = start_mileage_survey_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.mileage,
+            request,
+        );
         // The core drives the run from here; the interface reads its state.
         if snapshot.state == MileageSurveyState::Running {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::Mileage, LIST_READ_STEP_EVERY, move || {
                     let _reading = core.reading();
-                    mileage_survey_step_now(&core.adapter, &core.mileage, &core.session_report)
-                        .state
+                    mileage_survey_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.mileage,
+                        &core.session_report,
+                    )
+                    .state
                         == MileageSurveyState::Running
                 });
         }
@@ -3112,16 +3205,26 @@ impl AppCore {
         self: &Arc<Self>,
         request: ModulePassportRequest,
     ) -> Result<ModulePassportSnapshot, String> {
-        let snapshot =
-            start_module_passport_now(&self.adapter, &self.session, &self.passport, request);
+        let snapshot = start_module_passport_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.passport,
+            request,
+        );
         // The core drives the run from here; the interface reads its state.
         if snapshot.state == ModulePassportState::Running {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::Passport, LIST_READ_STEP_EVERY, move || {
                     let _reading = core.reading();
-                    module_passport_step_now(&core.adapter, &core.passport, &core.session_report)
-                        .state
+                    module_passport_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.passport,
+                        &core.session_report,
+                    )
+                    .state
                         == ModulePassportState::Running
                 });
         }
@@ -3175,6 +3278,7 @@ impl AppCore {
                         &core.adapter,
                         &core.session,
                         &core.ccf,
+                        &core.battery,
                         &core.session_report,
                     )
                     .state
@@ -3195,7 +3299,13 @@ impl AppCore {
             (service.is_bench(), service.car_link())
         };
         lock_ccf(ccf_state).finish();
-        settle_routines_by_configuration(&self.session, ccf_state, link);
+        settle_by_configuration(
+            &self.session,
+            ccf_state,
+            &self.battery,
+            report_state,
+            (bench, link),
+        );
         record_ccf_read(ccf_state, report_state, bench);
         Ok(lock_ccf(ccf_state).snapshot())
     }
@@ -3241,14 +3351,26 @@ impl AppCore {
         self: &Arc<Self>,
         request: BatteryReadRequest,
     ) -> Result<BatteryReadSnapshot, String> {
-        let snapshot = start_battery_read_now(&self.adapter, &self.session, &self.battery, request);
+        let snapshot = start_battery_read_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.battery,
+            request,
+        );
         // The core drives the run from here; the interface reads its state.
         if snapshot.state == BatteryReadState::Running {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::Battery, LIST_READ_STEP_EVERY, move || {
                     let _reading = core.reading();
-                    battery_read_step_now(&core.adapter, &core.battery, &core.session_report).state
+                    battery_read_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.battery,
+                        &core.session_report,
+                    )
+                    .state
                         == BatteryReadState::Running
                 });
         }
@@ -3295,6 +3417,38 @@ impl AppCore {
         let base = folder()?;
         session_report_service::write_autosave(&base, &bundle)
             .map(|path| Some(path.display().to_string()))
+    }
+
+    /// The session's file where a person chooses, to be sent (ProwlOne DX, `ADR-0049`): `choose` is
+    /// given the name the file goes by and asks for its place, with nothing held meanwhile; what is
+    /// written is the session as it stood when it was asked for. `None` where the choice was
+    /// cancelled. Refused before the place is asked for where there is nothing to write - an empty
+    /// session, or the bench, which writes nothing to disk (ADR-0020) - and after it in the library's
+    /// own folder, where a file more stops the library loading.
+    pub fn save_session_report(
+        &self,
+        choose: impl FnOnce(&str) -> Result<Option<std::path::PathBuf>, String>,
+    ) -> Result<Option<String>, String> {
+        if self.is_bench_session() {
+            return Err("bench session: nothing is written to disk".into());
+        }
+        let (adapter, library, survey) = self.around_the_report()?;
+        let bundle =
+            lock_session_report(&self.session_report).bundle(&adapter, &library, survey)?;
+        let Some(path) = choose(&bundle.file_name())? else {
+            return Ok(None);
+        };
+        if path
+            .parent()
+            .is_some_and(|folder| self.is_library_folder(folder))
+        {
+            return Err(format!(
+                "not saved: {} is in the library's folder, and a file more there stops the library loading",
+                path.display()
+            ));
+        }
+        session_report_service::write_whole(&path, &bundle)?;
+        Ok(Some(path.display().to_string()))
     }
 
     /// The car's sessions kept on this computer (the history of ProwlOne DX, `ADR-0049`), newest

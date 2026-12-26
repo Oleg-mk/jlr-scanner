@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KIND, outcomeOf, stepSentences, type Proc } from "./routinesView";
 import { engineInNumber, engineShort } from "./engines";
+import { SaveFile } from "./parts";
 import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
 import type { Basis, CarSession, NotDone, SessionState } from "./session";
 import { ModelPlate } from "./TopBar";
@@ -68,7 +69,9 @@ export function DialogWindow(props: Props) {
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgtitle" aria-describedby="dlgdesc" ref={box}>
         {dialog.kind === "clear" ? <Clear {...props} {...dialog} onBusy={setBusy} /> : null}
         {dialog.kind === "behind" ? <Behind {...props} line={dialog.line} basis={dialog.basis} /> : null}
-        {dialog.kind === "report" ? <Report {...props} state={dialog.state} view={dialog.view} chosen={dialog.session} /> : null}
+        {dialog.kind === "report" ? (
+          <Report {...props} state={dialog.state} view={dialog.view} chosen={dialog.session} goesOn={props.state.named === dialog.state.named} />
+        ) : null}
         {dialog.kind === "routine" ? <Routine {...props} proc={dialog.proc} name={dialog.name} basis={dialog.basis} onBusy={setBusy} /> : null}
         {dialog.kind === "pro" ? <Pro onClose={onClose} /> : null}
       </div>
@@ -408,9 +411,10 @@ const CodeTable = ({ faults }: { faults: Fault[] }) => (
  * What a session's check came to: what was asked, what came back, and what was
  * done after it - this session's, or one the history holds. The codes are those
  * the check found, not what is left of them: that is what a person takes to a
- * mechanic.
+ * mechanic. The file for us is the session's under way: not an earlier one's,
+ * nor this one's once another car has begun its own (`goesOn`).
  */
-function Report({ state, view, onClose, chosen }: Props & { chosen?: Sess }) {
+function Report({ session, state, view, onClose, chosen, goesOn }: Props & { chosen?: Sess; goesOn: boolean }) {
   if (view === null) return null;
   const { car, year, vin, decoded } = view.named;
   const engine = engineInNumber(decoded);
@@ -539,6 +543,7 @@ function Report({ state, view, onClose, chosen }: Props & { chosen?: Sess }) {
         <button className="secondary" type="button" onClick={onClose}>
           {T("Закрити")}
         </button>
+        {state.model === null && x.current && goesOn ? <SaveFile save={(label) => session.saveFile(label)} /> : null}
         {state.model ? null : (
           <button className="primary" type="button" onClick={() => window.print()}>
             {T("Друк / зберегти")}

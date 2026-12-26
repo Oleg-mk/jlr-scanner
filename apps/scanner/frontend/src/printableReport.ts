@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { hasTauriRuntime, saveTextFile } from "./files";
 import { parameterNote } from "./i18n";
+import { dtcStateWords, type DtcSummary } from "./moduleRead";
 import { saidOtherwise } from "./parameterNames";
 import reportStyles from "./printReport.css?raw";
 import { withUnit } from "./units";
@@ -145,6 +146,8 @@ interface ModuleRead {
   vehicle?: VehicleContext;
   routeValidation?: string;
   decodedResult?: string | null;
+  /** The codes a read of them brought; a file from before 1.2.29 has none. */
+  faultCodes?: DtcSummary[] | null;
   actualResponder?: string | null;
   timestampUnixMs?: number;
   /** Why the read brought nothing, in words, when it brought nothing. */
@@ -182,6 +185,8 @@ interface PassportRun {
     /** What JLR's catalogue names for this number (ADR-0033). */
     catalogue?: CatalogueLine | null;
   }>;
+  /** The modules that kept silent and were not asked for the rest. */
+  silent?: string[];
   route_validation?: string;
 }
 
@@ -228,6 +233,25 @@ interface BatteryRun {
 function batteryName(parameter: string | undefined): string {
   const ours = saidOtherwise(parameter ?? "");
   return ours === null ? text(parameter) : `${ours} (SDD: ${parameter})`;
+}
+
+/**
+ * The codes a read brought, each by its name and how it stands: a tester's
+ * report said "1 fault code(s)" of a module and not which (2026-12-26). In
+ * SDD's English, as every name in the document is.
+ */
+function namedCodes(
+  codes: DtcSummary[],
+  t: (key: string, values?: Record<string, string | number>) => string,
+): string {
+  if (codes.length === 0) return t("no fault codes");
+  return codes
+    .map((dtc) => {
+      const code = dtc.failureType === "" ? dtc.code : `${dtc.code}-${dtc.failureType}`;
+      const says = [dtc.description, dtc.failureTypeText].filter((words) => words !== null).join(", ");
+      return [code, says, `(${t(dtcStateWords(dtc).word)})`].filter((part) => part !== "").join(" ");
+    })
+    .join("; ");
 }
 
 /** Which driver held the cable, in the words the adapter panel uses (ADR-0041). */
@@ -434,7 +458,9 @@ export function buildReport(
         text(read.ecuFamily),
         text(read.operation),
         // A read that brought nothing says why, in the answer's place.
-        text(read.decodedResult ?? read.errorMessage ?? null),
+        read.faultCodes !== undefined && read.faultCodes !== null
+          ? namedCodes(read.faultCodes, t)
+          : text(read.decodedResult ?? read.errorMessage ?? null),
         text(read.actualResponder),
         stamp(read.timestampUnixMs),
       ]),
@@ -462,9 +488,18 @@ export function buildReport(
         text(row.value),
         catalogueText(row.catalogue, t),
       ]),
-      note: t(
-        "What each module says it is, as the text it holds. The last column is JLR's own part lineage as SDD carries it: a number that differs from it is a difference, not a fault.",
-      ),
+      note: [
+        t(
+          "What each module says it is, as the text it holds. The last column is JLR's own part lineage as SDD carries it: a number that differs from it is a difference, not a fault.",
+        ),
+        ...((run.silent ?? []).length === 0
+          ? []
+          : [
+              t("Kept silent, and so were not asked for the rest: {modules}.", {
+                modules: (run.silent ?? []).join(", "),
+              }),
+            ]),
+      ].join(" "),
     });
   }
 

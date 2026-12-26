@@ -82,6 +82,8 @@ export interface Core {
   beginSessionForNamedCar(): Promise<void>;
   /** The session's own copy on this computer; nothing for the model. */
   keepSession(): Promise<string | null>;
+  /** The session's file where the person chooses, to be sent to us: its path, or nothing where the choice was cancelled. */
+  saveSession(label: string): Promise<string | null>;
 }
 
 export const core: Core = {
@@ -124,4 +126,5 @@ export const core: Core = {
   beginSession: () => invoke("begin_session"),
   beginSessionForNamedCar: () => invoke("begin_session_for_named_car"),
   keepSession: () => invoke("autosave_session_report"),
+  saveSession: (label) => invoke("save_session_file", { label }),
 };

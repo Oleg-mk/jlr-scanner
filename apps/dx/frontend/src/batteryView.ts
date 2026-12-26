@@ -120,6 +120,8 @@ export interface BatteryView {
   silent: boolean;
   /** One answered and gave none of the values the page names. */
   withheld: boolean;
+  /** The car's own configuration says that it has no battery sensor (2026-12-26). */
+  unfitted: boolean;
   type: BatteryType | null;
   /** Days until half the charge is left at this drain, where the car names its battery's size. */
   stand: number | null;
@@ -292,6 +294,7 @@ export function batteryOf(
     unread,
     silent: has && !answered && !unread,
     withheld: has && answered && rows.length === 1,
+    unfitted: snapshot?.sensor === false,
     type,
     stand,
     grade,
