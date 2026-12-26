@@ -420,7 +420,7 @@ function Chart({ live, titles }: { live: LiveState; titles: Record<string, strin
 function Table({ live, titles, onMark, onChoose }: { live: LiveState; titles: Record<string, string> } & Pick<LiveProps, "onMark" | "onChoose">) {
   const body = useRef<HTMLTableSectionElement>(null);
   if (live.set.length === 0) {
-    return <div className="empty">{T("Параметрів ще не вибрано — оберіть блок і параметри праворуч.")}</div>;
+    return <div className="empty">{T("Параметрів ще не вибрано — оберіть блок і параметри зі списку.")}</div>;
   }
   const full = (list: string[]) => list.filter((key) => live.set.includes(key)).length >= MARKS;
   const tilesFull = full(live.tiles);

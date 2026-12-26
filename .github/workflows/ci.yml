@@ -57,8 +57,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Both applications (ADR-0047): ProwlOne DX for 64-bit Windows alone
-        # until a tester of it has a 32-bit one.
+        # Both applications (ADR-0047), each for both: the first tester's
+        # laptop runs a 32-bit Windows.
         include:
           - app: scanner
             name: prowlone
@@ -72,6 +72,10 @@ jobs:
             name: prowlone-dx
             arch: x64
             target: x86_64-pc-windows-msvc
+          - app: dx
+            name: prowlone-dx
+            arch: x86
+            target: i686-pc-windows-msvc
     env:
       # Baked into the footer and every session report: the commit this
       # installer was built from.
@@ -102,6 +106,21 @@ jobs:
   # docs/TESTER_GUIDE.md describes. This job is also the macOS compile check.
   macos-alpha-package:
     runs-on: macos-latest
+    strategy:
+      # Neither application's image waits for the other's, or falls with it.
+      fail-fast: false
+      matrix:
+        include:
+          - app: scanner
+            name: prowlone
+            product: ProwlOne
+            image: ProwlOne
+            binary: prowlone-shell
+          - app: dx
+            name: prowlone-dx
+            product: ProwlOne DX
+            image: ProwlOne-DX
+            binary: prowlone-dx-shell
     env:
       JLR_BUILD_SHA: ${{ github.sha }}
       VITE_BUILD_SHA: ${{ github.sha }}
@@ -116,7 +135,8 @@ jobs:
           cache: pnpm
       - run: rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - run: pnpm install --frozen-lockfile
-      - run: pnpm tauri build --ci --target universal-apple-darwin --config apps/scanner/src-tauri/tauri.alpha-macos.conf.json
+      # The tool run from the root finds ProwlOne; DX is built by name.
+      - run: ${{ matrix.app == 'dx' && 'node scripts/dx.mjs' || 'pnpm tauri' }} build --ci --target universal-apple-darwin --config apps/${{ matrix.app }}/src-tauri/tauri.alpha-macos.conf.json
       # Apple silicon refuses to start a bundle with no signature at all —
       # Finder's terse "cannot be opened", with no "Open Anyway" — so the
       # bundle is sealed with an ad-hoc signature (identity "-": no Apple
@@ -124,23 +144,23 @@ jobs:
       # guide describes; a real identity replaces "-" in M4.
       - name: Ad-hoc sign the bundle and say what it is
         run: |
-          APP="target/universal-apple-darwin/release/bundle/macos/ProwlOne.app"
+          APP="target/universal-apple-darwin/release/bundle/macos/${{ matrix.product }}.app"
           codesign --force --deep --sign - "$APP"
           codesign --verify --deep --strict --verbose=2 "$APP"
           codesign -dv --verbose=2 "$APP" 2>&1 | head -12
-          lipo -info "$APP/Contents/MacOS/prowlone-shell"
+          lipo -info "$APP/Contents/MacOS/${{ matrix.binary }}"
           spctl --assess --type execute --verbose=2 "$APP" || echo "Gatekeeper would ask, as expected without notarisation"
       - name: Disk image from the sealed bundle
         run: |
-          APP="target/universal-apple-darwin/release/bundle/macos/ProwlOne.app"
+          APP="target/universal-apple-darwin/release/bundle/macos/${{ matrix.product }}.app"
           mkdir -p dist-dmg/root
           cp -R "$APP" dist-dmg/root/
           ln -s /Applications dist-dmg/root/Applications
-          VERSION=$(node -p "require('./apps/scanner/src-tauri/tauri.conf.json').version")
-          hdiutil create -volname "ProwlOne" -srcfolder dist-dmg/root -ov -format UDZO "dist-dmg/ProwlOne_${VERSION}_universal.dmg"
+          VERSION=$(node -p "require('./apps/${{ matrix.app }}/src-tauri/tauri.conf.json').version")
+          hdiutil create -volname "${{ matrix.product }}" -srcfolder dist-dmg/root -ov -format UDZO "dist-dmg/${{ matrix.image }}_${VERSION}_universal.dmg"
       - uses: actions/upload-artifact@v4
         with:
-          name: prowlone-macos-unsigned-alpha-${{ github.sha }}
+          name: ${{ matrix.name }}-macos-unsigned-alpha-${{ github.sha }}
           path: dist-dmg/*.dmg
           if-no-files-found: error
           retention-days: 14

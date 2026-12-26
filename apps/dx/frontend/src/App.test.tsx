@@ -327,6 +327,18 @@ describe("the window", () => {
     expect(screen.getByText("номер 30")).toBeVisible();
   });
 
+  it("does not say that the cable measures the voltage where it gave none", async () => {
+    // The third tester's cable answers with the end of its scale, every time (2026-12-24).
+    const battery = batteryRead([charge("PCM", "0x4058", "30", { parameter: "Battery Type", role: "CONFIGURATION", unit: null })]);
+    open(fake({ cable: "ADAPTER_DETECTED", voltageState: "OFF_SCALE", battery: { ...battery, sensor: false } }));
+    await checked();
+    fireEvent.click(key("Акумулятор"));
+    // The notice stands twice, in the panel and under it: the window's width says which one is seen.
+    expect(screen.getAllByText(/^У цьому авто немає датчика акумулятора.* Кабель не виміряв напруги\.$/)).toHaveLength(2);
+    expect(screen.getByText("Кабель її не виміряв.")).toBeVisible();
+    expect(screen.queryByText(/міряє кабель/)).toBeNull();
+  });
+
   it("shows the configuration in our words, and reads what the blocks say they are once the page is open", async () => {
     const car = fake({
       cable: "ADAPTER_DETECTED",

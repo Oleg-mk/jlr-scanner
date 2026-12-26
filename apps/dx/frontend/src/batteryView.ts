@@ -122,6 +122,8 @@ export interface BatteryView {
   withheld: boolean;
   /** The car's own configuration says that it has no battery sensor (2026-12-26). */
   unfitted: boolean;
+  /** The cable gave a voltage; one that gives none is not said to measure it. */
+  measured: boolean;
   type: BatteryType | null;
   /** Days until half the charge is left at this drain, where the car names its battery's size. */
   stand: number | null;
@@ -257,7 +259,8 @@ export function batteryOf(
   const rows: BatteryRow[] = [];
   for (const [id, group, name, what] of ROWS) {
     if (id === "cable") {
-      rows.push({ id, group, name: T(name), what: T(what), block: null, value: voltsText(millivolts), n: null, grade: null });
+      const says = T(millivolts === null ? W("Кабель її не виміряв.") : what);
+      rows.push({ id, group, name: T(name), what: says, block: null, value: voltsText(millivolts), n: null, grade: null });
       continue;
     }
     const ids = [id, SAME[id]].filter(Boolean);
@@ -295,6 +298,7 @@ export function batteryOf(
     silent: has && !answered && !unread,
     withheld: has && answered && rows.length === 1,
     unfitted: snapshot?.sensor === false,
+    measured: millivolts !== null,
     type,
     stand,
     grade,

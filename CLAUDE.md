@@ -120,8 +120,10 @@ cargo test -p app-contracts write_the_interfaces_contract_types -- --ignored
 ```
 
 There are two applications in the repository (`ADR-0047`): ProwlOne in
-`apps/scanner` and ProwlOne DX in `apps/dx`, over one core. The Tauri tool run
-from the root finds ProwlOne; DX is built by name:
+`apps/scanner` and ProwlOne DX in `apps/dx`, over one core. Since 2026-12-26
+ProwlOne DX is the main one: the testers', and the first to show what is new;
+ProwlOne is the workshop. The Tauri tool run from the root finds ProwlOne; DX is
+built by name:
 
 ```bash
 node scripts/dx.mjs build --no-bundle

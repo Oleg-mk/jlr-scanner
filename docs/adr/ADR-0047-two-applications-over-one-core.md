@@ -9,6 +9,9 @@
   професійний діагностичний інструмент. ProwlOne Cloud — спільна серверна
   бібліотека», with the line «Engineered to discover». He set the direction
   itself on 2026-12-06, with the four decisions recorded in 5 below.
+- Amended 2026-12-26 (at the end): ProwlOne DX is the application, the testers' too, and
+  ProwlOne the workshop. Where the text below makes ProwlOne the tester application, the
+  amendment holds.
 - Amends: `ADR-0006` (one adaptive UI) and `ADR-0021` (the product is named
   ProwlOne).
 - Scope: the products, their names, and the crate boundary between their
@@ -205,3 +208,34 @@ it, and a copy would have every finding on a car fixed twice.
     a car, its passports and its configuration, wait closed until they are asked
     for; and the live readings, which he did not find, go by that name, with a key
     over the map and a step in the column that lead to them.
+
+## Amendment, 2026-12-26: ProwlOne DX is the application, ProwlOne the workshop
+
+Status: accepted on the owner's word («Так, DX основна», 2026-12-26). The proposal was his:
+that the testers move to ProwlOne DX, and that everything is developed from then on by what
+its files bring.
+
+Decision 1 made ProwlOne the tester application and let ProwlOne DX take only what ProwlOne
+had established. What the testers wrote in two weeks went the other way: the first of them
+looked twice for the live readings and did not come to them; the third asked, point by
+point, for short pages, a car that names itself, one key for the whole check and one file to
+send. All of that is what ProwlOne DX is, and none of it is worth making twice.
+
+1. **The testers' application is ProwlOne DX.** It is given to them one at a time: the third
+   tester first, the others after his first good file. ProwlOne stays on their computers;
+   the two stand side by side and open the same copy of the data.
+2. **A new function is made in the core and shown in ProwlOne DX first.** It is established
+   as before, by a car's file and once for every car that goes by the same way, whichever
+   application the file comes from. "Takes only what ProwlOne has established" falls away.
+3. **ProwlOne is the workshop**: single reads by hand, listening to a bus, standard OBD-II,
+   whatever has to be looked into. It has every mending of the core by itself. Its look and
+   its pages are not worked on any more; what misleads in them is still mended.
+4. **A tester's wish of comfort is ProwlOne DX's.** A fault is mended in the core, and in
+   each window that has it.
+5. **Both go out together under one version and for the same computers**: 64-bit Windows,
+   the 32-bit one that the first tester's laptop runs, and the Mac, where two of the four
+   testers are. ProwlOne DX's window goes down to that laptop's 1024 pixels.
+
+Unchanged: one repository, one core, never a fork; the editions and ProwlOne Cloud
+(decisions 4 and 5); the data issued by name and never in an installer; the safety class of
+every operation and the confirmation of each that changes a car.

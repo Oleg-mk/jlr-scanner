@@ -44,19 +44,25 @@ const whyNot = (battery: BatteryView): string =>
             : W("блок не відповів"),
   );
 
-function noticeOf(battery: BatteryView): string {
+/** Why the page has no more than the voltage, or nothing where it has more. */
+function lackOf(battery: BatteryView): string | null {
   if (battery.unfitted) {
-    return T("У цьому авто немає датчика акумулятора: так записано в його конфігурації. Тому заряд, витік і вік авто не рахує. Напругу міряє кабель.");
+    return T("У цьому авто немає датчика акумулятора: так записано в його конфігурації. Тому заряд, витік і вік авто не рахує.");
   }
-  if (battery.unread) return T("Блок, який веде дані про акумулятор, поки не читаємо. Напругу міряє кабель.");
-  if (battery.silent) return T("Блок, який веде дані про акумулятор, не відповів. Напругу міряє кабель.");
-  if (battery.withheld) return T("Блок, який веде дані про акумулятор, не дав цих даних. Напругу міряє кабель.");
-  if (battery.has) {
+  if (battery.unread) return T("Блок, який веде дані про акумулятор, поки не читаємо.");
+  if (battery.silent) return T("Блок, який веде дані про акумулятор, не відповів.");
+  if (battery.withheld) return T("Блок, який веде дані про акумулятор, не дав цих даних.");
+  return battery.has ? null : T("Блоки цього авто не ведуть даних про акумулятор.");
+}
+
+function noticeOf(battery: BatteryView): string {
+  const lack = lackOf(battery);
+  if (lack === null) {
     return T(
       "Оцінка спирається на заряд, витік і вік, які рахує саме авто. Скільки ємності батарея вже втратила, авто не міряє: це показує перевірка під навантаженням.",
     );
   }
-  return T("Блоки цього авто не ведуть даних про акумулятор. Напругу міряє кабель.");
+  return `${lack} ${battery.measured ? T("Напругу міряє кабель.") : T("Кабель не виміряв напруги.")}`;
 }
 
 function Tiles({ battery }: { battery: BatteryView }) {

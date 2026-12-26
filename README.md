@@ -9,6 +9,16 @@ It is not a generic OBD-II scanner, and not an SDD clone or front end: it is
 an independent application that reads every module it can reach on every
 bus, with the manufacturer's own identifiers and fault-code wording.
 
+## Two applications, one core
+
+- **ProwlOne DX** is the one to take. It finds the cable, asks the car for its number and
+  checks the whole of it by itself: every module's fault codes, the mileage, the battery,
+  the configuration, live data, the tests and the service.
+- **ProwlOne** is the workshop over the same core: single reads by hand, listening to a
+  bus, standard OBD-II.
+
+They stand side by side on one computer and open the same data file.
+
 ## What it does
 
 - Reads fault codes with their help text, part numbers and software levels,
@@ -18,13 +28,12 @@ bus, with the manufacturer's own identifiers and fault-code wording.
   side by side, with the difference from the highest. It draws no
   conclusions — modules can differ for honest reasons — but it is a quick
   cross-check before buying a used car.
-- Listens to a bus without sending anything, and saves the traffic.
+- Listens to a bus without sending anything, and saves the traffic (ProwlOne).
 - Saves the whole session as one report, readable on screen, printable or
   saved as PDF.
-- In a **service mode** that you switch on yourself — off on every start,
-  and asking again before each operation — it clears fault codes, on one
-  module or on every module that reported some, and runs a module's
-  on-demand self test. You use these operations at your own risk.
+- Clears fault codes, runs a module's on-demand self test and the resets of
+  SDD's own service menu that need no security access: each only after you
+  have confirmed it, and at your own risk. Everything else only reads.
 - Speaks English, Ukrainian and Russian.
 
 Flashing modules and programming keys are not planned — that is a
@@ -42,31 +51,31 @@ deliberate choice.
   ELM327-type dongles cannot reach these modules and are not supported.
 - Windows 10 or 11, or a Mac with Apple silicon or Intel. Windows 7 and 8
   are not supported: the application's window is Microsoft's WebView2, which
-  exists for Windows 10 and 11 only. The full data library takes about 4 GB
-  while it loads, so 8 GB is comfortable; a 32-bit Windows 10 PC with 4 GB
-  works with a library cut to one or a few models.
+  exists for Windows 10 and 11 only. 4 GB of memory is enough.
 - A Jaguar or Land Rover from about 2005 to 2016.
 - The data library. It is not in this repository and not on the Releases
   page: it is derived from SDD's own data and is issued to each tester
-  personally, valid for a month and renewed on request. Without it the
-  application connects to the cable and listens to a bus, but cannot survey
-  the car or word its fault codes.
+  personally, valid for a month and renewed on request. Without it ProwlOne DX
+  goes no further than its first page, and ProwlOne connects to the cable and
+  listens to a bus, but cannot survey the car or word its fault codes.
 
 ## Download
 
 Installers are on the [Releases](https://github.com/Oleg-mk/jlr-scanner/releases)
-page — one for 64-bit Windows, one for 32-bit Windows, one for any Mac. They are not signed yet, so Windows
-and macOS warn before the first start; the [tester guide](docs/TESTER_GUIDE.md)
-says what you will see and what to do. The application installs in seconds
-to a minute; the data library adds a minute or two to download, and opens as
-the archive it came in.
+page: `ProwlOne-DX_…` and `ProwlOne_…`, each for 64-bit Windows (`x64`), 32-bit Windows
+(`x86`) and any Mac (`universal`). They are not signed yet, so Windows and macOS warn before
+the first start; the guides, [ProwlOne DX's](docs/TESTER_GUIDE_DX.md) and
+[ProwlOne's](docs/TESTER_GUIDE.md), say what you will see and what to do. The data library
+opens as the archive it came in.
 
 ## Status
 
-The application works end to end on a bench simulator. What it needs now is
-results from real cars — as many models, years and engines as possible —
-and nothing is confirmed on a car yet. Every report helps: the
-[tester guide](docs/TESTER_GUIDE.md#what-to-send) says what to send.
+An early build for testers. ProwlOne has read four real cars of two testers, two Discovery 4,
+an F-Type and an XE: fault codes and their clearing, live values, the configuration, part and
+software numbers, and a mileage that agrees with the dashboard. ProwlOne DX, on the same core,
+has met no real car yet. What is confirmed and what is not is listed in
+[docs/CURRENT_STATE.md](docs/CURRENT_STATE.md). Every report from a car helps:
+[what to send](docs/TESTER_GUIDE_DX.md#what-to-send).
 
 ## Contributing
 
