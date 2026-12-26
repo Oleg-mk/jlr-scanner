@@ -961,14 +961,15 @@ for (const path of applicationSourceFiles) {
 // ADR-0049, decision 4: a car is asked for its number by ProwlOne DX alone. In
 // ProwlOne a connection sends nothing, and its shell does not offer the request;
 // the core makes it in one place, with nothing of the caller's in it, and never
-// on a connection of its own accord.
+// on a connection of its own accord. Like every read of the car, it ends in the
+// session it was begun in: `reading` is what a new session waits for.
 const scannerShell = await readFile(new URL("apps/scanner/src-tauri/src/lib.rs", root), "utf8");
 if (/identify_vehicle|identify_vehicle_now/.test(scannerShell)) {
   failures.push("ProwlOne's shell offers the search for the car's number; only ProwlOne DX's may (ADR-0049)");
 }
 const appCoreSource = (await readFile(new URL("crates/app-core/src/lib.rs", root), "utf8")).replaceAll("\r\n", "\n");
 if ((appCoreSource.match(/\bidentify_vehicle_now\(/g) ?? []).length !== 2 ||
-    !/pub fn identify_vehicle\(&self\) -> Result<CarIdentificationSnapshot, String> \{\n\s*Ok\(identify_vehicle_now\(/.test(appCoreSource)) {
+    !/pub fn identify_vehicle\(&self\) -> Result<CarIdentificationSnapshot, String> \{\n\s*let _reading = self\.reading\(\);\n\s*Ok\(identify_vehicle_now\(/.test(appCoreSource)) {
   failures.push("the core must ask the car for its number in one place, when identify_vehicle asks, and take nothing from the caller (ADR-0049)");
 }
 // What ProwlOne DX's window may ask of the core: the commands of its pages. A

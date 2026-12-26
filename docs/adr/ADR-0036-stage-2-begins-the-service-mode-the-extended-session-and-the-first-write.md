@@ -1440,3 +1440,37 @@ is asked again as before (2026-12-19).
 
 `IMPLEMENTED` / `FIXTURE_TESTED`: a clear answered "busy" is on the wire once, on CAN
 and on KWP2000. Not on a car.
+
+## Amendment, 2026-12-25 (night): what a read is the ground for, and until when
+
+On the owner's word, before ProwlOne DX goes to a tester («я закрив би ці три вади, по
+одному невеликому виправленню на кожну»): the findings of the third outside review
+(2026-12-23) that stood open after the tree went back to 2026-12-22. The first of the
+three is the window's, in `ADR-0049` (amended the same night); these are the other two.
+
+1. **A read ends in the session it was begun in.** A new session waits for a read of the
+   car under way, as it waits for a clear (the amendment of 2026-12-22, night), and
+   begins when that read is in the session before it. Until now such a read could end
+   in the new session, and was its ground for a clear. The wait is one exchange at the
+   most, with the limit that exchange has. A reading of the voltage is not waited for:
+   it is the ground of nothing.
+2. **The look after a clear or a routine is a look at the same car.** The read of the
+   codes that follows either goes over the link the command went over, compared under
+   the lock it is sent under, or is not made. Until now it went over whatever link was
+   there by then, and the codes of another car would have stood as what this one was
+   left with.
+3. **A clear or a routine that reached the module, or may have, ends the read before
+   it.** What the module holds may have changed, so that read is no ground for the next
+   clear; the one after it is. Where that one could not be made, the codes are read
+   again first, and both applications say so. A command the module refused, or that was
+   not sent, leaves the read as it stood.
+
+Nothing new is sent to a car. The guard's rule for the one place that asks a car for its
+number knows the line by which a new session waits for it.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: five tests of the core on the bench - a new session
+begun under a read; the read after a clear whose link moved; a clear after one that was
+not looked at, after one that was not answered, and after a self test that was not - and
+one of ProwlOne DX's window; each seen to fail first. Not on a car. A cable that does not
+measure the connector's voltage cannot tell that it was moved to another car, as before:
+with it only a new connection or a new session parts two cars.

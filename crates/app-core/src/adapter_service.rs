@@ -981,9 +981,10 @@ impl AdapterService<SystemAdapterBackend> {
         Some(second)
     }
 
-    /// A request that changes the car's state, over the link it was
-    /// confirmed on, once (the re-audit of 2026-12-22, finding 01): never on
-    /// another link and never again after a reconnect. The link is compared
+    /// A request that belongs to one link to the car, over that link, once:
+    /// what changes the car's state, over the link it was confirmed on (the
+    /// re-audit of 2026-12-22, finding 01), and the look at what it left. Never
+    /// on another link and never again after a reconnect. The link is compared
     /// here, under the lock the request is sent under. A channel that did not
     /// open is a request that was not sent; the cable is taken up again for
     /// what follows, the request is not sent again, and the link that comes
@@ -1003,7 +1004,7 @@ impl AdapterService<SystemAdapterBackend> {
             self.reconnect();
             if let Some(connection) = self.connection.as_mut() {
                 connection.recovery_notes = vec![format!(
-                    "the adapter stopped answering ({why}): the transport closed and opened again, the board asked; the request changes the car's state and was not sent again"
+                    "the adapter stopped answering ({why}): the transport closed and opened again, the board asked; the request was for the link before and was not sent again"
                 )];
             }
         }
@@ -1055,6 +1056,22 @@ impl AdapterService<SystemAdapterBackend> {
         })
     }
 
+    /// The same read over `link` alone, once: the look at a module after what
+    /// changed it says something of this car only over the link the change
+    /// went over (the third review, finding 02).
+    pub fn execute_uds_read_over(
+        &mut self,
+        link: u64,
+        transaction: &PreparedUdsTransaction,
+        timeout: Duration,
+    ) -> Result<Result<MongooseUdsReadResult, MongooseDiagnosticError>, NotSent> {
+        self.once_over(link, |connection| {
+            connection
+                .device
+                .execute_prepared_uds_read(transaction, timeout)
+        })
+    }
+
     /// One prepared read on a serial line, live (`ADR-0029` slice B). The
     /// device method accepts nothing but a transaction `kline-execution`
     /// prepared from a resolved plan.
@@ -1064,6 +1081,20 @@ impl AdapterService<SystemAdapterBackend> {
         timeout: Duration,
     ) -> Option<Result<MongooseKlineReadResult, MongooseDiagnosticError>> {
         self.connection.as_mut().map(|connection| {
+            connection
+                .device
+                .execute_prepared_kline_read(transaction, timeout)
+        })
+    }
+
+    /// The same read on a serial line over `link` alone, once.
+    pub fn execute_kline_read_over(
+        &mut self,
+        link: u64,
+        transaction: &PreparedKlineTransaction,
+        timeout: Duration,
+    ) -> Result<Result<MongooseKlineReadResult, MongooseDiagnosticError>, NotSent> {
+        self.once_over(link, |connection| {
             connection
                 .device
                 .execute_prepared_kline_read(transaction, timeout)

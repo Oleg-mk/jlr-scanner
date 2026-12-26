@@ -19,6 +19,17 @@ const when = async (what: (state: SessionState) => boolean, ms = 3_000): Promise
   return session.getState();
 };
 const read3 = (state: SessionState) => state.stage === 3;
+/** One reading of the voltage under a battery's, and the next ones see it again; the core's link to the car moves with it. */
+const dip = (car: Fake) => {
+  const { voltage } = car.core;
+  car.core.voltage = async () => {
+    car.core.voltage = voltage;
+    car.set({ millivolts: 1_200 });
+    const low = await voltage();
+    car.set({ millivolts: 12_600 });
+    return low;
+  };
+};
 const reads = (car: Fake) => car.asked.filter((what) => !["look", "data", "cars"].includes(what));
 
 beforeEach(() => window.localStorage.clear());
@@ -373,6 +384,37 @@ describe("a kept session", () => {
     await when((state) => state.stage === 3 && state.here && state.named?.vin === OTHER);
     expect(await session.clear(["PCM"], basis)).toBe("another car");
     expect(car.requests.clears).toEqual([]);
+  });
+
+  it("asks the car's number again after one reading without a battery, and does nothing to another car on the word given for the first (2026-12-25)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    begin(car);
+    const first = await when(read3);
+    const basis = session.basis();
+    // The cable went to another car of the same model between two readings that see a battery: one reading under it.
+    car.set({ identity: () => named(OTHER, DISCOVERY) });
+    dip(car);
+    const next = await when((state) => state.stage === 3 && state.here && state.named?.vin === OTHER);
+    expect(next.readAt).not.toBe(first.readAt);
+    expect(await session.clear(["PCM"], basis)).toBe("another car");
+    expect(car.requests.clears).toEqual([]);
+  });
+
+  it("begins a check anew where the link to the car moved under it: no check is made of two links (2026-12-25)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    const { readCodes } = car.core;
+    let moved = false;
+    car.core.readCodes = (block, context) => {
+      if (block === "PCM" && !moved) {
+        moved = true;
+        car.set({ link: 2 });
+      }
+      return readCodes(block, context);
+    };
+    begin(car);
+    const state = await when(read3);
+    expect([...state.answers].map(([block, answer]) => `${block} ${answer.link}`)).toEqual(["ABS 2", "PCM 2", "RLM 2"]);
+    expect(state.here).toBe(true);
   });
 
   it("checks no model chosen while no battery stands behind the cable (2026-12-22)", async () => {

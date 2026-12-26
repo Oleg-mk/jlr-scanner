@@ -375,6 +375,7 @@
   "Після процедури": ["After the procedure", "После процедуры"],
   "Після процедури:": ["After the procedure:", "После процедуры:"],
   "Після стирання не прочитано знову: {list}. Що там зараз, невідомо.": ["Not read again after the clear: {list}. What they hold now is not known.", "После стирания не прочитано заново: {list}. Что там сейчас, неизвестно."],
+  "Після стирання чи процедури не прочитано знову: {list}. Що там зараз, невідомо: прочитайте коди знову.": ["Not read again after a clear or a procedure: {list}. What they hold now is not known: read the codes again.", "После стирания или процедуры не прочитано заново: {list}. Что там сейчас, неизвестно: прочитайте коды заново."],
   "Після того, як воду злито з паливної системи вручну.": ["After the water has been drained from the fuel system by hand.", "После того, как вода слита из топливной системы вручную."],
   "Після того, як коротке замикання, на яке вказує код цього блоку, знайдено й усунуто: поки замикання є, процедура не завершиться.": ["After the short circuit this block's code points to has been found and repaired: while one remains, the routine does not complete.", "После того, как короткое замыкание, на которое указывает код этого блока, найдено и устранено: пока замыкание есть, процедура не завершится."],
   "Після того, як холодильний контур кондиціонера розгерметизовували.": ["When the refrigerant circuit of the air conditioning has been opened.", "После того, как холодильный контур кондиционера был разгерметизирован."],

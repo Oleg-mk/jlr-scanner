@@ -701,6 +701,33 @@ describe("the cable taken out of the car (2026-12-25)", () => {
     }
   });
 
+  it("offers no clear on the codes read before a procedure whose block was not read again after it, and offers to read them (2026-12-25)", async () => {
+    for (const state of ["COMPLETED", "UNKNOWN"] as const) {
+      const car = fake({ cable: "ADAPTER_DETECTED" });
+      const { routine } = car.core;
+      car.core.routine = async () => {
+        const seen = await routine();
+        return seen.state === "COMPLETED" ? { ...seen, state, codesAfter: null } : seen;
+      };
+      open(car);
+      await checked();
+      fireEvent.click(key("Тести та сервіс"));
+      const selfTest = screen.getAllByRole("row").filter((row) => /Самотест блоку/.test(row.textContent ?? ""));
+      fireEvent.click(within(selfTest.at(-1) as HTMLElement).getByRole("button", { name: "Деталі" }));
+      fireEvent.click(key("Запустити"));
+      fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Запустити" }));
+      fireEvent.click(await within(screen.getByRole("dialog")).findByRole("button", { name: "Закрити" }));
+      fireEvent.click(key(/Несправності/));
+      expect(screen.queryByRole("button", { name: /Стерти коди/ })).toBeNull();
+      expect(screen.getByText("Після стирання чи процедури не прочитано знову: PCM. Що там зараз, невідомо: прочитайте коди знову.")).toBeVisible();
+      // Read again, they are codes to clear; the code the block held is on the list all the while.
+      expect(screen.getByText("P0171-00")).toBeVisible();
+      fireEvent.click(key("Прочитати коди знову"));
+      expect(await screen.findByRole("button", { name: "Стерти коди в 1 блоці" })).toBeVisible();
+      cleanup();
+    }
+  });
+
   it("does not call a procedure that was started one that could not be", async () => {
     const car = fake({ cable: "ADAPTER_DETECTED" });
     open(car);

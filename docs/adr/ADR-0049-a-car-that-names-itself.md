@@ -338,3 +338,31 @@ seen to fail first.
   the overview's key is off.
 
 `IMPLEMENTED` / `FIXTURE_TESTED`: five tests of the window, each seen to fail first.
+
+## Amendment, 2026-12-25 (night): the number is asked again whenever the link has moved
+
+On the owner's word («я закрив би ці три вади, по одному невеликому виправленню на
+кожну»), the first of the three findings open since the third outside review
+(2026-12-23).
+
+- **The link that moved is a car to be asked anew.** The core ends the link to a car on
+  the first reading under 9 V and on every new connection of the cable. The window took
+  the car for gone only after three such readings, so after a shorter break it kept the
+  first car's name over whatever car was there, and a read of its codes made them the
+  ground for a clear. It now does nothing with the car from the moment the link has
+  moved, and asks for the number at the first reading with a battery. The same car keeps
+  what was read; another begins its own session. A confirmation given before the break is
+  refused, as after any other.
+- **A check is of one link.** Where the link moved in the middle of a check, it is begun
+  anew, once the car has named itself.
+- **Three readings still decide what is shown of the battery**, so that an engine's
+  start does not say that the cable has left the car. It costs one asking of the number.
+  In the testers' own sessions no reading stood under 9 V between good ones (818 of
+  them, the lowest 9.9 V), and no cable was taken up again.
+- **Codes read before a clear or a procedure are history until the block is read
+  again** (`ADR-0036`, amended the same night). Where the look after it could not be
+  made, the block's codes stay listed, the page says that what it holds now is not known,
+  and offers to read it; the clear is offered after that.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: three tests of the window, each seen to fail first. No
+cable was pulled for them, and no car.

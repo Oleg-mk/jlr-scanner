@@ -13,18 +13,26 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Barrier;
 
 /// The bench car, and what reached it: the service byte of every request
-/// frame, counted, and the services it is told to leave unanswered.
+/// frame, counted, and the services it is told to leave unanswered. It may
+/// hold back the first codes it is asked for until the test lets go.
 struct Tally {
     inner: Box<dyn BenchBus>,
-    counts: Arc<Mutex<BTreeMap<u8, usize>>>,
-    mute: BTreeSet<u8>,
+    counts: Counts,
+    mute: Muted,
+    hold: Option<(Arc<Barrier>, Arc<Barrier>)>,
 }
 
 impl BenchBus for Tally {
     fn on_frame(&mut self, route: BenchRoute, frame: &CanFrame) -> Vec<CanFrame> {
         if let Some(service) = service_of(route, &frame.data) {
             *self.counts.lock().unwrap().entry(service).or_default() += 1;
-            if self.mute.contains(&service) {
+            if service == 0x19 {
+                if let Some((reached, go)) = self.hold.take() {
+                    reached.wait();
+                    go.wait();
+                }
+            }
+            if self.mute.lock().unwrap().contains(&service) {
                 return Vec::new();
             }
         }
@@ -57,18 +65,30 @@ impl BenchBus for Tally {
 }
 
 type Counts = Arc<Mutex<BTreeMap<u8, usize>>>;
+type Muted = Arc<Mutex<BTreeSet<u8>>>;
 
 /// From here the car counts what it is asked, and leaves `mute` unanswered.
 fn tally(core: &AppCore, mute: &[u8]) -> Counts {
-    let counts: Counts = Arc::new(Mutex::new(BTreeMap::new()));
+    tally_of(core, mute, None).0
+}
+
+/// The same, with the list of what it leaves unanswered in the test's hands.
+fn tally_of(
+    core: &AppCore,
+    mute: &[u8],
+    hold: Option<(Arc<Barrier>, Arc<Barrier>)>,
+) -> (Counts, Muted) {
+    let counts = Counts::default();
+    let mute: Muted = Arc::new(Mutex::new(mute.iter().copied().collect()));
     let mut guard = core.bench.lock().unwrap();
     let inner = std::mem::replace(&mut *guard, Box::new(EmptyBench) as Box<dyn BenchBus>);
     *guard = Box::new(Tally {
         inner,
         counts: counts.clone(),
-        mute: mute.iter().copied().collect(),
+        mute: mute.clone(),
+        hold,
     });
-    counts
+    (counts, mute)
 }
 
 fn sent(counts: &Counts, service: u8) -> usize {
@@ -528,6 +548,107 @@ fn a_new_session_waits_for_a_clear_not_yet_sent() {
 #[test]
 fn a_new_session_waits_for_a_clear_already_sent() {
     a_new_session_waits_for_the_clear_held_at("clear: after the send");
+}
+
+/// The third review, finding 02: a read under way ends in the session it was
+/// begun in. A new session asked for meanwhile waits for it, and what it
+/// brought neither lands in the new one nor grounds a clear there.
+#[test]
+fn a_new_session_waits_for_a_read_under_way_and_holds_nothing_of_it() {
+    let core = bench_core();
+    let (reached, go) = (Arc::new(Barrier::new(2)), Arc::new(Barrier::new(2)));
+    tally_of(&core, &[], Some((reached.clone(), go.clone())));
+    let read = {
+        let core = Arc::clone(&core);
+        std::thread::spawn(move || read_codes(&core))
+    };
+    reached.wait();
+    let renewal = {
+        let core = Arc::clone(&core);
+        std::thread::spawn(move || core.start_new_session())
+    };
+    // Long enough for a new session that waits for nothing to take its place.
+    std::thread::sleep(Duration::from_millis(400));
+    go.wait();
+    let read = read.join().unwrap();
+    renewal.join().unwrap();
+
+    let report = lock_session_report(&core.session_report).snapshot();
+    assert_eq!(report.module_reads, 0, "{report:?}");
+    core.survey_vehicle(vehicle()).unwrap();
+    core.set_service_mode(true).unwrap();
+    let counts = tally(&core, &[]);
+    let refused = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(sent(&counts, 0x14), 0, "{refused:?}");
+    assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
+}
+
+/// The third review, finding 02: the link moved between a clear and the look
+/// at what it left. The module on the new link is not asked in its place.
+#[test]
+fn after_a_clear_the_codes_are_not_read_over_another_link() {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let counts = tally(&core, &[]);
+    let moved = Arc::clone(&core);
+    let pause: Pause = Arc::new(move |at| {
+        if at == "clear: after the send" {
+            lock_service(&moved.adapter).car_link_ended();
+        }
+    });
+    lock_dtc_clear(&core.dtc_clear).pause = Some(pause);
+
+    let cleared = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(cleared.state, DtcClearState::Cleared, "{cleared:?}");
+    assert!(cleared.codes_after.is_none(), "{cleared:?}");
+    assert_eq!(sent(&counts, 0x19), 0, "{counts:?}");
+    let report = lock_session_report(&core.session_report).snapshot();
+    assert_eq!(report.module_reads, 1, "{report:?}");
+}
+
+/// The third review, finding 03: after a clear or a routine a module holds
+/// what it is read to hold, and not what it held before. Where the look
+/// afterwards brought no codes, the read from before grounds no other clear;
+/// a new read of the module does.
+fn a_read_from_before_grounds_no_clear_after(mute: &[u8], routine: bool) {
+    let core = bench_core();
+    let read = read_codes(&core);
+    let (counts, muted) = tally_of(&core, mute, None);
+    if routine {
+        let run = core
+            .start_routine_run(routine_of(read.link, false))
+            .unwrap();
+        assert_eq!(run.state, RoutineRunState::Unknown, "{run:?}");
+        assert!(run.codes_after.is_none(), "{run:?}");
+    } else {
+        let cleared = core.clear_dtcs(clear_of(&read)).unwrap();
+        assert!(cleared.codes_after.is_none(), "{cleared:?}");
+    }
+    // The module answers again from here.
+    muted.lock().unwrap().clear();
+    let before = sent(&counts, 0x14);
+    let refused = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(sent(&counts, 0x14), before, "{refused:?}");
+    assert_eq!(refused.state, DtcClearState::Failed, "{refused:?}");
+
+    let read = read_codes(&core);
+    let cleared = core.clear_dtcs(clear_of(&read)).unwrap();
+    assert_eq!(cleared.state, DtcClearState::Cleared, "{cleared:?}");
+}
+
+#[test]
+fn after_a_clear_not_looked_at_another_waits_for_a_new_read() {
+    a_read_from_before_grounds_no_clear_after(&[0x19], false);
+}
+
+#[test]
+fn after_an_unanswered_clear_another_waits_for_a_new_read() {
+    a_read_from_before_grounds_no_clear_after(&[0x14, 0x19], false);
+}
+
+#[test]
+fn after_an_unanswered_self_test_a_clear_waits_for_a_new_read() {
+    a_read_from_before_grounds_no_clear_after(&[0x31, 0x19], true);
 }
 
 /// Finding 03: two starts of the reading behind a gateway at once - one run.

@@ -362,6 +362,15 @@ impl ModuleReadService {
         }
     }
 
+    /// What was read of a module is not what it holds any more: a clear went
+    /// to it, or a routine ran in it. Its codes ground no clear until they are
+    /// read again (the third review, finding 03); the read itself stays on the
+    /// session's record.
+    pub fn forget_fault_codes(&mut self, ecu_family: &str) {
+        self.fault_codes.remove(ecu_family);
+        self.links.remove(ecu_family);
+    }
+
     /// The link to the car the next read is made on.
     pub fn on_link(&mut self, link: u64) {
         self.link = link;

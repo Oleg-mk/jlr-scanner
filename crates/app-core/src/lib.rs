@@ -548,12 +548,14 @@ fn record_module_read(
 /// One read on a serial line, from the plan to the record (`ADR-0029`
 /// slice B). The shape is the CAN read's: refuse without an adapter, execute
 /// once, record whatever came back, hand the record to the session bundle.
+#[allow(clippy::too_many_arguments)]
 fn read_kline_module_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
     module_read_state: &SharedModuleReadService,
     report_state: &SharedSessionReportService,
     request: ModuleReadRequest,
+    over: Option<u64>,
     prepared: Result<PreparedKlineRead, DiagnosticError>,
     clock: &ReadClock,
 ) -> ModuleReadSnapshot {
@@ -574,7 +576,23 @@ fn read_kline_module_now(
         let mut service = lock_service(adapter_state);
         let adapter = service.connected_adapter();
         let bench = (service.is_bench(), service.car_link());
-        let result = service.execute_kline_read(&prepared.transaction, KLINE_READ_TIMEOUT);
+        let transaction = &prepared.transaction;
+        let sent = match over {
+            None => service
+                .execute_kline_read(transaction, KLINE_READ_TIMEOUT)
+                .ok_or(NotSent::NoAdapter),
+            Some(link) => service.execute_kline_read_over(link, transaction, KLINE_READ_TIMEOUT),
+        };
+        if matches!(sent, Err(NotSent::LinkMoved)) {
+            return lock_module_read(module_read_state).finish(
+                &request,
+                None,
+                None,
+                None,
+                Err(routine_run_service::link_moved()),
+            );
+        }
+        let result = sent.ok();
         let trace = service.last_exchange_trace();
         let there = service.connected_adapter().is_some();
         match (adapter, result) {
@@ -691,12 +709,18 @@ fn identify_vehicle_now(
     snapshot
 }
 
+/// One read of a module, from the plan to the record. `over` names the one link
+/// to the car it may go over, for a read that belongs to what was done on that
+/// link - the look at a module after a clear or a routine, a gateway's own words
+/// during its run: over another it is not sent, and nothing is recorded (the
+/// third review, finding 02). A read a person asks for names none.
 fn read_module_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
     module_read_state: &SharedModuleReadService,
     report_state: &SharedSessionReportService,
     request: ModuleReadRequest,
+    over: Option<u64>,
 ) -> ModuleReadSnapshot {
     let asked_unix_ms = unix_ms();
     // A module on a K-line is read over the K-line (`ADR-0029` slice B);
@@ -712,6 +736,7 @@ fn read_module_now(
             module_read_state,
             report_state,
             request,
+            over,
             kline,
             &ReadClock {
                 asked_unix_ms,
@@ -743,24 +768,31 @@ fn read_module_now(
 
     let (adapter, result, trace, bench) = {
         let mut service = lock_service(adapter_state);
-        let Some(adapter) = service.connected_adapter() else {
-            return lock_module_read(module_read_state).finish(
-                &request,
-                Some(&prepared),
-                None,
-                None,
-                Err(adapter_unavailable()),
-            );
+        let transaction = &prepared.transaction;
+        let sent = match (service.connected_adapter(), over) {
+            (None, _) => Err(NotSent::NoAdapter),
+            (Some(adapter), None) => service
+                .execute_uds_read(transaction, MODULE_READ_TIMEOUT)
+                .map(|result| (adapter, result))
+                .ok_or(NotSent::NoAdapter),
+            (Some(adapter), Some(link)) => service
+                .execute_uds_read_over(link, transaction, MODULE_READ_TIMEOUT)
+                .map(|result| (adapter, result)),
         };
-        let Some(result) = service.execute_uds_read(&prepared.transaction, MODULE_READ_TIMEOUT)
-        else {
-            return lock_module_read(module_read_state).finish(
-                &request,
-                Some(&prepared),
-                None,
-                None,
-                Err(adapter_unavailable()),
-            );
+        let (adapter, result) = match sent {
+            Ok(sent) => sent,
+            Err(not_sent) => {
+                return lock_module_read(module_read_state).finish(
+                    &request,
+                    Some(&prepared),
+                    None,
+                    None,
+                    Err(match not_sent {
+                        NotSent::NoAdapter => adapter_unavailable(),
+                        NotSent::LinkMoved => routine_run_service::link_moved(),
+                    }),
+                )
+            }
         };
         // What the adapter did around the read, for the record (ADR-0042).
         let trace = service.last_exchange_trace();
@@ -1020,7 +1052,7 @@ fn clear_dtcs_now(
             None,
             None,
             Err(not_offered(
-                "this module's fault codes have not been read since the cable was last put to this car; read them first, so the record keeps what the clear erases",
+                "this module's fault codes have not been read since the cable was last put to this car, or since the last clear or routine of it; read them first, so the record keeps what the clear erases",
             )),
         );
         return note_refused_clear(report_state, refused);
@@ -1118,11 +1150,14 @@ fn clear_dtcs_now(
     // A module that accepted the clear, or may have, is read again at once:
     // what it answers now is a fault that is present, not one that was
     // missed - and, where no answer to the clear came, whether it cleared.
-    // Only a read over the same link says either of this car.
+    // Only a read over the same link says either of this car. What was read
+    // before the clear is not what the module holds now: where the look
+    // brings no codes, no other clear is grounded (the third review, 03).
     if matches!(
         snapshot.state,
         DtcClearState::Cleared | DtcClearState::Unknown
     ) {
+        lock_module_read(module_read_state).forget_fault_codes(&request.ecu_family);
         let reread = read_module_now(
             adapter_state,
             session_state,
@@ -1134,6 +1169,7 @@ fn clear_dtcs_now(
                 identifier: None,
                 context: request.context.clone(),
             },
+            Some(link),
         );
         // Only a read that brought the codes says what is there now; a
         // refusal or a silence leaves it unknown.
@@ -1288,7 +1324,8 @@ fn record_routine_run(
 /// now and was not in the last read before it. Once per run, before the
 /// record is taken; a refusal at the start reads nothing. Over the link the
 /// run went over and no other: a read over another would say what another car
-/// holds (the re-audit of 2026-12-22).
+/// holds (the re-audit of 2026-12-22). What was read before the run is not what
+/// the module holds after it, read again or not (the third review, 03).
 fn reread_after_routine(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
@@ -1306,9 +1343,7 @@ fn reread_after_routine(
     let Some(request) = request else {
         return;
     };
-    if lock_service(adapter_state).car_link() != link {
-        return;
-    }
+    lock_module_read(module_read_state).forget_fault_codes(&request.ecu_family);
     let reread = read_module_now(
         adapter_state,
         session_state,
@@ -1320,6 +1355,7 @@ fn reread_after_routine(
             identifier: None,
             context: request.context.clone(),
         },
+        Some(link),
     );
     if reread.state == ModuleReadState::Succeeded && reread.negative_response.is_none() {
         let after = lock_module_read(module_read_state)
@@ -1733,6 +1769,7 @@ fn sub_network_step_now(
                         identifier: Some(format!("0x{identifier:04X}")),
                         context,
                     },
+                    link,
                 );
                 lock_sub_network(sub_network_state).hear_the_gateway(
                     &ecu_family,
@@ -2398,6 +2435,9 @@ pub struct AppCore {
     /// What changes the car's state, one at a time (the re-audit of
     /// 2026-12-22, finding 03).
     operations: Operations,
+    /// Shared by the reads under way, and taken whole by a new session: see
+    /// `reading`.
+    reads: std::sync::RwLock<()>,
 }
 
 impl Default for AppCore {
@@ -2434,7 +2474,19 @@ impl AppCore {
             bench_scenario: BenchScenario(Mutex::new(bench_vehicle::SCENARIO_DEFAULT.into())),
             drivers: RunDrivers::default(),
             operations: Operations::default(),
+            reads: std::sync::RwLock::new(()),
         }
+    }
+
+    /// Held by a read of the car from its request to its record, and by each
+    /// step of the longer ones: a new session waits for it, so that what a read
+    /// brings ends in the session it was begun in, and never shows in the next
+    /// one nor grounds a clear there (the third review, finding 02). Not held
+    /// by what `operations` holds already.
+    fn reading(&self) -> std::sync::RwLockReadGuard<'_, ()> {
+        self.reads
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
     pub fn get_adapter_state(&self) -> Result<AdapterSnapshot, String> {
@@ -2504,6 +2556,7 @@ impl AppCore {
     /// Ask the connected car which car it is (ADR-0049). It answers when the
     /// search is over; how far it has got is the state's to say.
     pub fn identify_vehicle(&self) -> Result<CarIdentificationSnapshot, String> {
+        let _reading = self.reading();
         Ok(identify_vehicle_now(
             &self.adapter,
             &self.session,
@@ -2628,6 +2681,7 @@ impl AppCore {
     }
 
     pub fn read_calibration_identification(&self) -> Result<DiagnosticSnapshot, String> {
+        let _reading = self.reading();
         let adapter_state = &self.adapter;
         let diagnostic_state = &self.diagnostic;
         let report_state = &self.session_report;
@@ -2680,6 +2734,7 @@ impl AppCore {
         seconds: u32,
         context: VehicleContextInput,
     ) -> Result<CaptureSnapshot, String> {
+        let _reading = self.reading();
         let adapter_state = &self.adapter;
         let capture_state = &self.capture;
         let report_state = &self.session_report;
@@ -2700,12 +2755,14 @@ impl AppCore {
         let module_read_state = &self.module_read;
         let report_state = &self.session_report;
 
+        let _reading = self.reading();
         Ok(read_module_now(
             adapter_state,
             session_state,
             module_read_state,
             report_state,
             request,
+            None,
         ))
     }
 
@@ -2795,6 +2852,7 @@ impl AppCore {
         &self,
         request: StandardObdRequest,
     ) -> Result<StandardObdSnapshot, String> {
+        let _reading = self.reading();
         let adapter_state = &self.adapter;
         let session_state = &self.session;
         let standard_obd_state = &self.standard_obd;
@@ -2982,6 +3040,7 @@ impl AppCore {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::LiveRead, LIVE_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
                     live_read_step_now(&core.adapter, &core.live_read, &core.session_report).state
                         == LiveReadState::Running
                 });
@@ -2990,6 +3049,7 @@ impl AppCore {
     }
 
     pub fn stop_live_read(&self) -> Result<LiveReadSnapshot, String> {
+        let _reading = self.reading();
         let adapter_state = &self.adapter;
         let live_state = &self.live_read;
         let report_state = &self.session_report;
@@ -3017,6 +3077,7 @@ impl AppCore {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::Mileage, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
                     mileage_survey_step_now(&core.adapter, &core.mileage, &core.session_report)
                         .state
                         == MileageSurveyState::Running
@@ -3026,6 +3087,7 @@ impl AppCore {
     }
 
     pub fn finish_mileage_survey(&self) -> Result<MileageSurveySnapshot, String> {
+        let _reading = self.reading();
         let adapter_state = &self.adapter;
         let mileage_state = &self.mileage;
         let report_state = &self.session_report;
@@ -3057,6 +3119,7 @@ impl AppCore {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::Passport, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
                     module_passport_step_now(&core.adapter, &core.passport, &core.session_report)
                         .state
                         == ModulePassportState::Running
@@ -3066,6 +3129,7 @@ impl AppCore {
     }
 
     pub fn finish_module_passport(&self) -> Result<ModulePassportSnapshot, String> {
+        let _reading = self.reading();
         let adapter_state = &self.adapter;
         let passport_state = &self.passport;
         let report_state = &self.session_report;
@@ -3106,6 +3170,7 @@ impl AppCore {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::Ccf, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
                     ccf_read_step_now(
                         &core.adapter,
                         &core.session,
@@ -3120,6 +3185,7 @@ impl AppCore {
     }
 
     pub fn finish_ccf_read(&self) -> Result<CcfReadSnapshot, String> {
+        let _reading = self.reading();
         let adapter_state = &self.adapter;
         let ccf_state = &self.ccf;
         let report_state = &self.session_report;
@@ -3181,6 +3247,7 @@ impl AppCore {
             let core = Arc::clone(self);
             self.drivers
                 .drive(RunKind::Battery, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
                     battery_read_step_now(&core.adapter, &core.battery, &core.session_report).state
                         == BatteryReadState::Running
                 });
@@ -3189,6 +3256,7 @@ impl AppCore {
     }
 
     pub fn finish_battery_read(&self) -> Result<BatteryReadSnapshot, String> {
+        let _reading = self.reading();
         let adapter_state = &self.adapter;
         let battery_state = &self.battery;
         let report_state = &self.session_report;
@@ -3309,6 +3377,12 @@ impl AppCore {
         // waited for - each is bounded by the exchange's own limit - and kept
         // in the session it was confirmed in.
         let _under_way = self.operations.wait_and_begin(NEW_SESSION);
+        // The reads under way end in the session before, and none begins until
+        // the new one is there.
+        let _no_read = self
+            .reads
+            .write()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         // A routine still running is stopped first, as the person's own stop
         // does, so that its module is not left in it with nobody to end it
         // (ADR-0036, amended 2026-12-22).

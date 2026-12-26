@@ -37,8 +37,35 @@ function grouped(view: View): Group[] {
   return groups;
 }
 
+/** What has to be read again before it can be cleared, why, and the key that reads it. */
+function ReadAgain({ state, stale, onRefresh }: { stale: string[] } & Pick<FaultsProps, "state" | "onRefresh">) {
+  const unsure = [...state.unsure];
+  if (stale.length === 0 && unsure.length === 0) return null;
+  return (
+    <>
+      {stale.length > 0 ? (
+        <p className="muted gatenote">{T("Кабель під’єднали до авто знову після читання: щоб стерти коди, прочитайте їх знову.")}</p>
+      ) : null}
+      {unsure.length > 0 ? (
+        <p className="muted gatenote">
+          {T("Після стирання чи процедури не прочитано знову: {list}. Що там зараз, невідомо: прочитайте коди знову.", { list: unsure.join(", ") })}
+        </p>
+      ) : null}
+      <button
+        className="clearall"
+        type="button"
+        disabled={state.refreshing !== null}
+        onClick={() => onRefresh([...new Set([...stale, ...unsure])])}
+      >
+        {T("Прочитати коди знову")}
+      </button>
+    </>
+  );
+}
+
 export function Faults({ state, view, go, ticked, onTick, open, onOpen, onClear, onRefresh }: FaultsProps) {
   const groups = view === null ? [] : grouped(view);
+  const able = state.stage === 3 && state.connected && state.here;
   if (view === null || groups.length === 0) {
     return (
       <>
@@ -52,18 +79,20 @@ export function Faults({ state, view, go, ticked, onTick, open, onOpen, onClear,
                 <h3>{T("Коди несправностей")}</h3>
               </div>
               <Empty>{noCodes(view, state)}</Empty>
+              {able ? <ReadAgain state={state} stale={[]} onRefresh={onRefresh} /> : null}
             </>
           )}
         </div>
       </>
     );
   }
-  const able = state.stage === 3 && state.connected && state.here;
   // A code read through a gateway is cleared by nothing here: its block has no way of its own for the clear.
   const clearable = groups.filter((group) => !group.block.viaGateway).map((group) => group.block.id);
   const chosen = clearable.filter((id) => ticked.has(id));
   // A clear is confirmed on codes read over the link the core holds: read over another, they are read again first (2026-12-22).
   const stale = clearable.filter((id) => !readOver(state, id));
+  // And on codes read since the last clear or procedure of their block (2026-12-25).
+  const known = stale.length === 0 && !clearable.some((id) => state.unsure.has(id));
   return (
     <>
       <Head page="faults" go={go} />
@@ -112,15 +141,8 @@ export function Faults({ state, view, go, ticked, onTick, open, onOpen, onClear,
             })}
           </p>
         ) : null}
-        {able && stale.length > 0 ? (
-          <>
-            <p className="muted gatenote">{T("Кабель під’єднали до авто знову після читання: щоб стерти коди, прочитайте їх знову.")}</p>
-            <button className="clearall" type="button" disabled={state.refreshing !== null} onClick={() => onRefresh(stale)}>
-              {T("Прочитати коди знову")}
-            </button>
-          </>
-        ) : null}
-        {able && stale.length === 0 && clearable.length > 0 ? (
+        {able ? <ReadAgain state={state} stale={stale} onRefresh={onRefresh} /> : null}
+        {able && known && clearable.length > 0 ? (
           <button
             className="clearall"
             type="button"

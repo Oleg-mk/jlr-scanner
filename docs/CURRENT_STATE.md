@@ -47,7 +47,9 @@ may live only in a chat session.
   battery and the configuration with the blocks' software: all nine pages (since
   2026-12-22). It met a real cable that day, with no car at its other end; it has met
   no car and is in nobody's hands. Since that night a confirmation acts only on the car in hand it was
-  given on, over reads made on the link the core holds (`ADR-0049`, amended): `FIXTURE_TESTED`.
+  given on, over reads made on the link the core holds; since 2026-12-25 it asks the car's number again
+  whenever that link has moved, and offers a clear only on codes read since the block's last clear or
+  procedure (`ADR-0049`, amended): `FIXTURE_TESTED`. Next, in the owner's order: its installer, then a car.
 - **Cars so far: four.** Three are the first tester's, through a MongoosePro JLR
   on his SDD laptop: a Discovery 4 — L319, MY10, V8NA — in sessions since
   2026-11-14, an F-Type — X152, MY14, V8SC — since 2026-12-16, and an XE —
@@ -122,7 +124,7 @@ left unanswered.
 | Function | State | Where it was earned, and what was not |
 | --- | --- | --- |
 | Service mode: off on every start, one consent, one confirmation per operation | `FIXTURE_TESTED` | Used on the car for the clear below. The refusal is in the application core, not in a button. |
-| Clear of a module's fault codes — UDS `0x14` | `VEHICLE_CONFIRMED` | Since 2026-12-22 only a read that brought the codes, made on the link to the car the clear goes over, is its ground, and no clear cuts across a routine (`ADR-0036`, amended): `FIXTURE_TESTED`. Since that night it is sent once, over the link of the read the person confirmed it on and never again after a reconnect, one operation on the car at a time, and an unanswered clear is `UNKNOWN` and read again (`ADR-0036`, amended): `FIXTURE_TESTED`. The IPC of the L319 MY10 on `hs-can`, default session, the Autel as witness before and after (2026-12-03). On another Discovery 4 the collective clear: twelve modules on both pairs, fifty codes, all accepted in the default session and empty when read again (2026-12-18). The extended-session retry: `FIXTURE_TESTED`. |
+| Clear of a module's fault codes — UDS `0x14` | `VEHICLE_CONFIRMED` | Since 2026-12-22 only a read that brought the codes, made on the link to the car the clear goes over, is its ground, and no clear cuts across a routine (`ADR-0036`, amended): `FIXTURE_TESTED`. Since that night it is sent once, over the link of the read the person confirmed it on and never again after a reconnect, one operation on the car at a time, and an unanswered clear is `UNKNOWN` and read again (`ADR-0036`, amended): `FIXTURE_TESTED`. Since 2026-12-25, after 1.2.28, the look after it goes over the same link or is not made, codes read before a clear or a routine are no ground for the next, and a new session waits for a read under way (`ADR-0036`, amended): `FIXTURE_TESTED`. The IPC of the L319 MY10 on `hs-can`, default session, the Autel as witness before and after (2026-12-03). On another Discovery 4 the collective clear: twelve modules on both pairs, fifty codes, all accepted in the default session and empty when read again (2026-12-18). The extended-session retry: `FIXTURE_TESTED`. |
 | The same over DS2 and KWP2000 | `IMPLEMENTED` / `FIXTURE_TESTED` | Untried on a car. |
 | Routine run: the on-demand self test `0x0202`, and the 23 resets of the reviewed table | `FIXTURE_TESTED` | Since 2026-12-22 (night) the start and every later step go over the link of the read it was confirmed on, once, one operation on the car at a time; an unanswered start is `UNKNOWN`; with nothing read before the run no code after it is called new, and ProwlOne offers a routine only for a module read in this connection (`ADR-0036`, amended). No routine has run on a car in a recorded session: the cluster of the L319 MY10 refused its self test for want of access, `7F 31 33`, in the locked session SDD's own profile names for it (2026-12-20). Since 2026-12-19 (`ADR-0036` amended) each is run as SDD's own data runs it on that car - the session, the byte after the number, the time, whether the results are asked for and how they are judged - and one SDD opens the module's security for is listed with that reason and not run; a self test is listed for the year of the car (`ADR-0032`, amended). Since the second and third amendments of that day a reset is run only where SDD's own menu for the car has an item that runs it and does nothing else, under the conditions the menu sets - the engine and its variant, what SDD's list of cars states, what the car's configuration says once read - and the question before it says when SDD considers it needed and what it has done around it, which is the person's to do. On the 55 programme-years with every engine stated in turn and no configuration read, 266 of 1,662 resets run, 57 wait for the configuration to be read, 19 for the engine's variant, 380 SDD runs only as a step of a larger procedure, 116 are not on its menu, 701 are behind security and 123 have no procedure; 3,215 of 3,472 self tests run. The numbers are counted by a script into `CAPABILITY_MATRIX.md`. Since 2026-12-09 (`ADR-0035` amended) a reset is offered under the module whose document it is, and one of the engine controller's diesel or petrol documents only where the engine is stated and is one the document serves. |
 | The modules behind a gateway the data opens with a routine (`0x0300`): part number and fault codes, one module at a time | `VEHICLE_CONFIRMED` | In 1.2.21 (2026-12-17, `ADR-0036` amended). The routine and its order are SDD's own. The X152 of MY14 (2026-12-20): the AAM and the ACM answered through the FCDIM, each with its own part number; for the other four the FCDIM refused, and its own list of the ring, `0x4108`, does not name them. Since that day the list is asked first and what it does not name is not asked (`FIXTURE_TESTED`). Since 2026-12-22 every module goes over the link the run began on, once, and one start at a time (`FIXTURE_TESTED`). The 29-bit layout of the older L319, L320 and L322 is not reached by it. |
@@ -170,14 +172,11 @@ left unanswered.
    found on the way are mended in 1.2.25; his wishes of comfort - a menu, short pages, the VIN filled
    in by itself, a history - are ProwlOne DX's (the owner, the same day).
 
-7. **Three findings of the third outside review (2026-12-23) are open** on the
-   owner's word: after a short break of the link DX does not ask again whose car
-   it is; a read begun in one session and ended in the next is the next one's
-   ground for a clear; and codes read before an unanswered clear or self test are
-   ground for another. With one car and one cable the worst seen is codes cleared
-   that nobody had looked at. So are its three lesser ones: an unanswered clear is
-   in neither DX's report nor its history, ProwlOne's own report words one as not
-   done, and a model chosen by hand has its first year for the car's.
+7. **Three lesser findings of the third outside review (2026-12-23) are open:**
+   an unanswered clear is in neither DX's report nor its history, ProwlOne's own
+   report words one as not done, and a model chosen by hand has its first year for
+   the car's. The three on the protection of the clear were mended on 2026-12-25,
+   after 1.2.28: ProwlOne has the core's part of them with its next build.
 
 ## Where to read more
 
