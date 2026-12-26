@@ -81,10 +81,10 @@ changed only by his word. The reasoning is where the last column says.
 | Validation is a community tester programme. The owner's X250 is not a test vehicle (`G1`). | 2026-09-01 | `CLAUDE.md`; the gates in the earlier roadmap |
 | The adapter class is J2534 / MongoosePro JLR. ELM327-class devices are not supported; ease of use of the adapter is a first-class requirement (`G3`). | 2026-09-01 | the same |
 | SDD's own diagnostic data is the breadth driver, tester captures are the validation layer, public sources are supplementary and never promoted. SDD is never a runtime dependency, a bundled asset or a redistribution. | 2026-09-01 | "Knowledge sources" in the earlier roadmap; `ADR-0004`, `ADR-0009` |
-| The library goes to named testers only, apart from the installer; every copy is stamped, signed and expiring (`G4`). | 2026-09-03 | `ADR-0019` |
+| The library goes to named testers only, apart from the installer; every copy is stamped, signed and expiring (`G4`). ProwlOne DX is given it by a personal code from our own server, one model at a time; no copy is made by hand for a tester any more. | 2026-09-03, 2026-12-26 | `ADR-0019`, `ADR-0050` |
 | Testers run the unsigned build CI makes; the guide names the prompt they will see. The signing identity is decided (`G2`), the certificate is set aside. | 2026-09-05, 2026-09-09 | `F3_1_WINDOWS_SIGNING.md` |
 | The product says plainly what it does not do yet and what it will never do. | 2026-09-05 | "Positioning" in the earlier roadmap |
-| Versions are `1.<stage>.<build>`. | 2026-09-17 | "Version numbers" in the earlier roadmap |
+| Versions are `<product>.<stage>.<build>`. The first number is 2 since part of the product is on the server: 2.2.1 is the first of them. | 2026-09-17, 2026-12-09 | "Version numbers" in the earlier roadmap |
 | Stage 2 proceeds one operation class at a time, behind a service mode switched on per session and one confirmation per operation. | 2026-09-18 | `ADR-0036`, `SAFETY_BOUNDARIES.md` |
 | 1.2.x is the testers' line; a write to the car is at the tester's own risk, and the application says so. | 2026-10-12 | `ADR-0036`, decision 8 as amended |
 | Every build is published on the Releases page as a pre-release, the library never with it — as soon as CI has built it and its sizes and SHA-256 are in the release's journal entry, without asking again. The release itself, the version bump, waits for the owner's word. | 2026-10-12, 2026-11-15 | "Version numbers" in the earlier roadmap |
@@ -98,18 +98,19 @@ changed only by his word. The reasoning is where the last column says.
 ## Next, in order
 
 The line the owner accepted on 2026-12-19: reading proved on cars makes DX
-Personal; SDD's procedures whole make DX Professional; the server follows when
-DX has read a real car. Each stage is agreed with him when it comes. A stage
+Personal; SDD's procedures whole make DX Professional. The server was to follow
+DX's first real car; its first part, the data by a code, comes before it on his
+word of 2026-12-26 (`ADR-0050`). Each stage is agreed with him when it comes. A stage
 starts when its condition is met, not before; one whose condition is someone
 else's — a tester's file, the owner's word — is waited for, not worked around.
 
 | # | Work | Starts when | Why here |
 | --- | --- | --- | --- |
-| 1 | **The first real car of ProwlOne DX**: the third tester's Discovery 4 of 2010. Then the other testers move to it, one at a time and one short task each, made of what has not answered yet. The F-Type: the modules behind its gateway, one self test with his own scan tool as witness. The Discovery 3 of 2009: 29-bit addresses. The L322 of 2012: a session behind a Mac. | Build 1.2.29 is out and the owner has sent the letter. | The owner, 2026-12-26: «Так, DX основна». A file of ProwlOne DX holds the whole car each time, where ProwlOne's holds what the tester came to. One task and one reinstall to a tester (the owner's rule, 2026-11-15). |
+| 1 | **The first real car of ProwlOne DX**: the third tester's Discovery 4 of 2010. Then the other testers move to it, one at a time and one short task each, made of what has not answered yet. The F-Type: the modules behind its gateway, one self test with his own scan tool as witness. The Discovery 3 of 2009: 29-bit addresses. The L322 of 2012: a session behind a Mac. | Build 2.2.1 is out, the server answers and the owner has sent the letter with the code. | The owner, 2026-12-26: «Так, DX основна». A file of ProwlOne DX holds the whole car each time, where ProwlOne's holds what the tester came to. One task and one reinstall to a tester (the owner's rule, 2026-11-15). |
 | 2 | **SDD's procedures whole**: an item of its menu with every step and every screen — the seat with its calibration, the gearbox with its drive. First shown, then run; after them SDD's own programs, one at a time. Each write its own amendment to `ADR-0036`. | To show: the owner's word. To run: a routine has answered on a car. | Counted on SDD's menus, a fifth of what they offer is whole procedures without security and more than a third is SDD's own programs. |
 | 3 | Step 3 of stage 2: the actuators (`0x2F`, `VOLATILE_CONTROL`). | A self test has run on a car once; the amendment to `ADR-0036` is written before the code. | One operation class at a time: not a third class of write before the second has met a car. |
 | 4 | **ProwlOne DX, further**: what its testers' files and letters bring, a page or a function at a time (`ADR-0049`). The procedures of maintenance - a new battery, an oil change, the service interval - stay on «Тести та сервіс», which opens with a section «Після обслуговування» of buttons in the owner's words, each the procedure SDD has for that car or saying why there is none; no page of their own (the owner, 2026-12-21: «підтримую твоє бачення»). | A tester's file. | All nine pages are built since 2026-12-22, its installer since 2026-12-26. |
-| 5 | **The server**, version 2.2.1: the shared library issued without a hand (`ADR-0019`). | DX has read a first real car. | Until then every copy is cut and stamped by hand, for four people. |
+| 5 | **The server, further**: who was given what, kept longer than the hosting's own log; the permits of the Professional edition; then a library for everyone, after a lawyer's view. | DX has read a first real car. | The data by a code is built (`ADR-0050`); each of these is a decision of its own. |
 | 6 | **The decision on the module's security access.** A third of what SDD's service menu offers stands behind it. | The owner's own decision, a lawyer asked first. | No work here leads to it by itself: this product opens no module's security. |
 
 ## Set aside, and what would reopen it
@@ -117,7 +118,6 @@ else's — a tester's file, the owner's word — is waited for, not worked aroun
 | What | Where it stands | Reopened by |
 | --- | --- | --- |
 | A signed installer | The pipeline is written; the certificate is not being sought. | The owner, once results justify the certificate. |
-| A service that issues libraries | Not built; every copy is cut and stamped by hand (`ADR-0019`, amended 2026-10-12). | Stage 5 above, or real demand from testers before it. |
 | K-line on a car (`ADR-0029`) | Built; no K-line module has answered. | The first early L322 or L316 among the testers. |
 | The buses of the older Jaguars, SCP and NVJCOM | Not in the plan; the protocols are not written. | An owner's decision. |
 | Step 4 of stage 2, the adaptations | Not started: the named procedures are knowledge the library does not hold. | That knowledge, then its amendment to `ADR-0036`. |

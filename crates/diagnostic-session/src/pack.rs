@@ -31,6 +31,11 @@
 //! Cloud). File layout: the eight bytes `PROWLONE`, the format version and
 //! the contents' length (little-endian `u32`, `u64`), the contents (JSON),
 //! then the pieces, at offsets counted from the end of the contents.
+//!
+//! A copy that came from the server (`ADR-0050`) is the same file ended after
+//! its contents, and beside it a folder of the pieces that have come so far,
+//! each under the SHA-256 the contents name it by. It is opened as a whole one
+//! is, under the same card; a car whose piece has not come yet is not in it.
 
 use crate::manifest_stream;
 use app_contracts::VehicleCatalogueSnapshot;
@@ -54,6 +59,9 @@ pub const PACK_FORMAT: &str = "prowlone-library";
 pub const PACK_EXTENSION: &str = "prowlone";
 /// The name the packing tool gives the file.
 pub const PACK_FILE_NAME: &str = "library.prowlone";
+/// The folder beside a library file that ends after its contents: the pieces
+/// that have come, one file each (`ADR-0050`).
+pub const PARTS_FOLDER: &str = "parts";
 /// The magic, the version and the contents' length.
 const HEADER_BYTES: u64 = 20;
 /// Contents larger than this are not a library's (about 600 pieces take 150 KB).
@@ -156,11 +164,13 @@ pub struct Contents {
     pub pieces: Vec<Piece>,
 }
 
-/// Where a library file's bytes are: on the disk, read by the piece, or in
-/// memory, where the file came out of an archive ([`crate::archive`]).
+/// Where a library file's bytes are: on the disk, read by the piece; in a
+/// folder of pieces beside a file that ends after its contents; or in memory,
+/// where the file came out of an archive ([`crate::archive`]).
 #[derive(Clone)]
 enum Bytes {
     Disk(PathBuf),
+    Parts(PathBuf),
     Memory(Arc<[u8]>),
 }
 
@@ -168,6 +178,7 @@ impl std::fmt::Debug for Bytes {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Self::Disk(path) => formatter.debug_tuple("Disk").field(path).finish(),
+            Self::Parts(folder) => formatter.debug_tuple("Parts").field(folder).finish(),
             Self::Memory(bytes) => write!(formatter, "Memory({} bytes)", bytes.len()),
         }
     }
@@ -187,10 +198,14 @@ pub struct PackFile {
 
 impl PackFile {
     pub fn open(path: &Path) -> io::Result<Self> {
-        Self::read(
-            BufReader::new(File::open(path)?),
-            Bytes::Disk(path.to_path_buf()),
-        )
+        let file = File::open(path)?;
+        let length = file.metadata()?.len();
+        let mut opened = Self::read(BufReader::new(file), Bytes::Disk(path.to_path_buf()))?;
+        // Ended after its contents: the pieces come one by one, beside it.
+        if length == opened.pieces_start {
+            opened.bytes = Bytes::Parts(path.with_file_name(PARTS_FOLDER));
+        }
+        Ok(opened)
     }
 
     /// A library file that is held in memory whole: one read out of an
@@ -253,6 +268,23 @@ impl PackFile {
             .map_err(|error| format!("piece {}: {error}", piece.name))
     }
 
+    /// Whether this copy's pieces come one by one (`ADR-0050`), so that one
+    /// that cannot be read is one that has not come yet.
+    pub fn comes_in_parts(&self) -> bool {
+        matches!(self.bytes, Bytes::Parts(_))
+    }
+
+    /// The file up to the end of its contents: what the server hands out
+    /// before any piece, and all there is of a copy that comes in parts.
+    pub fn head_length(&self) -> u64 {
+        self.pieces_start
+    }
+
+    /// Whether these are the bytes the contents name the piece by.
+    pub fn is_piece(piece: &Piece, bytes: &[u8]) -> bool {
+        bytes.len() as u64 == piece.length && hex(&Sha256::digest(bytes)) == piece.sha256
+    }
+
     /// One piece's packed bytes, as the server hands it out, checked against
     /// the contents.
     pub fn piece_bytes(&self, piece: &Piece) -> Result<Vec<u8>, String> {
@@ -267,6 +299,10 @@ impl PackFile {
                     .and_then(|_| file.read_exact(&mut bytes))
                     .map_err(|error| format!("piece {}: {error}", piece.name))?;
             }
+            Bytes::Parts(folder) => {
+                bytes = std::fs::read(folder.join(&piece.sha256))
+                    .map_err(|error| format!("piece {}: {error}", piece.name))?;
+            }
             Bytes::Memory(whole) => {
                 let held = usize::try_from(start)
                     .ok()
@@ -275,7 +311,7 @@ impl PackFile {
                 bytes.copy_from_slice(held);
             }
         }
-        if hex(&Sha256::digest(&bytes)) != piece.sha256 {
+        if !Self::is_piece(piece, &bytes) {
             return Err(format!(
                 "piece {} is not the one the library's contents name",
                 piece.name

@@ -2,11 +2,16 @@ import react from "@vitejs/plugin-react";
 import { readFileSync } from "node:fs";
 import { defineConfig } from "vitest/config";
 
+// What the window says of itself: the number from package.json, which both applications of one
+// release carry (ADR-0047), and the day this one was made.
 const version = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version as string;
+const builtOn = new Date().toISOString().slice(0, 10);
+// Our server's address (ADR-0050), the one the window's security policy lets it ask; another only for a trial build.
+const cloud = process.env.PROWLONE_CLOUD ?? "https://cloud.prowlone.com";
 
 export default defineConfig({
   plugins: [react()],
-  define: { __APP_VERSION__: JSON.stringify(version) },
+  define: { __APP_VERSION__: JSON.stringify(version), __BUILT_ON__: JSON.stringify(builtOn), __CLOUD__: JSON.stringify(cloud) },
   clearScreen: false,
   // Beside ProwlOne's window, which has 1420.
   server: { host: "127.0.0.1", port: 1421, strictPort: true },

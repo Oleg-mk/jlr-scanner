@@ -942,6 +942,62 @@ fn a_kline_reads_codes_are_in_the_history_as_the_writer_kept_them() {
     }
 }
 
+/// Two applications stand on one computer over one core (`ADR-0047`): the
+/// session's file says which of them read the car, in a new session too, and
+/// the history passes it on with the version (the owner, 2026-12-26).
+#[test]
+fn a_sessions_file_names_its_application_and_the_history_says_which_read_the_car() {
+    let core = AppCore {
+        session: Mutex::new(SessionService::with_library(library())),
+        ..AppCore::named("ProwlOne DX")
+    };
+    let read = || {
+        core.survey_vehicle(vehicle()).unwrap();
+        core.connect_bench(Some(1)).unwrap();
+        core.read_module(ModuleReadRequest {
+            ecu_family: "SYNTHMOD".into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: vehicle(),
+        })
+        .unwrap();
+        let file = core.get_session_report_json().unwrap();
+        serde_json::from_str::<serde_json::Value>(&file).unwrap()
+    };
+    assert_eq!(read()["application"], "ProwlOne DX");
+    core.start_new_session();
+    let mut kept = read();
+    assert_eq!(kept["application"], "ProwlOne DX");
+
+    let base = std::env::temp_dir().join(format!("prowlone-written-by-{}", std::process::id()));
+    let folder = crate::session_report_service::autosave_folder(&base);
+    std::fs::create_dir_all(&folder).unwrap();
+    // The history leaves the bench's sessions out: these stand for a car's.
+    kept["session_mode"] = serde_json::json!("real");
+    kept["session_started_unix_ms"] = serde_json::json!(2);
+    std::fs::write(folder.join("prowlone-session-2.json"), kept.to_string()).unwrap();
+    // A file from before 2.2.1 has the version alone.
+    kept.as_object_mut().unwrap().remove("application");
+    kept["application_version"] = serde_json::json!("1.2.27");
+    kept["session_started_unix_ms"] = serde_json::json!(1);
+    std::fs::write(folder.join("prowlone-session-1.json"), kept.to_string()).unwrap();
+    let reader = AppCore {
+        session: Mutex::new(SessionService::with_library(library())),
+        ..AppCore::new()
+    };
+    reader.survey_vehicle(vehicle()).unwrap();
+    let history = reader.get_session_history(None, || Ok(base.clone()));
+    std::fs::remove_dir_all(&base).ok();
+    let written: Vec<Option<String>> = history
+        .unwrap()
+        .sessions
+        .into_iter()
+        .map(|session| session.written_by)
+        .collect();
+    let this = format!("ProwlOne DX {}", env!("CARGO_PKG_VERSION"));
+    assert_eq!(written, [Some(this), Some("1.2.27".to_string())]);
+}
+
 /// Finding 11: a folder of sessions that cannot be read is said so, and not
 /// taken for a car with no sessions; a folder that is not there yet is.
 #[test]

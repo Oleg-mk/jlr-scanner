@@ -1,8 +1,9 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
+import { serverSaid } from "./net";
 import { CarSession, type Pace } from "./session";
-import { batteryRead, behind, charge, code, CONFIGURATION, DISCOVERY, fake, kilometres, named, OTHER, read, setting, silent, VIN, type Fake } from "./test/fake";
+import { batteryRead, behind, charge, CODE, code, CONFIGURATION, DISCOVERY, fake, kilometres, named, OTHER, read, setting, silent, sky, VIN, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5, restart: 1 };
@@ -107,6 +108,53 @@ describe("the overview", () => {
     expect(await screen.findByText(/Авто на кабелі ще не впізнане як прочитане/)).toBeVisible();
     fireEvent.click(key(/^Несправності/));
     expect(screen.queryByRole("button", { name: /Стерти коди/ })).toBeNull();
+  });
+
+  it("asks for the code of the letter, says why the data did not come, and what a code opens", async () => {
+    const [car, server] = [fake({ data: "NOT_LOADED", copy: [] }), sky({ refuses: "ended", models: null })];
+    render(<App session={new CarSession(car.core, QUICK, server.cloud)} />);
+    const field = await screen.findByRole("textbox", { name: "Код доступу" });
+    fireEvent.click(key("Завантажити дані"));
+    expect(field).toHaveFocus();
+    expect(server.asked).toEqual([]);
+    fireEvent.change(field, { target: { value: CODE } });
+    fireEvent.click(key("Завантажити дані"));
+    expect(await screen.findByText(/Цей код уже не діє/)).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "Код доступу" })).toHaveValue(CODE);
+    server.set({ refuses: undefined });
+    fireEvent.click(key("Завантажити дані"));
+    expect(await screen.findByRole("heading", { name: "Під’єднайте кабель" })).toBeVisible();
+    server.set({ refuses: "model", models: ["L319"] });
+    car.set({ cable: "ADAPTER_DETECTED" });
+    expect(await screen.findByRole("heading", { name: "Discovery 4: даних ще немає" })).toBeVisible();
+    expect(screen.getByText(/Ваш код відкриває: Discovery 3, Discovery 4/)).toBeVisible();
+    server.set({ refuses: undefined });
+    fireEvent.click(key("Спробувати ще раз"));
+    await checked();
+  });
+
+  it("says beside the voltage whether there is the internet, and until when the data open", async () => {
+    const line = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    try {
+      open(fake());
+      const until = /Дані на цьому комп’ютері діють до 25\.01\.2027/;
+      expect(await screen.findByRole("img", { name: /^онлайн\. Інтернет є\. Дані/ })).toHaveAttribute("title", expect.stringMatching(until));
+      act(() => {
+        line.mockReturnValue(false);
+        window.dispatchEvent(new Event("offline"));
+      });
+      expect(screen.getByRole("img", { name: /^офлайн\. Інтернету немає\./ })).toHaveAttribute("title", expect.stringMatching(until));
+      // The computer is on a network again and our server is not to be had: said as that, and not as no internet.
+      act(() => {
+        line.mockReturnValue(true);
+        window.dispatchEvent(new Event("online"));
+        serverSaid(false);
+      });
+      expect(screen.getByRole("img", { name: /^офлайн\. Сервер ProwlOne не відповідає\./ })).toBeVisible();
+    } finally {
+      act(() => serverSaid(true));
+      line.mockRestore();
+    }
   });
 
   it("asks for the data file when there is none", async () => {
@@ -433,6 +481,7 @@ describe("the window", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
+      writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
     open(car);
@@ -693,6 +742,7 @@ describe("the cable taken out of the car (2026-12-25)", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
+      writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [kept], unreadable: 0 } });
     open(car);
@@ -841,6 +891,7 @@ describe("what came of an operation (2026-12-22)", () => {
     gateways: [],
     liveRead: false,
     mayBeGateway: [],
+    writtenBy: null,
     ...more,
   });
   const clearUnread = async (car: Fake) => {
@@ -852,6 +903,22 @@ describe("what came of an operation (2026-12-22)", () => {
     expect(await screen.findByText(/прочитати знову не вдалося/)).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Закрити" }));
   };
+
+  it("says its version and the day it was made, and in a report the version that read the car", async () => {
+    const earlier = earlierWith({ writtenBy: "ProwlOne 1.2.27" });
+    const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
+    open(car);
+    expect(await screen.findByText(/^Версія \d+\.\d+\.\d+ · \d\d\.\d\d\.\d{4}$/)).toHaveTextContent(`Версія ${__APP_VERSION__} · `);
+    await checked();
+    fireEvent.click(key("Звіт перевірки"));
+    expect(within(screen.getByRole("dialog")).getByText(`Версія програми: ProwlOne DX ${__APP_VERSION__}.`)).toBeVisible();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Закрити" }));
+    fireEvent.click(key("Історія сесій"));
+    await waitFor(() => expect(tile("Сесій цього авто")).toHaveTextContent(/2/));
+    fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[2]).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Відкрити звіт"));
+    expect(within(screen.getByRole("dialog")).getByText("Версія програми: ProwlOne 1.2.27.")).toBeVisible();
+  });
 
   it("is not called clean in the report where the block was not read again after the clear", async () => {
     const car = fake({ cable: "ADAPTER_DETECTED", clear: () => ({ codesAfter: null }) });
@@ -1049,6 +1116,7 @@ describe("the session's file (2026-12-26)", () => {
             gateways: [],
             liveRead: false,
             mayBeGateway: [],
+            writtenBy: null,
           },
         ],
         unreadable: 0,

@@ -1,4 +1,5 @@
 import { carsOf, type Car } from "./cars";
+import { cloud as ourCloud, CODE_LENGTH, Refused, tidy, type Cloud, type Refusal } from "./cloud";
 import type {
   AdapterSnapshot,
   AdapterVoltageState,
@@ -7,6 +8,7 @@ import type {
   CarIdentificationSnapshot,
   CcfReadSnapshot,
   DtcClearSnapshot,
+  LibraryPart,
   LibrarySnapshot,
   LiveReadEntryRequest,
   LiveReadSnapshot,
@@ -91,7 +93,13 @@ export function supplyAfter(was: Supply, lows: number, state: AdapterVoltageStat
 }
 
 export interface SessionState {
-  data: { state: "reading" | "absent" | "refused" | "ready"; message: string | null };
+  data: DataState;
+  /** The last day the data on this computer open, as their card says it. */
+  dataUntil: string | null;
+  /** The car's model's own part of the data, where it has to come before the check (ADR-0050): on its way, or why not. */
+  part: { named: Named; why: Refusal | null; models: string[] | null } | null;
+  /** Bytes that have come from our server since they were last asked for. */
+  came: number;
   cars: Car[];
   programmes: ProgrammeEntry[];
   /** A cable is there, or the model in place of one. */
@@ -163,8 +171,10 @@ export interface SessionState {
   names: NameTables;
 }
 
-const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
+const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
   stage: 0,
+  part: null,
+  came: 0,
   named: null,
   here: false,
   naming: null,
@@ -201,6 +211,7 @@ const EMPTY: Omit<SessionState, "data" | "cars" | "programmes" | "connected" | "
 export const FIRST_STATE: SessionState = {
   ...EMPTY,
   data: { state: "reading", message: null },
+  dataUntil: null,
   cars: [],
   programmes: [],
   connected: false,
@@ -212,6 +223,15 @@ export const FIRST_STATE: SessionState = {
   general: null,
   names: {},
 };
+
+/**
+ * The data: read at the start, on their way from our server, not chosen yet, a file that does not fit, not given by the
+ * server - with why, and the code it was asked with - or ready.
+ */
+export type DataState =
+  | { state: "reading" | "coming" | "absent" | "ready"; message: null }
+  | { state: "refused"; message: string | null }
+  | { state: "withheld"; message: null; why: Refusal; code: string };
 
 export interface Pace {
   /** Between two looks for the cable, ms. */
@@ -240,21 +260,29 @@ export const LISTEN_SECONDS = 3;
 const LINE_BLOCKS = 3;
 const ROUTES = ["hs-can", "ms-can"];
 
-const KEY = "prowlone-dx.data";
-const remembered = (): string | null => {
+/** Where the data are from: the file a person chose, or the code our server gives them for. One of the two is kept. */
+const FILE = "prowlone-dx.data";
+const CODE = "prowlone-dx.code";
+const remembered = (what: string): string | null => {
   try {
-    return window.localStorage.getItem(KEY);
+    return window.localStorage.getItem(what);
   } catch {
     return null;
   }
 };
-const remember = (path: string): void => {
+const remember = (what: typeof FILE | typeof CODE, value: string): void => {
   try {
-    window.localStorage.setItem(KEY, path);
+    window.localStorage.setItem(what, value);
+    window.localStorage.removeItem(what === FILE ? CODE : FILE);
   } catch {
     // Asked for again at the next start.
   }
 };
+
+/** What the core says of a card or a part it did not take. */
+const NOT_TAKEN: Record<string, Refusal> = { CARD_OUT_OF_DATE: "clock", NOT_WRITTEN: "disk" };
+const reasonOf = (error: unknown): { why: Refusal; models: string[] | null } =>
+  error instanceof Refused ? { why: error.why, models: error.models } : { why: NOT_TAKEN[String(error)] ?? "server", models: null };
 
 const wait = (ms: number) => new Promise<void>((go) => setTimeout(go, ms));
 
@@ -345,6 +373,7 @@ export class CarSession {
   constructor(
     private readonly core: Core,
     private readonly pace: Pace = PACE,
+    private readonly cloud: Cloud = ourCloud,
   ) {}
 
   readonly subscribe = (listener: () => void): (() => void) => {
@@ -379,7 +408,9 @@ export class CarSession {
     try {
       const there = await this.core.data();
       if (isReady(there)) return await this.dataIs(there);
-      const path = remembered();
+      const code = remembered(CODE);
+      if (code !== null) return await this.openKept(code);
+      const path = remembered(FILE);
       if (path === null) return this.set({ data: { state: "absent", message: null } });
       await this.dataIs(await this.core.loadData(path));
     } catch (error) {
@@ -389,12 +420,17 @@ export class CarSession {
 
   private async dataIs(data: LibrarySnapshot): Promise<void> {
     if (!isReady(data)) {
-      this.set({ data: { state: "refused", message: data.message }, cars: [], programmes: [] });
+      this.set({ data: { state: "refused", message: data.message }, dataUntil: null, cars: [], programmes: [] });
       return;
     }
-    if (data.directory !== null) remember(data.directory);
     const catalogue = await this.core.cars();
-    this.set({ data: { state: "ready", message: null }, cars: carsOf(catalogue), programmes: catalogue.programmes });
+    this.set({
+      data: { state: "ready", message: null },
+      // Empty on a stamp of long ago.
+      dataUntil: data.issue?.validUntil || null,
+      cars: carsOf(catalogue),
+      programmes: catalogue.programmes,
+    });
   }
 
   /** The person shows where the data file is. */
@@ -404,11 +440,124 @@ export class CarSession {
     this.run += 1;
     this.set({ ...EMPTY, data: { state: "reading", message: null }, stage: this.state.connected ? 1 : 0, general: null });
     try {
-      await this.dataIs(await this.core.loadData(path));
+      const there = await this.core.loadData(path);
+      if (isReady(there)) remember(FILE, there.directory ?? path);
+      await this.dataIs(there);
     } catch (error) {
       this.set({ data: { state: "refused", message: String(error) } });
     }
     if (this.state.connected && this.state.model === null) void this.meet();
+  }
+
+  // ---------------------------------------------------------------- the data from our server
+
+  /** The code a person typed: what every car needs, and the models the code opens, come from our server. */
+  async enterCode(typed: string): Promise<void> {
+    this.run += 1;
+    this.set({ ...EMPTY, data: { state: "coming", message: null }, stage: this.state.connected ? 1 : 0, general: null });
+    await this.bringAndOpen(typed);
+    if (this.state.data.state === "ready" && this.state.connected && this.state.model === null) void this.meet();
+  }
+
+  private async bringAndOpen(typed: string): Promise<void> {
+    this.set({ data: { state: "coming", message: null }, came: 0 });
+    try {
+      const code = tidy(typed);
+      if (code.length !== CODE_LENGTH) throw new Refused("unknown");
+      const models = await this.bringCopy(code, true);
+      const opened = await this.core.openCopy();
+      if (!isReady(opened)) throw new Refused("server");
+      remember(CODE, code);
+      // With the models at once, the car can be read where there is no internet. One that does not come now is asked
+      // for before its check.
+      for (const model of models ?? []) await this.bring(model).catch(() => undefined);
+      await this.dataIs(opened);
+    } catch (error) {
+      this.set({ data: { state: "withheld", message: null, why: reasonOf(error).why, code: typed } });
+    }
+  }
+
+  /**
+   * At the start: the copy this computer has. Where its month is over or something of it is gone, the server is asked
+   * first; else once a day and in silence, for another month, and for a newer edition that the next start opens.
+   */
+  private async openKept(code: string): Promise<void> {
+    const opened = await this.core.openCopy();
+    if (!isReady(opened)) return this.bringAndOpen(code);
+    await this.dataIs(opened);
+    if (opened.issue?.issuedOn !== new Date().toISOString().slice(0, 10)) void this.bringCopy(code, false).catch(() => undefined);
+  }
+
+  /** The card for a code, and whatever this computer has not got of the edition it names; the models the code opens. */
+  private async bringCopy(code: string, shown: boolean): Promise<string[] | null> {
+    const { card, models } = await this.cloud.card(code);
+    let waited = await this.core.takeCard(card);
+    const asked = new Set<string>();
+    while (waited.length > 0) {
+      // Taken and waited for still: the computer did not keep it.
+      if (asked.has(waited[0].sha256)) throw new Refused("disk");
+      asked.add(waited[0].sha256);
+      waited = await this.fetchPart(code, waited[0], shown);
+    }
+    return models;
+  }
+
+  private async fetchPart(code: string, part: LibraryPart, shown: boolean): Promise<LibraryPart[]> {
+    const bytes = await this.cloud.part(code, part.sha256);
+    const came = bytes.byteLength;
+    const waited = await this.core.takePart(bytes);
+    if (shown) this.set({ came: this.state.came + came });
+    return waited;
+  }
+
+  /** One model's part of the data. */
+  private async bring(programme: string): Promise<void> {
+    const code = remembered(CODE);
+    if (code === null) throw new Refused("unknown");
+    for (let turn = 0; turn < 3; turn += 1) {
+      const part = await this.core.awaitedPart(programme);
+      if (part === null) return;
+      try {
+        await this.fetchPart(code, part, true);
+      } catch (error) {
+        // The server has a newer edition: it is brought and opened, and this part is asked of it.
+        if (!(error instanceof Refused) || error.why !== "edition") throw error;
+        await this.bringCopy(code, true);
+        await this.dataIs(await this.core.openCopy());
+      }
+    }
+    throw new Refused("server");
+  }
+
+  /**
+   * The car is known, and only what this car needs is asked for: its model's part comes before its first check. What its
+   * number says is then read again, for the engine's words are in that part. Nothing is returned where it did not come.
+   */
+  private async withItsData(mine: number, named: Named): Promise<Named | null> {
+    const over = () => mine !== this.run;
+    const awaited = await this.core.awaitedPart(named.car.programme);
+    if (over()) return null;
+    if (awaited === null) return named;
+    this.set({ ...EMPTY, stage: 1, part: { named, why: null, models: null } });
+    try {
+      await this.bring(named.car.programme);
+    } catch (error) {
+      if (!over()) this.set({ part: { named, ...reasonOf(error) } });
+      return null;
+    }
+    if (over()) return null;
+    this.set({ part: null });
+    if (named.vin === null || named.decoded === null) return named;
+    const decoded = await this.core.decode(named.vin);
+    return over() ? null : { ...named, decoded, engine: named.chosen ? named.engine : engineByNumber(named.car, decoded) };
+  }
+
+  /** The model's part did not come: asked for again, on the person's word. */
+  async bringAgain(): Promise<void> {
+    const { part, model, connected } = this.state;
+    if (part === null || part.why === null) return;
+    if (model !== null && !connected) return this.connectModel(model.car);
+    await this.check(++this.run, part.named);
   }
 
   // ---------------------------------------------------------------- the cable
@@ -657,13 +806,15 @@ export class CarSession {
     };
   }
 
-  private async check(mine: number, met: Named): Promise<void> {
+  private async check(mine: number, seen: Named): Promise<void> {
     const over = () => mine !== this.run;
-    const engine = this.settled.get(nameOfEngines(met));
-    const named = engine === undefined ? met : { ...met, engine, chosen: true };
-    const context = this.contextOf(named);
-    this.set({ ...EMPTY, named, stage: 2, checkVolts: this.state.volts.at(-1) ?? null });
     try {
+      const met = await this.withItsData(mine, seen);
+      if (met === null) return;
+      const engine = this.settled.get(nameOfEngines(met));
+      const named = engine === undefined ? met : { ...met, engine, chosen: true };
+      const context = this.contextOf(named);
+      this.set({ ...EMPTY, named, stage: 2, checkVolts: this.state.volts.at(-1) ?? null });
       const survey = await this.core.survey(context);
       if (over()) return;
       const order = inOrder(survey.modules);
@@ -1280,8 +1431,10 @@ export class CarSession {
     await this.core.disconnect();
     await this.core.beginSession();
     if (mine !== this.run) return;
+    const named = await this.withItsData(mine, this.asChosen(car));
+    if (named === null) return;
     // What stands on the bench is the car the session describes last.
-    await this.core.survey(this.contextOf(this.asChosen(car)));
+    await this.core.survey(this.contextOf(named));
     await this.putModelOn(mine, model);
     if (mine === this.run) this.set({ stage: 1 });
   }

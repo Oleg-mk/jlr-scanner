@@ -2,19 +2,19 @@
 
 `TESTER_GUIDE_DX.uk.md` is the same text in Ukrainian. Keep the two in step.
 
-ProwlOne DX is the application our testers use since version 1.2.29. It finds the
+ProwlOne DX is the application our testers use since version 2.2.1. It finds the
 cable, asks the car who it is and checks the whole of it by itself. ProwlOne, which has
 [a guide of its own](TESTER_GUIDE.md), is the workshop over the same core: single reads by
-hand, listening to a bus, standard OBD-II. The two stand side by side on one computer and
-open the same data file.
+hand, listening to a bus, standard OBD-II. The two stand side by side on one computer.
 
 ## What you need
 
 - A PC with Windows 10 or 11, 64-bit or 32-bit, or a Mac, Apple silicon or Intel. A
   screen of 1024 by 768 is enough.
 - A MongoosePro JLR cable, original or a clone.
-- Your data file: the archive we sent you, issued in your name. One made on 25 December
-  2026 or later serves both applications.
+- Your code: sixteen letters and digits in our letter, for you alone. The application
+  downloads your car's data by it, about 3 MB.
+- The internet for the first start. After it the car is checked without the internet too.
 - A Jaguar or Land Rover of about 2005 to 2016.
 
 ## Installing
@@ -30,12 +30,23 @@ open the same data file.
 
 ## The first start
 
-1. Press **Choose the file** and pick the archive with your data as it came, without
-   unpacking it. Leave it where it is: ProwlOne DX reads it from there at every start.
+1. Type the code from our letter and press **Download the data**. Small letters, spaces or
+   none, it makes no difference. The code is asked for once.
 2. The language is at the top right, English, Ukrainian or Russian. The sun beside it turns
    the day look on, for bright light.
 3. No car at hand? **Connect the model** at the bottom left plays the car you choose. The
    window says all the time that it is a model, and nothing of it is saved.
+
+The data are yours for a month, and ProwlOne DX renews them by itself at a start with the
+internet. Take the computer to a car without the internet for longer than that, and it will
+ask for it once. The cloud at the top right says whether there is the internet, struck through
+where there is none; point at it to see until when your data open. Only the code, the car's
+model and the application's version go to our server: not the car's number, and nothing read of
+the car.
+
+If the window says that your code opens other models, write to us which car you have.
+**Choose the file** is for a data archive we sent you before; one made on 25 December 2026 or
+later opens as it came.
 
 ## With the car
 
@@ -61,7 +72,8 @@ too: send it by e-mail, not into a public issue on GitHub.
 Where the car does not answer, or is none that your data hold, the same key stands on the
 Overview itself. That file helps us most.
 
-Add a few lines: what looked wrong, what you expected, which computer it is.
+Add a few lines: what looked wrong, what you expected, which computer it is. The version you
+run stands at the foot of the left column, and in the file.
 
 ## What can change something in the car
 

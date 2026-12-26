@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enginesOf } from "./engines";
 import { BATTERY_GONE_AFTER, CarSession, supplyAfter, type Pace, type SessionState } from "./session";
 import { keptSession } from "./sessionsView";
-import { BLOCKS, block, code, CONFIGURATION, DISCOVERY, fake, gone, named, OTHER, read, silent, VIN, type Fake } from "./test/fake";
+import { BLOCKS, block, CODE, code, CONFIGURATION, DISCOVERY, fake, gone, named, OTHER, read, silent, sky, VIN, type Fake } from "./test/fake";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 60, volts: 5, restart: 1 };
 let session: CarSession;
@@ -148,6 +148,76 @@ describe("a car on the cable", () => {
     await session.chooseData("Файл");
     await when(read3);
     expect(window.localStorage.getItem("prowlone-dx.data")).toBe("C:/chosen.zip");
+  });
+});
+
+describe("the data from our server", () => {
+  const startWith = (car: Fake, server: ReturnType<typeof sky>) => {
+    session = new CarSession(car.core, QUICK, server.cloud);
+    session.start();
+  };
+  const nothingYet = () => fake({ data: "NOT_LOADED", copy: [] });
+
+  it("come for a code with the models it opens, and the car is then read with no server", async () => {
+    const [car, server] = [nothingYet(), sky()];
+    startWith(car, server);
+    await when((state) => state.data.state === "absent");
+    await session.enterCode(" k7qf 9m2t-xr4d-8ohv ");
+    expect(session.getState().data.state).toBe("ready");
+    expect(server.asked).toEqual(["card K7QF9M2TXR4D80HV", "part contents", "part overview", "part common", "part programme/L319"]);
+    expect(window.localStorage.getItem("prowlone-dx.code")).toBe("K7QF9M2TXR4D80HV");
+    server.set({ refuses: "offline" });
+    car.set({ cable: "ADAPTER_DETECTED" });
+    expect((await when(read3)).named?.vin).toBe(VIN);
+    expect(server.asked).toHaveLength(5);
+  });
+
+  it("are asked for one model, the car's own, once the car has named itself", async () => {
+    const [car, server] = [nothingYet(), sky({ models: null })];
+    startWith(car, server);
+    await when((state) => state.data.state === "absent");
+    await session.enterCode(CODE);
+    expect(server.asked).not.toContain("part programme/L319");
+    car.set({ cable: "ADAPTER_DETECTED" });
+    await when(read3);
+    expect(server.asked.at(-1)).toBe("part programme/L319");
+    // The engine's words of the number are in that part: it is read again before the blocks are asked.
+    const [first, again, survey] = ["identify", `decode ${VIN}`, "survey L319 MY10 V8NA -"].map((what) => car.asked.indexOf(what));
+    expect([first >= 0, again > first, survey > again]).toEqual([true, true, true]);
+  });
+
+  it("that did not come are said with why, and come at the person's word", async () => {
+    const [car, server] = [nothingYet(), sky({ models: null, refuses: "offline" })];
+    startWith(car, server);
+    await when((state) => state.data.state === "absent");
+    await session.enterCode("K7QF");
+    expect(session.getState().data).toMatchObject({ state: "withheld", why: "unknown", code: "K7QF" });
+    expect(server.asked).toEqual([]);
+    await session.enterCode(CODE);
+    expect(session.getState().data).toMatchObject({ state: "withheld", why: "offline", code: CODE });
+    server.set({ refuses: undefined });
+    await session.enterCode(CODE);
+    server.set({ refuses: "model", models: ["L405"] });
+    car.set({ cable: "ADAPTER_DETECTED" });
+    const state = await when(({ part }) => part?.why != null);
+    expect(state.part).toMatchObject({ why: "model", models: ["L405"], named: { car: { programme: "L319" } } });
+    expect(car.asked.some((what) => what.startsWith("survey"))).toBe(false);
+    server.set({ refuses: undefined });
+    await session.bringAgain();
+    await when(read3);
+  });
+
+  it("are opened at the next start as they are, and asked of the server first where they do not open", async () => {
+    window.localStorage.setItem("prowlone-dx.code", "K7QF9M2TXR4D80HV");
+    const [car, server] = [fake({ data: "NOT_LOADED", copy: ["contents", "overview", "common"] }), sky({ refuses: "offline" })];
+    startWith(car, server);
+    await when((state) => state.data.state === "ready");
+    session.stop();
+    const [bare, answers] = [nothingYet(), sky()];
+    startWith(bare, answers);
+    await when((state) => state.data.state === "ready");
+    expect(bare.asked.filter((what) => what === "open copy")).toHaveLength(2);
+    expect(answers.asked[0]).toBe("card K7QF9M2TXR4D80HV");
   });
 });
 
@@ -368,6 +438,7 @@ describe("a kept session", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
+      writtenBy: null,
     });
     expect(x.answered).toBe(2);
     expect([...(x.heard ?? [])]).toEqual(["ABS"]);

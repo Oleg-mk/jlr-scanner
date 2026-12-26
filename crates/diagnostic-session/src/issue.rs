@@ -33,6 +33,9 @@ pub const ISSUER_NAME: &str = "ProwlOne";
 pub const TRUSTED_ISSUER_KEYS: &[&str] = &[
     // Owner's issuing key, made 2026-09-06 (ADR-0019); key id 382146ce.
     "382146ce2b5b4a88ecdb4b22f5937a9b86a7a7f6e55213982740c529db7543c5",
+    // The service's own, made 2026-12-26 (ADR-0050): it signs the cards given
+    // for a code, and can be replaced without the owner's; key id 5fc0d819.
+    "5fc0d819b9f04be45101424f081f493e5c023605d6e9d61cc7c3ecaa8644aa5b",
 ];
 
 /// What a stamp states, in the form the signature covers.

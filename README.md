@@ -17,7 +17,7 @@ bus, with the manufacturer's own identifiers and fault-code wording.
 - **ProwlOne** is the workshop over the same core: single reads by hand, listening to a
   bus, standard OBD-II.
 
-They stand side by side on one computer and open the same data file.
+They stand side by side on one computer.
 
 ## What it does
 
@@ -53,11 +53,13 @@ deliberate choice.
   are not supported: the application's window is Microsoft's WebView2, which
   exists for Windows 10 and 11 only. 4 GB of memory is enough.
 - A Jaguar or Land Rover from about 2005 to 2016.
-- The data library. It is not in this repository and not on the Releases
-  page: it is derived from SDD's own data and is issued to each tester
-  personally, valid for a month and renewed on request. Without it ProwlOne DX
-  goes no further than its first page, and ProwlOne connects to the cable and
-  listens to a bus, but cannot survey the car or word its fault codes.
+- A personal code for the data library. The library is not in this repository and
+  not on the Releases page: it is derived from SDD's own data and is given to each
+  tester by name. ProwlOne DX downloads your car's part of it by the code in our
+  letter, about 3 MB, and then works without the internet for a month at a time.
+  Without it ProwlOne DX goes no further than its first page. ProwlOne opens the
+  library as a file; without one it connects to the cable and listens to a bus, but
+  cannot survey the car or word its fault codes.
 
 ## Download
 
@@ -65,8 +67,7 @@ Installers are on the [Releases](https://github.com/Oleg-mk/jlr-scanner/releases
 page: `ProwlOne-DX_…` and `ProwlOne_…`, each for 64-bit Windows (`x64`), 32-bit Windows
 (`x86`) and any Mac (`universal`). They are not signed yet, so Windows and macOS warn before
 the first start; the guides, [ProwlOne DX's](docs/TESTER_GUIDE_DX.md) and
-[ProwlOne's](docs/TESTER_GUIDE.md), say what you will see and what to do. The data library
-opens as the archive it came in.
+[ProwlOne's](docs/TESTER_GUIDE.md), say what you will see and what to do.
 
 ## Status
 

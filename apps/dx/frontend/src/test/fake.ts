@@ -12,6 +12,7 @@ import type {
   DtcClearSnapshot,
   DtcSummary,
   LibrarySnapshot,
+  LibraryPart,
   LiveReadEntryRequest,
   LiveReadSnapshot,
   LiveReadState,
@@ -30,7 +31,9 @@ import type {
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
   VehicleContextInput,
+  VinDecodeSnapshot,
 } from "../contracts.generated";
+import { Refused, type Cloud, type Refusal } from "../cloud";
 import type { Core } from "../core";
 
 /** A core for the tests: a Discovery 4 of five blocks, a telephone behind a gateway, and a person's hands on all of it. */
@@ -138,7 +141,10 @@ const library = (state: LibrarySnapshot["state"], directory: string | null): Lib
   records: 1,
   failures: [],
   message: state,
-  issue: null,
+  issue:
+    state === "LOADED"
+      ? { issuedTo: "T", issuedOn: "2026-12-25", issueCode: "0000-0000", validUntil: "2027-01-25", daysLeft: 30, issuer: "ProwlOne", integrity: "MATCHES" }
+      : null,
 });
 
 export const CONFIGURATION: CcfReadSnapshot = {
@@ -469,6 +475,35 @@ const through = (state: SubNetworkReadSnapshot["state"], modules: SubNetworkModu
   reportAvailable: true,
 });
 
+/** Our server for the tests: one code, what it opens, and what was asked. */
+export const CODE = "K7QF-9M2T-XR4D-80HV";
+export interface Sky {
+  /** Nothing answers, or the code's time is over: whatever is asked, this is why it does not come. */
+  refuses?: Refusal;
+  models: string[] | null;
+}
+export function sky(more: Partial<Sky> = {}): { cloud: Cloud; asked: string[]; set: (more: Partial<Sky>) => void } {
+  let now: Sky = { models: ["L319"], ...more };
+  const asked: string[] = [];
+  const answer = <T,>(what: string, give: () => T): Promise<T> => {
+    asked.push(what);
+    return Promise.resolve().then(() => {
+      if (now.refuses !== undefined) throw new Refused(now.refuses, now.refuses === "model" ? now.models : null);
+      return give();
+    });
+  };
+  return {
+    asked,
+    cloud: {
+      card: (code) => answer(`card ${code}`, () => ({ card: "{}", models: now.models })),
+      part: (_, sha256) => answer(`part ${sha256}`, () => new TextEncoder().encode(sha256).buffer as ArrayBuffer),
+    },
+    set: (next) => {
+      now = { ...now, ...next };
+    },
+  };
+}
+
 const presence = (ecuFamily: string, verdict: ConfigurationPresence["verdict"]): ConfigurationPresence => ({
   ecuFamily,
   verdict,
@@ -508,6 +543,8 @@ interface Car {
   /** Reading them fails, or writing the session's own copy does. */
   historyFails?: boolean;
   keepFails?: boolean;
+  /** The parts of a copy from our server this computer has, by their names; a whole file where it is not said. */
+  copy?: string[];
   /** Where the person puts the session's file; nothing where the choice is cancelled. */
   savedAt?: string | null;
   saveFails?: boolean;
@@ -634,6 +671,9 @@ export function fake(more: Partial<Car> = {}): Fake {
     asked.push(what);
     return Promise.resolve().then(answer);
   };
+  // A copy from our server, its parts told by their names.
+  const wanted = (name: string): LibraryPart => ({ name, sha256: name, length: name.length });
+  const waited = () => ["contents", "overview", "common"].filter((name) => !(car.copy ?? []).includes(name)).map(wanted);
   const core: Core = {
     data: () => did("data", () => library(car.data, car.data === "LOADED" ? "C:/data.zip" : null)),
     loadData: (path) => did(`load ${path}`, () => library(car.data, path)),
@@ -658,6 +698,16 @@ export function fake(more: Partial<Car> = {}): Fake {
           },
         ],
       })),
+    takeCard: () => did("take card", () => waited()),
+    takePart: (bytes) =>
+      did(`take ${new TextDecoder().decode(bytes)}`, () => {
+        car = { ...car, copy: [...(car.copy ?? []), new TextDecoder().decode(bytes)] };
+        return waited();
+      }),
+    openCopy: () => did("open copy", () => library(car.copy !== undefined && waited().length === 0 ? "LOADED" : "FAILED", "C:/copy")),
+    awaitedPart: (programme) =>
+      Promise.resolve(car.copy === undefined || car.copy.includes(`programme/${programme}`) ? null : wanted(`programme/${programme}`)),
+    decode: (vin) => did(`decode ${vin}`, () => car.identity().decoded as VinDecodeSnapshot),
     lookForCable: () => did("look", () => adapter(car.cable)),
     connect: () =>
       did("connect", () => {

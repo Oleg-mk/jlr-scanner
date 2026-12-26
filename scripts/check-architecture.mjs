@@ -979,6 +979,7 @@ const dxShell = (await readFile(new URL("apps/dx/src-tauri/src/lib.rs", root), "
 const dxCommands = (/generate_handler!\[([\s\S]*?)\]/.exec(dxShell)?.[1] ?? "").split(",").map((name) => name.trim()).filter(Boolean);
 const DX_COMMANDS = [
   "get_data_library", "load_data_library", "pick_library", "get_vehicle_catalogue",
+  "take_library_card", "take_library_part", "open_library_copy", "awaited_library_part", "decode_vin",
   "discover_adapters", "connect_adapter", "connect_model", "disconnect_adapter", "read_adapter_voltage",
   "identify_vehicle", "survey_vehicle", "start_ccf_read", "get_ccf_state", "read_module", "capture_bus",
   "start_mileage_survey", "get_mileage_state", "start_battery_read", "get_battery_state", "start_module_passport", "get_passport_state",
@@ -989,6 +990,41 @@ const DX_COMMANDS = [
 const dxOther = dxCommands.filter((name) => !DX_COMMANDS.includes(name));
 if (dxCommands.length === 0 || dxOther.length > 0) {
   failures.push(`ProwlOne DX's shell offers what no decision names: ${dxOther.join(", ") || "no command was found"} (ADR-0049)`);
+}
+
+// ADR-0050: ProwlOne DX's window asks one address of the internet, our own
+// server's, for the data and for nothing else: the code, the program's version
+// and a part's hash go out. The address stands once in the window and once in
+// its security policy, and they are one; the asking is in one file. ProwlOne's
+// window has no way out, and neither has any crate.
+const connects = async (application) => {
+  const { app } = JSON.parse(await readFile(new URL(`apps/${application}/src-tauri/tauri.conf.json`, root), "utf8"));
+  return app.security.csp["connect-src"];
+};
+const OWN = "ipc: http://ipc.localhost";
+const windowBuild = await readFile(new URL("apps/dx/frontend/vite.config.ts", root), "utf8");
+const serverAddress = /process\.env\.PROWLONE_CLOUD \?\? "(https:\/\/[a-z0-9.-]+)"/.exec(windowBuild)?.[1];
+if (serverAddress === undefined || (await connects("dx")) !== `${OWN} ${serverAddress}`) {
+  failures.push("ProwlOne DX's window may ask the one address its build names, by https, and no other (ADR-0050)");
+}
+if ((await connects("scanner")) !== OWN) {
+  failures.push("ProwlOne's window may ask nothing of the internet (ADR-0050)");
+}
+const WAYS_OUT = /\bfetch\(|XMLHttpRequest|new WebSocket|EventSource|sendBeacon|importScripts/g;
+for (const directory of ["apps/scanner/frontend/src/", "apps/dx/frontend/src/", "apps/look/"]) {
+  for (const path of await sourceFiles(fileURLToPath(new URL(directory, root)))) {
+    if (/\.test\.tsx?$/.test(path)) continue;
+    const ways = ((await readFile(path, "utf8")).match(WAYS_OUT) ?? []).length;
+    const allowed = path.replaceAll("\\", "/").endsWith("apps/dx/frontend/src/cloud.ts") ? 1 : 0;
+    if (ways !== allowed) failures.push(`${path} asks the internet in ${ways} places, where ${allowed} may (ADR-0050)`);
+  }
+}
+const crateFolders = (await readdir(fileURLToPath(new URL("crates/", root)))).map((name) => `crates/${name}`);
+for (const folder of [...crateFolders, "apps/scanner/src-tauri", "apps/dx/src-tauri"]) {
+  const manifest = await readFile(new URL(`${folder}/Cargo.toml`, root), "utf8").catch(() => "");
+  if (/^(reqwest|ureq|hyper|curl|attohttpc|isahc|tauri-plugin-(http|updater|websocket|upload))\b/m.test(manifest)) {
+    failures.push(`${folder} has a way to the internet of its own (ADR-0050)`);
+  }
 }
 
 // The public tree says that the library is derived from SDD's own data and

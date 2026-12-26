@@ -537,6 +537,7 @@ function Report({ session, state, view, onClose, chosen, goesOn }: Props & { cho
         {more.map((one) => (
           <p key={one}>{`${one.charAt(0).toUpperCase()}${one.slice(1)}.`}</p>
         ))}
+        {x.writtenBy !== null ? <p className="muted">{T("Версія програми: {n}.", { n: x.writtenBy })}</p> : null}
       </div>
       {state.model ? <p className="modelnote">{T("Звіт цифрової моделі не зберігається.")}</p> : null}
       <div className="dialogbtns">

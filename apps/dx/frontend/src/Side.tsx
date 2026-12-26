@@ -5,8 +5,9 @@ import { PageIcon } from "./icons";
 import { CHECKS, WORKSPACE, type PageId, type PageName } from "./pages";
 import { canBeSilent, canBeSlow } from "./sayings";
 import type { Model, SessionState } from "./session";
+import { BUILT, VERSION } from "./version";
 import type { View } from "./view";
-import { T } from "./words";
+import { dayShort, T } from "./words";
 
 /** The list is open for the car on the cable, or for the model. */
 export type Picking = "car" | "model" | null;
@@ -104,6 +105,7 @@ export function Side(props: SideProps) {
             {T("Перейти на Pro")}
           </button>
           <div>{T("ProwlOne DX · Незалежний діагностичний інтерфейс")}</div>
+          <small className="build">{`${T("Версія {n}", { n: VERSION })} · ${dayShort(BUILT)}`}</small>
         </div>
       </div>
     </aside>

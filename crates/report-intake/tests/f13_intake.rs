@@ -436,6 +436,22 @@ fn status_of(library: &KnowledgeLibrary, family: &str) -> (RouteStatus, String) 
     (module.dtc_read.status, module.route_validation.clone())
 }
 
+/// Two applications write a session's file since 2.2.1: what is taken from it
+/// says which of them read the car. A file that names none is ProwlOne's.
+#[test]
+fn a_source_names_the_application_that_read_the_car() {
+    let library = library(&[]);
+    let report = session_report(vec![read_report(Some("0x72E"), Some("59 02 FF"))], false);
+    let mut file: serde_json::Value = serde_json::from_str(&report).unwrap();
+    let origin = |file: &serde_json::Value| {
+        let outcome = intake(&file.to_string(), "session.json", &library).unwrap();
+        outcome.batch.source.origin
+    };
+    assert!(origin(&file).starts_with("ProwlOne 0.0.0-test session report"));
+    file["application"] = serde_json::json!("ProwlOne DX");
+    assert!(origin(&file).starts_with("ProwlOne DX 0.0.0-test session report"));
+}
+
 #[test]
 fn an_answered_read_turns_a_hypothesised_route_into_a_capture_validated_one() {
     let before = library(&[]);

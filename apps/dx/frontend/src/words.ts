@@ -117,6 +117,13 @@ const MONTHS: Record<Language, readonly string[]> = {
 /** 3 грудня 2026 · 3 December 2026 · 3 декабря 2026. */
 export const day = (date: Date): string => `${date.getDate()} ${MONTHS[current][date.getMonth()]} ${date.getFullYear()}`;
 
+/** 03.12.2026 · 3 Dec 2026 · 03.12.2026: where there is little room. */
+export function dayShort(date: Date): string {
+  if (current === "en") return `${date.getDate()} ${MONTHS.en[date.getMonth()].slice(0, 3)} ${date.getFullYear()}`;
+  const two = (n: number) => String(n).padStart(2, "0");
+  return `${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()}`;
+}
+
 /** A text the data gives by language: ours first, then the data's own, then English. */
 export function fromData(ours: Record<string, string>, theirs: Record<string, string>, english: string | null): string | null {
   if (current === "en") return english;

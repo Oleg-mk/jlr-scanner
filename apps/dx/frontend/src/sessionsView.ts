@@ -2,6 +2,7 @@ import codeWords from "./codes.json";
 import type { KeptSession, MileageReading } from "./contracts.generated";
 import { gatewaysOf, voltsText } from "./sayings";
 import type { SessionState } from "./session";
+import { PROGRAM } from "./version";
 import { ANSWERED, faultsOf, routeName, SILENT, type Block, type Fault, type FaultState, type View } from "./view";
 import { blocks as blocksWord, counts, said, T, W, type Wording } from "./words";
 
@@ -46,6 +47,8 @@ export interface Sess {
   unreadAfterClear: string[];
   /** The blocks read through a gateway that did not tell them from itself: their codes may be its own (2026-12-22). */
   mayBeGateway: string[];
+  /** The program and the version that read the car; none for the digital model's own past (2026-12-26). */
+  writtenBy: string | null;
 }
 
 /** The codes of a clear: what the check had found in each block before it. */
@@ -97,6 +100,7 @@ export function currentSession(state: SessionState, view: View): Sess {
     refused: ids((one) => one === "mute"),
     unreadAfterClear: [...state.cleared].filter(([, one]) => one.result.codesAfter === null).map(([block]) => block),
     mayBeGateway: blocks.filter((block) => block.mayBeGateway).map((block) => block.id),
+    writtenBy: PROGRAM,
   };
 }
 
@@ -150,6 +154,7 @@ export function keptSession(kept: KeptSession): Sess {
     refused: kept.untold,
     unreadAfterClear: [],
     mayBeGateway: kept.mayBeGateway,
+    writtenBy: kept.writtenBy,
   };
 }
 
@@ -219,6 +224,7 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       refused: [],
       unreadAfterClear: [],
       mayBeGateway: [],
+      writtenBy: null,
     });
   }
   return out;

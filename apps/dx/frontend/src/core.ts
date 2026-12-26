@@ -7,6 +7,7 @@ import type {
   CarIdentificationSnapshot,
   CcfReadSnapshot,
   DtcClearSnapshot,
+  LibraryPart,
   LibrarySnapshot,
   LiveReadEntryRequest,
   LiveReadSnapshot,
@@ -22,6 +23,7 @@ import type {
   VehicleCatalogueSnapshot,
   VehicleContextInput,
   VehicleSurveySnapshot,
+  VinDecodeSnapshot,
 } from "./contracts.generated";
 
 /** What the window asks of the core (ADR-0047): every call answers with the core's own words. */
@@ -30,6 +32,15 @@ export interface Core {
   loadData(path: string): Promise<LibrarySnapshot>;
   pickData(label: string): Promise<string | null>;
   cars(): Promise<VehicleCatalogueSnapshot>;
+
+  /** The copy of the data from our server (ADR-0050): its card is taken first, then what the card names, one by one. */
+  takeCard(card: string): Promise<LibraryPart[]>;
+  /** What is still to be brought; what was brought and is not what was asked for is refused in a word. */
+  takePart(bytes: ArrayBuffer): Promise<LibraryPart[]>;
+  openCopy(): Promise<LibrarySnapshot>;
+  /** The part a model's car waits for; nothing where it is here, or where the data came as one file. */
+  awaitedPart(programme: string): Promise<LibraryPart | null>;
+  decode(vin: string): Promise<VinDecodeSnapshot>;
 
   lookForCable(): Promise<AdapterSnapshot>;
   connect(port: string | null): Promise<AdapterSnapshot>;
@@ -91,6 +102,11 @@ export const core: Core = {
   loadData: (directory) => invoke("load_data_library", { directory }),
   pickData: (label) => invoke("pick_library", { label }),
   cars: () => invoke("get_vehicle_catalogue"),
+  takeCard: (card) => invoke("take_library_card", { card }),
+  takePart: (bytes) => invoke("take_library_part", bytes),
+  openCopy: () => invoke("open_library_copy"),
+  awaitedPart: (programme) => invoke("awaited_library_part", { programme }),
+  decode: (vin) => invoke("decode_vin", { vin }),
   lookForCable: () => invoke("discover_adapters"),
   connect: (port) => invoke("connect_adapter", { port }),
   connectModel: (scenario, lowBattery) => invoke("connect_model", { scenario, lowBattery }),

@@ -45,6 +45,9 @@ pub const BACKEND_ROUTE_CLAIM: &str = "backend_route";
 struct SessionReport {
     schema: String,
     schema_version: u32,
+    /// Which of the two applications wrote it, since 2.2.1.
+    #[serde(default)]
+    application: Option<String>,
     #[serde(default)]
     application_version: Option<String>,
     /// The commit CI built, since build 0.9.1; older reports carry none.
@@ -293,7 +296,8 @@ pub fn intake(
         title: format!("Tester session report {short}"),
         source_type: SourceType::Captured,
         origin: format!(
-            "ProwlOne {}{} session report saved by a tester",
+            "{} {}{} session report saved by a tester",
+            report.application.as_deref().unwrap_or("ProwlOne"),
             report.application_version.as_deref().unwrap_or("(version not recorded)"),
             report
                 .application_build

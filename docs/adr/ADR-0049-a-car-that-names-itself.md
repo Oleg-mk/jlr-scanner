@@ -390,3 +390,15 @@ application.
   (`apps/dx/src-tauri/tauri.alpha.conf.json`) and by the same job of CI, under a name of
   its own. The data are never in it. The window opens in the middle of the screen and no
   larger than its room: 1440 by 900 is more than a laptop of 1366 by 768 has.
+- **The version is said** (the owner, the same day: «для дх потрібно додати номер версії,
+  щоб нам було зрозуміло що ми правимо і коли»): at the foot of the left column, at every
+  height of the window, with the day it was made; at the end of a report, the version that
+  read the car, an earlier session's from its file. The session's file names the
+  application beside its version (`application`): two of them stand on one computer over
+  one core. The number is the one both carry (`ADR-0047`).
+
+## Amendment, 2026-12-26: the data by a code
+
+Where ProwlOne DX's data come from is `ADR-0050`: the person types a code, the application
+brings what every car needs and the models the code names, and the piece of any other model it
+opens when a car names itself as one. The key that chooses a file stays beside it.

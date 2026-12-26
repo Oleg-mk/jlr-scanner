@@ -107,6 +107,10 @@ This must never become `knowledge -> protocol hacks`.
   per application (ADR-0047): `apps/scanner/src-tauri`, ProwlOne's, and
   `apps/dx/src-tauri`, ProwlOne DX's, which offers the commands its pages use and
   the one ProwlOne's may not, the search for the car's number (ADR-0049).
+- The network: none, but for one. ProwlOne DX's window asks our own server for the
+  data by the person's code (ADR-0050); what comes back is carried to the core,
+  which takes only what a signed card and its contents name. No crate and no shell
+  asks anything of a network, and ProwlOne's window has no way to one.
 - React: one adaptive presentation layer per application (ADR-0006, amended
   by ADR-0047).
 - apps/look: the one look of the applications - a stylesheet with its night and

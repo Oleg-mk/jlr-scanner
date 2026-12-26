@@ -77,3 +77,11 @@ export const Sun = () => (
     <path d="M12 2.8v2.4M12 18.8v2.4M2.8 12h2.4M18.8 12h2.4M5.5 5.5l1.7 1.7M16.8 16.8l1.7 1.7M5.5 18.5l1.7-1.7M16.8 7.2l1.7-1.7" />
   </svg>
 );
+
+/** The cloud the data come from, ticked or struck through: its shape says which, and not a colour. */
+export const CloudMark = ({ off }: { off: boolean }) => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M7.5 18.5h9.2a4.3 4.3 0 0 0 .8-8.5A5.8 5.8 0 0 0 6.4 9.1 4.8 4.8 0 0 0 7.5 18.5Z" />
+    <path d={off ? "M4 4l16 16" : "M9.3 13.4l2.1 2.1 3.7-3.9"} />
+  </svg>
+);

@@ -32,7 +32,7 @@ use app_contracts::{
     AdapterSnapshot, AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
     BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CarIdentificationSnapshot,
     CcfReadRequest, CcfReadSnapshot, CcfReadState, DiagnosticError, DiagnosticSnapshot,
-    DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest, DtcHelpSnapshot,
+    DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest, DtcHelpSnapshot, LibraryPart,
     LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, LiveReadState, MileageSurveyRequest,
     MileageSurveySnapshot, MileageSurveyState, ModulePassportRequest, ModulePassportSnapshot,
     ModulePassportState, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot,
@@ -47,7 +47,8 @@ use bench_vehicle::BenchVehicle;
 use capture_service::CaptureService;
 use ccf_service::{CcfService, CCF_READ_TIMEOUT};
 use diagnostic_service::DiagnosticService;
-use diagnostic_session::parameter_text;
+use diagnostic_session::server_copy::ServerCopy;
+use diagnostic_session::{issue, parameter_text};
 use dtc_clear_service::{
     not_offered, ClearResult, DtcClearService, PreparedDtcClear, DTC_CLEAR_TIMEOUT,
 };
@@ -73,6 +74,7 @@ use session_report_service::{SESSION_MODE_BENCH, SESSION_MODE_REAL};
 use session_service::SessionService;
 use standard_obd_service::{StandardObdService, STANDARD_OBD_TIMEOUT};
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -2521,6 +2523,8 @@ pub struct AppCore {
     /// Shared by the reads under way, and taken whole by a new session: see
     /// `reading`.
     reads: std::sync::RwLock<()>,
+    /// The application that holds this core, as its sessions' files name it.
+    application: &'static str,
 }
 
 impl Default for AppCore {
@@ -2533,8 +2537,14 @@ impl AppCore {
     /// The services as an application starts with them: no adapter, the built-in data, the empty
     /// bench on its default scenario.
     pub fn new() -> Self {
+        Self::named("ProwlOne")
+    }
+
+    /// The same, for the application so named.
+    pub fn named(application: &'static str) -> Self {
         let bench: SharedBench = share_bus(Box::new(EmptyBench));
         Self {
+            application,
             adapter: shared_service(bench.clone()),
             diagnostic: Mutex::new(DiagnosticService::new()),
             session: Mutex::new(SessionService::new()),
@@ -2550,7 +2560,7 @@ impl AppCore {
             dtc_clear: Mutex::new(DtcClearService::new()),
             routine_run: Mutex::new(RoutineRunService::new()),
             sub_network: Mutex::new(SubNetworkService::new()),
-            session_report: Mutex::new(SessionReportService::new()),
+            session_report: Mutex::new(SessionReportService::of(application)),
             copying: Mutex::new(()),
             bench,
             bench_build: BenchBuild(Mutex::new(None)),
@@ -2789,6 +2799,43 @@ impl AppCore {
             scenario_state,
             directory,
         ))
+    }
+
+    // The copy from the owner's server (ADR-0050). The window carries the card
+    // and the parts; what they are is judged here, and an error is one word of
+    // `NotTaken`, which the window says in its own language.
+
+    /// Take the card given for a code: what is still to be brought for it.
+    pub fn take_library_card(&self, folder: &Path, card: &str) -> Result<Vec<LibraryPart>, String> {
+        ServerCopy::at(folder)
+            .take_card(card, issue::TRUSTED_ISSUER_KEYS, &issue::today_utc())
+            .map_err(|why| why.word().to_string())
+    }
+
+    /// Take one thing that was brought: what is still to be.
+    pub fn take_library_part(
+        &self,
+        folder: &Path,
+        bytes: &[u8],
+    ) -> Result<Vec<LibraryPart>, String> {
+        ServerCopy::at(folder)
+            .take_part(bytes)
+            .map_err(|why| why.word().to_string())
+    }
+
+    /// Open the copy in `folder`: a newer edition that has come whole takes
+    /// its place first.
+    pub fn open_library_copy(&self, folder: &Path) -> Result<LibrarySnapshot, String> {
+        ServerCopy::at(folder).settle();
+        self.load_data_library(folder.display().to_string())
+    }
+
+    /// The part a car of `programme` waits for; nothing where it is here, or
+    /// where the library is not one that comes in parts.
+    pub fn awaited_library_part(&self, programme: String) -> Result<Option<LibraryPart>, String> {
+        Ok(lock_session(&self.session)
+            .library()
+            .awaited_part(&programme))
     }
 
     pub fn survey_vehicle(
@@ -3570,7 +3617,10 @@ impl AppCore {
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner) = value;
         }
-        replace(&self.session_report, SessionReportService::new());
+        replace(
+            &self.session_report,
+            SessionReportService::of(self.application),
+        );
         replace(&self.capture, CaptureService::new());
         replace(&self.module_read, ModuleReadService::new());
         replace(&self.diagnostic, DiagnosticService::new());

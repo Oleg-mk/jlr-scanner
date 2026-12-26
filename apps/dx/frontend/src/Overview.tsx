@@ -1,5 +1,7 @@
+import { useRef, useState } from "react";
 import emblem from "../../../look/brand/prowlone-dx-256.png";
 import { pictureOf } from "./cars";
+import type { Refusal } from "./cloud";
 import { EngineField } from "./EngineField";
 import { engineInNumber, enginePicture, engineShort, engineWords, enginesOf, fuelWord, type Engine } from "./engines";
 import { EngineOutline } from "./icons";
@@ -7,7 +9,7 @@ import { Empty, FaultCard, Head, Legend, SaveFile, Stat, type Go } from "./parts
 import { noCodes, unitText } from "./sayings";
 import { LISTEN_SECONDS, type SessionState } from "./session";
 import { ANSWERED, answerText, blockTitleOf, lineName, linesOf, routeName, SILENT, type Block, type View } from "./view";
-import { blocks as blocksWord, codes as codesWord, counts, decimal, inBlocks, T, unit, whole } from "./words";
+import { blocks as blocksWord, codes as codesWord, counts, decimal, inBlocks, T, unit, W, whole } from "./words";
 
 /** From this second on the wait for a block is said. */
 const WAIT_SAID = 5;
@@ -32,6 +34,8 @@ interface Props {
   go: Go;
   engine: EngineChoice;
   onData: () => void;
+  onCode: (code: string) => void;
+  onBringAgain: () => void;
   onAskAgain: () => void;
   onRecheck: () => void;
   onReport: (opener: HTMLElement) => void;
@@ -89,25 +93,92 @@ function NextStep({ state, view, go, onRecheck, onReport }: Props) {
   ];
 }
 
+/** Why our server did not give the data, and what the person does about it. */
+const WHY: Record<Refusal, string> = {
+  offline: W("Сервер не відповідає. Перевірте інтернет і спробуйте ще раз."),
+  unknown: W("Такого коду немає. Звірте його з кодом у листі."),
+  ended: W("Цей код уже не діє. Напишіть нам, і ми дамо новий."),
+  clock: W("На цьому комп’ютері неправильна дата, тому дані не відкриваються. Виправте її і спробуйте ще раз."),
+  disk: W("Дані не вдалося записати на цей комп’ютер. Перевірте, чи є вільне місце, і спробуйте ще раз."),
+  server: W("Сервер відповів не так, як мав. Спробуйте ще раз за кілька хвилин."),
+  edition: W("Сервер відповів не так, як мав. Спробуйте ще раз за кілька хвилин."),
+  model: W("Цей код не відкриває даних для такого авто. Напишіть нам, якщо вони вам потрібні."),
+};
+
+/** The code from our letter (ADR-0050); the file a person may have instead stands beside it. */
+function CodeField({ asked, onCode, onData }: { asked: string; onCode: (code: string) => void; onData: () => void }) {
+  const [typed, setTyped] = useState(asked);
+  const field = useRef<HTMLInputElement>(null);
+  return (
+    <form
+      className="codeform"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (typed.trim() !== "") onCode(typed);
+        else field.current?.focus();
+      }}
+    >
+      <input
+        ref={field}
+        value={typed}
+        placeholder="XXXX-XXXX-XXXX-XXXX"
+        aria-label={T("Код доступу")}
+        autoComplete="off"
+        autoCapitalize="characters"
+        spellCheck={false}
+        maxLength={40}
+        onChange={(event) => setTyped(event.target.value)}
+      />
+      <div className="headbtns">
+        {/* Lit from the start: the main step of the page, and with nothing typed it leads to the field. */}
+        <button className="primary" type="submit">
+          {T("Завантажити дані")}
+        </button>
+        <button className="secondary" type="button" onClick={onData}>
+          {T("Вибрати файл")}
+        </button>
+      </div>
+    </form>
+  );
+}
+
+const megabytes = (bytes: number): string => T("Завантажено {n} МБ.", { n: decimal((bytes / 1_000_000).toFixed(1)) });
+
 /** Before a car is named: what is missing, and what the person does about it. */
-function Waiting({ state, onData, onAskAgain, onSave }: Props) {
-  const { data, stage, naming, model, trouble, supply } = state;
+function Waiting({ state, onData, onCode, onBringAgain, onAskAgain, onSave }: Props) {
+  const { data, stage, naming, model, trouble, supply, part, came } = state;
   let title = T("Під’єднайте кабель");
   let words = T("MongoosePro JLR — у діагностичний роз’єм під панеллю з боку водія. Далі все відбудеться само.");
   let button: React.ReactNode = null;
   // What was asked and what came back is in the session's file: where the car is not known, we need it most (2026-12-26).
   let file: React.ReactNode = null;
-  if (data.state === "absent" || data.state === "refused") {
-    title = T("Оберіть файл даних");
+  let field: React.ReactNode = null;
+  if (data.state === "absent" || data.state === "refused" || data.state === "withheld") {
+    title = data.state === "absent" ? T("Введіть код доступу") : T("Даних ще немає");
     words =
       data.state === "absent"
-        ? T("Це файл, який ви отримали разом із ProwlOne DX: з нього застосунок знає блоки й коди вашого авто. Обрати його треба один раз.")
-        : T("Обраний файл не підійшов. Візьміть той, який ви отримали разом із ProwlOne DX, таким, як він прийшов.");
-    button = (
-      <button className="primary" type="button" onClick={onData}>
-        {T("Вибрати файл")}
-      </button>
-    );
+        ? T("Код є в листі від ProwlOne. За ним застосунок завантажить дані вашого авто, і воно перевірятиметься й без інтернету. На сервер ідуть лише код, модель і версія застосунку, без VIN.")
+        : data.state === "withheld"
+          ? T(WHY[data.why])
+          : T("Обраний файл не підійшов. Візьміть той, який ви отримали від ProwlOne, таким, як він прийшов, або введіть код доступу.");
+    field = <CodeField asked={data.state === "withheld" ? data.code : ""} onCode={onCode} onData={onData} />;
+  } else if (data.state === "coming") {
+    title = T("Завантажую дані");
+    words = `${T("Це кілька мегабайтів.")} ${megabytes(came)}`;
+  } else if (part !== null) {
+    const name = part.named.car.model;
+    if (part.why === null) {
+      title = T("Завантажую дані: {model}", { model: name });
+      words = `${T("Для кожної моделі це потрібно один раз.")} ${megabytes(came)}`;
+    } else {
+      title = T("{model}: даних ще немає", { model: name });
+      words = part.why === "model" && part.models !== null ? opensOnly(part.models, state) : T(WHY[part.why]);
+      button = (
+        <button className="primary" type="button" onClick={onBringAgain}>
+          {T("Спробувати ще раз")}
+        </button>
+      );
+    }
   } else if (stage >= 1) {
     title = T("Увімкніть запалювання");
     words = T("Двигун заводити не треба. Щойно запалювання ввімкнеться, ProwlOne DX прочитає номер кузова і конфігурацію авто.");
@@ -138,6 +209,7 @@ function Waiting({ state, onData, onAskAgain, onSave }: Props) {
         </div>
         <h3>{title}</h3>
         <div className="model">{words}</div>
+        {field}
         {trouble !== null && stage === 0 ? <div className="model muted">{T("Кабель є, але під’єднатися не вдалося. Вийміть його з комп’ютера і вставте знову.")}</div> : null}
         {button !== null || file !== null ? (
           <div className="herostep headbtns">
@@ -151,6 +223,12 @@ function Waiting({ state, onData, onAskAgain, onSave }: Props) {
       </div>
     </div>
   );
+}
+
+/** The models a code opens, by the names a person knows them by. */
+function opensOnly(programmes: string[], { cars }: SessionState): string {
+  const models = [...new Set(cars.filter((car) => programmes.includes(car.programme)).map((car) => car.model))];
+  return T("Ваш код відкриває: {models}. Якщо вам потрібна й ця модель, напишіть нам.", { models: models.join(", ") });
 }
 
 function CarPlates({ state, view, go, engine }: Props & { view: View }) {

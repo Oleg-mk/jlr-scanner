@@ -11,12 +11,14 @@
 use app_contracts::{
     AdapterSnapshot, AdapterVoltageSnapshot, BatteryReadRequest, BatteryReadSnapshot,
     CaptureSnapshot, CarIdentificationSnapshot, CcfReadRequest, CcfReadSnapshot, DtcClearRequest,
-    DtcClearSnapshot, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, MileageSurveyRequest,
-    MileageSurveySnapshot, ModulePassportRequest, ModulePassportSnapshot, ModuleReadRequest,
-    ModuleReadSnapshot, ReadableIdentifierSummary, SessionReportSnapshot, SubNetworkReadRequest,
-    SubNetworkReadSnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
+    DtcClearSnapshot, LibraryPart, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot,
+    MileageSurveyRequest, MileageSurveySnapshot, ModulePassportRequest, ModulePassportSnapshot,
+    ModuleReadRequest, ModuleReadSnapshot, ReadableIdentifierSummary, SessionReportSnapshot,
+    SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot, VehicleContextInput,
+    VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use app_core::{AppCore, BenchMood};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::State;
@@ -82,6 +84,68 @@ async fn pick_library(app: tauri::AppHandle, label: String) -> Result<Option<Str
     };
     let path = chosen.into_path().map_err(|error| error.to_string())?;
     Ok(Some(path.display().to_string()))
+}
+
+/// Where the copy from the server is kept (ADR-0050): in the application's own
+/// folder, beside the sessions.
+fn copy_folder(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    use tauri::Manager;
+    let own = app.path().app_local_data_dir();
+    own.map(|folder| folder.join("data"))
+        .map_err(|error| error.to_string())
+}
+
+/// The card the server gave for a person's code. Resolves to what the copy it
+/// names still waits for, or fails with a word that says why it was not taken.
+#[tauri::command]
+async fn take_library_card(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<AppCore>>,
+    card: String,
+) -> Result<Vec<LibraryPart>, String> {
+    let folder = copy_folder(&app)?;
+    at_work(&core, move |core| core.take_library_card(&folder, &card)).await
+}
+
+/// One thing the server gave, as its bytes: the core knows what it is.
+#[tauri::command]
+async fn take_library_part(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<AppCore>>,
+    request: tauri::ipc::Request<'_>,
+) -> Result<Vec<LibraryPart>, String> {
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("a part comes as its bytes".to_string());
+    };
+    let (folder, bytes) = (copy_folder(&app)?, bytes.clone());
+    at_work(&core, move |core| core.take_library_part(&folder, &bytes)).await
+}
+
+#[tauri::command]
+async fn open_library_copy(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<AppCore>>,
+) -> Result<LibrarySnapshot, String> {
+    let folder = copy_folder(&app)?;
+    at_work(&core, move |core| core.open_library_copy(&folder)).await
+}
+
+/// The part of the data a car of this model waits for, or nothing.
+#[tauri::command]
+async fn awaited_library_part(
+    core: State<'_, Arc<AppCore>>,
+    programme: String,
+) -> Result<Option<LibraryPart>, String> {
+    at_work(&core, move |core| core.awaited_library_part(programme)).await
+}
+
+/// What a car's number says once its model's data have come.
+#[tauri::command]
+async fn decode_vin(
+    core: State<'_, Arc<AppCore>>,
+    vin: String,
+) -> Result<VinDecodeSnapshot, String> {
+    at_work(&core, move |core| core.decode_vin(vin)).await
 }
 
 #[tauri::command]
@@ -432,11 +496,16 @@ async fn get_session_history(
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(Arc::new(AppCore::new()))
+        .manage(Arc::new(AppCore::named("ProwlOne DX")))
         .invoke_handler(tauri::generate_handler![
             get_data_library,
             load_data_library,
             pick_library,
+            take_library_card,
+            take_library_part,
+            open_library_copy,
+            awaited_library_part,
+            decode_vin,
             get_vehicle_catalogue,
             discover_adapters,
             connect_adapter,

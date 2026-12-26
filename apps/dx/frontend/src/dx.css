@@ -61,6 +61,7 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .navcount{margin-left:auto;font-size:12px;color:var(--amber);font-variant-numeric:tabular-nums}
 .sidefoot{margin-top:auto;border-top:1px solid var(--line);padding:10px 8px 0;color:var(--ink-quiet);font-size:12px;line-height:1.6;display:grid;gap:8px}
 .sidefoot .primary{width:100%}
+.sidefoot .build{font-size:12px;font-variant-numeric:tabular-nums}
 /* a low window: the menu first (2026-12-17; a window of 1280 x 720 hid four of its nine pages). The line of words at the foot
    goes first, then the model's controls fold into one row that opens them, then the rows draw closer: all nine pages are in
    sight from a window 640 px high, and below that the middle zone scrolls */
@@ -82,7 +83,7 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .carcard{padding:4px 12px}
 .change{margin-top:0}
 .sidebottom{padding:8px 0;gap:8px}
-.sidefoot{padding-top:8px}
+.sidefoot{padding-top:8px;gap:4px;line-height:1.35}
 .sidefoot .primary{min-height:36px;padding:6px 20px}
 }
 .main{min-width:0;display:flex;flex-direction:column}
@@ -129,6 +130,9 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .picknone{color:var(--ink-quiet);padding:6px 4px}
 .status{display:flex;gap:20px;align-items:center;font-size:14px;color:var(--ink-quiet);white-space:nowrap}
 .status b{color:var(--ink);font-weight:600}
+.internet{display:inline-flex;align-items:center;gap:7px}
+.internet svg{width:20px;height:20px;flex:none;color:var(--ink-body)}
+@media(max-width:1439px){.internet b{display:none}}
 .dot{display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--green);margin-right:7px}
 .dot.off{background:var(--rim)}
 .workspace{padding:25px 12px 20px;max-width:1700px;width:100%;margin:auto;flex:1}
@@ -182,6 +186,9 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .vehicle h3{font-size:28px;font-weight:400;letter-spacing:-0.5px;margin:7px 0 3px}
 .vehicle .model{color:var(--ink-quiet);font-size:14px}
 .herostep{margin-top:16px}
+.codeform{display:flex;flex-wrap:wrap;gap:10px;margin-top:16px}
+.codeform input{flex:1 1 230px;max-width:300px;min-height:44px;font-family:var(--face-code);font-size:16px;text-transform:uppercase}
+.codeform input::placeholder{text-transform:none}
 /* the programme and the year stand at the right of the name, on its line, and the VIN in their old place under it, so that the
    plate is two lines lower and the drawing has their room (the owner, 2026-12-17); where the line is too short for both, the
    two go under the name, as before */
@@ -593,7 +600,7 @@ p.said{flex:1 1 100%;order:-1;margin:0;color:var(--ink-body);line-height:1.6;ove
 /* the gold, the height and the size of the buttons at the page's head, under the table's right edge (the owner, 2026-12-15) */
 .clearall{display:block;min-height:44px;margin:16px 0 0 auto;padding:10px 20px;border:1px solid var(--key-gold-edge);border-radius:5px;background:var(--key-gold);box-shadow:var(--key-gold-lip);color:var(--key-gold-ink);font-weight:600}
 .blocklist{color:var(--ink)}
-@media(max-width:1050px){.app{grid-template-columns:244px 1fr}.brand .emblem{width:40px;height:40px}.brand strong{font-size:16px;letter-spacing:0}.brand small{letter-spacing:0}.workspace{padding:20px 12px}.top{padding:8px 12px;flex-wrap:wrap;row-gap:8px}.top>div:first-child{flex:1 1 260px;min-width:0}.split{grid-template-columns:1fr}.split > .panel:first-child,.split > .panel:last-child{grid-column:auto}.faultlist{min-height:0}.faultlist > .scroll{position:static;max-height:420px}.blockpanel{position:static}.split > .lvmain{grid-column:auto}.rtpanel{position:static}.pgpanel{position:static}.sspanel{position:static}.mlpanel{position:static}.lvlistwrap{min-height:0}.lvlist{position:static;max-height:420px}.status{gap:9px}.hero{min-height:160px}.stats{grid-template-columns:1fr 1fr}.tiles{grid-template-columns:1fr 1fr}}
+@media(max-width:1050px){.app{grid-template-columns:244px 1fr}.brand .emblem{width:40px;height:40px}.brand strong{font-size:16px;letter-spacing:0}.brand small{letter-spacing:0}.workspace{padding:20px 12px}.top{padding:8px 12px;flex-wrap:wrap;row-gap:8px}.top>div:first-child{flex:1 1 220px;min-width:0}.split{grid-template-columns:1fr}.split > .panel:first-child,.split > .panel:last-child{grid-column:auto}.faultlist{min-height:0}.faultlist > .scroll{position:static;max-height:420px}.blockpanel{position:static}.split > .lvmain{grid-column:auto}.rtpanel{position:static}.pgpanel{position:static}.sspanel{position:static}.mlpanel{position:static}.lvlistwrap{min-height:0}.lvlist{position:static;max-height:420px}.status{gap:9px}.hero{min-height:160px}.stats{grid-template-columns:1fr 1fr}.tiles{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.app{display:block}.side{padding:12px;gap:8px;position:static;height:auto;overflow:visible}.sidetop,.sidemid{padding:0;overflow:visible;flex:none}.sidebottom{margin:0}.picker{height:auto;max-height:70vh}.brand{margin:0}.nav{display:flex;overflow-x:auto;padding:4px 2px}.nav button{white-space:nowrap}.navlabel,.sidefoot{display:none}.top{min-height:0;padding:12px;flex-wrap:wrap}.status{flex-wrap:wrap}.workspace{padding:14px 12px}.hero,.hero.three{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.tiles{grid-template-columns:1fr}}
 @media(max-width:600px){.nodes{grid-template-columns:repeat(auto-fill,minmax(126px,1fr))}.bus{padding-left:10px}.lane,.laxis{grid-template-columns:minmax(0,120px) 48px minmax(0,1fr);gap:0 8px}}
 /* the page stands and only its sections scroll, as the choice of parameters did already (the owner, 2026-12-16: «чи можемо

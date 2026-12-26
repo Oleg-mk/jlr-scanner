@@ -236,6 +236,8 @@ export function App({ session }: { session: CarSession }) {
                   go={go}
                   engine={engineChoice}
                   onData={() => void session.chooseData(T("Файл даних ProwlOne"))}
+                  onCode={(code) => void session.enterCode(code)}
+                  onBringAgain={() => void session.bringAgain()}
                   onAskAgain={() => session.askAgain()}
                   onRecheck={() => void session.recheck()}
                   onReport={report}

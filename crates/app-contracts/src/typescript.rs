@@ -108,6 +108,7 @@ fn contracts() -> Vec<Declared> {
         LibrarySnapshot,
         LibraryIssue,
         LibraryIssueIntegrity,
+        LibraryPart,
         VehicleContextInput,
         RouteStatus,
         ModuleApplicability,

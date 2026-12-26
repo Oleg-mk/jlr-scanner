@@ -33,6 +33,8 @@ const RUNNING_MV: u32 = 13_500;
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Bundle {
+    application: Option<String>,
+    application_version: Option<String>,
     session_mode: Option<String>,
     session_started_unix_ms: Option<u64>,
     survey: Option<Survey>,
@@ -560,6 +562,12 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             gateways: gateways.into_iter().collect(),
             live_read: !bundle.live_read_runs.is_empty(),
             may_be_gateway,
+            written_by: bundle.application_version.as_ref().map(|version| {
+                match &bundle.application {
+                    Some(name) => format!("{name} {version}"),
+                    None => version.clone(),
+                }
+            }),
         },
         reports,
     }

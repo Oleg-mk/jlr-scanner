@@ -3,7 +3,7 @@
 This is the hand-out for a named tester. `TESTER_GUIDE.uk.md` is the same
 text in Ukrainian, the one the community receives. Keep the two in step.
 
-**Since version 1.2.29 our testers use ProwlOne DX**, which finds the car and checks it by
+**Since version 2.2.1 our testers use ProwlOne DX**, which finds the car and checks it by
 itself: [its guide](TESTER_GUIDE_DX.md) is one page. This guide is ProwlOne's, the workshop
 over the same core.
 

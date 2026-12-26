@@ -16,7 +16,10 @@ use diagnostic_session::archive::{
 use diagnostic_session::issue::{
     key_id, public_key_hex, sign, signing_key_from_hex, IssueFields, ISSUER_NAME,
 };
-use diagnostic_session::pack::{write_pack, Overview, PackFile, PieceKind, PACK_FILE_NAME};
+use diagnostic_session::pack::{
+    write_pack, Overview, PackFile, PieceKind, PACK_FILE_NAME, PARTS_FOLDER,
+};
+use diagnostic_session::server_copy::{NotTaken, ServerCopy, CONTENTS};
 use diagnostic_session::{vehicle_context, KnowledgeLibrary, ISSUE_STAMP_FILE};
 use flate2::{write::GzEncoder, Compression};
 use serde_json::{json, Value};
@@ -715,6 +718,250 @@ fn a_codes_help_waits_until_somebody_opens_it_and_then_is_the_folders() {
             .describe_dtc_at_once("P0301", 0, MODULE, &car)
             .help_pending
     );
+}
+
+/// The same file as the server hands it out (ADR-0050): ended after its
+/// contents, and the pieces of these names beside it.
+fn in_parts(whole: &Path, names: &[&str]) -> PathBuf {
+    let out = temp("parts");
+    let pack = PackFile::open(whole).expect("the whole file opens");
+    let bytes = std::fs::read(whole).expect("read");
+    let head = &bytes[..pack.head_length() as usize];
+    std::fs::write(out.join(PACK_FILE_NAME), head).expect("written");
+    std::fs::create_dir(out.join(PARTS_FOLDER)).expect("folder");
+    for name in names {
+        put_part(&pack, &out, name);
+    }
+    out
+}
+
+fn put_part(whole: &PackFile, out: &Path, name: &str) {
+    let piece = whole.piece(name).expect("named in the contents");
+    let bytes = whole.piece_bytes(piece).expect("the piece reads");
+    std::fs::write(out.join(PARTS_FOLDER).join(&piece.sha256), bytes).expect("written");
+}
+
+/// ADR-0050: a copy that comes in parts is opened with what no car needs to
+/// be known for; a car's own part is asked for by its name, read in once it
+/// has come, and the car is then described as from the whole file.
+#[test]
+fn a_library_that_comes_in_parts_waits_for_the_cars_own_and_then_answers_as_the_whole_file() {
+    let (_, out) = packed();
+    let file = out.join(PACK_FILE_NAME);
+    let whole = PackFile::open(&file).unwrap();
+    let folder = in_parts(&file, &["overview", "global", "common"]);
+
+    let mut library = KnowledgeLibrary::load_directory(&folder);
+    let mut from_whole = KnowledgeLibrary::load_directory(&out);
+    assert_eq!(library.snapshot().state, from_whole.snapshot().state);
+    assert_eq!(library.catalogue(), from_whole.catalogue());
+    assert_eq!(from_whole.awaited_part("PROGRAM-A"), None, "it is all here");
+
+    let waited = "programme/PROGRAM-A".to_string();
+    let asked = library.awaited_part("program-a").expect("not here yet");
+    assert_eq!(asked.name, waited);
+    assert_eq!(asked.sha256, whole.piece(&waited).unwrap().sha256);
+    assert_eq!(library.awaited_part("NO-SUCH-CAR"), None);
+    assert!(!library.keep_only_programme("PROGRAM-A"));
+    assert_eq!(library.snapshot().failures, []);
+
+    // What came is not it: it is waited for still, and nothing of it is read.
+    let piece = whole.piece(&waited).unwrap();
+    let part = folder.join(PARTS_FOLDER).join(&piece.sha256);
+    std::fs::write(&part, vec![0u8; piece.length as usize]).unwrap();
+    assert_eq!(library.awaited_part("PROGRAM-A"), Some(asked));
+    assert!(!library.ensure_programme("PROGRAM-A"));
+
+    put_part(&whole, &folder, &waited);
+    assert_eq!(library.awaited_part("PROGRAM-A"), None);
+    assert!(library.keep_only_programme("PROGRAM-A"));
+    assert!(from_whole.keep_only_programme("PROGRAM-A"));
+    let car = |programme: &str| VehicleContextInput {
+        vehicle_program: programme.to_string(),
+        ..VehicleContextInput::default()
+    };
+    assert_eq!(
+        serde_json::to_string(&library.survey_configured(&car("PROGRAM-A"), None)).unwrap(),
+        serde_json::to_string(&from_whole.survey_configured(&car("PROGRAM-A"), None)).unwrap(),
+    );
+    assert_eq!(library.snapshot().records, from_whole.snapshot().records);
+
+    // Another car: its part has not come (this folder's two programmes hold
+    // the same, and so are one part), and the last one's goes.
+    std::fs::remove_file(&part).unwrap();
+    assert!(library.keep_only_programme("PROGRAM-B"));
+    assert_eq!(library.snapshot().failures, []);
+    assert!(library.awaited_part("PROGRAM-B").is_some());
+}
+
+/// What the server has for one edition: the file up to the end of its
+/// contents, and a part by its SHA-256.
+struct Served {
+    pack: PackFile,
+    head: Vec<u8>,
+    card: String,
+}
+
+impl Served {
+    fn of(folder: &Path) -> Self {
+        let file = folder.join(PACK_FILE_NAME);
+        let pack = PackFile::open(&file).expect("opens");
+        let mut head = std::fs::read(&file).expect("reads");
+        head.truncate(pack.head_length() as usize);
+        let card = card(&pack.contents_sha256).0;
+        Self { pack, head, card }
+    }
+
+    fn part(&self, sha256: &str) -> Vec<u8> {
+        if sha256 == self.pack.contents_sha256 {
+            return self.head.clone();
+        }
+        let mut pieces = self.pack.contents.pieces.iter();
+        let piece = pieces.find(|piece| piece.sha256 == sha256).expect("named");
+        self.pack.piece_bytes(piece).expect("reads")
+    }
+}
+
+fn names(parts: &[app_contracts::LibraryPart]) -> Vec<&str> {
+    parts.iter().map(|part| part.name.as_str()).collect()
+}
+
+fn opened_from(folder: &Path) -> KnowledgeLibrary {
+    let public = public_key_hex(&signing_key_from_hex(TEST_SEED).unwrap());
+    KnowledgeLibrary::load_directory_with(folder, TODAY, &[&public], true)
+}
+
+/// ADR-0050: the card first, then the contents it names, then what every car
+/// needs; nothing that is not what was asked for is written, and the copy is
+/// in its place only when it is whole.
+#[test]
+fn a_copy_from_the_server_is_taken_part_by_part_and_opened_when_it_is_whole() {
+    let (_, out) = packed();
+    let served = Served::of(&out);
+    let public = public_key_hex(&signing_key_from_hex(TEST_SEED).unwrap());
+    let folder = temp("copy");
+    let copy = ServerCopy::at(&folder);
+
+    let refused = |card: &str, keys: &[&str], today: &str| copy.take_card(card, keys, today);
+    assert_eq!(refused("{}", &[&public], TODAY), Err(NotTaken::Card));
+    assert_eq!(refused(&served.card, &[], TODAY), Err(NotTaken::Card));
+    let late = refused(&served.card, &[&public], "2026-10-06");
+    assert_eq!(late, Err(NotTaken::OutOfDate));
+    assert_eq!(
+        copy.take_part(&served.head),
+        Err(NotTaken::Part),
+        "no card yet"
+    );
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+
+    let mut waited = copy.take_card(&served.card, &[&public], TODAY).unwrap();
+    assert_eq!(names(&waited), [CONTENTS]);
+    waited = copy.take_part(&served.part(&waited[0].sha256)).unwrap();
+    assert_eq!(names(&waited), ["overview", "global", "common"]);
+    assert_eq!(copy.take_part(b"something else"), Err(NotTaken::Part));
+    while let Some(part) = waited.first() {
+        copy.settle();
+        assert_eq!(opened_from(&folder).snapshot().state, LibraryState::Failed);
+        waited = copy.take_part(&served.part(&part.sha256)).unwrap();
+    }
+    copy.settle();
+    let mut library = opened_from(&folder);
+    assert_eq!(library.snapshot().state, LibraryState::Loaded);
+
+    let part = library.awaited_part("PROGRAM-A").expect("not here yet");
+    assert_eq!(copy.take_part(&served.part(&part.sha256)), Ok(Vec::new()));
+    assert_eq!(library.awaited_part("PROGRAM-A"), None);
+    assert!(library.ensure_programme("PROGRAM-A"));
+}
+
+/// The service signs with code of its own, in another language: this card came
+/// out of it, under the test key, and is held to the verifier here.
+#[test]
+fn a_card_as_the_service_signs_it_is_one_of_ours() {
+    let card = r#"{"schema_version":2,"issued_to":"Тест Тестенко","issued_on":"2026-09-05","valid_until":"2026-10-05","issue_code":"0641-1CDB","issuer":"ProwlOne","bundles":{"library.prowlone":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"key_id":"84e0f2da","signature":"3e0d2ae9093f3476381a2a04296e0940c23112f7a0ad1387e61cc3c0beefd9619c201b07da87702ee34ab6346e3922fa1e4563ac7febae8f0d1c9a0aabcb5002"}"#;
+    let public = public_key_hex(&signing_key_from_hex(TEST_SEED).unwrap());
+    let copy = ServerCopy::at(&temp("signed-elsewhere"));
+    let waited = copy.take_card(card, &[&public], TODAY).expect("ours");
+    assert_eq!(
+        waited[0].sha256,
+        "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    );
+    let changed = card.replace("2026-10-05", "2027-10-05");
+    let not_ours = copy.take_card(&changed, &[&public], TODAY);
+    assert_eq!(not_ours, Err(NotTaken::Card));
+}
+
+/// A newer edition gathers beside the one in use: with what every car needs
+/// comes the part of the car this computer has met, and only then it is the
+/// copy; what it does not name goes. A card for the edition in use brings
+/// nothing with it but its new date.
+#[test]
+fn a_newer_edition_takes_the_place_of_the_old_one_when_all_of_it_has_come() {
+    let public = public_key_hex(&signing_key_from_hex(TEST_SEED).unwrap());
+    let kept = temp("copy");
+    let copy = ServerCopy::at(&kept);
+    let bring = |served: &Served| {
+        let mut asked = Vec::new();
+        let mut waited = copy.take_card(&served.card, &[&public], TODAY).unwrap();
+        while let Some(part) = waited.first().cloned() {
+            waited = copy.take_part(&served.part(&part.sha256)).unwrap();
+            asked.push(part.name);
+        }
+        asked
+    };
+    // Each edition says more of both cars, and the same of all else.
+    let source = folder();
+    let edition = |of_each: &[&str]| {
+        let cars = ["PROGRAM-A", "PROGRAM-B"];
+        let said = of_each
+            .iter()
+            .flat_map(|tag| cars.map(|car| variant(&format!("{tag}-{car}"), Some(&[car]), false)));
+        let platform = Value::Array(said.collect()).to_string();
+        std::fs::write(source.join("platform.json"), platform).unwrap();
+        let out = temp("edition");
+        write_pack(&source, &out.join(PACK_FILE_NAME)).unwrap();
+        Served::of(&out)
+    };
+    let old = edition(&["first"]);
+    bring(&old);
+    copy.settle();
+    let met = opened_from(&kept).awaited_part("PROGRAM-A").unwrap();
+    copy.take_part(&old.part(&met.sha256)).unwrap();
+
+    let new = edition(&["first", "second"]);
+    let asked = bring(&new);
+    assert!(
+        asked.contains(&"programme/PROGRAM-A".to_string()),
+        "{asked:?}"
+    );
+    assert!(
+        !asked.contains(&"programme/PROGRAM-B".to_string()),
+        "{asked:?}"
+    );
+    assert!(
+        !asked.contains(&"global".to_string()),
+        "it is the same: {asked:?}"
+    );
+    // Until the application opens its data anew, the old edition is in use.
+    assert_eq!(opened_from(&kept).awaited_part("PROGRAM-A"), None);
+
+    copy.settle();
+    let mut library = opened_from(&kept);
+    assert_eq!(library.snapshot().state, LibraryState::Loaded);
+    assert_eq!(library.awaited_part("PROGRAM-A"), None);
+    assert!(library.ensure_programme("PROGRAM-A"));
+    assert!(!kept.join(PARTS_FOLDER).join(&met.sha256).exists());
+    assert_eq!(bring(&new), Vec::<String>::new());
+    assert_eq!(opened_from(&kept).snapshot().state, LibraryState::Loaded);
+}
+
+/// Without what every car needs nothing of such a copy is opened.
+#[test]
+fn a_library_without_the_parts_every_car_needs_is_not_opened() {
+    let (_, out) = packed();
+    let folder = in_parts(&out.join(PACK_FILE_NAME), &["overview", "global"]);
+    let library = KnowledgeLibrary::load_directory(&folder);
+    assert_eq!(library.snapshot().state, LibraryState::Failed);
 }
 
 #[test]

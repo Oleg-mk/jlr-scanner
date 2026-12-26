@@ -438,6 +438,20 @@ pub struct LibraryIssue {
     pub integrity: LibraryIssueIntegrity,
 }
 
+/// Something a copy of the library from the owner's server waits for
+/// (`ADR-0050`): it is asked for by its SHA-256.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LibraryPart {
+    /// As the library's contents name it: `programme/L319`.
+    pub name: String,
+    pub sha256: String,
+    /// Bytes; nothing where only the contents will say it.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub length: u64,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -2632,6 +2646,10 @@ pub struct KeptSession {
     /// of 2026-12-22, finding 10).
     #[serde(default)]
     pub may_be_gateway: Vec<String>,
+    /// The application and the version that read the car, as the file names
+    /// them; the version alone in a file from before 2.2.1.
+    #[serde(default)]
+    pub written_by: Option<String>,
 }
 
 /// The car's sessions kept on this computer, newest first, the one under

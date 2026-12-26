@@ -25,6 +25,7 @@ pub mod parameter_text;
 pub mod presence;
 pub mod routine_runs;
 mod routine_steps;
+pub mod server_copy;
 pub mod vin;
 
 pub use issue::ISSUE_STAMP_FILE;
@@ -47,11 +48,11 @@ pub use knowledge::battery::{
 
 use app_contracts::{
     AcceptedOperationSummary, CatalogueComparison, GatewaySummary, LibraryIssue,
-    LibraryIssueIntegrity, LibrarySnapshot, LibraryState, ManifestFailure, MarkerEntry,
-    ModuleApplicability, ModuleSurveyEntry, PassportReading, PowertrainVariants, ProgrammeEntry,
-    ReadableIdentifierSummary, RouteStatus, RouteSummary, RoutineRunPlan, RoutineWithheld,
-    SelfTestSummary, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
-    VinDecodeSnapshot, WakeSummary,
+    LibraryIssueIntegrity, LibraryPart, LibrarySnapshot, LibraryState, ManifestFailure,
+    MarkerEntry, ModuleApplicability, ModuleSurveyEntry, PassportReading, PowertrainVariants,
+    ProgrammeEntry, ReadableIdentifierSummary, RouteStatus, RouteSummary, RoutineRunPlan,
+    RoutineWithheld, SelfTestSummary, VehicleCatalogueSnapshot, VehicleContextInput,
+    VehicleSurveySnapshot, VinDecodeSnapshot, WakeSummary,
 };
 use diagnostic_environment::{
     DiagnosticEnvironmentPlan, DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver,
@@ -1030,6 +1031,14 @@ impl KnowledgeLibrary {
         };
         let file = state.file.clone();
         if !self.read_piece(&file, &piece) {
+            // Of a copy that comes in parts it has not come yet, and is read
+            // in once it has (`ADR-0050`).
+            if file.comes_in_parts() {
+                if let Some(state) = self.pack.as_mut() {
+                    state.loaded.remove(&name);
+                }
+                return false;
+            }
             self.record_failure(
                 &piece.name,
                 "this part of the library file is not the one its contents name; the car is described without it",
@@ -1037,6 +1046,16 @@ impl KnowledgeLibrary {
         }
         self.refresh_counts();
         true
+    }
+
+    /// The part of this library a car of `programme` waits for (`ADR-0050`):
+    /// the contents name it and it has not come yet, or what came is not it.
+    /// Nothing where the whole library is here, or holds no such programme.
+    pub fn awaited_part(&self, programme: &str) -> Option<LibraryPart> {
+        let state = self.pack.as_ref()?;
+        let piece = state.file.piece(&programme_piece(programme))?;
+        (state.file.comes_in_parts() && state.file.piece_bytes(piece).is_err())
+            .then(|| server_copy::part_of(piece))
     }
 
     /// Only the described car's part of a library file stays in (the owner,

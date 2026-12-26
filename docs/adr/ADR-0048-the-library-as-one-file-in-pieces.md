@@ -177,3 +177,12 @@ second of it the base read again. The library after the change is what a fresh
 opening with that car alone gives, which a test holds.
 
 `IMPLEMENTED` / `FIXTURE_TESTED`.
+
+## Amendment, 2026-12-26: a copy may lie in parts
+
+**Decision 4, amended** (`ADR-0050`). A third way a copy may lie: the library's file ends after
+its contents, and its pieces are files of their own beside it, each named by its SHA-256. That
+is how a copy comes from the server, a piece at a time. It opens as the whole file does; a piece
+that is not there yet is asked for and not taken for a fault of the copy.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`.

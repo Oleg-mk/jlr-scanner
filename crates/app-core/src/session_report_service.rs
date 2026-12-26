@@ -75,10 +75,19 @@ pub struct SessionReportService {
     /// The bench scenario this session was connected on (ADR-0020), so the
     /// bundle can say which picture it holds even after the bench is gone.
     bench_scenario: Option<u32>,
+    /// The application whose session this is. Two of them stand on one
+    /// computer over one core (`ADR-0047`), and a tester's file has to say
+    /// which of them read the car (2026-12-26).
+    application: &'static str,
 }
 
 impl SessionReportService {
     pub fn new() -> Self {
+        Self::of("ProwlOne")
+    }
+
+    /// A session of the application so named.
+    pub fn of(application: &'static str) -> Self {
         Self {
             started_unix_ms: unix_ms(),
             captures: Vec::new(),
@@ -99,6 +108,7 @@ impl SessionReportService {
             service_mode: false,
             mode: None,
             bench_scenario: None,
+            application,
         }
     }
 
@@ -329,6 +339,7 @@ impl SessionReportService {
             fields: vec![
                 ("schema", one(SESSION_REPORT_SCHEMA)?),
                 ("schema_version", one(&SESSION_REPORT_SCHEMA_VERSION)?),
+                ("application", one(self.application)?),
                 ("application_version", one(env!("CARGO_PKG_VERSION"))?),
                 ("application_build", one(build_id())?),
                 (
@@ -746,6 +757,7 @@ mod tests {
             others,
             [
                 "adapter",
+                "application",
                 "application_build",
                 "application_version",
                 "bench_scenario",

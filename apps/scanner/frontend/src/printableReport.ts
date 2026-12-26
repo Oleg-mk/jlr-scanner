@@ -146,7 +146,7 @@ interface ModuleRead {
   vehicle?: VehicleContext;
   routeValidation?: string;
   decodedResult?: string | null;
-  /** The codes a read of them brought; a file from before 1.2.29 has none. */
+  /** The codes a read of them brought; a file from before 2.2.1 has none. */
   faultCodes?: DtcSummary[] | null;
   actualResponder?: string | null;
   timestampUnixMs?: number;

@@ -1,6 +1,7 @@
 # ADR-0019: Signed, expiring library issues
 
-Status: accepted, 2026-09-06; amended 2026-10-12 (the issuing service). Gate `G4` continued.
+Status: accepted, 2026-09-06; amended 2026-10-12 (the issuing service) and 2026-12-26 (`ADR-0050`: the
+application's side, and what the card carries). Gate `G4` continued.
 
 ## Context
 
@@ -106,7 +107,9 @@ library for everyone it costs more than it gives.
    person's card. It is long enough not to be guessed; a revoked or expired
    code receives nothing; the service keeps who received a card and when.
    The card's issue code is the code, so the library panel and every report
-   name it as they name a hand-issued copy today.
+   name it as they name a hand-issued copy today. **Amended 2026-12-26
+   (`ADR-0050`, decision 7):** the card carries a short mark made from the
+   code and not the code, which a session's file would have carried on.
 5. **What is given up.** A copy from the service names its holder in its
    card only. Shared bundles passed on without their card name nobody; the
    application refuses them without a card, but their text can be read by
@@ -114,7 +117,7 @@ library for everyone it costs more than it gives.
 6. **What this does not decide.** The application's side — asking the
    service with a code and fetching the bundles — would be the
    application's first network request of its own; it gets its own record
-   before its code. A library for everyone is a later and separate
+   before its code (`ADR-0050`, 2026-12-26). A library for everyone is a later and separate
    decision, after the testers' feedback, with its own record and a
    lawyer's view first. The way there is an edition of what has been
    confirmed on cars and written in this project's own words, which the

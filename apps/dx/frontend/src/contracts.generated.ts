@@ -184,6 +184,20 @@ daysLeft: number, issuer: string, integrity: LibraryIssueIntegrity, };
 export type LibraryIssueIntegrity = "MATCHES" | "MISMATCH" | "STAMP_REMOVED" | "NO_STAMP" | "UNSIGNED" | "BAD_SIGNATURE" | "EXPIRED";
 
 /**
+ * Something a copy of the library from the owner's server waits for
+ * (`ADR-0050`): it is asked for by its SHA-256.
+ */
+export type LibraryPart = { 
+/**
+ * As the library's contents name it: `programme/L319`.
+ */
+name: string, sha256: string, 
+/**
+ * Bytes; nothing where only the contents will say it.
+ */
+length: number, };
+
+/**
  * What the user states about the vehicle, in the terms the SDD-derived
  * knowledge is qualified by. Until VIN decoding exists this is typed in.
  */
@@ -1728,7 +1742,12 @@ liveRead: boolean,
  * from the gateway's: their codes may be the gateway's own (the re-audit
  * of 2026-12-22, finding 10).
  */
-mayBeGateway: Array<string>, };
+mayBeGateway: Array<string>, 
+/**
+ * The application and the version that read the car, as the file names
+ * them; the version alone in a file from before 2.2.1.
+ */
+writtenBy: string | null, };
 
 /**
  * The car's sessions kept on this computer, newest first, the one under

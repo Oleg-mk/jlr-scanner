@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { changeLook, storedLook } from "../../../look/day";
 import { yearsOf } from "./cars";
-import { Sun } from "./icons";
+import { CloudMark, Sun } from "./icons";
+import { internet, onInternet } from "./net";
 import { canBeSilent, canBeSlow, SILENT_LINE, SLOW_ENGINE, voltsText } from "./sayings";
 import { LISTEN_SECONDS, type SessionState } from "./session";
 import { lowBattery, LOW_VOLTS, routeName, type View } from "./view";
-import { day, decimal, language, LANGUAGES, T, type Language } from "./words";
+import { day, dayShort, decimal, language, LANGUAGES, T, type Language } from "./words";
 
 export function TopBar({ state, view, onLanguage }: { state: SessionState; view: View | null; onLanguage: (language: Language) => void }) {
   const { stage, named, model, connected } = state;
@@ -42,10 +43,30 @@ export function TopBar({ state, view, onLanguage }: { state: SessionState; view:
         <span>
           {T("АКБ")} <b>{voltsText(state.volts.at(-1))}</b>
         </span>
+        <Online until={state.data.state === "ready" ? state.dataUntil : null} />
         <DaySwitch />
         <LanguageSwitch onLanguage={onLanguage} />
       </div>
     </header>
+  );
+}
+
+/**
+ * Whether the internet is there, beside what the cable says (the owner, 2026-12-26). A sign and not a key: the data are
+ * renewed without being asked for, and the car is checked with the ones on this computer.
+ */
+function Online({ until }: { until: string | null }) {
+  const net = useSyncExternalStore(onInternet, internet);
+  const word = net === "on" ? T("онлайн") : T("офлайн");
+  const says = [
+    net === "on" ? T("Інтернет є.") : net === "off" ? T("Інтернету немає.") : T("Сервер ProwlOne не відповідає."),
+    // Noon, so that no time zone makes another day of it.
+    ...(until === null ? [] : [T("Дані на цьому комп’ютері діють до {date}.", { date: dayShort(new Date(`${until}T12:00:00`)) })]),
+  ].join(" ");
+  return (
+    <span className="internet" role="img" aria-label={`${word}. ${says}`} title={says}>
+      <CloudMark off={net !== "on"} /> <b>{word}</b>
+    </span>
   );
 }
 
