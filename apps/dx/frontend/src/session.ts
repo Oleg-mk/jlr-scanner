@@ -33,11 +33,12 @@ import type {
   VinDecodeSnapshot,
 } from "./contracts.generated";
 import type { Core } from "./core";
-import { engineByNumber, variantOf, type Engine } from "./engines";
+import { engineByNumber, enginesOf, variantOf, type Engine } from "./engines";
 import { LINES } from "./lines";
 import { entriesOf, keyOf, MARKS, MOST, numberOf, opening, WINDOW, type Kept, type LiveState, type NameTables } from "./liveView";
 import type { Proc, ProcKind } from "./routinesView";
 import { FIRST_KEEPER, keepsBattery } from "./monitor";
+import { isEngineAwaited } from "./steps";
 
 /**
  * The session of one car, from the cable to the results (ADR-0049). The order
@@ -49,8 +50,8 @@ import { FIRST_KEEPER, keepsBattery } from "./monitor";
 /** 0 nothing, 1 connected and not named yet, 2 being checked, 3 read. */
 export type Stage = 0 | 1 | 2 | 3;
 
-/** What of the check is going on. */
-export type Doing = "configuration" | "blocks" | "listening" | "mileage" | "battery" | "records";
+/** What of the check is going on; "engine": it waits for the person to choose the engine, and nothing is read before. */
+export type Doing = "engine" | "configuration" | "blocks" | "listening" | "mileage" | "battery" | "records";
 
 /** The digital model: which car it stands for, and the hands a person has on it. */
 export interface Model {
@@ -317,6 +318,24 @@ const remember = (what: typeof FILE | typeof CODE, value: string): void => {
   }
 };
 
+/** The engines a person has told, by the car's number: the check waits for one, and it is asked once for a car. */
+const ENGINES = "prowlone-dx.engines";
+const enginesTold = (): Record<string, string> => {
+  try {
+    const kept: unknown = JSON.parse(remembered(ENGINES) ?? "{}");
+    return typeof kept === "object" && kept !== null ? (kept as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+};
+const rememberEngine = (vin: string, id: string): void => {
+  try {
+    window.localStorage.setItem(ENGINES, JSON.stringify({ ...enginesTold(), [vin]: id }));
+  } catch {
+    // Asked again at the next start.
+  }
+};
+
 /** What the core says of a card or a part it did not take. */
 const NOT_TAKEN: Record<string, Refusal> = { CARD_OUT_OF_DATE: "clock", NOT_WRITTEN: "disk" };
 const reasonOf = (error: unknown): { why: Refusal; models: string[] | null } =>
@@ -392,7 +411,7 @@ export class CarSession {
   /** What is running is the newest of these; an older one stops at its next step. */
   private run = 0;
   /** The engines a person has settled, by the car's number or, where it gave none, by the car. */
-  private readonly settled = new Map<string, Engine | null>();
+  private readonly settled = new Map<string, Engine>();
   /** The loops that watch the cable and the voltage belong to the newest of these; none runs while it is even. */
   private life = 0;
   /** «Поточні дані» is open; the reading that follows it is the newest of these. */
@@ -508,7 +527,7 @@ export class CarSession {
     try {
       const code = tidy(typed);
       if (code.length !== CODE_LENGTH) throw new Refused("unknown");
-      const models = await this.bringCopy(code, true);
+      const { models } = await this.bringCopy(code, true);
       const opened = await this.core.openCopy();
       if (!isReady(opened)) throw new Refused("server");
       remember(CODE, code);
@@ -523,17 +542,32 @@ export class CarSession {
 
   /**
    * At the start: the copy this computer has. Where its month is over or something of it is gone, the server is asked
-   * first; else once a day and in silence, for another month, and for a newer edition that the next start opens.
+   * first; else in silence, at every start, for another month and for a newer edition.
    */
   private async openKept(code: string): Promise<void> {
     const opened = await this.core.openCopy();
     if (!isReady(opened)) return this.bringAndOpen(code);
     await this.dataIs(opened);
-    if (opened.issue?.issuedOn !== new Date().toISOString().slice(0, 10)) void this.bringCopy(code, false).catch(() => undefined);
+    void this.renew(code).catch(() => undefined);
+  }
+
+  /**
+   * A newer edition opens as soon as it is here, while no car is in hand: a page of a new version has nothing to show on
+   * the data of the old one, and it stood empty until the next day's second start (2026-12-27). With a car in hand it
+   * opens at the next start.
+   */
+  private async renew(code: string): Promise<void> {
+    const { newer } = await this.bringCopy(code, false);
+    const { stage, model, connected } = this.state;
+    if (!newer || stage !== 0 || model !== null || connected) return;
+    const opened = await this.core.openCopy();
+    if (!isReady(opened)) return this.bringAndOpen(code);
+    this.set({ general: null, names: {} });
+    await this.dataIs(opened);
   }
 
   /** The card for a code, and whatever this computer has not got of the edition it names; the models the code opens. */
-  private async bringCopy(code: string, shown: boolean): Promise<string[] | null> {
+  private async bringCopy(code: string, shown: boolean): Promise<{ models: string[] | null; newer: boolean }> {
     const { card, models } = await this.cloud.card(code);
     let waited = await this.core.takeCard(card);
     const asked = new Set<string>();
@@ -543,7 +577,7 @@ export class CarSession {
       asked.add(waited[0].sha256);
       waited = await this.fetchPart(code, waited[0], shown);
     }
-    return models;
+    return { models, newer: asked.size > 0 };
   }
 
   private async fetchPart(code: string, part: LibraryPart, shown: boolean): Promise<LibraryPart[]> {
@@ -855,13 +889,18 @@ export class CarSession {
     try {
       const met = await this.withItsData(mine, seen);
       if (met === null) return;
-      const engine = this.settled.get(nameOfEngines(met));
-      const named = engine === undefined ? met : { ...met, engine, chosen: true };
+      const engine = this.engineTold(met);
+      const named = engine === null ? met : { ...met, engine, chosen: true };
       const context = this.contextOf(named);
-      this.set({ ...EMPTY, named, stage: 2, checkVolts: this.state.volts.at(-1) ?? null });
+      // Nothing is read of a car whose engine is not known: its own block would be left out, and what is shown would look
+      // whole and not be (the owner, 2026-12-27: «без вибору двигуна ми не повинні давати йти далі»). It is asked for at
+      // once, and the choice begins the check anew.
+      const awaited = isEngineAwaited(named);
+      this.set({ ...EMPTY, named, stage: 2, doing: awaited ? "engine" : null, checkVolts: this.state.volts.at(-1) ?? null });
       const survey = await this.core.survey(context);
       if (over()) return;
       const order = inOrder(survey.modules);
+      if (awaited) return this.set({ survey, order });
       this.set({ survey, order, doing: "configuration" });
       await this.readConfiguration(context, over);
       if (over()) return;
@@ -888,6 +927,17 @@ export class CarSession {
       if (error instanceof CableGone) return this.cableGone();
       this.set({ ...EMPTY, stage: 1, naming: "silent", trouble: String(error) });
     }
+  }
+
+  /**
+   * The engine the person has told for this car: in this window, or at an earlier start where the car has a number. It is
+   * one of this model's: the same car named by hand as another model is asked about anew.
+   */
+  private engineTold(named: Named): Engine | null {
+    const { vin, car } = named;
+    const before = vin !== null && named.engine === null && this.state.model === null ? enginesTold()[vin] : undefined;
+    const told = this.settled.get(nameOfEngines(named))?.id ?? before;
+    return enginesOf(car).find((engine) => engine.id === told) ?? null;
   }
 
   private async readConfiguration(context: VehicleContextInput, over: () => boolean): Promise<void> {
@@ -1325,15 +1375,18 @@ export class CarSession {
   }
 
   /**
-   * The engine, where the number does not settle it. What it opens - the
-   * engine's own block, for one - is asked, and nothing that has answered is
-   * asked again; a check that is running begins anew.
+   * The engine, where the number does not settle it: the check waits for it (2026-12-27). Another one chosen after the
+   * check opens what it opens - the engine's own block, for one - and nothing that has answered is asked again; a check
+   * that is running begins anew.
    */
-  async chooseEngine(engine: Engine | null): Promise<void> {
-    const { named, stage } = this.state;
+  async chooseEngine(engine: Engine): Promise<void> {
+    const { named, stage, doing } = this.state;
     if (named === null) return;
     const next = { ...named, engine, chosen: true };
     this.settled.set(nameOfEngines(named), engine);
+    // Asked once of a car; a digital model is another car each time.
+    if (named.vin !== null && this.state.model === null) rememberEngine(named.vin, engine.id);
+    if (doing === "engine") return this.check(++this.run, next);
     // The engine of a car that is not in hand is taken for when it is: nothing is read without the car (2026-12-22).
     const away = !this.state.connected || this.state.supply === "none" || (stage === 3 && !this.state.here);
     if (JSON.stringify(this.contextOf(next)) === JSON.stringify(this.contextOf(named)) || away) {

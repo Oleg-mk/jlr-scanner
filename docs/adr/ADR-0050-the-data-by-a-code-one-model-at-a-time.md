@@ -44,9 +44,11 @@ piece can travel alone, and nothing about the signature has to change.
 5. **A copy in parts opens as the whole file does** (`ADR-0048`, decision 4, amended). A part
    that has not come is not a fault of the copy: it is what the window asks for next.
 6. **It works without the internet until its date**: thirty days, or the end of the code if
-   that is sooner. Once a day, at a start with the internet, the card is asked for again in
-   silence. A newer edition is gathered beside the one in use and opened at the next start, or
-   at once where the service no longer has the older one's parts.
+   that is sooner. At a start with the internet the card is asked for again in silence. A newer
+   edition is gathered beside the one in use and opened as soon as it is whole, while no car and
+   no model is in hand; where one is, at the next start; or at once where the service no longer
+   has the older one's parts. (Amended 2026-12-27: it was once a day, and always the next start,
+   so a computer that had asked already that day had the new pages of 2.2.2 empty till the day after.)
 7. **A code is sixteen signs** of an alphabet of thirty-two without I, L, O and U, eighty bits
    made at random, read with small letters and spaces, and with the letters left out taken for
    the digits they look like. It opens the models named with it, or all of them, until its

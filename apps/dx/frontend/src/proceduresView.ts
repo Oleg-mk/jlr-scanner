@@ -1,5 +1,4 @@
 import type { ProcedureStepSummary, ProcedureWording, ServiceProcedureList, ServiceProcedureSummary } from "./contracts.generated";
-import type { View } from "./view";
 import { decimal, said, T, type Language, type Wording } from "./words";
 
 /**
@@ -175,9 +174,9 @@ export const wholeOf = (block: string, routine: string | null, all: readonly Pro
   routine === null ? undefined : all.find((one) => one.routines.has(routineKey(block, routine)));
 
 /** What the page says under the list: what it may hold beyond this car's, and what it has not. */
-export function noticeOf(list: Procedures, view: View): string {
+export function noticeOf(list: Procedures): string {
   const beyond = [
-    ...(list.waiting > 0 && view.named.engine !== null ? [T("Процедур саме для цього двигуна в даних немає.")] : []),
+    ...(list.waiting > 0 ? [T("Процедур саме для цього двигуна в даних немає.")] : []),
     ...(list.byConfiguration
       ? [T("Показано й процедури для обладнання, якого на авто може не бути: його конфігурацію не прочитано.")]
       : []),

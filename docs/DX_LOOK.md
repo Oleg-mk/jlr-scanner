@@ -12,6 +12,24 @@ page's own layout is `apps/dx/frontend/src/dx.css`. **T** marks what a test hold
 either window, `scroll.test.ts`, `App.test.tsx`, `Procedures.test.tsx`); the rest is measured in the
 built window.
 
+## No page opens empty (2026-12-27)
+
+- **A page that has nothing to show yet is closed.** The menu has a lock beside its name, and a press
+  on it leads nowhere: a window says what is to be done first, step by step - the data, the cable, the
+  ignition, the engine, the check - with what is done ticked, the one step to do now in gold with its
+  own key, and the rest under it. When the last is done the page that was pressed opens by itself.
+  **T** The same is so of every key inside a page that leads to a closed one, and of a page that stood
+  open when its car was taken off the cable without having been read.
+- **Nobody goes on without the engine.** Where the car's number does not say which of the year's
+  engines it is - and its kind alone is not enough - it is chosen before the first block is asked: the
+  check does not begin and no page opens until then. **T** There is no «not determined» among the
+  engines, and a car already met on this computer is not asked about again.
+- A nought is a count of something asked. Before anything was, a tile has the quiet dash and a line of
+  the network only the number of its blocks. **T**
+- What needs what is one table, `steps.ts`: the overview nothing, the faults and the network the car,
+  every other page the whole check. A new page has a row there. **T**
+- What did not answer is said on the page it is missing from, and not left to be missed.
+
 ## Type and colour
 
 - One family, `'Segoe UI', Arial, sans-serif`; figures that change stand in columns (`tabular-nums`).
@@ -49,7 +67,9 @@ built window.
 
 - What is pressed is 44 px high on a page, in the side column 34, on the model's plate 28. The
   switch of day and night is drawn 36 and pressed on 44. Agreed exceptions, in windows up to 1100 px
-  high: the overview's links, 28 and 40.
+  high: the overview's links, 28 and 40; the engines on the car's own plate share the height it has.
+  Among the steps to a closed page an engine's row is 36 in a window up to 1000 px high, so that ten
+  of them go into a laptop's window with little to scroll.
 - Gold is for the one step a page is for, dark metal for the rest; what is switched lies flat.
 - A plate is 28 px high, 12 px semibold, and plates of one kind keep one width, 108 px, as «Деталі»
   beside them does.

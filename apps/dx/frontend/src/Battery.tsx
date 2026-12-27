@@ -12,14 +12,14 @@ import {
   type BatteryView,
   type Grade,
 } from "./batteryView";
-import { Empty, Head, Stat, type Go } from "./parts";
+import { Head, Stat, type Go } from "./parts";
 import type { SessionState } from "./session";
 import type { View } from "./view";
 import { T, W } from "./words";
 
 export interface BatteryProps {
   state: SessionState;
-  view: View | null;
+  view: View;
   go: Go;
   /** The value whose details are open. */
   chosen: string | null;
@@ -129,16 +129,6 @@ function Tiles({ battery }: { battery: BatteryView }) {
 }
 
 export function Battery({ state, view, go, chosen, onChoose }: BatteryProps) {
-  if (view === null || state.stage < 3) {
-    return (
-      <>
-        <Head page="battery" go={go} />
-        <div className="panel">
-          <Empty />
-        </div>
-      </>
-    );
-  }
   const battery = batteryOf(view.blocks, state.order, state.battery, state.batteryVolts ?? state.checkVolts);
   const selected = battery.rows.find((row) => row.id === chosen) ?? battery.rows[0];
   const notice = noticeOf(battery);

@@ -9,7 +9,7 @@ export type ConfigTab = "cfg" | "sw";
 
 export interface ConfigurationProps {
   state: SessionState;
-  view: View | null;
+  view: View;
   go: Go;
   tab: ConfigTab;
   onTab: (tab: ConfigTab) => void;
@@ -221,22 +221,10 @@ function Details({ chosen, groups, rows, view, onChoose }: { chosen: string | nu
 }
 
 export function Configuration({ state, view, go, tab, onTab, chosen, onChoose, onOpen }: ConfigurationProps) {
-  const checked = view !== null && state.stage >= 3;
   const { here } = state;
   useEffect(() => {
-    if (checked && here) onOpen();
-  }, [checked, here, onOpen]);
-  if (view === null || state.stage < 3) {
-    return (
-      <>
-        <Head page="configuration" go={go} />
-        <Notice />
-        <div className="panel">
-          <Empty />
-        </div>
-      </>
-    );
-  }
+    if (here) onOpen();
+  }, [here, onOpen]);
   const groups = configOf(state.configuration);
   const parameters = groups.reduce((sum, group) => sum + group.rows.length, 0);
   const rows = softwareOf(state.passports, view.blocks.filter((block) => ANSWERED.has(block.state)));

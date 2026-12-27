@@ -7,7 +7,7 @@ import { blocks as blocksWord, T, whole } from "./words";
 
 export interface NetworkProps {
   state: SessionState;
-  view: View | null;
+  view: View;
   go: Go;
   chosen: string | null;
   onChoose: (block: string | null) => void;
@@ -39,16 +39,6 @@ const Notice = ({ inside }: { inside?: boolean }) => (
 );
 
 export function Network({ state, view, go, chosen, onChoose, onReadBehind, onStopBehind }: NetworkProps) {
-  if (view === null) {
-    return (
-      <>
-        <Head page="network" go={go} />
-        <div className="panel">
-          <Empty />
-        </div>
-      </>
-    );
-  }
   return (
     <>
       <Head page="network" go={go} />

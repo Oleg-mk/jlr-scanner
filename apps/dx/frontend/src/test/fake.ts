@@ -642,6 +642,8 @@ interface Car {
   keepFails?: boolean;
   /** The parts of a copy from our server this computer has, by their names; a whole file where it is not said. */
   copy?: string[];
+  /** The edition our server has, where it is newer than the one of this computer: the names of its parts begin with it. */
+  newer?: string;
   /** Where the person puts the session's file; nothing where the choice is cancelled. */
   savedAt?: string | null;
   saveFails?: boolean;
@@ -785,7 +787,8 @@ export function fake(more: Partial<Car> = {}): Fake {
   };
   // A copy from our server, its parts told by their names.
   const wanted = (name: string): LibraryPart => ({ name, sha256: name, length: name.length });
-  const waited = () => ["contents", "overview", "common"].filter((name) => !(car.copy ?? []).includes(name)).map(wanted);
+  const parts = (edition?: string) => ["contents", "overview", "common"].map((name) => (edition === undefined ? name : `${edition} ${name}`));
+  const waited = (edition?: string) => parts(edition).filter((name) => !(car.copy ?? []).includes(name)).map(wanted);
   const core: Core = {
     data: () => did("data", () => library(car.data, car.data === "LOADED" ? "C:/data.zip" : null)),
     loadData: (path) => did(`load ${path}`, () => library(car.data, path)),
@@ -810,11 +813,11 @@ export function fake(more: Partial<Car> = {}): Fake {
           },
         ],
       })),
-    takeCard: () => did("take card", () => waited()),
+    takeCard: () => did("take card", () => waited(car.newer)),
     takePart: (bytes) =>
       did(`take ${new TextDecoder().decode(bytes)}`, () => {
         car = { ...car, copy: [...(car.copy ?? []), new TextDecoder().decode(bytes)] };
-        return waited();
+        return waited(car.newer);
       }),
     openCopy: () => did("open copy", () => library(car.copy !== undefined && waited().length === 0 ? "LOADED" : "FAILED", "C:/copy")),
     awaitedPart: (programme) =>

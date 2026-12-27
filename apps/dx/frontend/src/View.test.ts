@@ -65,6 +65,9 @@ describe("the state of a block", () => {
     setLanguage("uk");
     const view = viewOf(state({ answers }));
     expect(answerText(view!.blocks[4])).toBe("поки не читаємо: спершу будиться через BCM");
+    // The engine is chosen before a block is asked: nobody is sent to choose it again.
+    const twofold = block("ESP", { applicability: "INSUFFICIENT_CONTEXT", dtcRead: { status: "NOT_APPLICABLE", reasons: [] } });
+    expect(answerText(viewOf(state({ order: [twofold] }))!.blocks[0])).toBe("поки не читаємо: дані не кажуть, яка його адреса на цьому авто");
     expect(statesOf({ answers: new Map(), stage: 2, asked: 1, now: { block: "ABS", since: 0 } })).toEqual({
       TEL: "gate",
       ABS: "now",

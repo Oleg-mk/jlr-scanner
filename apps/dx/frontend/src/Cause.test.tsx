@@ -51,8 +51,10 @@ const checked = {
 };
 
 /** Opens the page of a car that has been checked, once its list is there. */
-async function page(car: Fake): Promise<void> {
+async function page(car: Fake, engine?: RegExp): Promise<void> {
   render(<App session={new CarSession(car.core, QUICK)} />);
+  // A car that does not name its engine is asked about before anything is read.
+  if (engine !== undefined) fireEvent.click(await screen.findByRole("button", { name: engine }));
   await screen.findByText(/прочитано \d+/);
   fireEvent.click(key("Пошук причини"));
   await waitFor(() => expect(screen.queryByText("Складаю перелік скарг…")).toBeNull());
@@ -212,25 +214,28 @@ describe("from a complaint to its cause (ADR-0053)", () => {
     expect(within(panel()).getByRole("button", { name: "Запустити" })).toBeEnabled();
   });
 
-  it("waits with an engine's advice until the engine is stated, and asks again then", async () => {
+  it("says that the data have no advice for the engine of this car, and asks again for another one", async () => {
     const identity = named(VIN, { ...DISCOVERY, powertrain: null });
     const car = fake({
       ...checked,
       identity: () => ({ ...identity, decoded: { ...identity.decoded!, attributes: [], suggestedPowertrain: null } }),
       causes: (request) => {
         const codes = at(request, "P0235-94");
-        return request.context.powertrain === null
+        return request.context.powertrain === "V8NA"
           ? causes([], { codes, waitingForEngine: 2 })
           : causes([advice("GUIDE", "NEXT", { title: line("Перевірити наддув", "Check the boost", "Проверить наддув"), codes })], { codes, byConfiguration: true });
       },
     });
-    await page(car);
+    await page(car, /^5,0 л · V8/);
     tick("Погано розганяється, бракує потужності");
-    expect(await within(panel()).findByText("Залежать від двигуна · 2")).toBeVisible();
-    fireEvent.click(within(panel()).getByRole("button", { name: /Двигун/ }));
-    fireEvent.click(within(panel()).getByRole("button", { name: /^3,0 л · V6 · дизель/ }));
+    expect(await within(panel()).findByText("Порад саме для цього двигуна в даних немає.")).toBeVisible();
+    fireEvent.click(key("Огляд"));
+    fireEvent.click(key(/^Двигун 5,0 л/));
+    fireEvent.click(key(/^3,0 л · V6 · дизель/));
+    await screen.findByText(/прочитано \d+/);
+    fireEvent.click(key("Пошук причини"));
     await waitFor(() => expect(told()).toEqual(["Перевірити потім", "1 | Довідка | Перевірити наддув | через код P0235-94"]));
-    expect(within(panel()).queryByText(/Залежать від двигуна/)).toBeNull();
+    expect(within(panel()).queryByText(/саме для цього двигуна/)).toBeNull();
     expect(within(panel()).getByText(/його конфігурацію не прочитано/)).toBeVisible();
   });
 

@@ -7,7 +7,7 @@ import { blocks as blocksWord, counts, fixed, T, whole } from "./words";
 
 export interface MileageProps {
   state: SessionState;
-  view: View | null;
+  view: View;
   go: Go;
   /** The block whose details are open. */
   chosen: string | null;
@@ -146,16 +146,6 @@ function More({ table, view }: { table: MileageTable; view: View }) {
 }
 
 export function Mileage({ state, view, go, chosen, onChoose }: MileageProps) {
-  if (view === null || state.stage < 3) {
-    return (
-      <>
-        <Head page="mileage" go={go} />
-        <div className="panel">
-          <Empty />
-        </div>
-      </>
-    );
-  }
   const table = mileageOf(view.blocks, state.mileage);
   if (table.rows.length === 0) {
     const may = counts(table.notRead, "блок, який може", "блоки, які можуть", "блоків, які можуть");

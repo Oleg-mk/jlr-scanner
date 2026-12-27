@@ -92,7 +92,7 @@ fn push(
         .unwrap();
 }
 
-fn module_store() -> KnowledgeStore {
+fn empty_store() -> KnowledgeStore {
     let mut store = KnowledgeStore::new();
     store
         .register_source(SourceRecord {
@@ -111,25 +111,59 @@ fn module_store() -> KnowledgeStore {
             notes: None,
         })
         .unwrap();
+    store
+}
 
-    // What the platform adapter states about PCM on programme PROGA.
+/// What the platform adapter states about PCM on programme PROGA.
+fn module_store() -> KnowledgeStore {
+    let mut store = empty_store();
+    module_claims(&mut store, "", 0x7E0, &programme_only("PROGA"));
+    store
+}
+
+/// The same for a programme SDD splits by a sign of the car, once for each value of the sign.
+fn split_store(addresses: &[(&str, u32)]) -> KnowledgeStore {
+    let mut store = empty_store();
+    for (value, request_id) in addresses {
+        let mut applicability = programme_only("PROGA");
+        applicability.other.insert(
+            "sdd_qual_year".into(),
+            DimensionConstraint::one_of([value.to_string()]).unwrap(),
+        );
+        module_claims(
+            &mut store,
+            &format!("-{value}"),
+            *request_id,
+            &applicability,
+        );
+    }
+    bind_can_hs(&mut store);
+    store
+}
+
+fn module_claims(
+    store: &mut KnowledgeStore,
+    of: &str,
+    request_id: u32,
+    applicability: &Applicability,
+) {
     push(
-        &mut store,
-        "pcm-addressing",
+        store,
+        &format!("pcm-addressing{of}"),
         pcm(),
         ClaimKey::DiagnosticAddressing,
         KnowledgeValue::DiagnosticAddressing {
-            request_id: Some(0x7E0),
+            request_id: Some(request_id),
             response_id: Some(0x7E8),
             functional_request_id: None,
             can_id_format: Some(knowledge::CanIdFormat::Standard11Bit),
             addressing_mode: Some("normal".into()),
         },
-        programme_only("PROGA"),
+        applicability.clone(),
     );
     push(
-        &mut store,
-        "pcm-network",
+        store,
+        &format!("pcm-network{of}"),
         pcm(),
         ClaimKey::Custom {
             name: SDD_NETWORK_CLAIM.into(),
@@ -137,11 +171,11 @@ fn module_store() -> KnowledgeStore {
         KnowledgeValue::Text {
             value: "CAN_HS".into(),
         },
-        programme_only("PROGA"),
+        applicability.clone(),
     );
     push(
-        &mut store,
-        "pcm-bus",
+        store,
+        &format!("pcm-bus{of}"),
         pcm(),
         ClaimKey::NetworkRoute,
         KnowledgeValue::NetworkRoute {
@@ -150,21 +184,21 @@ fn module_store() -> KnowledgeStore {
             pins: vec![],
             bitrate_bps: None,
         },
-        programme_only("PROGA"),
+        applicability.clone(),
     );
     push(
-        &mut store,
-        "pcm-protocol",
+        store,
+        &format!("pcm-protocol{of}"),
         pcm(),
         ClaimKey::UsesProtocolFamily,
         KnowledgeValue::ProtocolFamily {
             name: "ISO14229".into(),
         },
-        programme_only("PROGA"),
+        applicability.clone(),
     );
     push(
-        &mut store,
-        "pcm-capability",
+        store,
+        &format!("pcm-capability{of}"),
         pcm(),
         ClaimKey::SupportsCapability {
             capability: CAPABILITY.into(),
@@ -174,9 +208,8 @@ fn module_store() -> KnowledgeStore {
             supported: true,
             safety_class: Some(DiagnosticSafetyClass::ReadOnly),
         },
-        programme_only("PROGA"),
+        applicability.clone(),
     );
-    store
 }
 
 fn bind_can_hs(store: &mut KnowledgeStore) {
@@ -324,4 +357,25 @@ fn two_stated_buses_are_a_conflict_not_a_choice() {
     assert!(conflicts
         .iter()
         .any(|conflict| conflict.field == EnvironmentField::LogicalNetwork));
+}
+
+#[test]
+fn a_module_split_by_a_sign_resolves_where_every_value_of_it_says_the_same() {
+    let store = split_store(&[("2014", 0x7E0), ("2015", 0x7E0), ("2016", 0x7E0)]);
+    let resolution =
+        DiagnosticEnvironmentResolver::resolve_ecu_family(&store, &vehicle(), "PCM", CAPABILITY)
+            .unwrap();
+    let DiagnosticEnvironmentResolution::Resolved(plan) = resolution else {
+        panic!("expected RESOLVED, got {resolution:?}");
+    };
+    assert_eq!(plan.physical_request_id.value, 0x7E0);
+
+    let store = split_store(&[("2014", 0x7E0), ("2015", 0x7E6)]);
+    let DiagnosticEnvironmentResolution::Indeterminate { partial, .. } =
+        DiagnosticEnvironmentResolver::resolve_ecu_family(&store, &vehicle(), "PCM", CAPABILITY)
+            .unwrap()
+    else {
+        panic!("two addresses, and nothing says which is this car's");
+    };
+    assert!(partial.physical_request_id.is_none());
 }

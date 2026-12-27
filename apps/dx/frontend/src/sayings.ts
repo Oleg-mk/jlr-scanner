@@ -22,7 +22,7 @@ export const gatewaysOf = (blocks: Block[]): string => [...new Set(blocks.map((b
 
 /** Where there are no codes, only what the check has established: what is known of codes is known of the blocks that answered. */
 export function noCodes(view: View, state: SessionState): string {
-  if (state.stage === 2) return T("Перевірка триває.");
+  if (state.stage === 2) return state.doing === "engine" ? T("Перевірка почнеться після вибору двигуна.") : T("Перевірка триває.");
   // A block that refused answered, and gave no codes: it is not among those with none (2026-12-22).
   const refused = view.blocks.filter((block) => block.state === "mute").length;
   const answered = view.blocks.filter((block) => ANSWERED.has(block.state)).length - refused;

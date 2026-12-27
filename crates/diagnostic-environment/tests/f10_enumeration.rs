@@ -116,6 +116,30 @@ fn push(
     key: ClaimKey,
     value: KnowledgeValue,
 ) {
+    let any = BTreeMap::new();
+    push_where(
+        store,
+        evidence_id,
+        record_id,
+        family,
+        program,
+        key,
+        value,
+        any,
+    );
+}
+
+#[allow(clippy::too_many_arguments)]
+fn push_where(
+    store: &mut KnowledgeStore,
+    evidence_id: &str,
+    record_id: &str,
+    family: &str,
+    program: &str,
+    key: ClaimKey,
+    value: KnowledgeValue,
+    other: BTreeMap<String, DimensionConstraint>,
+) {
     store
         .add_evidence(EvidenceRecord {
             id: EvidenceId::new(evidence_id).unwrap(),
@@ -150,7 +174,7 @@ fn push(
                 variant: DimensionConstraint::Any,
                 market: DimensionConstraint::Any,
                 diagnostic_implementation: DimensionConstraint::Any,
-                other: BTreeMap::new(),
+                other,
             },
             evidence_ids: vec![EvidenceId::new(evidence_id).unwrap()],
             validation_state: ValidationState::SourceBacked,
@@ -216,4 +240,89 @@ fn an_unknown_vehicle_yields_nothing_rather_than_everything() {
     assert!(bare
         .iter()
         .all(|entry| entry.resolution != ApplicabilityResolution::Applicable));
+}
+
+/// SDD tells records of a car apart by signs of its own: the year within a marker, an armoured body. The address of a
+/// module as it is written for one value of such a sign.
+fn split(store: &mut KnowledgeStore, family: &str, sign: &str, value: &str, request_id: u32) {
+    split_claim(
+        store,
+        "address",
+        family,
+        sign,
+        value,
+        ClaimKey::DiagnosticAddressing,
+        KnowledgeValue::DiagnosticAddressing {
+            request_id: Some(request_id),
+            response_id: Some(request_id + 8),
+            functional_request_id: None,
+            can_id_format: Some(knowledge::CanIdFormat::Standard11Bit),
+            addressing_mode: Some("normal".into()),
+        },
+    );
+}
+
+fn split_bus(store: &mut KnowledgeStore, family: &str, sign: &str, value: &str) {
+    let name = "sdd_network".to_string();
+    split_claim(
+        store,
+        "bus",
+        family,
+        sign,
+        value,
+        ClaimKey::Custom { name },
+        KnowledgeValue::Text {
+            value: "CAN_HS".into(),
+        },
+    );
+}
+
+fn split_claim(
+    store: &mut KnowledgeStore,
+    what: &str,
+    family: &str,
+    sign: &str,
+    value: &str,
+    key: ClaimKey,
+    said: KnowledgeValue,
+) {
+    let id = format!("{family}-{what}-{sign}-{value}");
+    push_where(
+        store,
+        &format!("ev-{id}"),
+        &id,
+        family,
+        "PROGC",
+        key,
+        said,
+        BTreeMap::from([(
+            sign.to_string(),
+            DimensionConstraint::one_of([value.to_string()]).unwrap(),
+        )]),
+    );
+}
+
+/// The Discovery 4 of 2014 on: its diesel's block is split by the year, and stands at one address in all of them. Until
+/// 2026-12-27 it waited for that year, and the engine was never read though the person had named it.
+#[test]
+fn a_sign_whose_every_value_says_the_same_decides_nothing() {
+    let mut store = store();
+    for year in ["2014", "2015", "2016"] {
+        split(&mut store, "PCM", "year", year, 0x7E0);
+        // Another address in one of the years: the sign does decide, though the bus is the same in all of them.
+        let address = if year == "2014" { 0x760 } else { 0x7E6 };
+        split(&mut store, "ABS", "year", year, address);
+        split_bus(&mut store, "ABS", "year", year);
+    }
+    // Not on the car in every year.
+    split(&mut store, "TPM", "year", "2014", 0x751);
+    split(&mut store, "TPM", "year", "2015", 0x751);
+    // The one value the data have of a sign is not all it may be.
+    split(&mut store, "RCM", "armour", "none", 0x737);
+    let found = DiagnosticEnvironmentResolver::enumerate_ecu_families(&store, &vehicle("PROGC"));
+    let of = |family| find(&found, family).unwrap().resolution;
+    assert_eq!(of("PCM"), ApplicabilityResolution::Applicable);
+    for family in ["ABS", "TPM", "RCM"] {
+        assert_eq!(of(family), ApplicabilityResolution::InsufficientContext);
+    }
 }

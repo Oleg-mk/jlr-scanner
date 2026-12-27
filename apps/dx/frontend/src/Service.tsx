@@ -15,7 +15,7 @@ export type ServiceTab = "run" | "whole";
 
 export interface ServiceProps {
   state: SessionState;
-  view: View | null;
+  view: View;
   go: Go;
   engine: EngineChoice;
   tab: ServiceTab;
@@ -181,16 +181,6 @@ export function Service({ state, view, go, engine, tab, onTab, chosen, onChoose,
     () => (procedures === null || procedures === "failed" ? null : proceduresOf(procedures, tongue)),
     [procedures, tongue],
   );
-  if (view === null || state.stage < 3) {
-    return (
-      <>
-        <Head page="tests" go={go} />
-        <div className="panel">
-          <Empty />
-        </div>
-      </>
-    );
-  }
   const why =
     everything.length > 0
       ? null
@@ -200,8 +190,7 @@ export function Service({ state, view, go, engine, tab, onTab, chosen, onChoose,
           ? T("Блоки цього авто поки не читаємо.")
           : T("Жоден блок не відповів.");
   const steps = list?.all ?? [];
-  const wholes = steps.length + (list?.waiting ?? 0);
-  if (why !== null && wholes === 0) {
+  if (why !== null && steps.length === 0) {
     return (
       <>
         <Head page="tests" go={go} />
@@ -390,7 +379,7 @@ export function Service({ state, view, go, engine, tab, onTab, chosen, onChoose,
             ) : (
               <Empty>{why}</Empty>
             )
-          ) : list !== null && wholes > 0 ? (
+          ) : list !== null && steps.length > 0 ? (
             <ProcedureTable list={list} view={view} chosen={whole} onChoose={onWhole} />
           ) : (
             <Empty>
@@ -404,7 +393,7 @@ export function Service({ state, view, go, engine, tab, onTab, chosen, onChoose,
         </div>
         <div className="panel rtpanel" aria-live="polite">
           {tab === "whole" && list !== null ? (
-            <ProcedureDetails list={list} view={view} engine={engine} chosen={whole} onChoose={onWhole} />
+            <ProcedureDetails list={list} view={view} chosen={whole} onChoose={onWhole} />
           ) : (
             <Details
               view={view}
@@ -424,7 +413,7 @@ export function Service({ state, view, go, engine, tab, onTab, chosen, onChoose,
           )}
         </div>
       </div>
-      <div className="notice">{tab === "whole" && list !== null ? noticeOf(list, view) : T(NOTICE)}</div>
+      <div className="notice">{tab === "whole" && list !== null ? noticeOf(list) : T(NOTICE)}</div>
     </>
   );
 }

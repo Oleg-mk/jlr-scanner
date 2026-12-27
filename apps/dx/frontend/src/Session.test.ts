@@ -30,6 +30,11 @@ const dip = (car: Fake) => {
     return low;
   };
 };
+/** The engine of a car that does not name it: nothing is read before the person has chosen it. */
+const engineOf = async (id: string) => {
+  const { named } = await when((state) => state.doing === "engine");
+  await session.chooseEngine(enginesOf(named!.car).find((engine) => engine.id === id)!);
+};
 const reads = (car: Fake) => car.asked.filter((what) => !["look", "data", "cars"].includes(what));
 
 beforeEach(() => window.localStorage.clear());
@@ -105,7 +110,8 @@ describe("a car on the cable", () => {
     expect(car.asked).not.toContain("configuration");
     const discovery = state.cars.find((one) => one.key === "L319 MY12")!;
     await session.choose(discovery);
-    expect(session.getState()).toMatchObject({ stage: 3, named: { vin: "SALZZZZZZZZ000000", car: { key: "L319 MY12" } } });
+    await engineOf("306DT");
+    expect(session.getState()).toMatchObject({ stage: 3, named: { vin: "SALZZZZZZZZ000000", car: { key: "L319 MY12" }, engine: { id: "306DT" } } });
   });
 
   it("taken off the cable in the middle of a check leaves no half of a result", async () => {
@@ -222,6 +228,24 @@ describe("the data from our server", () => {
     expect(bare.asked.filter((what) => what === "open copy")).toHaveLength(2);
     expect(answers.asked[0]).toBe("card K7QF9M2TXR4D80HV");
   });
+
+  it("of a newer edition are brought at the start and opened at once, while no car is in hand (2026-12-27)", async () => {
+    window.localStorage.setItem("prowlone-dx.code", "K7QF9M2TXR4D80HV");
+    const mine = { data: "NOT_LOADED", copy: ["contents", "overview", "common"], newer: "second" } as const;
+    const opened = (car: Fake) => car.asked.filter((what) => what === "open copy").length;
+    const [car, server] = [fake({ ...mine, copy: [...mine.copy] }), sky()];
+    startWith(car, server);
+    await when(() => opened(car) === 2);
+    expect(server.asked).toEqual(["card K7QF9M2TXR4D80HV", "part second contents", "part second overview", "part second common"]);
+    await when((state) => state.data.state === "ready" && state.cars.length > 0);
+    session.stop();
+    // With a car on the cable by then its check goes on with the data it began with; they open at the next start.
+    const [busy, again] = [fake({ ...mine, copy: [...mine.copy, "programme/L319"], cable: "ADAPTER_DETECTED" }), sky()];
+    startWith(busy, again);
+    await when(read3);
+    expect(again.asked).toHaveLength(4);
+    expect(opened(busy)).toBe(1);
+  });
 });
 
 describe("a line on which nobody answers", () => {
@@ -242,25 +266,61 @@ describe("a line on which nobody answers", () => {
 });
 
 describe("the engine", () => {
-  it("chosen by the person opens what waited for it, and asks nobody twice", async () => {
+  const identity = named(VIN, { ...DISCOVERY, powertrain: null });
+  /** A car whose number says nothing of its engine: the year had four. */
+  const unnamed = () => ({ ...identity, decoded: { ...identity.decoded!, attributes: [], suggestedPowertrain: null } });
+
+  it("is chosen before anything is read, and asked once of a car (2026-12-27)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", identity: unnamed });
+    begin(car);
+    const state = await when((now) => now.doing === "engine");
+    expect(state).toMatchObject({ stage: 2, named: { engine: null, car: { key: "L319 MY10" } } });
+    // The survey is of the data alone: the car itself was asked its number, and nothing more.
+    expect(reads(car)).toEqual(["connect", "identify", "new session", "survey L319 MY10 ? -"]);
+    await engineOf("306DT");
+    expect(session.getState()).toMatchObject({ stage: 3, named: { engine: { id: "306DT" }, chosen: true } });
+    expect(reads(car).filter((what) => what.startsWith("codes"))).toEqual(["codes ABS", "codes PCM", "codes RLM"]);
+    // The same car at the next start of the program: the person has told it already.
+    session.stop();
+    const next = fake({ cable: "ADAPTER_DETECTED", identity: unnamed });
+    begin(next);
+    expect((await when(read3)).named).toMatchObject({ engine: { id: "306DT" }, chosen: true });
+    // Another car of the model is asked about anew.
+    session.stop();
+    const other = named(OTHER, { ...DISCOVERY, powertrain: null });
+    begin(fake({ cable: "ADAPTER_DETECTED", identity: () => ({ ...other, decoded: { ...other.decoded!, attributes: [], suggestedPowertrain: null } }) }));
+    await when((now) => now.doing === "engine");
+  });
+
+  it("whose number says no more than its kind is asked for all the same: the year had two such", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", identity: () => ({ ...identity, decoded: { ...identity.decoded!, attributes: [], suggestedPowertrain: "V6DIESEL" } }) });
+    begin(car);
+    await when((now) => now.doing === "engine");
+    expect(car.asked.filter((what) => /^(configuration|codes)/.test(what))).toEqual([]);
+    await engineOf("306DT");
+    expect((await when(read3)).named).toMatchObject({ engine: { id: "306DT" }, chosen: true });
+    expect(car.asked.filter((what) => what.startsWith("survey")).at(-1)).toBe("survey L319 MY10 V6DIESEL 3L");
+  });
+
+  it("chosen anew after the check opens what waited for it, and asks nobody twice", async () => {
     const waiting = block("PCM", {
       applicability: "INSUFFICIENT_CONTEXT",
       requestId: null,
       dtcRead: { status: "NOT_APPLICABLE", reasons: ["the vehicle description lacks a detail"] },
     });
-    const identity = named(VIN, { ...DISCOVERY, powertrain: null });
     const car = fake({
       cable: "ADAPTER_DETECTED",
-      identity: () => ({ ...identity, decoded: { ...identity.decoded!, attributes: [], suggestedPowertrain: null } }),
+      identity: unnamed,
       blocks: [block("ABS"), waiting],
       // A copy in another block answers, and decides nothing.
       configuration: { ...CONFIGURATION, reads: CONFIGURATION.reads.map((one) => ({ ...one, ecuFamily: "IPC", role: "copy" })) },
     });
     begin(car);
+    // The first engine is one the data have no block for.
+    await engineOf("406PN");
     const state = await when(read3);
-    expect(state.named?.engine).toBeNull();
     expect(car.asked).not.toContain("codes PCM");
-    // Without its engine the engine block gave nothing: the live page opens with nothing chosen.
+    // The engine block gave nothing: the live page opens with nothing chosen.
     await session.openLive();
     expect(session.getState().live?.set).toEqual([]);
     session.closeLive();
@@ -396,6 +456,7 @@ describe("the digital model", () => {
     const { cars } = await when((state) => state.data.state === "ready");
     await session.connectModel(cars[0]);
     await session.switchIgnition(true);
+    await engineOf("276DT");
     expect(session.getState()).toMatchObject({ stage: 3, named: { vin: null, car: { key: "L319 MY05", model: "Discovery 3" } } });
   });
 });
@@ -517,7 +578,7 @@ describe("a kept session", () => {
     await when((state) => !state.here);
     const asked = car.asked.length;
     const other = enginesOf(first.named!.car).find((engine) => engine.kind !== first.named?.engine?.kind) ?? null;
-    await session.chooseEngine(other);
+    await session.chooseEngine(other!);
     expect(session.getState().named?.engine?.kind).toBe(other?.kind);
     expect(car.asked.slice(asked).filter((what) => /^survey|^codes/.test(what))).toEqual([]);
   });
@@ -583,8 +644,9 @@ describe("a kept session", () => {
     begin(car);
     await when((state) => state.stage === 1 && state.naming === "silent");
     await session.choose(session.getState().cars.find((one) => one.key === "L319 MY10")!);
+    await engineOf("306DT");
     await when(read3);
-    expect(reads(car).some((what) => what.startsWith("survey"))).toBe(true);
+    expect(reads(car)).toContain("codes PCM");
     expect(session.getState().supply).toBeNull();
   });
 
@@ -593,6 +655,7 @@ describe("a kept session", () => {
     begin(car);
     const first = await when(read3);
     await session.choose(session.getState().cars.find((one) => one.key === "L319 MY12")!);
+    await engineOf("306DT");
     const again = await when((state) => state.stage === 3 && state.readAt !== first.readAt);
     expect(again.named).toMatchObject({ vin: VIN, decoded: null, car: { key: "L319 MY12" } });
     await session.readHistory();

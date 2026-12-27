@@ -21,8 +21,10 @@ import { Service, type ServiceTab } from "./Service";
 import type { CarSession } from "./session";
 import type { Sess } from "./sessionsView";
 import { Side, type Picking } from "./Side";
+import { stepsTo } from "./steps";
 import { Plates, TopBar } from "./TopBar";
 import { keyOfFault, viewOf } from "./view";
+import { Closed, type Hands } from "./Waits";
 import { language, setLanguage, T, W } from "./words";
 
 /** The application's window over one session (ADR-0049). */
@@ -53,11 +55,13 @@ export function App({ session }: { session: CarSession }) {
   const [everyComplaint, setEveryComplaint] = useState<boolean | null>(null);
   const [complaintTyped, setComplaintTyped] = useState("");
   const [choosing, setChoosing] = useState(false);
-  const [peek, setPeek] = useState<Engine | null | undefined>(undefined);
+  const [peek, setPeek] = useState<Engine | undefined>(undefined);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [, tick] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
+  /** The page a person is on the way to, while a key of its steps has led them to the code's field or to the list of models. */
+  const onWay = useRef<{ page: PageId; to: "code" | "model" } | null>(null);
   const scroll = useRef<Scroll | null>(null);
 
   const view = useMemo(() => {
@@ -159,6 +163,20 @@ export function App({ session }: { session: CarSession }) {
     // The page's name takes the focus once the page is there.
     requestAnimationFrame(then ?? (() => root.current?.querySelector<HTMLElement>(".screen h2")?.focus({ preventScroll: true })));
   }, []);
+  /**
+   * A page that has nothing to show yet is not gone to, by the menu or by a page's own key: the window over this one says
+   * what is to be done first (2026-12-27).
+   */
+  const isRefused = useCallback(
+    (to: PageId): boolean => {
+      if (stepsTo(to, state) === null) return false;
+      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      onWay.current = null;
+      setDialog({ kind: "first", page: to });
+      return true;
+    },
+    [state],
+  );
   const go = useMemo<Go>(() => {
     const last = trail.at(-1);
     const leave = (within?: { label: string; undo: () => void }) => {
@@ -166,6 +184,7 @@ export function App({ session }: { session: CarSession }) {
     };
     return Object.assign(
       (to: PageId) => {
+        if (isRefused(to)) return;
         leave();
         show(to);
       },
@@ -175,6 +194,7 @@ export function App({ session }: { session: CarSession }) {
           show(page);
         },
         turn: (to: PageId) => {
+          if (isRefused(to)) return;
           setTrail([]);
           show(to);
         },
@@ -192,7 +212,7 @@ export function App({ session }: { session: CarSession }) {
               },
       },
     );
-  }, [page, trail, show]);
+  }, [page, trail, show, isRefused]);
 
   /** From a reset that is not run to the procedure it is a step of, in the other list of the same page. */
   const showWhole = (key: string) => {
@@ -243,7 +263,22 @@ export function App({ session }: { session: CarSession }) {
     setPeek(undefined);
     requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".engbtn")?.focus());
   }, []);
-  // The engine where the number does not settle it: chosen on the overview, or beside a procedure that waits for it.
+  // The page that was pressed too early opens by itself after the last step.
+  const wanted = dialog?.kind === "first" ? dialog.page : null;
+  const isReady = wanted !== null && stepsTo(wanted, state) === null;
+  useEffect(() => {
+    if (!isReady || wanted === null) return;
+    setDialog(null);
+    setTrail([]);
+    show(wanted);
+  }, [isReady, wanted, show]);
+
+  // A car that does not name its engine is asked about at once: nothing else is done before it is chosen.
+  const { doing } = state;
+  useEffect(() => {
+    if (doing === "engine") setChoosing(true);
+  }, [doing]);
+  // The engine where the number does not settle it: chosen on the overview, or among the steps to a closed page.
   const engineChoice: EngineChoice = {
     open: choosing,
     peek,
@@ -258,8 +293,10 @@ export function App({ session }: { session: CarSession }) {
       void session.chooseEngine(engine);
     },
   };
+  const covered = dialog !== null;
   useEffect(() => {
-    if (!choosing) return;
+    // What is pressed in a window over the page is not pressed in the list under it.
+    if (!choosing || covered) return;
     const outside = (event: Event) => {
       if (!(event.target instanceof Element) || event.target.closest(".engfield") === null) setChoosing(false);
     };
@@ -274,7 +311,38 @@ export function App({ session }: { session: CarSession }) {
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", escape);
     };
-  }, [choosing, closeList]);
+  }, [choosing, covered, closeList]);
+
+  /** The steps come back once what a key of theirs led to is done. */
+  const goOn = useCallback((from: "code" | "model") => {
+    const way = onWay.current;
+    if (way?.to !== from) return;
+    onWay.current = null;
+    setDialog({ kind: "first", page: way.page });
+  }, []);
+  const isDataReady = state.data.state === "ready";
+  useEffect(() => {
+    if (isDataReady) goOn("code");
+  }, [isDataReady, goOn]);
+
+  /** What the keys of the steps do, on a closed page and in the window over another one. */
+  const hands: Hands = {
+    onCode: () => {
+      onWay.current = wanted === null ? null : { page: wanted, to: "code" };
+      setDialog(null);
+      setTrail([]);
+      show("overview", () => root.current?.querySelector<HTMLElement>(".codeform input")?.focus());
+    },
+    onBringAgain: () => void session.bringAgain(),
+    onAskAgain: () => session.askAgain(),
+    onModel: () => {
+      onWay.current = wanted === null ? null : { page: wanted, to: "model" };
+      setDialog(null);
+      setPicking("model");
+    },
+    onIgnition: () => void session.switchIgnition(true),
+  };
+  const steps = stepsTo(page, state);
 
   const choose = (one: Car) => {
     const forModel = picking === "model" || state.model !== null || !state.connected;
@@ -282,6 +350,7 @@ export function App({ session }: { session: CarSession }) {
     if (forModel) {
       setUnfolded(true);
       void session.connectModel(one);
+      goOn("model");
     } else void session.choose(one);
   };
 
@@ -292,12 +361,18 @@ export function App({ session }: { session: CarSession }) {
           state={state}
           view={view}
           page={page}
+          isClosed={(one) => stepsTo(one, state) !== null}
           onPage={(to) => {
-            if (to !== page) setTrail([]);
+            if (to === page || isRefused(to)) return;
+            onWay.current = null;
+            setTrail([]);
             setPage(to);
           }}
           picking={picking}
-          onPicking={setPicking}
+          onPicking={(next) => {
+            onWay.current = null;
+            setPicking(next);
+          }}
           onCar={choose}
           unfolded={unfolded}
           onUnfold={() => setUnfolded(!unfolded)}
@@ -335,12 +410,15 @@ export function App({ session }: { session: CarSession }) {
                   engine={engineChoice}
                   onData={() => void session.chooseData(T("Файл даних ProwlOne"))}
                   onCode={(code) => void session.enterCode(code)}
-                  onBringAgain={() => void session.bringAgain()}
-                  onAskAgain={() => session.askAgain()}
+                  onBringAgain={hands.onBringAgain}
+                  onAskAgain={hands.onAskAgain}
+                  onIgnition={hands.onIgnition}
                   onRecheck={() => void session.recheck()}
                   onReport={report}
                   onSave={(label) => session.saveFile(label)}
                 />
+              ) : steps !== null || view === null ? (
+                <Closed {...hands} page={page} go={go} steps={steps ?? []} state={state} view={view} engine={engineChoice} />
               ) : page === "faults" ? (
                 <Faults
                   state={state}
@@ -365,7 +443,6 @@ export function App({ session }: { session: CarSession }) {
                   state={state}
                   view={view}
                   go={go}
-                  engine={engineChoice}
                   chosen={complaints}
                   onChoose={setComplaints}
                   all={everyComplaint}
@@ -463,6 +540,7 @@ export function App({ session }: { session: CarSession }) {
           session={session}
           state={state}
           view={view}
+          hands={{ ...hands, engine: engineChoice }}
           onClose={close}
           onReport={() => report(null)}
         />

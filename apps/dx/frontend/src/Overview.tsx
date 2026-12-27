@@ -1,18 +1,16 @@
 import { useRef, useState } from "react";
 import emblem from "../../../look/brand/prowlone-dx-wide.webp";
+import { askOf } from "./asks";
 import { pictureOf } from "./cars";
-import type { Refusal } from "./cloud";
 import { EngineField } from "./EngineField";
 import { engineInNumber, enginePicture, engineShort, engineWords, enginesOf, fuelWord, type Engine } from "./engines";
 import { EngineOutline } from "./icons";
 import { Empty, FaultCard, Head, Legend, SaveFile, Stat, type Go } from "./parts";
 import { noCodes, unitText } from "./sayings";
-import { LISTEN_SECONDS, type SessionState } from "./session";
+import type { SessionState } from "./session";
 import { ANSWERED, answerText, blockTitleOf, lineName, linesOf, routeName, SILENT, type Block, type View } from "./view";
-import { blocks as blocksWord, codes as codesWord, counts, decimal, inBlocks, T, unit, W, whole } from "./words";
-
-/** From this second on the wait for a block is said. */
-const WAIT_SAID = 5;
+import { Progress } from "./Waits";
+import { blocks as blocksWord, codes as codesWord, counts, decimal, inBlocks, T, unit, whole } from "./words";
 
 /** The owner's drawing with the rain of codes, whole (2026-12-27): it stands where there is no car to show yet. */
 export const Emblem = () => <img className="emblem breathe" src={emblem} width={1280} height={827} alt="" aria-hidden="true" />;
@@ -20,11 +18,11 @@ export const Emblem = () => <img className="emblem breathe" src={emblem} width={
 export interface EngineChoice {
   open: boolean;
   /** The engine under the pointer or the keys while the list is open. */
-  peek: Engine | null | undefined;
+  peek: Engine | undefined;
   toggle: () => void;
   close: () => void;
-  look: (engine: Engine | null) => void;
-  choose: (engine: Engine | null) => void;
+  look: (engine: Engine) => void;
+  choose: (engine: Engine) => void;
 }
 
 interface Props {
@@ -36,6 +34,7 @@ interface Props {
   onCode: (code: string) => void;
   onBringAgain: () => void;
   onAskAgain: () => void;
+  onIgnition: () => void;
   onRecheck: () => void;
   onReport: (opener: HTMLElement) => void;
   onSave: (label: string) => Promise<string | null>;
@@ -43,14 +42,16 @@ interface Props {
 
 export function Overview(props: Props) {
   const { state, view, go } = props;
+  // Its blocks are known a moment after the car is: till then there is nothing to count.
+  const met = state.survey === null ? null : view;
   return (
     <>
       <Head page="overview" go={go}>
         <NextStep {...props} />
       </Head>
       {view === null ? <Waiting {...props} /> : <CarPlates {...props} view={view} />}
-      <div className="stats">{view === null ? <NoTiles /> : <Tiles view={view} state={state} />}</div>
-      {view === null ? <NoLists /> : <Lists view={view} state={state} go={go} />}
+      <div className="stats">{met === null ? <NoTiles /> : <Tiles view={met} state={state} />}</div>
+      {met === null ? <NoLists /> : <Lists view={met} state={state} go={go} />}
     </>
   );
 }
@@ -92,18 +93,6 @@ function NextStep({ state, view, go, onRecheck, onReport }: Props) {
   ];
 }
 
-/** Why our server did not give the data, and what the person does about it. */
-const WHY: Record<Refusal, string> = {
-  offline: W("Сервер не відповідає. Перевірте інтернет і спробуйте ще раз."),
-  unknown: W("Такого коду немає. Звірте його з кодом у листі."),
-  ended: W("Цей код уже не діє. Напишіть нам, і ми дамо новий."),
-  clock: W("На цьому комп’ютері неправильна дата, тому дані не відкриваються. Виправте її і спробуйте ще раз."),
-  disk: W("Дані не вдалося записати на цей комп’ютер. Перевірте, чи є вільне місце, і спробуйте ще раз."),
-  server: W("Сервер відповів не так, як мав. Спробуйте ще раз за кілька хвилин."),
-  edition: W("Сервер відповів не так, як мав. Спробуйте ще раз за кілька хвилин."),
-  model: W("Цей код не відкриває даних для такого авто. Напишіть нам, якщо вони вам потрібні."),
-};
-
 /** The code from our letter (ADR-0050); the file a person may have instead stands beside it. */
 function CodeField({ asked, onCode, onData }: { asked: string; onCode: (code: string) => void; onData: () => void }) {
   const [typed, setTyped] = useState(asked);
@@ -141,65 +130,11 @@ function CodeField({ asked, onCode, onData }: { asked: string; onCode: (code: st
   );
 }
 
-const megabytes = (bytes: number): string => T("Завантажено {n} МБ.", { n: decimal((bytes / 1_000_000).toFixed(1)) });
-
 /** Before a car is named: what is missing, and what the person does about it. */
-function Waiting({ state, onData, onCode, onBringAgain, onAskAgain, onSave }: Props) {
-  const { data, stage, naming, model, trouble, supply, part, came } = state;
-  let title = T("Під’єднайте кабель");
-  let words = T("MongoosePro JLR — у діагностичний роз’єм під панеллю з боку водія. Далі все відбудеться само.");
-  let button: React.ReactNode = null;
-  // What was asked and what came back is in the session's file: where the car is not known, we need it most (2026-12-26).
-  let file: React.ReactNode = null;
-  let field: React.ReactNode = null;
-  if (data.state === "absent" || data.state === "refused" || data.state === "withheld") {
-    title = data.state === "absent" ? T("Введіть код доступу") : T("Даних ще немає");
-    words =
-      data.state === "absent"
-        ? T("Код є в листі від ProwlOne. За ним застосунок завантажить дані вашого авто, і воно перевірятиметься й без інтернету. На сервер ідуть лише код, модель і версія застосунку, без VIN.")
-        : data.state === "withheld"
-          ? T(WHY[data.why])
-          : T("Обраний файл не підійшов. Візьміть той, який ви отримали від ProwlOne, таким, як він прийшов, або введіть код доступу.");
-    field = <CodeField asked={data.state === "withheld" ? data.code : ""} onCode={onCode} onData={onData} />;
-  } else if (data.state === "coming") {
-    title = T("Завантажую дані");
-    words = `${T("Це кілька мегабайтів.")} ${megabytes(came)}`;
-  } else if (part !== null) {
-    const name = part.named.car.model;
-    if (part.why === null) {
-      title = T("Завантажую дані: {model}", { model: name });
-      words = `${T("Для кожної моделі це потрібно один раз.")} ${megabytes(came)}`;
-    } else {
-      title = T("{model}: даних ще немає", { model: name });
-      words = part.why === "model" && part.models !== null ? opensOnly(part.models, state) : T(WHY[part.why]);
-      button = (
-        <button className="primary" type="button" onClick={onBringAgain}>
-          {T("Спробувати ще раз")}
-        </button>
-      );
-    }
-  } else if (stage >= 1) {
-    title = T("Увімкніть запалювання");
-    words = T("Двигун заводити не треба. Щойно запалювання ввімкнеться, ProwlOne DX прочитає номер кузова і конфігурацію авто.");
-    if (model === null && supply === "none") {
-      title = T("Вставте кабель у діагностичний роз’єм авто");
-      words = T("Роз’єм — під панеллю з боку водія. Якщо кабель уже там, акумулятор розряджений повністю.");
-    }
-    if (model === null && naming === "silent") {
-      words = T("Авто не відповідає. Увімкніть запалювання, двигун заводити не треба, і спробуйте ще раз. Авто старше 2006 року можна вибрати ліворуч зі списку.");
-      button = (
-        <button className="primary" type="button" onClick={onAskAgain}>
-          {T("Спробувати ще раз")}
-        </button>
-      );
-      file = <SaveFile save={onSave} />;
-    }
-    if (naming === "stranger") {
-      title = T("Такого авто в даних немає");
-      words = T("Авто назвало свій VIN: {vin}. Якщо ви знаєте модель і рік, виберіть їх ліворуч зі списку.", { vin: state.stranger ?? "" });
-      if (model === null) file = <SaveFile save={onSave} />;
-    }
-  }
+function Waiting({ state, onData, onCode, onBringAgain, onAskAgain, onIgnition, onSave }: Props) {
+  const { data, stage, trouble } = state;
+  const { title, words, key, code, file } = askOf(state);
+  const press = key === null ? null : { bring: onBringAgain, ask: onAskAgain, ignition: onIgnition }[key];
   return (
     <div className="hero">
       <div className="vehicle">
@@ -208,12 +143,16 @@ function Waiting({ state, onData, onCode, onBringAgain, onAskAgain, onSave }: Pr
         </div>
         <h3>{title}</h3>
         <div className="model">{words}</div>
-        {field}
+        {code ? <CodeField asked={data.state === "withheld" ? data.code : ""} onCode={onCode} onData={onData} /> : null}
         {trouble !== null && stage === 0 ? <div className="model muted">{T("Кабель є, але під’єднатися не вдалося. Вийміть його з комп’ютера і вставте знову.")}</div> : null}
-        {button !== null || file !== null ? (
+        {press !== null || file ? (
           <div className="herostep headbtns">
-            {button}
-            {file}
+            {press !== null ? (
+              <button className="primary" type="button" onClick={press}>
+                {key === "ignition" ? T("Увімкнути запалювання") : T("Спробувати ще раз")}
+              </button>
+            ) : null}
+            {file ? <SaveFile save={onSave} /> : null}
           </div>
         ) : null}
       </div>
@@ -222,12 +161,6 @@ function Waiting({ state, onData, onCode, onBringAgain, onAskAgain, onSave }: Pr
       </div>
     </div>
   );
-}
-
-/** The models a code opens, by the names a person knows them by. */
-function opensOnly(programmes: string[], { cars }: SessionState): string {
-  const models = [...new Set(cars.filter((car) => programmes.includes(car.programme)).map((car) => car.model))];
-  return T("Ваш код відкриває: {models}. Якщо вам потрібна й ця модель, напишіть нам.", { models: models.join(", ") });
 }
 
 function CarPlates({ state, view, go, engine }: Props & { view: View }) {
@@ -246,7 +179,7 @@ function CarPlates({ state, view, go, engine }: Props & { view: View }) {
           <div className="model">{`${car.programme} · ${year}`}</div>
         </div>
         <div className="vin">VIN: {vin ?? "—"}</div>
-        <EngineField named={view.named} choice={engine} />
+        <EngineField named={view.named} choice={engine} awaited={state.doing === "engine"} />
         {state.stage === 2 ? <Progress state={state} view={view} /> : <MileageLine view={view} go={go} />}
       </div>
       <EnginePlate named={view.named} choice={engine} />
@@ -274,43 +207,6 @@ function EnginePlate({ named, choice }: { named: View["named"]; choice: EngineCh
       <div className="engcap">
         <b>{name}</b>
         <span>{shown !== null ? engineWords(shown) : list.length > 1 ? T("Оберіть його ліворуч") : ""}</span>
-      </div>
-    </div>
-  );
-}
-
-function Progress({ state, view }: { state: SessionState; view: View }) {
-  const { doing } = state;
-  const waited = state.now === null ? 0 : Math.floor((performance.now() - state.now.since) / 1000);
-  const now =
-    view.now === null
-      ? ""
-      : T("Зараз: {block}", { block: view.now.id === view.now.name ? view.now.id : blockTitleOf(view.now) }) +
-        (waited >= WAIT_SAID ? ` · ${T("чекаю відповіді {s} с", { s: waited })}` : "");
-  const words =
-    doing === "listening"
-      ? T("Слухаю лінію {line}: {s} с", { line: view.quiet.map(routeName).join(", "), s: LISTEN_SECONDS })
-      : doing === "mileage"
-        ? T("Читаю пробіг по блоках")
-        : doing === "battery"
-          ? T("Читаю дані акумулятора")
-        : doing === "blocks"
-          ? T("Перевіряю блоки: {i} з {n}", { i: view.asked, n: view.known })
-          : T("Читаю конфігурацію авто");
-  return (
-    <div
-      className="progress"
-      role="progressbar"
-      aria-label={T("Перевірка блоків")}
-      aria-valuemin={0}
-      aria-valuemax={view.known}
-      aria-valuenow={view.asked}
-      aria-valuetext={T("{i} з {n}", { i: view.asked, n: view.known })}
-    >
-      {words}
-      <div className="asking">{now}</div>
-      <div className="bar">
-        <i style={{ width: `${view.known ? Math.round((100 * view.asked) / view.known) : 0}%` }} />
       </div>
     </div>
   );
@@ -352,20 +248,30 @@ function Tiles({ view, state }: { view: View; state: SessionState }) {
   ];
   const running = state.stage === 2 ? T("перевірка триває") : null;
   const nothingRead = blocks.every((block) => block.state === "notread");
-  const nobody = state.stage === 3 && answered.length === 0 ? T(nothingRead ? "блоки поки не читаємо" : "жоден блок не відповів") : null;
+  // Nothing is asked before the engine is chosen, and a nought would say that something was.
+  const waits = state.doing === "engine";
+  const nobody = waits
+    ? T("після вибору двигуна")
+    : state.stage === 3 && answered.length === 0
+      ? T(nothingRead ? "блоки поки не читаємо" : "жоден блок не відповів")
+      : null;
   const withCodes = new Set(faults.map((fault) => fault.block)).size;
   return (
     <>
       <Stat
         label="Блоків відомо"
         value={blocks.length}
-        words={[
-          `${answered.length} ${counts(answered.length, "відповідає", "відповідають", "відповідають")}`,
-          ...(behind ? [T("{n} за шлюзом", { n: behind })] : []),
-          ...(unseen ? [T("{n} не бачить шлюз", { n: unseen })] : []),
-          ...(failed ? [T("{n} не вдалося прочитати", { n: failed })] : []),
-          ...(unread ? [T("{n} поки не читаємо", { n: unread })] : []),
-        ]}
+        words={
+          waits
+            ? [T("перевірку ще не почато")]
+            : [
+                `${answered.length} ${counts(answered.length, "відповідає", "відповідають", "відповідають")}`,
+                ...(behind ? [T("{n} за шлюзом", { n: behind })] : []),
+                ...(unseen ? [T("{n} не бачить шлюз", { n: unseen })] : []),
+                ...(failed ? [T("{n} не вдалося прочитати", { n: failed })] : []),
+                ...(unread ? [T("{n} поки не читаємо", { n: unread })] : []),
+              ]
+        }
       />
       {nobody !== null ? (
         <>
@@ -388,7 +294,7 @@ function Tiles({ view, state }: { view: View; state: SessionState }) {
           />
         </>
       )}
-      {state.stage === 3 && nothingRead ? (
+      {waits || (state.stage === 3 && nothingRead) ? (
         <Stat label="Не відповідають" value="—" words={[nobody ?? ""]} />
       ) : (
         <Stat
@@ -425,6 +331,8 @@ export function LineSays({ on }: { on: Block[] }) {
       </>
     );
   }
+  // None of them has been asked yet.
+  if (on.every((block) => block.state === "pending")) return <>{blocksWord(on.length)}</>;
   const answer = on.filter((block) => ANSWERED.has(block.state)).length;
   return <>{`${blocksWord(on.length)} · ${answer} ${counts(answer, "відповідає", "відповідають", "відповідають")}`}</>;
 }

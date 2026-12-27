@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import emblem from "../../../look/brand/prowlone-dx-corner.webp";
 import emblemTwice from "../../../look/brand/prowlone-dx-corner-2x.webp";
 import { carFits, pictureOf, yearsOf, type Car } from "./cars";
-import { PageIcon } from "./icons";
+import { Lock, PageIcon } from "./icons";
 import { CHECKS, WORKSPACE, type PageId, type PageName } from "./pages";
 import { canBeSilent, canBeSlow } from "./sayings";
 import type { Model, SessionState } from "./session";
@@ -17,6 +17,8 @@ export interface SideProps {
   state: SessionState;
   view: View | null;
   page: PageId;
+  /** A page that has nothing to show yet: a press on it says what is to be done first (2026-12-27). */
+  isClosed: (page: PageId) => boolean;
   onPage: (page: PageId) => void;
   picking: Picking;
   onPicking: (picking: Picking) => void;
@@ -32,7 +34,7 @@ export interface SideProps {
 }
 
 export function Side(props: SideProps) {
-  const { state, view, page, onPage, picking, onPicking, onPro } = props;
+  const { state, view, page, isClosed, onPage, picking, onPicking, onPro } = props;
   const middle = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
   const close = () => {
@@ -66,8 +68,8 @@ export function Side(props: SideProps) {
       <div className="sidemid" ref={middle}>
         {picking === null ? (
           <div className="sidemenu">
-            <Menu title={T("Робочий простір")} pages={WORKSPACE} page={page} view={view} onPage={onPage} />
-            <Menu title={T("Перевірки")} pages={CHECKS} page={page} view={view} onPage={onPage} />
+            <Menu title={T("Робочий простір")} pages={WORKSPACE} page={page} view={view} isClosed={isClosed} onPage={onPage} />
+            <Menu title={T("Перевірки")} pages={CHECKS} page={page} view={view} isClosed={isClosed} onPage={onPage} />
           </div>
         ) : (
           <Picker state={state} picking={picking} onCar={props.onCar} onClose={close} />
@@ -118,25 +120,43 @@ function Menu({
   pages,
   page,
   view,
+  isClosed,
   onPage,
 }: {
   title: string;
   pages: readonly PageName[];
   page: PageId;
   view: View | null;
+  isClosed: (page: PageId) => boolean;
   onPage: (page: PageId) => void;
 }) {
   return (
     <div>
       <div className="eyebrow navlabel">{title}</div>
       <nav className="nav" aria-label={title}>
-        {pages.map(({ id, label }) => (
-          <button key={id} type="button" className={page === id ? "active" : undefined} aria-current={page === id ? "page" : undefined} onClick={() => onPage(id)}>
-            <PageIcon page={id} />
-            {T(label)}
-            {id === "faults" && view !== null && view.faults.length > 0 ? <span className="navcount">{view.faults.length}</span> : null}
-          </button>
-        ))}
+        {pages.map(({ id, label }) => {
+          const closed = isClosed(id);
+          return (
+            <button
+              key={id}
+              type="button"
+              className={[page === id ? "active" : "", closed ? "closed" : ""].filter(Boolean).join(" ") || undefined}
+              aria-current={page === id ? "page" : undefined}
+              aria-haspopup={closed ? "dialog" : undefined}
+              onClick={() => onPage(id)}
+            >
+              <PageIcon page={id} />
+              {T(label)}
+              {id === "faults" && view !== null && view.faults.length > 0 ? <span className="navcount">{view.faults.length}</span> : null}
+              {closed ? (
+                <>
+                  <span className="sr">{T("ще закрита")}</span>
+                  <Lock />
+                </>
+              ) : null}
+            </button>
+          );
+        })}
       </nav>
     </div>
   );

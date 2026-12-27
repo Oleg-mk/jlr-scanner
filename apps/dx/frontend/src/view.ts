@@ -186,7 +186,8 @@ const PLANNED: Record<string, string> = {
 };
 
 function whyNotRead(entry: ModuleSurveyEntry): string {
-  if (entry.applicability === "INSUFFICIENT_CONTEXT") return T("спершу оберіть двигун");
+  // The engine is known before a block is asked: what is left to wait for is a sign no page asks for, or an engine the data have no word for.
+  if (entry.applicability === "INSUFFICIENT_CONTEXT") return T("дані не кажуть, яка його адреса на цьому авто");
   if (entry.wake) return T("спершу будиться через {block}", { block: entry.wake.module });
   return T(PLANNED[lineOf(entry)] ?? W("ця лінія — у планах"));
 }

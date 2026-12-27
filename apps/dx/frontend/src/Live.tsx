@@ -2,6 +2,7 @@ import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, t
 import type { ModuleSurveyEntry, ReadableIdentifierSummary } from "./contracts.generated";
 import {
   blockOffers,
+  ENGINE_BLOCKS,
   MARKS,
   missingText,
   MOST,
@@ -23,12 +24,12 @@ import { mileageOf } from "./mileageTable";
 import { Empty, Head, type Go } from "./parts";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
-import type { View } from "./view";
+import { ANSWERED, type View } from "./view";
 import { counts, fixed, language, T, whole, type Language } from "./words";
 
 export interface LiveProps {
   state: SessionState;
-  view: View | null;
+  view: View;
   go: Go;
   /** The block whose parameters are offered beside, and what is searched for among them. */
   block: string | null;
@@ -417,10 +418,16 @@ function Chart({ live, titles }: { live: LiveState; titles: Record<string, strin
 
 // ------------------------------------------------------------------ the table
 
-function Table({ live, titles, onMark, onChoose }: { live: LiveState; titles: Record<string, string> } & Pick<LiveProps, "onMark" | "onChoose">) {
+function Table({ live, titles, mute, onMark, onChoose }: { live: LiveState; titles: Record<string, string>; mute: boolean } & Pick<LiveProps, "onMark" | "onChoose">) {
   const body = useRef<HTMLTableSectionElement>(null);
   if (live.set.length === 0) {
-    return <div className="empty">{T("Параметрів ще не вибрано — оберіть блок і параметри зі списку.")}</div>;
+    return (
+      <div className="empty">
+        {mute
+          ? T("Блок двигуна не відповів, тому його обертів, швидкості й температури тут немає. Оберіть інший блок і параметри зі списку.")
+          : T("Параметрів ще не вибрано — оберіть блок і параметри зі списку.")}
+      </div>
+    );
   }
   const full = (list: string[]) => list.filter((key) => live.set.includes(key)).length >= MARKS;
   const tilesFull = full(live.tiles);
@@ -693,18 +700,8 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
   const { live, names, order, answers } = state;
   const answered = useMemo(() => order.filter((entry) => answers.get(entry.ecuFamily)?.state === "SUCCEEDED"), [order, answers]);
   const readable = useMemo(() => readableOf(answered), [answered]);
-  const named = useMemo(() => Object.fromEntries((view?.blocks ?? []).map((one) => [one.id, one.name])), [view]);
+  const named = useMemo(() => Object.fromEntries(view.blocks.map((one) => [one.id, one.name])), [view]);
   const lang = language();
-  if (view === null || state.stage < 3) {
-    return (
-      <>
-        <Head page="live" go={go} />
-        <div className="panel">
-          <Empty />
-        </div>
-      </>
-    );
-  }
   if (readable.length === 0) {
     const silent = view.blocks.every((one) => one.state === "notread");
     const why =
@@ -722,12 +719,23 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
       </>
     );
   }
-  if (live === null || live.car !== state.named?.car.key) return <Head page="live" go={go} />;
+  if (live === null || live.car !== state.named?.car.key) {
+    return (
+      <>
+        <Head page="live" go={go} />
+        <div className="panel">
+          <Empty>{T("Складаю перелік параметрів…")}</Empty>
+        </div>
+      </>
+    );
+  }
 
   const nameOf: Namer = (key) => parameterName(partsOf(key).name, live.kept[key]?.value?.nameTexts ?? {}, names);
   const titles = titlesOf(live.set, true, nameOf);
   const tableTitles = titlesOf(live.set, false, nameOf);
   const dials = live.dial.speed !== null || live.dial.rpm !== null;
+  // The engine's own block is known and gave no answer: the page says whose figures are not there.
+  const mute = view.blocks.some((one) => ENGINE_BLOCKS.includes(one.id) && !ANSWERED.has(one.state));
   const shownTiles = live.tiles.filter((key) => live.set.includes(key));
   const mileage = mileageOf(view.blocks, state.mileage);
   const charted = live.chart.some((key) => live.set.includes(key));
@@ -776,7 +784,7 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
                   <Status live={live} onToggle={onToggle} />
                 </div>
               </div>
-              <Table live={live} titles={tableTitles} onMark={onMark} onChoose={onChoose} />
+              <Table live={live} titles={tableTitles} mute={mute} onMark={onMark} onChoose={onChoose} />
             </div>
           </div>
         </div>

@@ -14,10 +14,11 @@ export function TopBar({ state, view, onLanguage }: { state: SessionState; view:
   const says =
     stage === 3 && state.readAt !== null
       ? ` · ${T("прочитано {date}", { date: day(state.readAt) })}`
-      : stage === 2 && view !== null
-        ? ` · ${T("перевірка {i} з {n}", { i: view.asked, n: view.known })}`
-        : "";
-  // A car that has not answered yet has not said how its ignition stands.
+      : state.doing === "engine"
+        ? ` · ${T("двигун ще не вибрано")}`
+        : stage === 2 && view !== null && state.survey !== null
+          ? ` · ${T("перевірка {i} з {n}", { i: view.asked, n: view.known })}`
+          : "";
   // A car that has not answered yet, or is not at the other end now, has not said how its ignition stands.
   const ignition =
     !connected || (model === null && (stage < 2 || (stage === 3 && !state.here))) ? "—" : T(stage >= 2 || model?.ignition ? "увімкнено" : "вимкнено");

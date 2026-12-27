@@ -1,18 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KIND, outcomeOf, stepSentences, type Proc } from "./routinesView";
 import { engineInNumber, engineShort } from "./engines";
+import type { EngineChoice } from "./Overview";
+import type { PageId } from "./pages";
 import { timesOf } from "./faultTimes";
 import { SaveFile } from "./parts";
 import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
 import type { Basis, CarSession, NotDone, SessionState } from "./session";
+import { stepsTo } from "./steps";
 import { ModelPlate } from "./TopBar";
 import { currentSession, sessBlocks, sessVolts, type Sess } from "./sessionsView";
 import { ANSWERED, blockTitleOf, faultsOf, type Fault, type View } from "./view";
+import { First, type Hands } from "./Waits";
 import { codes, day, inBlocks, T, W, whole } from "./words";
 
 /** The window that is open over the page. */
 /** A confirmation names the run it was opened on (the re-audit of 2026-12-22, finding 02). */
 export type Dialog =
+  /** A page was pressed that has nothing to show yet: what is to be done first (2026-12-27). */
+  | { kind: "first"; page: PageId }
   | { kind: "clear"; blocks: string[]; chosen: boolean; basis: Basis }
   | { kind: "behind"; line: string; basis: Basis }
   /** The document of a session as it stood when it was opened: another car put on the cable changes nothing in it (2026-12-25). */
@@ -25,20 +31,29 @@ interface Props {
   session: CarSession;
   state: SessionState;
   view: View | null;
+  /** The keys of the steps to a page that is still closed. */
+  hands: Hands & { engine: EngineChoice };
   onClose: () => void;
   onReport: () => void;
 }
+
+/** What takes the focus when a window opens: the step that waits, the main key of the plan, else the key that only closes. */
+const FIRST_KEY: Partial<Record<Dialog["kind"], string>> = { first: ".steplist button", pro: ".dialogbtns .primary" };
 
 /** A window over the page: what is in it takes the keys until it closes. */
 export function DialogWindow(props: Props) {
   const { dialog, onClose } = props;
   const box = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
+  // The step that waits now: when it is done, the next one's key takes the focus.
+  const steps = dialog.kind === "first" ? (stepsTo(dialog.page, props.state) ?? []) : [];
+  const turn = steps.find((step) => step.state === "now")?.id;
   useLayoutEffect(() => {
-    const first = box.current?.querySelector<HTMLElement>(dialog.kind === "pro" ? ".dialogbtns .primary" : ".dialogbtns .secondary");
+    const own = FIRST_KEY[dialog.kind];
+    const first = (own === undefined ? null : box.current?.querySelector<HTMLElement>(own)) ?? box.current?.querySelector<HTMLElement>(".dialogbtns .secondary");
     first?.focus({ preventScroll: true });
     if (box.current) box.current.scrollTop = 0;
-  }, [dialog]);
+  }, [dialog, turn]);
   useEffect(() => {
     const keys = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
@@ -68,6 +83,9 @@ export function DialogWindow(props: Props) {
   return (
     <div className="overlay open">
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgtitle" aria-describedby="dlgdesc" ref={box}>
+        {dialog.kind === "first" ? (
+          <First {...props.hands} page={dialog.page} steps={steps} state={props.state} view={props.view} onClose={onClose} />
+        ) : null}
         {dialog.kind === "clear" ? <Clear {...props} {...dialog} onBusy={setBusy} /> : null}
         {dialog.kind === "behind" ? <Behind {...props} line={dialog.line} basis={dialog.basis} /> : null}
         {dialog.kind === "report" ? (

@@ -38,6 +38,8 @@ pub struct KnowledgeStore {
     /// The second name SDD gives a module, and whether only the words of its
     /// codes stand under it.
     second_names: BTreeMap<String, (String, bool)>,
+    /// Every value each further sign of a car takes in the records.
+    signs: BTreeMap<String, BTreeSet<String>>,
 }
 
 impl KnowledgeStore {
@@ -291,6 +293,17 @@ impl KnowledgeStore {
                 }
             }
         }
+        for (sign, constraint) in &record.applicability.other {
+            if let DimensionConstraint::OneOf { values } = constraint {
+                match self.signs.get_mut(sign) {
+                    Some(known) => known.extend(values.iter().cloned()),
+                    None => {
+                        self.signs
+                            .insert(sign.clone(), values.iter().cloned().collect());
+                    }
+                }
+            }
+        }
         if record.entity.kind == EntityKind::DiagnosticImplementation {
             list(&mut self.by_diagnostic_implementation, &record.entity.id);
         }
@@ -373,7 +386,7 @@ impl KnowledgeStore {
             .vehicle_context
             .as_ref()
             .map_or(ApplicabilityResolution::InsufficientContext, |context| {
-                record.applicability.resolve(context)
+                self.resolution(record, context)
             });
         match resolution {
             ApplicabilityResolution::NotApplicable => return,
@@ -395,6 +408,70 @@ impl KnowledgeStore {
             applicability_resolution: resolution,
             evidence,
         });
+    }
+
+    /// How a record applies to a car, the signs that decide nothing of its
+    /// module passed over.
+    fn resolution(
+        &self,
+        record: &KnowledgeRecord,
+        context: &VehicleContext,
+    ) -> ApplicabilityResolution {
+        let resolution = record.applicability.resolve(context);
+        if resolution != ApplicabilityResolution::InsufficientContext
+            || record.entity.kind != EntityKind::EcuFamily
+        {
+            return resolution;
+        }
+        let mut told = context.clone();
+        for (sign, constraint) in &record.applicability.other {
+            let DimensionConstraint::OneOf { values } = constraint else {
+                continue;
+            };
+            if let (false, Some(value)) = (context.other.contains_key(sign), values.first()) {
+                if self.decides_nothing(sign, &record.entity, context) {
+                    told.other.insert(sign.clone(), value.clone());
+                }
+            }
+        }
+        record.applicability.resolve(&told)
+    }
+
+    /// SDD splits what it says of a car by signs of its own - the year within
+    /// a marker, an armoured body - and a car's description here has no word
+    /// for them. Where a module is described the same for every value a sign
+    /// takes, the sign decides nothing of it and the module does not wait for
+    /// it: the diesel of the Discovery 4 of 2014 on stands at one address in
+    /// all three years its block is split by, and was never read for want of
+    /// the year (2026-12-27). One difference in anything said of the module,
+    /// or a value it is not described for, and it waits as before.
+    fn decides_nothing(
+        &self,
+        sign: &str,
+        module: &KnowledgeEntity,
+        context: &VehicleContext,
+    ) -> bool {
+        let Some(all) = self.signs.get(sign).filter(|all| all.len() > 1) else {
+            return false;
+        };
+        let mut said: BTreeMap<(&ClaimKey, &KnowledgeValue), BTreeSet<&String>> = BTreeMap::new();
+        for record in self.records_about(module) {
+            let Some(DimensionConstraint::OneOf { values }) = record.applicability.other.get(sign)
+            else {
+                continue;
+            };
+            let mut told = context.clone();
+            told.other.insert(
+                sign.to_string(),
+                values.first().cloned().unwrap_or_default(),
+            );
+            if record.applicability.resolve(&told) == ApplicabilityResolution::Applicable {
+                said.entry((&record.key, &record.value))
+                    .or_default()
+                    .extend(values);
+            }
+        }
+        !said.is_empty() && said.values().all(|values| values.len() == all.len())
     }
 
     pub fn trace_back(&self, record_id: &str) -> Result<Vec<EvidenceTrace>, KnowledgeError> {

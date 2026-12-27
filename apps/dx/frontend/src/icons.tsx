@@ -85,6 +85,14 @@ export const Sun = () => (
   </svg>
 );
 
+/** On a page of the menu that is still closed: its shape says so, and not its colour. */
+export const Lock = () => (
+  <svg className="lock" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <rect x="5.5" y="10.5" width="13" height="9.5" rx="1.5" />
+    <path d="M8.5 10.5V7.8a3.5 3.5 0 0 1 7 0v2.7" />
+  </svg>
+);
+
 /** The cloud the data come from, ticked or struck through: its shape says which, and not a colour. */
 export const CloudMark = ({ off }: { off: boolean }) => (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

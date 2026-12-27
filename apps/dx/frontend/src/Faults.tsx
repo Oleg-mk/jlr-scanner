@@ -13,7 +13,7 @@ export type FaultsBy = "blocks" | "distance";
 
 export interface FaultsProps {
   state: SessionState;
-  view: View | null;
+  view: View;
   go: Go;
   /** The blocks ticked; none means all that can be cleared. */
   ticked: ReadonlySet<string>;
@@ -72,24 +72,18 @@ function ReadAgain({ state, stale, onRefresh }: { stale: string[] } & Pick<Fault
 }
 
 export function Faults({ state, view, go, ticked, onTick, open, onOpen, by, onBy, onClear, onRefresh }: FaultsProps) {
-  const groups = view === null ? [] : grouped(view);
+  const groups = grouped(view);
   const able = state.stage === 3 && state.connected && state.here;
-  if (view === null || groups.length === 0) {
+  if (groups.length === 0) {
     return (
       <>
         <Head page="faults" go={go} />
         <div className="panel">
-          {view === null ? (
-            <Empty />
-          ) : (
-            <>
-              <div className="panelhead">
-                <h3>{T("Коди несправностей")}</h3>
-              </div>
-              <Empty>{noCodes(view, state)}</Empty>
-              {able ? <ReadAgain state={state} stale={[]} onRefresh={onRefresh} /> : null}
-            </>
-          )}
+          <div className="panelhead">
+            <h3>{T("Коди несправностей")}</h3>
+          </div>
+          <Empty>{noCodes(view, state)}</Empty>
+          {able ? <ReadAgain state={state} stale={[]} onRefresh={onRefresh} /> : null}
         </div>
       </>
     );

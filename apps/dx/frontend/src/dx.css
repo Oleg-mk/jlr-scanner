@@ -61,6 +61,10 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .ico{display:inline-flex;width:19px;flex:none;justify-content:center;color:var(--gold)}
 .ico svg{width:19px;height:19px}
 .navcount{margin-left:auto;font-size:12px;color:var(--amber);font-variant-numeric:tabular-nums}
+/* a page that has nothing to show yet (2026-12-27): the lock stands where the count will, and the page's own sign is not gold */
+.nav button.closed .ico{color:var(--ink-quiet)}
+.lock{margin-left:auto;width:16px;height:16px;flex:none;color:var(--ink-quiet)}
+.navcount + .sr + .lock{margin-left:0}
 .sidefoot{margin-top:auto;border-top:1px solid var(--line);padding:10px 8px 0;color:var(--ink-quiet);font-size:12px;line-height:1.6;display:grid;gap:8px}
 .sidefoot .primary{width:100%}
 .sidefoot .build{font-size:12px;font-variant-numeric:tabular-nums}
@@ -164,14 +168,19 @@ input::placeholder{color:var(--ink-faint);opacity:1}
    розділу, там абсолютно пусто і автоматично розмір шрифта вписуємо в існуючий розмір») */
 .hero.three .vehicle{position:relative}
 .hero.three .englist{position:absolute;top:8px;right:8px;left:8px;max-height:calc(100% - 16px);margin:0;padding:2px 6px 6px;display:flex;flex-direction:column}
+/* where it hangs below its plate it lies over what is under it, the lines' names that stay in sight among it */
+.hero.three .englist{z-index:5}
 .hero.three .englist .pickhead{flex:none}
 .hero.three .englist .pickhead h3{font-size:14px;margin:0 0 0 8px}
 .hero.three .englist .pickclose{min-width:36px;min-height:36px}
 .hero.three .englist .pickopt{flex:0 1 40px;min-height:0;padding:0 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .hero.three .englist .pickopt:focus-visible{outline-offset:-2px}
+/* where the list takes the whole plate, what is under it is not read by halves */
+.hero.three .vehicle:has(.englist) .progress{visibility:hidden}
 @container hero (max-width:850px){.hero.three .englist .pickopt{font-size:12px}}
 @container hero (min-width:1410px){
   .hero.three .englist{left:auto;width:232px}
+  .hero.three .vehicle:has(.englist) .progress{visibility:visible}
   .hero.three .englist .pickopt{font-size:12px}
   /* while the list is open the words keep to the left of it, each on its line */
   .hero.three .vehicle:has(.englist){padding-right:252px}
@@ -201,6 +210,10 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .nameline h3.longest{font-size:20px;line-height:39.2px}
 .vin{font-size:12px;font-variant-numeric:tabular-nums;letter-spacing:1.5px;color:var(--ink-body);margin:4px 0 0}
 .engfield{max-width:300px;margin:10px 0 2px}
+/* nothing goes on before the engine is chosen: its key is then the page's one gold step (2026-12-27) */
+.engbtn.awaited{background:var(--key-gold);border-color:var(--key-gold-edge);box-shadow:var(--key-gold-lip);color:var(--key-gold-ink);font-weight:600}
+.engbtn.awaited:hover{background:var(--key-gold-hover)}
+.engbtn.awaited:active{background:var(--key-gold-down);box-shadow:var(--key-lip-down)}
 .rtpanel .engfield{margin:4px 0 0}
 .englist{margin-top:6px;padding:4px 8px 8px;border:1px solid var(--row-on-edge);border-radius:var(--corner-plate);background:var(--side)}
 .englist .pickhead h3{font-size:16px;font-weight:600;margin:0 0 0 4px}
@@ -687,6 +700,23 @@ html{overscroll-behavior-y:none}.picklist,.lvlist,.dialog,.faultlist > .scroll{o
 .choice input{width:18px;height:18px;accent-color:var(--gold)}
 .choice select{min-height:44px;background:var(--well);border:1px solid var(--line-strong);border-radius:var(--corner);color:var(--ink-body);padding:0 10px;max-width:100%}
 .dialogbtns{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
+/* what is to be done before a page opens (2026-12-27): step under step. How each stands is said by its mark - a tick, its
+   number in a gold ring, its number alone - and only the one that waits has words and keys */
+.steplist{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:2px}
+.steplist li{display:grid;grid-template-columns:28px minmax(0,1fr);gap:12px;padding:6px 0}
+.steplist li > div{min-width:0;padding-top:4px}
+.steplist b{font-size:14px;line-height:20px;font-weight:600;color:var(--ink-body)}
+.steplist .later b{font-weight:400;color:var(--ink-quiet)}
+.steplist .now b{font-size:16px;color:var(--ink)}
+.steplist p{margin:6px 0 0;max-width:640px;line-height:1.6;color:var(--ink-body)}
+.steplist .headbtns{margin:12px 0 4px}
+.steplist .englist{max-width:420px;margin:10px 0 4px;padding:6px 8px}
+/* ten engines and the steps round them go into a laptop's window whole */
+@media (max-height:1000px){.steplist .englist .pickopt{min-height:36px}}
+.steplist .progress{margin:6px 0 4px}
+.stepmark{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border:1px solid var(--line-strong);border-radius:50%;font-size:14px;font-variant-numeric:tabular-nums;color:var(--ink-quiet)}
+.steplist .now .stepmark{border:2px solid var(--gold);background:var(--row-on);color:var(--ink);font-weight:600}
+.steplist .done .stepmark{border-color:var(--row-on-edge);background:var(--row-on);color:var(--ink)}
 /* what came of saving a file: a line of its own over the keys it stands among (2026-12-26) */
 p.said{flex:1 1 100%;order:-1;margin:0;color:var(--ink-body);line-height:1.6;overflow-wrap:anywhere}
 .protable td,.protable th{padding:7px 10px}

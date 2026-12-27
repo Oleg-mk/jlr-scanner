@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { timesOf } from "./faultTimes";
-import { Empty, FaultPill, Head, Stat, type Go } from "./parts";
+import { FaultPill, Head, Stat, type Go } from "./parts";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
 import {
@@ -19,7 +19,7 @@ import { day, T, W, whole } from "./words";
 
 export interface HistoryProps {
   state: SessionState;
-  view: View | null;
+  view: View;
   go: Go;
   /** The session whose details are open, and whether it stands beside the one before it. */
   chosen: string | null;
@@ -239,17 +239,7 @@ function ComparisonSide({ x, y, rows, onBack }: { x: Sess; y: Sess; rows: Compar
 const sessVoltsShort = (x: Sess): string => sessVolts({ ...x, running: null });
 
 export function History({ state, view, go, chosen, onChoose, comparing, onCompare, onReport, onPro }: HistoryProps) {
-  const list = useMemo(() => (view === null || state.stage < 3 ? [] : sessionsOf(state, view)), [state, view]);
-  if (view === null || state.stage < 3) {
-    return (
-      <>
-        <Head page="sessions" go={go} />
-        <div className="panel">
-          <Empty />
-        </div>
-      </>
-    );
-  }
+  const list = useMemo(() => sessionsOf(state, view), [state, view]);
   const model = state.model !== null;
   const unreadable = state.history?.unreadable ?? 0;
   // What could not be read is said, and not taken for sessions there are none of (2026-12-22).

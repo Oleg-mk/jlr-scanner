@@ -117,7 +117,7 @@ export interface LiveState {
 
 const DIALS = { speed: "vehicle speed", rpm: "engine speed" } as const;
 const TILES = ["engine coolant temperature", "calculated load value", "control module voltage"];
-const ENGINE_BLOCKS = ["PCM", "ECM"];
+export const ENGINE_BLOCKS = ["PCM", "ECM"];
 
 /**
  * What the page opens with (the prototype's): from the engine block, the two speeds on

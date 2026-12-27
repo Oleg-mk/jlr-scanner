@@ -728,8 +728,10 @@ describe("the window", () => {
     fireEvent.click(key("Модулі / мережа"));
     expect(screen.getByText(/не ваше авто/)).toBeVisible();
     fireEvent.click(key("Від’єднати модель"));
-    expect(await screen.findByRole("button", { name: /Під’єднати модель/ })).toBeVisible();
+    await waitFor(() => expect(document.querySelector(".side .modelbox .pickbtn")).toHaveTextContent("Під’єднати модель"));
     expect(screen.queryByText(/не ваше авто/)).toBeNull();
+    // The page that was open has nothing to show any more, and says what to begin with.
+    expect(screen.getByRole("heading", { name: "Спершу зробіть це" })).toBeVisible();
   });
 
 describe("a confirmation (2026-12-22)", () => {
@@ -801,6 +803,7 @@ describe("a confirmation (2026-12-22)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Вибрати модель/ }));
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
     fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
+    fireEvent.click(await screen.findByRole("button", { name: /^3,0 л · V6 · дизель/ }));
     await checked();
     car.set({ millivolts: 0 });
     expect(await screen.findByText(/Кабель не в авто/)).toBeVisible();
@@ -821,6 +824,7 @@ describe("a confirmation (2026-12-22)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Вибрати модель/ }));
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
     fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
+    fireEvent.click(await screen.findByRole("button", { name: /^3,0 л · V6 · дизель/ }));
     await checked();
     expect(document.querySelector(".cmeta")).toHaveTextContent("2010–2011 · L319");
   });
@@ -1004,6 +1008,7 @@ describe("the cable taken out of the car (2026-12-25)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Вибрати модель/ }));
     fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
     fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
+    fireEvent.click(await screen.findByRole("button", { name: /^3,0 л · V6 · дизель/ }));
     expect(await screen.findByRole("button", { name: "Перевірити ще раз" })).toBeEnabled();
     await out(car);
     expect(key("Перевірити ще раз")).toBeDisabled();

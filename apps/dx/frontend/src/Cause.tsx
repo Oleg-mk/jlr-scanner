@@ -1,8 +1,6 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef } from "react";
 import { CauseLines } from "./CauseLines";
 import { answerOf, complaintsOf, matching, only, type Answer, type Complaint, type Lead, type System } from "./causesView";
-import { EngineField } from "./EngineField";
-import type { EngineChoice } from "./Overview";
 import { Empty, Head, type Go } from "./parts";
 import type { SessionState } from "./session";
 import type { View } from "./view";
@@ -10,9 +8,8 @@ import { counts, language, T } from "./words";
 
 export interface CauseProps {
   state: SessionState;
-  view: View | null;
+  view: View;
   go: Go;
-  engine: EngineChoice;
   /** The complaints ticked, in the order they were. */
   chosen: readonly string[];
   onChoose: (ids: string[]) => void;
@@ -33,7 +30,7 @@ const inShort = (codes: readonly string[]): string =>
   codes.length === 0 ? "—" : codes.slice(0, SHOWN).join(", ") + (codes.length > SHOWN ? ` +${codes.length - SHOWN}` : "");
 
 /** «Пошук причини»: what is wrong with the car at the left, what to check because of it at the right (ADR-0053). */
-export function Cause({ state, view, go, engine, chosen, onChoose, all, onAll, typed, onType, onLead }: CauseProps) {
+export function Cause({ state, view, go, chosen, onChoose, all, onAll, typed, onType, onLead }: CauseProps) {
   const tongue = language();
   const { complaints, causes } = state;
   const systems = useMemo(
@@ -50,19 +47,9 @@ export function Cause({ state, view, go, engine, chosen, onChoose, all, onAll, t
     return chosen.map((id) => known.get(id)).filter((row) => row !== undefined);
   }, [systems, chosen]);
   const answer = useMemo(
-    () => (causes === null || causes === "failed" || view === null ? null : answerOf(causes, view, tongue)),
+    () => (causes === null || causes === "failed" ? null : answerOf(causes, view, tongue)),
     [causes, view, tongue],
   );
-  if (view === null || state.stage < 3) {
-    return (
-      <>
-        <Head page="cause" go={go} />
-        <div className="panel">
-          <Empty />
-        </div>
-      </>
-    );
-  }
   if (systems === null || systems.length === 0) {
     return (
       <>
@@ -125,9 +112,6 @@ export function Cause({ state, view, go, engine, chosen, onChoose, all, onAll, t
           )}
         </div>
         <Advice
-          state={state}
-          view={view}
-          engine={engine}
           picked={picked}
           answer={answer}
           failed={causes === "failed"}
@@ -218,18 +202,12 @@ function itselfOf({ concerned, parts, waiting, notDone }: Answer, one: boolean):
 }
 
 function Advice({
-  state,
-  view,
-  engine,
   picked,
   answer,
   failed,
   onDrop,
   onLead,
 }: {
-  state: SessionState;
-  view: View;
-  engine: EngineChoice;
   picked: Complaint[];
   answer: Answer | null;
   failed: boolean;
@@ -243,7 +221,6 @@ function Advice({
     if (box.current) box.current.scrollTop = 0;
   }, [about]);
   const one = picked.length === 1;
-  const waits = answer !== null && answer.waiting > 0 && state.named?.engine === null;
   const chips = (
     <div className="causechips">
       {picked.map(({ id, name }) => (
@@ -293,13 +270,7 @@ function Advice({
               </ol>
             </section>
           ))}
-          {waits ? (
-            <>
-              <div className="eyebrow">{`${T("Залежать від двигуна")} · ${answer.waiting}`}</div>
-              <p className="pronote">{T("У кожного двигуна свої поради. Вкажіть двигун, і вони з’являться тут.")}</p>
-              <EngineField named={view.named} choice={engine} />
-            </>
-          ) : null}
+          {answer.waiting > 0 ? <p className="pronote causenote">{T("Порад саме для цього двигуна в даних немає.")}</p> : null}
           {answer.documents ? (
             <p className="pronote causenote">{T("Бюлетені — документи виробника. Їхній текст є лише в його сервісі: шукайте за номером.")}</p>
           ) : null}

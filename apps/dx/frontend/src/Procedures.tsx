@@ -1,13 +1,9 @@
 import { useAtRow } from "./atRow";
-import { EngineField } from "./EngineField";
-import type { EngineChoice } from "./Overview";
 import { noticeOf, numbers, type Choice, type Procedure, type Procedures, type Step } from "./proceduresView";
 import { nameOfBlock, type View } from "./view";
 import { useWindow } from "./window";
 import { counts, T, W } from "./words";
 
-/** The row that stands for the procedures the engine decides, while it is not stated. */
-const BY_ENGINE = "engine";
 
 /** Where the list has half of a laptop's page: a column of the steps would leave the names no room. */
 const LAPTOP = "screen and (min-width:1051px) and (max-width:1599px)";
@@ -49,22 +45,6 @@ export function ProcedureTable({
           </tr>
         </thead>
         <tbody>
-          {list.waiting > 0 && view.named.engine === null ? (
-            <>
-              <tr className="grp">
-                <th colSpan={across} scope="colgroup">{`${T("Залежать від двигуна")} · ${list.waiting}`}</th>
-              </tr>
-              <tr className={chosen === BY_ENGINE ? "sel" : undefined}>
-                <td data-l={T("Блок")}>—</td>
-                <td data-l={T("Процедура")}>
-                  {T("Процедури для вашого двигуна")}
-                  <small>{T("двигун не визначено")}</small>
-                </td>
-                {under ? null : <td data-l={T("Кроків")}>—</td>}
-                <td data-l="">{button(BY_ENGINE)}</td>
-              </tr>
-            </>
-          ) : null}
           {list.groups.flatMap(({ name, procedures }) => [
             <tr className="grp" key={`grp-${name}`}>
               <th colSpan={across} scope="colgroup">{`${name} · ${procedures.length}`}</th>
@@ -97,7 +77,7 @@ export function ProcedureTable({
           ])}
         </tbody>
       </table>
-      <div className="notice in">{noticeOf(list, view)}</div>
+      <div className="notice in">{noticeOf(list)}</div>
     </div>
   );
 }
@@ -143,19 +123,16 @@ function Steps({ list }: { list: Step[] }) {
 export function ProcedureDetails({
   list,
   view,
-  engine,
   chosen,
   onChoose,
 }: {
   list: Procedures;
   view: View;
-  engine: EngineChoice;
   chosen: string | null;
   onChoose: (key: string | null) => void;
 }) {
   const one = list.all.find(({ key }) => key === chosen);
-  const waits = chosen === BY_ENGINE && list.waiting > 0 && view.named.engine === null;
-  if (one === undefined && !waits)
+  if (one === undefined)
     return (
       <>
         <div className="panelhead">
@@ -167,60 +144,51 @@ export function ProcedureDetails({
   return (
     <>
       <div className="panelhead">
-        <h3>{one === undefined ? T("Процедури для вашого двигуна") : nameOf(one)}</h3>
+        <h3>{nameOf(one)}</h3>
         <button className="pickclose" type="button" aria-label={T("Зняти вибір процедури")} onClick={() => onChoose(null)}>
           ×
         </button>
       </div>
-      {one === undefined ? (
-        <>
-          <p className="pronote">{T("У кожного двигуна вони свої. Вкажіть двигун, і процедури з’являться в переліку.")}</p>
-          <EngineField named={view.named} choice={engine} />
-        </>
-      ) : (
-        <>
-          <dl className="bfacts">
-            {one.blocks.length ? (
-              <>
-                <dt>{T(one.blocks.length > 1 ? W("Блоки") : W("Блок"))}</dt>
-                {one.blocks.map((id) => (
-                  <dd key={id}>{`${id} — ${nameOfBlock(view, id)}`}</dd>
-                ))}
-              </>
-            ) : null}
-            {one.why === "" ? null : (
-              <>
-                <dt>{T("Навіщо")}</dt>
-                <dd>{one.why}</dd>
-              </>
-            )}
-          </dl>
-          {one.way === null ? null : (
-            <p className="pronote">{T("У даних є кілька варіантів цієї процедури: який потрібен, залежить від комплектації або року авто.")}</p>
-          )}
-          <div className="eyebrow">{T("Кроки")}</div>
-          <Steps list={one.steps} />
-          {one.fails.length || one.manyFails ? (
-            <>
-              <div className="eyebrow">{T("Якщо не вийшло")}</div>
-              <div className="prfail">
-                {one.fails.map((line, at) => (
-                  <p key={at}>{line}</p>
-                ))}
-                {one.manyFails ? <p>{T("Якщо щось не так, процедура називає причину й що перевірити.")}</p> : null}
-              </div>
-            </>
-          ) : null}
-          <p className="pronote">{T("Поки лише показуємо, запуск — у планах.")}</p>
-          {one.locked.length ? (
-            <p className="pronote">
-              {one.locked.length > 1
-                ? T("Кроки {list} потребують захищеного доступу, а його ProwlOne DX не відкриває.", { list: numbers(one.locked) })
-                : T("Крок {n} потребує захищеного доступу, а його ProwlOne DX не відкриває.", { n: one.locked[0] })}
-            </p>
-          ) : null}
-        </>
+      <dl className="bfacts">
+        {one.blocks.length ? (
+          <>
+            <dt>{T(one.blocks.length > 1 ? W("Блоки") : W("Блок"))}</dt>
+            {one.blocks.map((id) => (
+              <dd key={id}>{`${id} — ${nameOfBlock(view, id)}`}</dd>
+            ))}
+          </>
+        ) : null}
+        {one.why === "" ? null : (
+          <>
+            <dt>{T("Навіщо")}</dt>
+            <dd>{one.why}</dd>
+          </>
+        )}
+      </dl>
+      {one.way === null ? null : (
+        <p className="pronote">{T("У даних є кілька варіантів цієї процедури: який потрібен, залежить від комплектації або року авто.")}</p>
       )}
+      <div className="eyebrow">{T("Кроки")}</div>
+      <Steps list={one.steps} />
+      {one.fails.length || one.manyFails ? (
+        <>
+          <div className="eyebrow">{T("Якщо не вийшло")}</div>
+          <div className="prfail">
+            {one.fails.map((line, at) => (
+              <p key={at}>{line}</p>
+            ))}
+            {one.manyFails ? <p>{T("Якщо щось не так, процедура називає причину й що перевірити.")}</p> : null}
+          </div>
+        </>
+      ) : null}
+      <p className="pronote">{T("Поки лише показуємо, запуск — у планах.")}</p>
+      {one.locked.length ? (
+        <p className="pronote">
+          {one.locked.length > 1
+            ? T("Кроки {list} потребують захищеного доступу, а його ProwlOne DX не відкриває.", { list: numbers(one.locked) })
+            : T("Крок {n} потребує захищеного доступу, а його ProwlOne DX не відкриває.", { n: one.locked[0] })}
+        </p>
+      ) : null}
     </>
   );
 }

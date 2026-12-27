@@ -22,8 +22,10 @@ const steps = () =>
   );
 
 /** Opens the page «Тести та сервіс» of a car that has been checked. */
-async function page(car: Fake): Promise<void> {
+async function page(car: Fake, engine?: RegExp): Promise<void> {
   render(<App session={new CarSession(car.core, QUICK)} />);
+  // A car that does not name its engine is asked about before anything is read.
+  if (engine !== undefined) fireEvent.click(await screen.findByRole("button", { name: engine }));
   await screen.findByText(/прочитано \d+/);
   fireEvent.click(key("Тести та сервіс"));
 }
@@ -135,26 +137,28 @@ describe("the service procedures, whole (ADR-0051)", () => {
     expect(screen.getAllByText(/на авто може не бути: його конфігурацію не прочитано/)[0]).toBeInTheDocument();
   });
 
-  it("that the engine decides are asked for once more when it is stated", async () => {
+  it("that the engine decides are asked for once more when another is chosen", async () => {
     const identity = named(VIN, { ...DISCOVERY, powertrain: null });
     const car = fake({
       cable: "ADAPTER_DETECTED",
       identity: () => ({ ...identity, decoded: { ...identity.decoded!, attributes: [], suggestedPowertrain: null } }),
       procedures: ({ powertrain }: VehicleContextInput) => ({
-        procedures: powertrain === null ? [PADS] : [PADS, INTERVAL],
-        waitingForEngine: powertrain === null ? 1 : 0,
+        procedures: powertrain === "V8NA" ? [PADS] : [PADS, INTERVAL],
+        waitingForEngine: powertrain === "V8NA" ? 1 : 0,
         byConfiguration: false,
       }),
     });
-    await page(car);
+    await page(car, /^5,0 л · V8/);
     fireEvent.click(key("Калібрування та сервіс"));
-    await waitFor(() => expect(texts()[1]).toBe("Залежать від двигуна · 1"));
-    details(/Процедури для вашого двигуна/);
-    fireEvent.click(within(panel()).getByRole("button", { name: /Двигун/ }));
-    fireEvent.click(within(panel()).getByRole("button", { name: /^3,0 л · V6 · дизель/ }));
+    expect((await screen.findAllByText(/Процедур саме для цього двигуна в даних немає/))[0]).toBeInTheDocument();
+    fireEvent.click(key("Огляд"));
+    fireEvent.click(key(/^Двигун 5,0 л/));
+    fireEvent.click(key(/^3,0 л · V6 · дизель/));
+    await screen.findByText(/прочитано \d+/);
+    fireEvent.click(key("Тести та сервіс"));
     await waitFor(() => expect(texts()).toContainEqual(expect.stringMatching(/^PCM.*Новий інтервал/)));
-    expect(car.asked.filter((what) => what.startsWith("procedures"))).toEqual(["procedures L319 MY10 -", "procedures L319 MY10 V6DIESEL"]);
-    expect(texts()).not.toContainEqual(expect.stringContaining("Залежать від двигуна"));
+    expect(car.asked.filter((what) => what.startsWith("procedures"))).toEqual(["procedures L319 MY10 V8NA", "procedures L319 MY10 V6DIESEL"]);
+    expect(screen.queryByText(/саме для цього двигуна/)).toBeNull();
   });
 
   it("open from a reset that is not run, and stand in the place of one the car's blocks do not have", async () => {
