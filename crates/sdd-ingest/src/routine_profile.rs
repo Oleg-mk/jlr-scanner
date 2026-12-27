@@ -180,10 +180,7 @@ impl ProcedureOffers {
         for item in &items {
             by_id.entry(attribute(*item, "id")).or_default().push(*item);
         }
-        let mut above = Above {
-            by_id: &by_id,
-            known: BTreeMap::new(),
-        };
+        let mut above = Above::new(&by_id);
         let mut offered: BTreeMap<String, Vec<BTreeSet<MenuCondition>>> = BTreeMap::new();
         let mut owned: BTreeMap<String, OwnItem> = BTreeMap::new();
         for item in &items {
@@ -191,15 +188,7 @@ impl ProcedureOffers {
             if routines.is_empty() {
                 continue;
             }
-            let Some(own) = conditions_of(*item) else {
-                continue;
-            };
-            let mut path = BTreeSet::from([attribute(*item, "id")]);
-            let (headings, _) = above.of(attribute(*item, "parentid"), &mut path);
-            let ways: Vec<BTreeSet<MenuCondition>> = headings
-                .iter()
-                .filter_map(|higher| together(higher.iter().chain(own.iter())))
-                .collect();
+            let ways = above.ways_of(*item);
             if ways.is_empty() {
                 continue;
             }
@@ -312,7 +301,7 @@ impl ProcedureOffers {
 /// Conditions as a record carries them: the ways parted by `|`, the
 /// conditions of one by `&`, each `QUALIFIER=VALUE` or `QUALIFIER!=VALUE`.
 /// `None` where one of the ways asks nothing, which is every car.
-fn written(ways: &[BTreeSet<MenuCondition>]) -> Option<String> {
+pub(crate) fn written(ways: &[BTreeSet<MenuCondition>]) -> Option<String> {
     if ways.iter().any(BTreeSet::is_empty) {
         return None;
     }
@@ -341,7 +330,7 @@ fn plain(word: &str) -> String {
 /// The conditions of one item; `None` for an item no car can meet. SDD
 /// finds no value for a qualifier of no name, so such a test fails, and
 /// turned round it holds on every car.
-fn conditions_of(item: Node<'_, '_>) -> Option<Vec<MenuCondition>> {
+pub(crate) fn conditions_of(item: Node<'_, '_>) -> Option<Vec<MenuCondition>> {
     let mut found = Vec::new();
     for qual in item.descendants().filter(|node| {
         node.is_element()
@@ -371,7 +360,7 @@ fn conditions_of(item: Node<'_, '_>) -> Option<Vec<MenuCondition>> {
 /// The conditions of one way with what follows from the others left out;
 /// `None` where they cannot hold together. SDD compares a value without
 /// regard to the case it is written in.
-fn together<'a>(
+pub(crate) fn together<'a>(
     conditions: impl IntoIterator<Item = &'a MenuCondition>,
 ) -> Option<BTreeSet<MenuCondition>> {
     type Sides<'a> = (
@@ -401,7 +390,7 @@ fn together<'a>(
 
 /// The ways with every one left out that asks for more than another: on the
 /// car that meets the longer one the shorter holds already.
-fn widest(mut ways: Vec<BTreeSet<MenuCondition>>) -> Vec<BTreeSet<MenuCondition>> {
+pub(crate) fn widest(mut ways: Vec<BTreeSet<MenuCondition>>) -> Vec<BTreeSet<MenuCondition>> {
     ways.sort_by(|left, right| left.len().cmp(&right.len()).then_with(|| left.cmp(right)));
     ways.dedup();
     let mut kept: Vec<BTreeSet<MenuCondition>> = Vec::new();
@@ -414,12 +403,33 @@ fn widest(mut ways: Vec<BTreeSet<MenuCondition>>) -> Vec<BTreeSet<MenuCondition>
 }
 
 /// The ways the headings above an item are on a screen.
-struct Above<'a, 'input> {
+pub(crate) struct Above<'a, 'input> {
     by_id: &'a BTreeMap<&'a str, Vec<Node<'a, 'input>>>,
     known: BTreeMap<&'a str, Vec<BTreeSet<MenuCondition>>>,
 }
 
-impl<'a> Above<'a, '_> {
+impl<'a, 'input> Above<'a, 'input> {
+    pub(crate) fn new(by_id: &'a BTreeMap<&'a str, Vec<Node<'a, 'input>>>) -> Self {
+        Self {
+            by_id,
+            known: BTreeMap::new(),
+        }
+    }
+
+    /// The ways an item is on a screen: its own conditions with those of
+    /// every heading of one chain above it. None where no car can meet them.
+    pub(crate) fn ways_of(&mut self, item: Node<'a, 'input>) -> Vec<BTreeSet<MenuCondition>> {
+        let Some(own) = conditions_of(item) else {
+            return Vec::new();
+        };
+        let mut path = BTreeSet::from([attribute(item, "id")]);
+        let (headings, _) = self.of(attribute(item, "parentid"), &mut path);
+        headings
+            .iter()
+            .filter_map(|higher| together(higher.iter().chain(own.iter())))
+            .collect()
+    }
+
     /// The ways the heading of this id is on a screen, with every heading
     /// above it, and whether the walk met a ring. An item at the top hangs
     /// under `0`. A heading that is not in the list is on no screen, and so

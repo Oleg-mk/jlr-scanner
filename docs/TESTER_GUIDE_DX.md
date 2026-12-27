@@ -25,7 +25,8 @@ hand, listening to a bus, standard OBD-II. The two stand side by side on one com
 - **Mac:** open `ProwlOne-DX_<version>_universal.dmg` and drag ProwlOne DX into Applications.
   macOS refuses the first start of an application that is not signed; what to do is in
   [the other guide](TESTER_GUIDE.md#installing-on-a-mac), and in its two commands the name is
-  `/Applications/ProwlOne DX.app`. Nobody has opened ProwlOne DX on a Mac yet, so tell us
+  `/Applications/ProwlOne DX.app`. On macOS 12 version 2.2.1 opens and cannot
+  get its data: it says that the server does not answer. The next version mends that; tell us
   what you see.
 
 ## The first start
@@ -54,11 +55,15 @@ later opens as it came.
 2. Put the cable into the computer and into the car's diagnostic connector, and switch the
    ignition on. The engine need not run.
 3. ProwlOne DX reads the car's number and begins by itself: the configuration, the fault
-   codes of every module, the mileage, the battery. It takes from ten seconds to two
-   minutes, by the car. If the car gives no number, choose its model from the list at the
-   left.
-4. Look through the pages. **Live data** reads as soon as you open it; **Configuration** also
-   reads the part and software numbers of the modules, about half a minute.
+   codes of every module and when each was set, the mileage, the battery. It takes from ten
+   seconds to two minutes, by the car. If the car gives no number, choose its model from the
+   list at the left.
+4. Look through the pages. In **Faults** click on a code: where the module wrote down when it
+   was set, you see the mileage, the date and the readings of the first time and the last.
+   In **Finding the cause** tick what is wrong with the car, or type it in your own words, and
+   see what to check first because of it and of the codes; nothing is sent to the car.
+   **Live data** reads as soon as you open it; **Configuration** also reads the part and
+   software numbers of the modules, about half a minute.
 
 If you switched the ignition on only after the check, press **Check again**: modules that kept
 silent are not asked a second time by themselves.
@@ -78,7 +83,9 @@ run stands at the foot of the left column, and in the file.
 ## What can change something in the car
 
 Two things, each only after you have confirmed it, and at your own risk: clearing the fault
-codes, and the procedures of **Tests and service**. Everything else only reads.
+codes, and the **Self tests and resets** of the page **Tests and service**. The other list of
+that page, **Calibration and service**, shows the service procedures of your car step by step
+and runs none of them. Everything else only reads.
 
 ## What ProwlOne DX does not do
 

@@ -116,7 +116,8 @@ This must never become `knowledge -> protocol hacks`.
 - apps/look: the one look of the applications - a stylesheet with its night and
   its day, the emblem, the instruments' art, and the scroll, the frame and the
   switch of the two looks that every interface shares; each imports it and writes
-  only its own layout (ADR-0047, amended 2026-12-20).
+  only its own layout (ADR-0047, amended 2026-12-20). What a page of ProwlOne DX
+  keeps to stands in `docs/DX_LOOK.md`.
 
 ## F4 dependency rules
 

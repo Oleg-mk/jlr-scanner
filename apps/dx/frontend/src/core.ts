@@ -5,8 +5,14 @@ import type {
   BatteryReadSnapshot,
   CaptureSnapshot,
   CarIdentificationSnapshot,
+  CauseList,
+  CauseRequest,
   CcfReadSnapshot,
+  ComplaintChoice,
   DtcClearSnapshot,
+  FaultCausesList,
+  FaultCausesRequest,
+  FaultRecordsSnapshot,
   LibraryPart,
   LibrarySnapshot,
   LiveReadEntryRequest,
@@ -17,6 +23,7 @@ import type {
   ReadableIdentifierSummary,
   RoutineRunRequest,
   RoutineRunSnapshot,
+  ServiceProcedureList,
   SessionHistorySnapshot,
   SessionReportSnapshot,
   SubNetworkReadSnapshot,
@@ -58,6 +65,9 @@ export interface Core {
   listen(line: string, seconds: number, car: VehicleContextInput): Promise<CaptureSnapshot>;
   startMileage(car: VehicleContextInput): Promise<MileageSurveySnapshot>;
   mileage(): Promise<MileageSurveySnapshot>;
+  /** What these blocks keep with their codes: when each was set, how often, under which conditions (ADR-0052). */
+  startRecords(car: VehicleContextInput, blocks: string[]): Promise<FaultRecordsSnapshot>;
+  records(): Promise<FaultRecordsSnapshot>;
   /** What these blocks' battery monitor keeps (ADR-0030). */
   startBattery(car: VehicleContextInput, blocks: string[]): Promise<BatteryReadSnapshot>;
   battery(): Promise<BatteryReadSnapshot>;
@@ -74,6 +84,14 @@ export interface Core {
   names(language: "ukr" | "rus"): Promise<Record<string, string>>;
   /** The car's sessions this computer kept, by the number the car gave (ADR-0049). */
   history(vin: string | null): Promise<SessionHistorySnapshot>;
+
+  /** SDD's service procedures of the car, whole and in words, to be read (ADR-0051): nothing is asked of the car. */
+  procedures(car: VehicleContextInput): Promise<ServiceProcedureList>;
+  /** What the driver may complain of on this car, and what to look at first because of it (ADR-0053): nothing is asked of the car. */
+  complaints(request: CauseRequest): Promise<ComplaintChoice>;
+  causes(request: CauseRequest): Promise<CauseList>;
+  /** What may be wrong where the car keeps these codes (ADR-0054): nothing is asked of the car. */
+  faultCauses(request: FaultCausesRequest): Promise<FaultCausesList>;
 
   /** The consent of ADR-0036: on for one operation a person has confirmed. */
   consent(given: boolean): Promise<SessionReportSnapshot>;
@@ -121,6 +139,8 @@ export const core: Core = {
   listen: (routeId, seconds, context) => invoke("capture_bus", { routeId, seconds, context }),
   startMileage: (context) => invoke("start_mileage_survey", { request: { context } }),
   mileage: () => invoke("get_mileage_state"),
+  startRecords: (context, ecuFamilies) => invoke("start_fault_records", { request: { context, ecuFamilies } }),
+  records: () => invoke("get_fault_records_state"),
   startBattery: (context, ecuFamilies) => invoke("start_battery_read", { request: { context, ecuFamilies } }),
   battery: () => invoke("get_battery_state"),
   startPassports: (context, ecuFamilies) => invoke("start_module_passport", { request: { context, ecuFamilies } }),
@@ -131,6 +151,10 @@ export const core: Core = {
   general: () => invoke("get_generic_identifiers"),
   names: (language) => invoke("get_parameter_names", { language }),
   history: (vin) => invoke("get_session_history", { vin }),
+  procedures: (context) => invoke("service_procedures", { context }),
+  complaints: (request) => invoke("complaints", { request }),
+  causes: (request) => invoke("causes", { request }),
+  faultCauses: (request) => invoke("fault_causes", { request }),
   consent: (on) => invoke("set_service_mode", { on }),
   clearCodes: (ecuFamily, context, link) => invoke("clear_dtcs", { request: { ecuFamily, context, link } }),
   startRoutine: (request) => invoke("start_routine_run", { request }),

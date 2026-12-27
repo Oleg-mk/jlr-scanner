@@ -41,6 +41,36 @@ describe("our server", () => {
     expect(internet()).toBe("on");
   });
 
+  it("is asked by an older Mac too, and given up in its time", async () => {
+    // The engine of a Mac on macOS 12 has no AbortSignal.timeout (Safari 16 brought it): on 2026-12-27 the window there
+    // said that the server does not answer and had sent it nothing.
+    vi.stubGlobal("AbortSignal", class extends AbortSignal {});
+    Object.defineProperty(AbortSignal, "timeout", { value: undefined, configurable: true });
+    const fetched = answer(JSON.stringify({ card: { issued_to: "T" }, models: null }));
+    vi.stubGlobal("fetch", fetched);
+    expect(await cloud.card("K7QF9M2TXR4D80HV")).toEqual({ card: '{"issued_to":"T"}', models: null });
+    expect(fetched).toHaveBeenCalledTimes(1);
+
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockImplementation(
+          (_: string, request: RequestInit) =>
+            new Promise((_answered, failed) => request.signal?.addEventListener("abort", () => failed(new Error("given up")))),
+        ),
+      );
+      const refused = cloud.card("K7QF9M2TXR4D80HV").catch((error: unknown) => error);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(await Promise.race([refused, Promise.resolve("waits")])).toBe("waits");
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(await refused).toMatchObject({ why: "offline" });
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("reads a code as a person types it", () => {
     expect(tidy(" k7qf 9m2t-xr4d-8ohv\n")).toBe("K7QF9M2TXR4D80HV");
     expect(tidy("il01")).toBe("1101");

@@ -3,18 +3,32 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { serverSaid } from "./net";
 import { CarSession, type Pace } from "./session";
-import { batteryRead, behind, charge, CODE, code, CONFIGURATION, DISCOVERY, fake, kilometres, named, OTHER, read, setting, silent, sky, VIN, type Fake } from "./test/fake";
+import { batteryRead, behind, charge, CODE, code, CONFIGURATION, DISCOVERY, fake, kept, kilometres, named, OTHER, read, setting, silent, sky, VIN, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5, restart: 1 };
 const open = (car: Fake) => render(<App session={new CarSession(car.core, QUICK)} />);
 const checked = () => screen.findByText(/прочитано \d+/);
 const key = (name: string | RegExp) => screen.getByRole("button", { name });
+/** The keys at the page's head. */
+const atHead = () => [...document.querySelectorAll(".headbtns button")].map((one) => one.textContent);
 const tile = (label: string) => screen.getByText(label, { selector: ".stat .eyebrow" }).closest(".stat") as HTMLElement;
 
 beforeEach(() => {
   window.localStorage.clear();
   act(() => setLanguage("uk"));
+});
+
+describe("the leopard", () => {
+  it("is of one drawing on the first page and in the corner of every page, with the rain of codes behind it (2026-12-27)", async () => {
+    open(fake({ identity: () => named(null, null) }));
+    await screen.findByRole("heading", { name: "Під’єднайте кабель" });
+    expect(document.querySelector(".hero .emblem")?.getAttribute("src")).toMatch(/prowlone-dx-wide/);
+    const corner = document.querySelector(".side .brand .emblem");
+    expect(corner?.getAttribute("src")).toMatch(/prowlone-dx-corner/);
+    // A screen set to larger words takes the drawing of twice the size, and not the small one stretched.
+    expect(corner?.getAttribute("srcset")).toMatch(/prowlone-dx-corner-2x\S* 2x/);
+  });
 });
 
 describe("the overview", () => {
@@ -238,6 +252,98 @@ describe("the faults", () => {
     expect(screen.getByText("P0171-00")).toBeVisible();
   });
 
+  it("say when each was set, by the block's own record, and are gathered by the kilometres they came at (2026-12-26)", async () => {
+    const volts = (value: string) => ({ name: "Vehicle battery voltage", raw: 1, value, unit: "V", state: null, note: null });
+    const first = { kilometres: 149_000, kilometresAgo: 1_134, atUnixMs: new Date(2026, 11, 2, 14, 5).getTime(), readings: [volts("11.50")] };
+    const last = { kilometres: 150_100, kilometresAgo: 34, atUnixMs: new Date(2026, 11, 22, 8, 12).getTime(), readings: [volts("12.25")] };
+    const counters = { cyclesSinceLast: 12, passedSinceLast: 11, cyclesSinceFirst: 200, occurrences: 3, testNow: -128 };
+    open(
+      fake({
+        cable: "ADAPTER_DETECTED",
+        answers: { PCM: read("PCM", { dtcs: [code("P0171-00"), code("U0100-00", "08")] }), ABS: read("ABS", { dtcs: [code("C0040-00", "08"), code("U0121-00", "08")] }) },
+        records: [
+          kept("PCM", "P0171-00", null, null, { first, last, counters, event: 2 }),
+          kept("PCM", "U0100-00", 20_134, 20_134, { event: 1 }),
+          kept("ABS", "C0040-00", 1_133.6, 0.4, { event: 2 }),
+          // A block that keeps nothing with a code: nothing is said of it.
+          kept("ABS", "U0121-00", null, null),
+        ],
+      }),
+    );
+    await checked();
+    fireEvent.click(key(/^Несправності/));
+    const row = (name: string) => screen.getByText(name).closest("tr") as HTMLElement;
+    const lastTime = (name: string) => row(name).querySelector("[data-l='Востаннє']") as HTMLElement;
+    /** The names of the columns, each with what gives it its width. */
+    const columns = () => [...document.querySelectorAll(".faulttable > thead th")].map((one) => [one.textContent, one.className]);
+    const rest = [["Код", "num"], ["Опис", ""], ["Востаннє", "by"], ["Стан", "st"]];
+    expect(columns()).toEqual([["Блок", "by"], ["Вперше", "by"], ...rest]);
+    expect(row("P0171-00").querySelector("[data-l='Вперше']")).toHaveTextContent("149 000 км1 134 км тому · 02.12.2026");
+    expect(row("U0121-00").querySelector("[data-l='Вперше']")).toHaveTextContent("—");
+    expect(lastTime("P0171-00")).toHaveTextContent("34 км тому150 100 км · 22.12.2026");
+    expect(lastTime("U0100-00")).toHaveTextContent("20 134 км тому130 000 км");
+    expect(lastTime("C0040-00")).toHaveTextContent("на цьому ж пробігу150 134 км");
+    expect(lastTime("U0121-00")).toHaveTextContent("—");
+    expect(within(row("U0121-00")).queryByRole("button")).toBeNull();
+
+    fireEvent.click(within(row("P0171-00")).getByRole("button"));
+    const cells = [...document.querySelectorAll(".whens tr")].map((line) => [...line.children].map((cell) => cell.textContent));
+    expect(cells).toEqual([
+      ["", "Вперше", "Востаннє"],
+      ["Пробіг", "149 000 км1 134 км тому", "150 100 км34 км тому"],
+      ["Дата", "2 грудня 202614:05", "22 грудня 202608:12"],
+      ["Vehicle battery voltage", "11,50 В", "12,25 В"],
+      ["Виникав", "3 рази"],
+      ["Робочих циклів від останнього разу", "12"],
+      ["З них без збою", "11"],
+      ["Робочих циклів від першого разу", "200"],
+      ["Перевірка блока зараз", "несправності не бачить"],
+    ]);
+    // One moment is one column.
+    fireEvent.click(within(row("U0100-00")).getByRole("button"));
+    expect(document.querySelector(".whens thead")).toHaveTextContent(/^Вперше і востаннє$/);
+
+    fireEvent.click(key("За пробігом"));
+    // What the rows are gathered by stands first; no column changes its width for it (2026-12-27).
+    expect(columns()).toEqual([["Вперше", "by"], ["Блок", "by"], ...rest]);
+    const lines = [...document.querySelectorAll(".faulttable > tbody > tr:not(.explain)")].map((line) => [...line.children].slice(0, -1).map((cell) => cell.textContent));
+    expect(lines.map((line) => line.slice(0, line.length - 2))).toEqual([
+      ["149 000 км1 134 км тому · 02.12.2026", expect.stringContaining("PCM"), "P0171-00"],
+      [expect.stringContaining("ABS"), "C0040-00"],
+      ["130 000 км20 134 км тому", expect.stringContaining("PCM"), "U0100-00"],
+      ["Пробіг не записано", expect.stringContaining("ABS"), "U0121-00"],
+    ]);
+    // The report has both times of every code that has them.
+    fireEvent.click(key(/^Огляд/));
+    fireEvent.click(key("Звіт перевірки"));
+    expect(within(screen.getByRole("dialog")).getByText("вперше: 149 000 км, 02.12.2026")).toBeVisible();
+    expect(within(screen.getByRole("dialog")).getByText("востаннє: 150 100 км, 22.12.2026")).toBeVisible();
+  });
+
+  it("have neither the column nor the choice on a car whose blocks keep nothing with them", async () => {
+    open(fake({ cable: "ADAPTER_DETECTED", records: [kept("PCM", "P0171-00", null, null)] }));
+    await checked();
+    fireEvent.click(key(/^Несправності/));
+    expect(screen.getByText("P0171-00")).toBeVisible();
+    expect(screen.queryByText("Вперше")).toBeNull();
+    expect(screen.queryByText("Востаннє")).toBeNull();
+    expect(screen.queryByRole("button", { name: "За пробігом" })).toBeNull();
+  });
+
+  it("that came back after a clear are asked about anew, and the old times go with the old codes", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", clear: () => ({ codesAfter: [code("P0171-00")] }), records: [kept("PCM", "P0171-00", 1_134, 34, { event: 1 })] });
+    open(car);
+    await checked();
+    fireEvent.click(key(/^Несправності/));
+    expect(screen.getByText("34 км тому")).toBeVisible();
+    car.set({ records: [kept("PCM", "P0171-00", 0, 0, { event: 1 })] });
+    fireEvent.click(key(/Стерти коди в 1 блоці/));
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Стерти" }));
+    await waitFor(() => expect(car.asked.filter((one) => one === "records PCM")).toHaveLength(2));
+    await waitFor(() => expect(document.querySelector("td[data-l='Востаннє']")).toHaveTextContent("на цьому ж пробігу150 134 км"));
+    expect(screen.queryByText("34 км тому")).toBeNull();
+  });
+
   it("none of them: what is known is said, and of how many blocks", async () => {
     open(fake({ cable: "ADAPTER_DETECTED", answers: {} }));
     await checked();
@@ -270,6 +376,28 @@ describe("the network", () => {
     fireEvent.click(key(/Несправності 2/));
     expect(screen.getByText("Коди блоків за шлюзом тут не стираються: стирання через шлюз поки немає.")).toBeVisible();
     expect(key("Стерти коди в 1 блоці")).toBeVisible();
+  });
+});
+
+describe("a key inside a page that leads to another one (2026-12-27)", () => {
+  it("is led back from by a key with the name of its page, which stands as it was left", async () => {
+    open(fake({ cable: "ADAPTER_DETECTED" }));
+    await checked();
+    fireEvent.click(key("Повна схема →"));
+    expect(atHead()).toEqual(["← Повернутися до огляду", "Поточні дані →"]);
+    fireEvent.click(key(/^PCM/));
+    fireEvent.click(key("До несправностей →"));
+    expect(atHead()).toEqual(["← Повернутися до мережі", "Пошук причини →"]);
+    fireEvent.click(key("← Повернутися до мережі"));
+    // The block is still the chosen one, and the way to the overview is there as before.
+    expect(within(document.querySelector(".blockpanel") as HTMLElement).getByRole("heading", { name: "PCM" })).toBeVisible();
+    fireEvent.click(key("← Повернутися до огляду"));
+    expect(screen.getByRole("heading", { name: "Огляд систем" })).toBeVisible();
+    // By the menu, and by the keys that go in its order, the page before is the one before it in the menu.
+    fireEvent.click(key(/^Несправності/));
+    expect(atHead()).toEqual(["← Огляд", "Пошук причини →"]);
+    fireEvent.click(key("Пошук причини →"));
+    expect(atHead()).toEqual(["← Несправності", "Модулі / мережа →"]);
   });
 });
 
@@ -502,7 +630,14 @@ describe("the window", () => {
     expect(screen.getByRole("heading", { name: "Що змінилося", level: 3 })).toBeVisible();
     const changes = within(screen.getByRole("table")).getAllByRole("row").slice(1).map((row) => row.textContent);
     expect(changes).toEqual([expect.stringMatching(/^PCM.*P0171-00.*змінив стан$/), expect.stringMatching(/^RLM.*B1A11-13.*зник$/)]);
-    fireEvent.click(key("← Усі сесії"));
+    // The two side by side are a jump inside the page: the way back is at its head, as after every other (2026-12-27).
+    expect(atHead()).toEqual(["← Повернутися до переліку сесій", "Пробіг по блоках →"]);
+    fireEvent.click(key("← Повернутися до переліку сесій"));
+    expect(atHead()).toEqual(["← Конфігурація", "Пробіг по блоках →"]);
+    // The cross beside leads back as well, and leaves nothing to lead back to.
+    fireEvent.click(key("Порівняти з попередньою"));
+    fireEvent.click(key("Повернутися до переліку сесій"));
+    expect(atHead()).toEqual(["← Конфігурація", "Пробіг по блоках →"]);
     fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[2]).getByRole("button", { name: "Деталі" }));
     fireEvent.click(key("Відкрити звіт"));
     const report = screen.getByRole("dialog");

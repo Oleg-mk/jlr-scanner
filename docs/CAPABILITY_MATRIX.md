@@ -1,67 +1,112 @@
 # Capability matrix: SDD 169 against ProwlOne
 
-Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row open inside stage 1 closed: what a person gets from SDD at its fullest, what ProwlOne does today in stage 1 (read-only), what the roadmap adds in stages 2 and 3, and what the product could reach if the goal were the most function possible. Rows are not only SDD's functions: some things only ProwlOne does. This is a planning matrix, not a promise; `ROADMAP.md` decides order, `SAFETY_BOUNDARIES.md` decides what never happens.
+What a person gets from SDD at its fullest, and what of it is here. Written 2026-09-12 at the owner's request; gone through anew on 2026-12-26 from SDD's side - its own screens, its menus and its programs - where until then it had been made of the names of its parts, and two functions stood here as "not found" that SDD has a screen for.
 
-## How to read it
+**This is the measure of the product.** The owner, 2026-12-26: «ми знову будуємо додаток відштовхуючись від авто а не від сдд», and then «Так, від SDD». Work is chosen, planned and reported by the rows of this page: which function of SDD's is here, how much of it, what is left. `ROADMAP.md` decides the order, `SAFETY_BOUNDARIES.md` what never happens.
+
+## How it is kept
+
+- **A row is a function, never a car.** What differs between cars is in SDD's data, and one code reads it for all of them. Which way has answered on a car stands in `CURRENT_STATE.md`, by way; it neither adds to a count here nor takes from it.
+- A piece of work that changes what the product does changes its row in the same commit.
+- The numbers are counted from the rows by `node scripts/capability-map.mjs --write`, never typed; `scripts/check-architecture.mjs` fails when they disagree.
+- Before a version goes out every row is gone through, and the version is named here: **gone through for 2.2.2**. The same check fails when the version has moved on and this line has not.
+- There are two applications over one core. A row says which of them shows a thing where it is only one.
 
 | word | meaning |
 | --- | --- |
-| `yes` | SDD does it (seen in the corpus or in SDD's own scripts) |
-| `built` | ProwlOne does it today, `IMPLEMENTED / FIXTURE_TESTED` at least |
-| `partly` | part of it exists; the note says which part |
-| `stage 1, open` | inside the declared stage-1 scope, not built |
+| `yes` | SDD does it: seen in its data, its menus or its own screens |
+| `built` | done here, `IMPLEMENTED / FIXTURE_TESTED` at least |
+| `partly` | part of it is done; the note says which part. Words alone never make a row `partly` |
+| `shown` | told in words, step by step, as SDD does it; nothing of it is run. *In part* where only some of it is told |
 | `stage 2` | stage 2 of `ROADMAP.md` — service functions, its own ADR and safety class first |
 | `stage 3` | stage 3 — configuration; `ADR-0005` still forbids firmware |
 | `possible` | technically reachable with this adapter and this data; not decided |
-| `other hardware` | needs hardware this product does not target (VMM, a scope) |
+| `other hardware` | needs hardware this product does not target (VMM, a scope, a measuring unit) |
 | `JLR online services` | lives in JLR's online services, not in SDD's own data |
 | `excluded` | excluded by the safety rules; a decision, not a technical limit |
 | `no` | does not do it |
-| `likely` | SDD very likely does it; not verified in the corpus |
+| `likely` | SDD very likely does it; not verified |
 | `not found in the data` | not found in SDD 169's data; may still exist in its runtime |
 | `—` | not applicable, or already answered by the column before |
 
-**Counts.** 99 rows. SDD does 63 of them. ProwlOne today: 48 built, 5 partly, none open inside stage 1 — the graphs and gauges of F15 were built on 2026-09-17, on 2026-09-18 stage 2 began with the clear of the codes and the extended session around it, and since 2026-12-19 the self test and the reviewed resets are run where SDD's own menu offers them and as its data runs them. The roadmap: 18 in stage 2, 8 in stage 3. The ceiling: 42 already reached, 45 possible, 3 need other hardware, 8 excluded for good, 1 no. 10 rows are things SDD does not do and ProwlOne already does; 8 rows are things SDD does that ProwlOne will never do.
+## Where it stands
+
+<!-- map:begin -->
+What SDD does, in the order of its own program, and how much of it is here:
+
+| Part of SDD | functions | built | partly | only shown | not here | excluded, or other hardware |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Vehicle, modules, network | 15 | 13 | 0 | 0 | 2 | 0 |
+| Codes, complaint, causes | 15 | 13 | 0 | 0 | 2 | 0 |
+| Live data | 8 | 7 | 0 | 0 | 1 | 0 |
+| Knowledge and guidance | 6 | 2 | 0 | 0 | 4 | 0 |
+| Service functions | 31 | 0 | 4 | 18 | 9 | 0 |
+| Actuators and self tests | 6 | 2 | 1 | 0 | 3 | 0 |
+| Vehicle configuration | 7 | 0 | 0 | 0 | 6 | 1 |
+| Keys, security, programming | 7 | 0 | 0 | 0 | 0 | 7 |
+| Measurement (separate hardware) | 3 | 0 | 0 | 0 | 0 | 3 |
+| Sessions, reports, evidence | 7 | 3 | 1 | 0 | 3 | 0 |
+| Platform and ease of use | 4 | 4 | 0 | 0 | 0 | 0 |
+| **all of SDD** | 109 | 44 | 6 | 18 | 30 | 11 |
+
+Of SDD's 109 functions **44 are built, 6 are done in part, 18 are only told in words, 30 are not here**, and 11 are excluded by the safety rules or need other hardware. 4 more live in JLR's online services. 15 rows are beyond SDD: they are what this product does and SDD does not, and they are not counted above.
+<!-- map:end -->
+
+## The way SDD goes
+
+A session of SDD is one road, and the sections below follow it: the car names itself and every module is asked (*Vehicle, modules, network*); the person says what is wrong, the codes are set against that, and SDD lays out what to check in order of likelihood (*Codes, complaint, causes*); a page of advice or a test comes with each (*Knowledge and guidance*, *Live data*, *Actuators and self tests*); then what a workshop does after a repair (*Service functions*), what it changes in the car (*Vehicle configuration*, *Keys, security, programming*), what it measures with other instruments (*Measurement*), and the session kept, compared and printed (*Sessions, reports, evidence*). Its session types are six: diagnosis, service functions, service shortcuts, measurement applications, pre-delivery inspection and campaigns.
 
 ## Vehicle, modules, network
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
-| Vehicle chosen from a programme and model-year picker | **yes** — by VIN or by hand | **built** — 55 programme-years from the library | **—** | **possible** — filled from the VIN read off the car | PLATFORM_*.xml (55); F11 |
+| Vehicle chosen from a programme and model-year picker | **yes** — by VIN or by hand | **built** — 55 programme-years from the library; in ProwlOne DX the car names itself and the picker is for the one that does not (`ADR-0049`) | **—** | **built** | PLATFORM_*.xml (55); F11; ADR-0049 |
 | VIN decoding with SDD's tables | **yes** | **built** — a typed VIN | **—** | **built** | CURRENT_JLR_VIN_DECODE_XML (33 decoders) |
-| VIN read from the vehicle (J1979 mode 09) | **yes** | **built** | **—** | **built** | obd-j1979 vehicle_info |
+| VIN read from the vehicle | **yes** — at ten addresses in turn | **built** — by J1979 mode 09, and in ProwlOne DX at the ten addresses SDD asks | **—** | **built** | obd-j1979 vehicle_info; ADR-0049 |
 | Network map: buses, modules, gateways | **yes** | **built** — drawn as SDD draws it; every state explained | **—** | **built** | PLATFORM_*.xml; F11 M1 |
 | Module survey with the route and the reason when unreachable | **partly** — shows what it reaches | **built** | **—** | **built** | F10, ADR-0013/0014 |
 | Network check: who answers, codes from every reachable module | **yes** | **built** | **—** | **built** | CANLinkMonitorData.xml; F11 |
 | Module passport: part numbers, serial, software level (F111/F112/F113/F18C) | **yes** | **built** — ADR-0027, F19: one screen across all modules; 34,788 identification records, each set against JLR's own lineage (ADR-0033) | **—** | **built** | PLATFORM data_identifier_set NET/SWDL/PDI; ADR-0027; ADR-0033 |
 | Software level checked against JLR's catalogue | **yes** — IVS part lineage, SOTA | **built** — ADR-0033: every passport number set against the lineage, four states, no verdict | **—** | **built** — numbers only; software is never downloaded | ADR-0033; COMMON_JLR_SMPACK_XML/IVS (15 documents, 67,755 assemblies) |
-| CCF read (car configuration file) | **yes** | **built** — ADR-0028, F20: block by block from the keeper and the copies, SDD's layout; 47 programme-years; on seventeen of them, the cars of 2014 and later, one answer holds the whole of it (2026-12-19) | **—** | **possible** — + the 'digital car' from the CCF (which optional module is fitted: built, ADR-0046) | CCF_DATA_*.xml (48); PLATFORM car_configuration; ADR-0028 |
+| CCF read (car configuration file) | **yes** | **built** — ADR-0028, F20: block by block from the keeper and the copies, SDD's layout; 47 programme-years; on seventeen of them, the cars of 2014 and later, one answer holds the whole of it (2026-12-19); which optional module is fitted is told from it (ADR-0046) | **—** | **built** | CCF_DATA_*.xml (48); PLATFORM car_configuration; ADR-0028; ADR-0046 |
 | Listen-only capture, nothing transmitted | **not found in the data** | **built** | **—** | **built** | F8/F10 capture |
-| Mileage from every module in one click, differences, event stamps | **no** — one module at a time; and it can write one | **built** — 92 module families declare 0xDD01 | **—** | **possible** — + compared with earlier sessions | ADR-0024; SA_OdoWrite, F2_CAL_ODO on SDD's side |
-| K-line and DS2: the early Range Rover, ABS/VIM on the Defender L316 | **yes** | **built** — ADR-0029, both slices: the buses, the protocols, the adapter's own K-line words confirmed on the bench, and the read in the module panel; no K-line module has answered yet | **—** | **built** | ADR-0029; CURRENT_JLR_KCODEC_RUNTIME; PLATFORM networks KW2000/DS2/ISO |
+| Mileage from every module in one click, differences, event stamps | **no** — one module at a time; and it can write one | **built** — 92 module families declare 0xDD01; set against the last session in ProwlOne DX's history | **—** | **built** | ADR-0024; SA_OdoWrite, F2_CAL_ODO on SDD's side |
+| K-line and DS2: the early Range Rover, ABS/VIM on the Defender L316 | **yes** | **built** — ADR-0029, both slices: the buses, the protocols, the adapter's own K-line words confirmed on the bench, and the read in the module panel | **—** | **built** | ADR-0029; CURRENT_JLR_KCODEC_RUNTIME; PLATFORM networks KW2000/DS2/ISO |
 | SCP (J1850 PWM) and NVJCOM (JAGCAN) of the older Jaguars | **yes** | **no** — modules shown with the reason | **no** — not in the plan | **possible** — the adapter has the hardware; protocol stacks needed | PLATFORM_X100..X404 networks; F9 2026-09-07 |
-| Modules behind a gateway (MOST, SUB_CAN1, NGI) | **yes** | **built** — fault codes and part number, one module at a time through the gateway, in the service mode (`ADR-0036`, 2026-12-17); no car yet. The modules on NGI of 2016 and later are opened as SDD opens them, and the MOST modules read by their own address (`ADR-0039`, amended 2026-12-19). The 29-bit layout of the older L319, L320 and L322: no | **stage 2** | **built** | PLATFORM gateway access_method; ADR-0036, amendment of 2026-12-17; ADR-0039 |
-| Battery state during the session | **yes** | **built** — a card in the session column with the state of charge, voltage, current and temperature; the rest — parked drain, ageing, history, traction battery — in the battery panel (ADR-0030) | **—** | **possible** — the same card refreshed at a cadence, as live reading does | ADR-0030; PLATFORM NET sets, DID formatting; SDD keeps no state of health |
+| Modules behind a gateway (MOST, SUB_CAN1, NGI) | **yes** | **built** — fault codes and part number, one module at a time through the gateway, in the service mode (`ADR-0036`, 2026-12-17). The modules on NGI of 2016 and later are opened as SDD opens them, and the MOST modules read by their own address (`ADR-0039`, amended 2026-12-19). The 29-bit layout of the older L319, L320 and L322: no | **stage 2** | **built** | PLATFORM gateway access_method; ADR-0036, amendment of 2026-12-17; ADR-0039 |
+| Battery state during the session | **yes** | **built** — charge, voltage, current and temperature beside the session, and a page of its own in ProwlOne DX: parked drain, ageing, history, traction battery (ADR-0030); no numbers where the car's configuration has no sensor | **—** | **built** | ADR-0030; PLATFORM NET sets, DID formatting; SDD keeps no state of health |
+| Supply voltage watched through the session | **yes** — OK, a warning, danger | **built** — measured by the adapter itself; under 9 V ProwlOne DX asks the car nothing | **—** | **built** | SDD's own screens; ADR-0030; ADR-0049 |
+| Ignition switched on and off by the tester itself | **yes** — where the car allows it, with a word that codes may be stored by it | **no** — the person is asked to turn the key | **—** | **possible** — it drives a module: a class of its own | SDD's own screens |
 
-## Fault codes
+## Codes, complaint, causes
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+The heart of SDD, whose own name is *Symptom Driven Diagnostics*. What it does here is reading and knowledge: no row of this section needs a module's security, and none but the clear changes anything in a car.
+
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
 | DTC read from one module (UDS 0x19) | **yes** | **built** | **—** | **built** | uds 0x19 02; F10 |
 | Code and failure-type descriptions | **yes** — 93,521 descriptions, 257 failure types | **built** — SDD's own text, English or Russian (ADR-0034); our own wording for the standard's codes in three languages (ADR-0025) | **—** | **built** | rdsDtcHelp*.xml; dtcDescriptions.xml (EN, RU); dtcFaultTypes.xml |
-| DTC status byte | **yes** | **built** — status mask | **—** | **built** | uds dtc.rs |
-| Occurrence counters, extended data (0x19 06) | **not found in the data** | **no** | **—** | **possible** | — |
-| Freeze frame, legislated OBD (mode 02) | **not found in the data** | **built** | **—** | **built** | obd-j1979 modes |
-| DTC snapshot records per module (0x19 04) | **not found in the data** | **no** | **—** | **possible** | — |
-| Legislated OBD codes (modes 03, 07, 0A) | **not found in the data** | **built** — 04 and 08 deliberately absent | **—** | **built** | obd-j1979 |
-| OBD readiness monitors (mode 01) | **not found in the data** | **built** | **—** | **built** | obd-j1979 current_data |
-| Monitor test results (mode 06) | **not found in the data** | **built** | **—** | **built** | obd-j1979 |
-| Clearing codes (UDS 0x14, mode 04) | **yes** | **built** — stage 2 step 1 (2026-09-18): in the service mode, after one confirmation, over UDS and K-line; the report keeps what was cleared and what came back | **—** | **built** | ADR-0036; ROADMAP F23 |
-| Fault history across sessions | **not found in the data** | **no** | **—** | **possible** | — |
+| DTC status: present, intermittent, historic, untested, the lamp | **yes** | **built** — status mask | **—** | **built** | uds dtc.rs; SDD's own screens |
+| **When a code was set**: the snapshot the module keeps with it (0x19 04) | **yes** — asked for every code it reads, and a viewer of its own: mileage, time, supply voltage, temperature inside and outside, for the first and the last time, and whatever else the module kept | **built** — ProwlOne DX, for every code read over UDS: the last time beside the code, both moments with every reading in the opened one, in the report and in the history. The distance is the car's own; a date only where the pace of the module's clock was measured. Behind a gateway: not asked yet | **—** | **built** | SDD's own screens; COMMON_SDD_DATA_SNAPSHOT; ADR-0052 |
+| How often, and how many cycles ago: the counters of a code (0x19 06) | **yes** — three cycle counters beside the code | **built** — ProwlOne DX: the three, how many times it has come, and what the module's own test says now | **—** | **built** | SDD's own screens; ADR-0052 |
+| Codes gathered into events on a line of distance or time | **yes** — which codes came together | **built** — ProwlOne DX, on the line of distance, by SDD's own rule: the codes by module or by the distance they came at | **—** | **built** | SDD's own screens; ADR-0052 |
+| Codes gathered into groups of one cause | **yes** | **no** | **—** | **possible** | SDD's own screens; COMMON_SDD_DATA_RULES |
+| Lost communication: whose signal is missing, and by which road it goes | **yes** — signal by signal, its senders and its receivers | **no** — the code's own words alone | **—** | **possible** | SDD's own screens; COMMON_SDD_DATA_RULES |
+| **A complaint chosen from a list**, by search, by a warning lamp or by a code | **yes** — 2,008 complaints under chassis, powertrain, electrical and body, 124 of them lamps; 1,345 lead to an answer on some model-year; English and Russian | **built** — ProwlOne DX, on a page of its own: it opens with the complaints the car's own codes speak of, and finds any other in the list's words or in a driver's ("no power", "check engine light"); several at once; English, Ukrainian, Russian | **—** | **built** | COMMON_SDD_DATA_RULES; ADR-0053 |
+| **What to check, in order of likelihood**, from the complaint and the codes together | **yes** — 223,020 rules, each with its weight, and 8,534 conditions they share lead to some 7,500 recommendations: a circuit or a part to test, a service function, software, a bulletin; 53 model-years have theirs. Of the answers 43% are the code alone, whose own help says the causes | **built** — ProwlOne DX, by SDD's own rules and weights, held against the codes, the configuration and the number of the car: a part to look at by its name, a service function, a self test and a code each with a key to its place here, and under a code what may be wrong (ADR-0054). What SDD does there and this product does not is named in a line. "Clear all codes" is left out on purpose: it takes away what the search goes by | **—** | **built** | COMMON_SDD_DATA_RULES; ADR-0053 |
+| The pages of a pinpoint test | **JLR online services** — some 2,700 names are in the data, each page is fetched when it is opened | **no** | **no** | **possible** — the names, and the product's own texts | SDD's own screens; COMMON_SDD_DATA_RULES |
+| Bulletins named beside a complaint or a code | **yes** — number and title of some 2,600 bulletins and 1,400 service messages; the text is online | **built** — ProwlOne DX, by number and title among what to check for a complaint; a bulletin a code alone leads to is named with a complaint that code concerns | **—** | **built** | COMMON_SDD_DATA_RULES; ADR-0053 |
+| Freeze frame, legislated OBD (mode 02) | **not found in the data** | **built** — ProwlOne | **—** | **built** | obd-j1979 modes |
+| Legislated OBD codes (modes 03, 07, 0A) | **not found in the data** | **built** — ProwlOne; 04 and 08 deliberately absent | **—** | **built** | obd-j1979 |
+| OBD readiness monitors (mode 01) | **yes** — a program of its own | **built** — ProwlOne | **—** | **built** | obd-j1979 current_data; SA_OBDII_Readiness_Monitor |
+| Monitor test results (mode 06) | **not found in the data** | **built** — ProwlOne | **—** | **built** | obd-j1979 |
+| Clearing codes (UDS 0x14, mode 04) | **yes** — one module, or the whole car | **built** — stage 2 step 1 (2026-09-18): in the service mode, after one confirmation, over UDS and K-line; the report keeps what was cleared and what came back | **—** | **built** | ADR-0036; ROADMAP F23 |
+| What changed between two readings: new, unchanged and gone codes, modules that fell silent or answer again, values that moved | **yes** — a report of its own | **built** — ProwlOne DX, against the last session and after a clear: codes, mileage, charge; of the silent modules only their number | **—** | **built** | SDD's own screens; ADR-0049 |
+| Fault history across sessions | **yes** — the sessions of a car are kept and opened again | **built** — ProwlOne DX | **—** | **built** | SDD's own screens; ADR-0049 |
 
 ## Live data
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
 | Live parameters with units | **yes** — 15,281 definitions, 4,977 names | **built** | **—** | **built** | COMMON_SDD_DATA_SNAPSHOT catalogues |
 | Parameter names in Ukrainian and Russian | **partly** — Russian yes, Ukrainian no | **built** — the product's own dictionary | **—** | **built** | ADR-0025 |
@@ -74,48 +119,116 @@ Written 2026-09-12 at the owner's request, updated 2026-09-17 when the last row 
 
 ## Knowledge and guidance
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
-| Help screen per code: causes, actions, set conditions | **yes** | **built** — SDD's own text, English or Russian, from JLR's two packs; no Ukrainian | **—** | **built** | ADR-0034; COMMON_SDD_DATA_DTC_HELP_LANG_EN, _RU |
+| Help screen per code: causes, actions, set conditions | **yes** | **built** — ProwlOne: the whole screen in SDD's own text, English or Russian, from JLR's two packs. ProwlOne DX: the possible causes, by the same choice of the screen for the car, in Ukrainian too; the actions, which mostly say the causes over again, and the set conditions are not shown there | **—** | **built** | ADR-0034; ADR-0054; COMMON_SDD_DATA_DTC_HELP_LANG_EN, _RU |
 | Help and names in Ukrainian | **no** | **built** | **—** | **built** | ADR-0025/0026 |
-| Symptom-driven tree without a code, pinpoint tests | **yes** — RULES: 56 documents, 78 MB | **no** | **—** — needs its own ADR | **possible** | COMMON_SDD_DATA_RULES |
-| Symptom help pages | **yes** — 15 pages | **no** | **—** | **possible** | COMMON_SDD_DATA_SYMPTOM_HELP |
+| Pages of advice on a complaint | **yes** — 15 pages, and 17 names of the service menu, on noises and the way a car rides, that set such a page round the reading of codes | **no** — named among what to check for a complaint; the pages themselves are not shown | **—** | **possible** | COMMON_SDD_DATA_SYMPTOM_HELP; CONFIG_MENU_*.xml |
 | Code leads to a parameter ('watch this signal') | **partly** — named in the prose | **no** — 223 codes name an identifier | **—** | **possible** | F9 2026-09-10 |
 | What tests and routines a module declares | **yes** | **built** — listed per module with SDD's name, timings and words, each with whether it is run from here and, where not, why (the rows of *Actuators and self tests* and the counted block below) | **—** | **built** | ADR-0032; COMMON_SDD_DATA_ODST (93 modules, 123 tests) |
-| Bulletins, campaigns, recalls | **JLR online services** — TOPIx | **no** | **no** | **possible** — from open sources only | — |
-| Wiring diagrams | **JLR online services** — TOPIx | **no** | **no** | **possible** — from open sources only | — |
-| Reference documents (heated seats, oscilloscope…) | **yes** — 13 PDFs | **no** | **—** | **possible** — the product's own texts | COMMON_SDD_DATA_PDF |
+| The text of bulletins, campaigns and recalls | **JLR online services** — TOPIx | **no** | **no** | **possible** — from open sources only | SDD's own screens |
+| Workshop manual, wiring diagrams | **JLR online services** — TOPIx | **no** | **no** | **possible** — from open sources only | SDD's own screens |
+| Connector views: pins, wires, where the plug sits | **yes** — 749 connectors, the S-Type of 2004 and its kin alone | **no** | **no** — not in the plan | **possible** | SDD's connector viewer |
+| Reference documents (gearbox trouble shooting, alternators, telephones, the scope…) | **yes** — some fifty PDFs | **no** | **—** | **possible** — the product's own texts | COMMON_SDD_DATA_PDF |
 | Every unsupported case shown with its reason | **no** | **built** | **—** | **built** | F10; DEVELOPMENT_PRINCIPLES |
 
 ## Service functions
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+SDD builds this part in two ways: a procedure written out in its data, step by step, and a program of its own. **Since 2026-12-26 the procedures of the first kind are told whole in ProwlOne DX** — 240 names of 245, `shown` below — and nothing yet of the second. What is run is the reviewed table of resets and nothing else. The block under the table counts both ways over SDD's whole service menu.
+
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
-| Service interval reset | **yes** | **partly** — the oil-service reset the engine controller declares (`0x4024`), in the service mode, where SDD's menu has an item of its own for it and opens no security, with the steps SDD has around it: 31 of its 165 rows in the counted block below. SDD's own service-interval programs: no | **stage 2** | **possible** | SA_ServiceInt, FT_OILRESET; ADR-0036 |
-| Brake bleed (ABS) | **yes** | **no** | **stage 2** | **possible** | CFG_BRAKEBLEED, SA_ArcAutoBleed, ABSBrakeBleedBridge |
-| EPB service mode and release | **yes** | **no** | **stage 2** | **possible** | CFG_EPBRELEASE, SA_ParkBrkRelease, CFG_EPB_CLCHCAL |
-| DPF regeneration, replacement, counters | **yes** | **no** | **stage 2** | **possible** | SA_DieselRegeneration, SA_DieselReplaceDPF, SF_DPFRESET, SA_DieselCounterReset |
-| Adaptation resets: fuel trims, transmission | **yes** | **partly** — the clears of learned values of the reviewed table, in the service mode, where SDD's menu has an item of their own for them and opens no security: the gearbox's (`0x4013`, 91 of 183 rows and 45 more once the configuration is read), the fuel mass observer's (`0x402C`, 29 of 37). The seats' SDD runs only with the seat's calibration, and it waits for the whole procedure. SDD's own adaption programs: no | **stage 2** | **possible** | SA_FuelAdapt*, ZF_TCM_ADAPTION_LEARN, SA_GM5ECUResetAdaptions; ADR-0036 |
-| Air suspension and ride-height calibration | **yes** | **no** | **stage 2** | **possible** | SA_AirCal, AIR_SETUP, SA_L405_AirCal, SA_SuspCalib |
-| Steering angle and DSC sensor calibration | **yes** | **no** | **stage 2** | **possible** | SA_SteerColCalib, SA_ABSSASSENSORCALIB, SA_DSCYawSensorCalib |
-| Seat, door-glass, headlamp sensor calibration | **yes** | **no** | **stage 2** | **possible** | SA_DriverSeatCalibration, SA_DrvDoorGlassCalib, SA_HeadlampAxleSensorCal |
-| TPMS sensor learn | **yes** | **no** | **stage 2** | **possible** | CFG_TPMS, SA_TpmWheelSensorTest, SA_TyrePressureConfirmation |
-| Idle speed, purge valve, fuel-pump inhibit tests | **yes** | **no** | **stage 2** | **possible** | CFG_IDLESPEED, CFG_PURGEVALVE, CFG_FUELPUMPINHIBIT |
-| Fuel and EVAP leak checks | **yes** | **no** | **stage 2** | **possible** | LEAKCHECK, SA_FuelLeakCheck, DW_ECM_P0442..P0456 |
-| ARC hydraulics, active exhaust, active driveline tests | **yes** | **no** | **stage 2** | **possible** | SA_Arc*, SA_ActiveExhaustValve, SA_ActiveDriveline |
-| Stop-start diagnostic, battery check and registration | **yes** | **partly** — the reset of the battery monitor's data (`0x201A`), in the service mode, on the two programme-years where SDD's menu runs it without security. On sixteen more SDD's item for a replaced battery runs another routine, `0x040E` of the gateway, which the reviewed table has no line for. The stop-start diagnostic and SDD's battery check: no | **stage 2** | **possible** | SA_StopStartDiagnostic, BATTERYCHECK; ADR-0036 |
-| Injector coding and grading | **yes** | **no** | **stage 3** | **possible** | CFG_INJDISPLAY, DDE4InjectorGraderBridge |
-| Settings: Terrain optimisation, Servotronic curves, disc-wear level | **yes** | **no** | **stage 3** | **possible** | SA_TerrainOptimisation, SA_ServotronicCurves, SA_DiscWearProtectionLevel |
-| Flight recorder: read, capture, clear | **yes** | **partly** — event reads with mileage in F16 | **stage 2** — capture and clear | **possible** | SA_FlightRec*, CFG_FLIGHTREC |
+| Service interval and oil resets | **yes** | **partly** — run: the oil-service reset the engine controller declares (`0x4024`), in the service mode, where SDD's menu has an item of its own for it and opens no security, with the steps SDD has around it: 31 of its 165 rows in the counted block of the routines. Told: every oil reset of the menu, the gearbox's and the transfer case's among them. SDD's own programs for the interval: no | **stage 2** | **possible** | SA_ServiceInt, FT_OILRESET; ADR-0036; ADR-0051 |
+| Brake bleed (ABS) | **yes** — a program of its own, built to open the module's security | **no** | **stage 2** | **possible** — behind the decision on security | CFG_BRAKEBLEED, SA_ArcAutoBleed, ABSBrakeBleedBridge |
+| Parking brake: pads, release, latching, mounting, unjamming, its sensor | **yes** | **shown** — ten procedures; the older cars' own programs: no | **stage 2** | **possible** | CFG_EPBRELEASE, SA_ParkBrkRelease, CFG_EPB_CLCHCAL; ADR-0051 |
+| Particulate filter: replacement, sensors, stored values, regeneration | **yes** | **shown** — where the menu has it as a procedure; SDD's own regeneration program: no | **stage 2** | **possible** | SA_DieselRegeneration, SA_DieselReplaceDPF, SF_DPFRESET, SA_DieselCounterReset; ADR-0051 |
+| Learned values cleared: fuel, air, gearbox | **yes** | **partly** — run: the clears of the reviewed table, in the service mode, where SDD's menu has an item of their own for them and opens no security: the gearbox's (`0x4013`, 91 of 183 rows and 45 more once the configuration is read), the fuel mass observer's (`0x402C`, 29 of 37). Told: the rest. SDD's own adaption programs: no | **stage 2** | **possible** | SA_FuelAdapt*, ZF_TCM_ADAPTION_LEARN, SA_GM5ECUResetAdaptions; ADR-0036; ADR-0051 |
+| An engine part replaced: throttle, exhaust recirculation, turbocharger, pumps, injectors, air mass, lambda | **yes** | **shown** — fourteen procedures; the turbocharger's dynamic test, the camshaft's and the cam chain's measurements are programs of its own: no | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
+| Gearbox: the adaptation drive, bite point, valve block, bush wear | **yes** — for the most part a program of its own, no security | **shown** — in part: the bite point; the adaptation drive, its display, the valve block and the bush wear: no | **stage 2** | **possible** | ZF_TCM_ADAPTION_LEARN; ADR-0051 |
+| Transfer case, all-wheel drive, rear differential: calibration, bleeding, venting, flushing, oil | **yes** | **shown** — eleven procedures; a sensor, a motor, a solenoid replaced: no | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
+| Air suspension, damping, ride height | **yes** | **shown** — inflation, deflation, the geometry and transport modes, the damping module's learning; the calibration of the heights is a program of its own that opens security: no | **stage 2** | **possible** | SA_AirCal, AIR_SETUP, SA_L405_AirCal, SA_SuspCalib; ADR-0051 |
+| Steering angle and stability sensors | **yes** | **shown** — angle, yaw, roll, sideways, lengthways, brake pressure and pedal; the older cars' own programs: no | **stage 2** | **possible** | SA_SteerColCalib, SA_ABSSASSENSORCALIB, SA_DSCYawSensorCalib; ADR-0051 |
+| Seats, door glass, roof, blinds, tailgate, steering column | **yes** | **shown** — the older cars' own programs: no | **stage 2** | **possible** | SA_DriverSeatCalibration, SA_DrvDoorGlassCalib; ADR-0051 |
+| Headlamps, high beam camera, rain sensor | **yes** | **shown** | **stage 2** | **possible** | SA_HeadlampAxleSensorCal; ADR-0051 |
+| Driver assistance: speed control radar, cameras, side radars, parking aid, head-up display | **yes** | **shown** — the calibration of the image module's cameras is a program of its own: no | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
+| TPMS sensor learn | **yes** — programs of its own, one of the five without security | **no** — told: the numbers of the sensors | **stage 2** | **possible** | CFG_TPMS, SA_TpmWheelSensorTest, SA_TyrePressureConfirmation; ADR-0051 |
+| Climate and auxiliary heater: actuators, compressor, sensors, fuel priming | **yes** | **shown** — twenty-one procedures | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
+| Battery replaced; a second battery; the quiet drain | **yes** | **partly** — run: the reset of the battery monitor's data (`0x201A`), in the service mode, on the two programme-years where SDD's menu runs it without security. Told: five procedures. On sixteen more programme-years SDD's item runs another routine, `0x040E` of the gateway, which the reviewed table has no line for | **stage 2** | **possible** | BATTERYCHECK; ADR-0036; ADR-0051 |
+| Restraints and crash state: belts, passenger switch, crash and pedestrian reset | **yes** — each behind security | **shown** | **stage 2** | **possible** — behind the decision on security | CONFIG_MENU_*.xml; ADR-0051 |
+| Entertainment and telematics: resets, timers, the telematics unit's states and checks | **yes** | **shown** — updates and activations are software: no | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
+| Hybrids and high voltage: modes, the coolant pump, taking the car out of use, insulation | **yes** | **shown** — in part: the modes and the pump; SDD's own high-voltage programs: no | **stage 2** | **possible** | SA_AVL_SAFETYAPP; ADR-0051 |
+| Tow bar, side steps, running boards | **yes** — each behind security | **shown** | **stage 2** | **possible** — behind the decision on security | CONFIG_MENU_*.xml; ADR-0051 |
+| Modes of the whole car: transport, build, stop-start off, speed limits, a reset of the car | **yes** | **shown** | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
+| **Read-outs of SDD's own programs**: stop-start health, fuel trims, exhaust fluid, catalyst monitoring, air path, camshaft, the gearbox's check and bush wear, the power supply mode | **yes** — eleven programs that only read | **no** | **—** | **possible** — reads, no security | SA_StopStartDiagnostic, SA_SCRMonitor, SA_FuelAdapt* |
+| **What a module remembers of an event**: the crash and the pedestrian recorder, alarm triggers, the steering lock | **yes** — four programs: the two recorders ask without security, the alarm's is built to open it, the steering lock's is not read yet | **no** | **—** | **possible** — the recorders without security | SA_EventDataRecorder, SA_Alarm_Trigger |
+| Flight recorder: read, capture, clear | **yes** | **partly** — event reads with mileage in F16; told: the erasing | **stage 2** — capture and clear | **possible** | SA_FlightRec*, CFG_FLIGHTREC; ADR-0051 |
+| Idle speed, purge valve, fuel-pump inhibit tests | **yes** | **shown** — in part: the fuel pump's supply; idle speed and purge valve are programs of its own that open security: no | **stage 2** | **possible** | CFG_IDLESPEED, CFG_PURGEVALVE, CFG_FUELPUMPINHIBIT; ADR-0051 |
+| Fuel and EVAP leak checks | **yes** — programs of its own, built to open security | **no** | **stage 2** | **possible** — behind the decision on security | LEAKCHECK, SA_FuelLeakCheck, DW_ECM_P0442..P0456 |
+| ARC hydraulics, active exhaust, active driveline tests | **yes** — programs of its own | **no** | **stage 2** | **possible** | SA_Arc*, SA_ActiveExhaustValve, SA_ActiveDriveline |
+| Injector coding and grading | **yes** | **no** — told: the display of the correction factors and the resets after a replacement | **stage 3** | **possible** | CFG_INJDISPLAY, DDE4InjectorGraderBridge; ADR-0051 |
+| Settings: Terrain optimisation, Servotronic curves, disc-wear level | **yes** | **shown** — in part: the steering curves and the disc-wear reset | **stage 3** | **possible** | SA_TerrainOptimisation, SA_ServotronicCurves, SA_DiscWearProtectionLevel; ADR-0051 |
+| Accessories added or removed | **yes** — software and configuration | **no** — told: the mirrors' personal settings, the passenger switch, the cluster's Russian | **stage 3** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
 | Guided drive cycles | **yes** — 7 profiles | **no** | **—** | **possible** — reads while driving | DRVCYCLE, DRIVE_CYCLE_*.xml |
+
+### SDD's service menu, counted
+
+<!-- service:begin -->
+Counted on 2026-12-26 over the 55 menus of SDD: of their 12,050 items that do something 5,350 are keys, software and new modules, and 6,700 are the service menu. An item stands in as many places as menus have it. A program is put where the strictest thing it is able to ask of a car puts it; that it asks it of every car is not said. The block is written by a script and never by hand.
+
+**2,820 of the 6,700 places, 42%, stand behind a module's security**, 1,860 as a step of a whole procedure and 960 in a program of SDD's own.
+
+| What an item of the service menu is | places | names | here |
+| --- | ---: | ---: | --- |
+| a whole procedure, no step of it behind security | 1,306 | 79 | `shown` |
+| a whole procedure with a step behind security | 1,860 | 166 | `shown` |
+| a program of SDD's own that only reads | 285 | 11 | `no` |
+| a program that runs or drives something, no security in it | 370 | 25 | `no` |
+| a program that reads and clears codes round a page of advice | 33 | 17 | `no` |
+| a program that writes to a module or restarts it | 22 | 6 | `no` |
+| a program built to open a module's security | 960 | 83 | `no` |
+| a program for SDD's own measuring unit | 799 | 29 | `other hardware` |
+| a program whose requests are not read yet: `UNKNOWN` | 432 | 31 | `no` |
+| software or configuration | 622 | 79 | `stage 3` |
+| words alone | 11 | 5 | `no` |
+
+Of the 245 names of whole procedures 240 are told; the five that are not unlock the engine's module, teach it the car's number, reset the owner's PIN and the valet mode, and turn a radar's signal round.
+
+**The same by SDD's own headings** — names, those told in full first; `security` is what stands behind it
+
+| heading | places | told: no security | told: security | programs: no security | programs: security | programs: other hardware or not read | software |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| powertrain | 2,037 | 14 | 41 | 18 | 19 | 10 | 4 |
+| special applications | 1,080 | 7 | 7 | 4 | 2 | 31 | 10 |
+| powertrain set-up | 497 | 13 | 5 | 3 | 10 | 5 | 1 |
+| add/remove accessories | 337 | 0 | 4 | 0 | 1 | 1 | 29 |
+| body systems | 288 | 7 | 13 | 3 | 4 | 0 | 2 |
+| entertainment system | 199 | 7 | 7 | 0 | 2 | 3 | 11 |
+| module information | 197 | 0 | 0 | 4 | 3 | 3 | 0 |
+| telematics control module | 190 | 1 | 10 | 1 | 0 | 0 | 0 |
+| seats | 183 | 5 | 10 | 0 | 7 | 0 | 0 |
+| parking brake | 158 | 3 | 7 | 0 | 5 | 1 | 0 |
+| heating and ventilation | 144 | 5 | 10 | 0 | 0 | 0 | 0 |
+| suspension system | 133 | 0 | 6 | 0 | 16 | 0 | 0 |
+| tire pressure monitor system | 125 | 1 | 0 | 1 | 4 | 0 | 0 |
+| battery | 118 | 0 | 5 | 1 | 1 | 1 | 0 |
+| brake system | 117 | 6 | 4 | 5 | 6 | 0 | 0 |
+| car configuration management | 106 | 0 | 0 | 0 | 0 | 0 | 3 |
+| auxiliary heater | 86 | 0 | 6 | 0 | 2 | 1 | 0 |
+| transfer case | 86 | 1 | 4 | 1 | 0 | 7 | 0 |
+| lighting | 72 | 4 | 1 | 0 | 1 | 0 | 2 |
+| air suspension | 54 | 0 | 0 | 0 | 9 | 1 | 2 |
+| dynamic response module | 45 | 0 | 0 | 0 | 2 | 6 | 1 |
+| 26 more, under 40 places each | 448 | 10 | 28 | 24 | 8 | 3 | 15 |
+<!-- service:end -->
 
 ## Actuators and self tests
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
-| On-demand self test (ODST, routine 0x0202) | **yes** — 123 tests, 93 modules | **built** — run in the service mode as SDD's own data runs it on that car: the session, the time, whether the results are asked for and how they are judged (`ADR-0036`, 2026-12-19). 3,215 of 3,472 rows; the rest SDD opens the module's security for. `FIXTURE_TESTED`, no car yet | **stage 2** | **built** | ADR-0032; COMMON_SDD_DATA_ODST; MDX ROUTINE_IDENTIFIERS |
+| On-demand self test (ODST, routine 0x0202) | **yes** — 123 tests, 93 modules | **built** — run in the service mode as SDD's own data runs it on that car: the session, the time, whether the results are asked for and how they are judged (`ADR-0036`, 2026-12-19). 3,215 of 3,472 rows; the rest SDD opens the module's security for | **stage 2** | **built** | ADR-0032; COMMON_SDD_DATA_ODST; MDX ROUTINE_IDENTIFIERS |
 | Actuator control (0x2F) | **yes** — ≈120 controllable identifiers in the data | **no** | **stage 2** | **possible** | MDX_*.xml CONTROLLABLE |
-| Routines (0x31): calibrations, resets, checks | **yes** | **partly** — the self test and the 23 resets of the reviewed table, each only where SDD's menu offers it by an item of its own, as SDD's data runs it and with the steps SDD has around it; calibrations and checks: no. The counted block below says what else SDD's menus run | **stage 2** | **possible** | MDX_*.xml ROUTINE; UMF scripts; ADR-0036 |
+| Tests that are programs of SDD's own: wheel speed sensors, steering angle, pre-charge pump, brake assist, belts, central locking, door and ignition switches, movement sensor | **yes** — ten programs, none built to open security | **no** | **stage 2** | **possible** | CONFIG_MENU_*.xml |
+| Routines (0x31): calibrations, resets, checks | **yes** | **partly** — the self test and the 23 resets of the reviewed table, each only where SDD's menu offers it by an item of its own, as SDD's data runs it and with the steps SDD has around it; calibrations and checks are told step by step (ADR-0051) and not run. The counted block below says what else SDD's menus run | **stage 2** | **possible** | MDX_*.xml ROUTINE; UMF scripts; ADR-0036 |
 | Extended diagnostic session (0x10 03) | **yes** | **built** — opened for a service operation where the module asks for it, and left after it (2026-09-18); every read stays in the default session | **—** | **built** | ADR-0036 decision 4 |
 | Security access (0x27, seed/key) | **yes** — AlgData.dll | **no** | **no** — not in the plan | **possible** — only with the algorithms, which are JLR's; without them, unavailable | MDX SECURITY_REFS; CURRENT_JLR_ALGDATA_RUNTIME |
 
@@ -203,9 +316,9 @@ The menus name 424 programs of SDD's own. This product runs none of them: what o
 
 ## Vehicle configuration
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
-| CCF editing: options, market, features | **yes** — 96 CCF descriptions | **no** | **stage 3** | **possible** | CCF_DATA_*.xml; config_model_support.xml |
+| CCF editing: options, market, features | **yes** — 96 CCF descriptions | **no** — told: the steps of five of SDD's own changes, the tank and the tyres among them | **stage 3** | **possible** | CCF_DATA_*.xml; config_model_support.xml; ADR-0051 |
 | WriteDataByIdentifier (0x2E): module settings | **yes** — ≈2,300 writeable identifiers in the data | **no** | **stage 3** | **possible** | MDX_*.xml WRITEABLE |
 | Legacy Jaguar configuration menus (X100…X400) | **yes** — 10 menus | **no** | **stage 3** | **possible** — after the SCP/NVJCOM stacks | CONFIG_MENU_*.xml; FEATUREPROG, RETROFIT |
 | Set-up after a module replacement | **yes** | **no** | **stage 3** | **possible** | SA_*ECURenewal, SA_LcfToEcu, MODULE_SETUP |
@@ -216,10 +329,10 @@ The menus name 424 programs of SDD's own. This product runs none of them: what o
 
 ## Keys, security, programming
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
 | Key programming, passive entry | **yes** | **excluded** | **excluded** | **excluded** — safety rule, ADR-0005 | SA_KeyProg*, SA_PassiveKey*, PATS |
-| Erase and recover keys, history | **yes** | **excluded** | **excluded** | **excluded** — safety rule, ADR-0005 | SA_EraseKeys, SA_RecoverKeys, SA_KeyProgHistory |
+| Erase and recover keys; how many there are and the history of their programming | **yes** | **excluded** | **excluded** | **excluded** — safety rule, ADR-0005 | SA_EraseKeys, SA_RecoverKeys, SA_KeyProgHistory |
 | Immobiliser target IDs, start authorisation | **yes** | **excluded** | **excluded** | **excluded** — safety rule, ADR-0005 | SA_Write*Sid, SA_StartAuthorisation, SA_PcmSecurityWrite |
 | Legacy ECU coding (Omitec) | **yes** | **excluded** | **excluded** | **excluded** — safety rule, ADR-0005 | CURRENT_JLR_MCP_APP_OMITEC_* |
 | Module reflashing (VBF), software update | **yes** | **excluded** | **excluded** | **excluded** — safety rule, ADR-0005 | COMMON_JLR_VBF_UPDATES_FLASH (479); SWDOWNLOAD, FLASH*, IVS |
@@ -228,36 +341,40 @@ The menus name 424 programs of SDD's own. This product runs none of them: what o
 
 ## Measurement (separate hardware)
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
 | Oscilloscope and multimeter (VMM) | **yes** | **no** | **no** | **other hardware** — a USB scope; not in the plan | COMMON_VMM_SYSTEM; OSCILLOSCOPE.pdf |
-| Vibration analyser (JVA), NVH tests, wheel balance | **yes** | **no** | **no** | **other hardware** | CURRENT_JLR_JVA_RUNTIME; idu_nvh_* |
+| Tests with SDD's own measuring unit: compression, fuel pressure, motors and latches, vibration, wheel balance | **yes** — 29 names of its service menu, 799 places | **no** | **no** | **other hardware** | CURRENT_JLR_JVA_RUNTIME; idu_nvh_*; SA_IDUDiagnosticsTest |
 | Sensor probe tester (UST), pipe tester | **yes** | **no** | **no** | **other hardware** | CURRENT_IDS_UST_UST (542 pages); PipeTester |
 
-## Reports, history, evidence
+## Sessions, reports, evidence
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
-| Session report | **likely** | **built** — one bundle: survey, captures, reads, live runs, mileage; stamped. Since ADR-0031 the same session prints as a document, or saves as one web page a browser turns into a PDF | **—** | **built** | F11; ADR-0019; ADR-0031 |
+| Session report | **yes** — the codes, their snapshots, what changed since the first reading | **built** — one bundle: survey, captures, reads, live runs, mileage; stamped. Since ADR-0031 the same session prints as a document, or saves as one web page a browser turns into a PDF; ProwlOne DX has its own report of the check, each code in it with when it was set | **—** | **built** | SDD's own screens; F11; ADR-0019; ADR-0031 |
 | Evidence mark on every row (SYNTHETIC / SOURCE_BACKED / VEHICLE_CONFIRMED) | **no** | **built** | **—** | **built** | DEVELOPMENT_PRINCIPLES |
 | A tester's report becomes evidence (intake) | **no** | **built** | **—** | **built** | F13; ADR-0016 |
 | Unknown stays unknown: validation states | **no** | **built** | **—** | **built** | DEVELOPMENT_PRINCIPLES |
-| Vehicle history across sessions, trends | **likely** — dealer database | **no** | **—** | **possible** | CURRENT_JLR_DEALER_DATABASE_RUNTIME |
-| Print, PDF, sharing | **likely** | **built** — the session as a document: print, PDF through the system dialog, saved as one web page, VIN masking (ADR-0031) | **—** | **possible** — a workshop template with its own letterhead | ADR-0031 |
+| The sessions of a car kept and opened again, trends | **yes** | **built** — ProwlOne DX: by the car's number, codes, mileage and charge side by side | **—** | **built** | SDD's own screens; ADR-0049 |
+| A session of yesterday taken up where it stopped | **yes** — "continue last session" | **no** — it is opened to be read | **—** | **possible** | SDD's own screens |
+| A session carried to another computer and opened there | **yes** — export and import | **partly** — the file is saved where the person chooses; it cannot be opened from there in the window | **—** | **possible** | SDD's own screens; ADR-0049 |
+| Pictures and recordings of the screen, kept by car | **yes** | **no** | **no** — the computer's own tools do it | **possible** | SDD's own screens |
+| Pre-delivery inspection and campaign sessions, warranty codes | **yes** — for JLR's dealers | **no** | **no** | **no** — nothing outside a dealer's work | SDD's own screens |
+| Print, PDF, sharing | **yes** — print | **built** — the session as a document: print, PDF through the system dialog, saved as one web page, VIN masking (ADR-0031) | **—** | **possible** — a workshop template with its own letterhead | SDD's own screens; ADR-0031 |
 
 ## Platform and ease of use
 
-| Function | SDD 169 | ProwlOne now (stage 1) | Roadmap (stages 2–3) | Ceiling | Source |
+| Function | SDD 169 | Here | Roadmap (stages 2–3) | Ceiling | Source |
 | --- | --- | --- | --- | --- | --- |
 | Windows 10/11 and macOS (Apple Silicon) without a virtual machine | **partly** — officially no; unofficial builds install | **built** | **—** | **built** | ROADMAP positioning 2026-09-05 |
 | Automatic adapter discovery, no install ritual | **no** | **built** — inbox usbser driver | **—** | **built** | F3; F8 |
-| MongoosePro clones | **likely** | **not found in the data** — USB ids unknown; first thing collected from a tester | **—** | **possible** | ROADMAP positioning |
+| MongoosePro clones | **likely** | **built** — found by the same USB identity; one answered on a tester's Mac (2026-11-28) | **—** | **built** | F3; CURRENT_STATE.md |
 | Interface languages | **partly** — 12 languages, no Ukrainian | **built** — English, Russian, Ukrainian | **—** | **built** | F11; F17/F18 |
 | Bench: a virtual vehicle for practice and CI | **no** | **built** | **—** | **built** | ADR-0020 |
 | One safety class per operation; unknown is unavailable | **no** | **built** | **—** | **built** | SAFETY_BOUNDARIES |
 | No JLR subscription or account | **no** — a subscription to talk to a car | **built** | **—** | **built** | ROADMAP F9 access path |
 | Works offline | **partly** — authentication and updates online | **built** | **—** | **built** | CURRENT_JLR_AUTHENTICATION_RUNTIME |
-| Knowledge library separate from the app, stamped and dated | **—** | **built** | **—** | **built** | ADR-0019; G4 |
+| Knowledge library separate from the app, stamped and dated | **—** | **built** — ProwlOne DX takes it from our own server by a personal code, one model at a time (ADR-0050) | **—** | **built** | ADR-0019; ADR-0050; G4 |
 
 ## The theoretical ceiling — could the excluded rows be done at all?
 
@@ -290,7 +407,7 @@ Read on 2026-09-12 from the locally extracted SDD 169 corpus (never committed, s
 - `CURRENT_JLR_MCP_APPS_DA_RUNTIME` (507 scripts) and `CURRENT_JLR_VCON_RUNTIME` (173) — SDD's applications by name: `SA_*` service actions, `CFG_*` procedures, `SF_*` service functions, `FLASH*`, `SWDOWNLOAD`, `MODULE_PROG`, `SA_KeyProg*`, `SA_OdoWrite`; `CURRENT_JLR_MCP_APP_OMITEC_*` (27) — brake bleed, injector grading, ECU renewal and coding; `CURRENT_IDU2_APPLICATIONS` (43) — NVH and component tests;
 - `COMMON_JLR_SMPACK_XML/IVS` — 17 programme documents of part lineage and software levels; `SERVICE_RULES_*` (70);
 - `CURRENT_JLR_MCP_XML_XML` — `CCF_DATA_*` (96 with the XCL tree), `CONFIG_MENU_*` (10), `DRIVE_CYCLE_*` (7);
-- `COMMON_SDD_DATA_*` — `SNAPSHOT` (15,281 parameter definitions), `DTC_HELP` (6,168 documents), `ODST` (93 modules, 123 tests), `RULES` (56 documents, 78 MB), `SYMPTOM_HELP` (15), `PDF` (13), `QUAL` (472);
+- `COMMON_SDD_DATA_*` — `SNAPSHOT` (15,281 parameter definitions), `DTC_HELP` (6,168 documents), `ODST` (93 modules, 123 tests), `RULES` (the list of complaints, 920 maps of 223,020 rules, 8,534 conditions they share, one document for each of 53 model-years), `SYMPTOM_HELP` (15), `PDF` (some fifty), `QUAL` (472);
 - `COMMON_VMM_SYSTEM`, `CURRENT_JLR_JVA_RUNTIME`, `CURRENT_IDS_UST_UST` — the measurement hardware's software; `CURRENT_JLR_VIN_DECODE_XML` — 33 decoders; `CURRENT_JLR_ALGDATA_RUNTIME` — the seed/key algorithms; the text database `CURRENT_PAG_MCP_TEXT_XML` for the names SDD gives things.
 
-What SDD's interface does at run time — printing, recording, history — is not in the data and is marked `likely` rather than asserted. The ProwlOne columns come from `CURRENT_STATE.md`, `ROADMAP.md`, `SAFETY_BOUNDARIES.md` and the code on 2026-09-12.
+What SDD's interface offers — the snapshots of a code, the sessions kept, the comparison, printing — was marked `likely` or `not found` until its own screens were gone through on 2026-12-26; those rows say *SDD's own screens*. The column *Here* comes from `CURRENT_STATE.md`, `ROADMAP.md`, `SAFETY_BOUNDARIES.md` and the code.

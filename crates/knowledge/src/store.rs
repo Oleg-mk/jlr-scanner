@@ -106,6 +106,19 @@ impl KnowledgeStore {
         self.records.len()
     }
 
+    /// Every record about one entity - what a programme states of itself -
+    /// found by the entity and not by a walk of the store.
+    pub fn records_about(
+        &self,
+        entity: &KnowledgeEntity,
+    ) -> impl Iterator<Item = &KnowledgeRecord> {
+        self.by_entity
+            .get(entity)
+            .into_iter()
+            .flatten()
+            .filter_map(|id| self.records.get(id))
+    }
+
     /// The names this module's data stands under: its own, then the second
     /// one SDD gives it (`ADR-0037`, amended 2026-12-19). SDD's module lists
     /// name a module twice, and its words, tests, values and part numbers

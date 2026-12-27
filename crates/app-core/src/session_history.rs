@@ -10,14 +10,15 @@
 //! voltage is the cable's when the check began, and where the engine ran,
 //! with it running.
 
+use crate::fault_record_service::number_the_events;
 use crate::kline_read_service::KLINE_OPERATION_FAULT_MEMORY;
 use crate::module_read_service::{
-    dtc_summaries, DS2_FAULT_MEMORY_OPERATION, KWP_FAULT_CODES_OPERATION,
+    bytes_of, dtc_summaries, DS2_FAULT_MEMORY_OPERATION, KWP_FAULT_CODES_OPERATION,
 };
 use crate::session_report_service::autosave_folder;
 use app_contracts::{
-    DtcSummary, KeptCode, KeptSession, MileageKind, MileageReading, SessionHistorySnapshot,
-    VehicleContextInput,
+    DtcSummary, FaultRecords, KeptCode, KeptSession, MileageKind, MileageReading,
+    SessionHistorySnapshot, VehicleContextInput,
 };
 use diagnostic_session::KnowledgeLibrary;
 use serde::Deserialize;
@@ -43,6 +44,7 @@ struct Bundle {
     dtc_clears: Vec<Clear>,
     adapter_voltage_reads: Vec<Volts>,
     mileage_surveys: Vec<MileageRecord>,
+    fault_records: Vec<FaultRecordsRecord>,
     sub_network_reads: Vec<GatewayRecord>,
     live_read_runs: Vec<serde::de::IgnoredAny>,
 }
@@ -86,6 +88,14 @@ struct Volts {
 #[serde(default)]
 struct MileageRecord {
     readings: Vec<serde_json::Value>,
+}
+
+/// One asking of what the modules keep with their codes (`ADR-0052`).
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct FaultRecordsRecord {
+    started_unix_ms: u64,
+    codes: Vec<serde_json::Value>,
 }
 
 #[derive(Default, Deserialize)]
@@ -164,6 +174,8 @@ pub struct RawSession {
     session: KeptSession,
     /// Block, the answer's data after `59 02`, and the codes of the first read.
     reports: Vec<(String, Vec<u8>, BTreeSet<[u8; 3]>)>,
+    /// What the blocks kept with their codes, the last asked of each.
+    records: Vec<FaultRecords>,
 }
 
 /// What one read of a block's codes told (2026-12-22): the codes, by the UDS
@@ -300,6 +312,7 @@ pub fn worded(
             |RawSession {
                  mut session,
                  reports,
+                 records,
              }| {
                 for (block, data, first) in reports {
                     let Ok(report) = decode_dtc_by_status_mask(&data) else {
@@ -318,9 +331,24 @@ pub fn worded(
                             ecu_family: block.clone(),
                             dtc,
                             late,
+                            kept: None,
                         });
                     }
                 }
+                for code in &mut session.codes {
+                    let its = records.iter().rev().find(|kept| {
+                        kept.ecu_family == code.ecu_family
+                            && kept.code == code.dtc.code
+                            && kept.failure_type == code.dtc.failure_type
+                    });
+                    code.kept = its.cloned();
+                }
+                number_the_events(
+                    session
+                        .codes
+                        .iter_mut()
+                        .filter_map(|code| code.kept.as_mut()),
+                );
                 session
             },
         )
@@ -349,12 +377,6 @@ fn number_of(bundle: &Bundle) -> Option<String> {
                 .all(|c| c.is_ascii_digit() || (c.is_ascii_uppercase() && !"IOQ".contains(c)))
                 .then_some(vin)
         })
-}
-
-fn bytes_of(hex: &str) -> Option<Vec<u8>> {
-    hex.split_whitespace()
-        .map(|byte| u8::from_str_radix(byte, 16).ok())
-        .collect()
 }
 
 /// The answer to `19 02` as its data after `59 02`, where it is one.
@@ -437,6 +459,7 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
                         ecu_family: block.to_string(),
                         dtc,
                         late,
+                        kept: None,
                     });
                 }
             }
@@ -471,6 +494,7 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
                         ecu_family: block.to_string(),
                         dtc: code.summary(),
                         late: false,
+                        kept: None,
                     });
                 }
             }
@@ -535,6 +559,20 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
                 .collect()
         })
         .unwrap_or_default();
+    // With the codes a clear took away went what was kept with them: what was
+    // asked after it is of the codes that came back.
+    let records = bundle
+        .fault_records
+        .iter()
+        .flat_map(|run| run.codes.iter().map(|code| (run.started_unix_ms, code)))
+        .filter_map(|(at, code)| Some((at, FaultRecords::deserialize(code).ok()?)))
+        .filter(|(at, kept)| {
+            wiped
+                .get(kept.ecu_family.as_str())
+                .map_or(true, |cleared| at < cleared)
+        })
+        .map(|(_, kept)| kept)
+        .collect();
     let gateways: BTreeSet<String> = bundle
         .sub_network_reads
         .iter()
@@ -570,6 +608,7 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             }),
         },
         reports,
+        records,
     }
 }
 
@@ -635,6 +674,12 @@ mod tests {
         json!({ "reads": [{ "requestPayload": "22 F1 90", "rawDiagnosticResponse": hex(&answer), "timestampUnixMs": 1 }] })
     }
 
+    fn kept_of(block: &str, code: &str, kilometres: f64) -> serde_json::Value {
+        let first = json!({ "kilometres": kilometres, "kilometresAgo": 10.0, "atUnixMs": null, "readings": [] });
+        json!({ "ecuFamily": block, "code": code, "failureType": "00", "first": first, "last": null,
+                "counters": null, "event": 7 })
+    }
+
     fn session(vin: &str, started: u64, mode: &str) -> serde_json::Value {
         // ABS answers with one code, then with a second before its codes are cleared, and once more after;
         // PCM is silent; IPC refuses; KMOD answers over a K-line; TEL is read through its gateway with a
@@ -659,6 +704,15 @@ mod tests {
                 kline_read("KMOD", 13, "B1234"),
                 read("ABS", 20, Some(&[0x59, 0x02, 0xFF, 0x40, 0x40, 0x00, 0x09, 0x41, 0x21, 0x00, 0x08])),
                 read("ABS", 40, Some(&[0x59, 0x02, 0xFF])),
+            ],
+            // Asked of both of its codes after the second read, and once more after the clear.
+            "fault_records": [
+                { "started_unix_ms": 15, "codes": [kept_of("ABS", "C0040", 90_000.0)] },
+                { "started_unix_ms": 25, "codes": [
+                    kept_of("ABS", "C0040", 149_000.0), kept_of("ABS", "C0121", 149_000.4),
+                    { "strange": true }
+                ] },
+                { "started_unix_ms": 45, "codes": [kept_of("ABS", "C0040", 150_134.0)] }
             ],
             "dtc_clears": [{ "ecu_family": "ABS", "state": "CLEARED", "timestamp_unix_ms": 30 }],
             "adapter_voltage_reads": [
@@ -742,6 +796,25 @@ mod tests {
                 ("TEL", "08", false),
                 ("ABS", "09", false),
                 ("ABS", "08", true)
+            ]
+        );
+        // What a block kept with a code is what the last asking before its clear brought, and codes a few hundred
+        // metres apart came together (2026-12-26).
+        let came: Vec<Option<(Option<f64>, Option<u32>)>> = one
+            .codes
+            .iter()
+            .map(|code| {
+                let kept = code.kept.as_ref()?;
+                Some((kept.first.as_ref()?.kilometres, kept.event))
+            })
+            .collect();
+        assert_eq!(
+            came,
+            vec![
+                None,
+                None,
+                Some((Some(149_000.0), Some(1))),
+                Some((Some(149_000.4), Some(1)))
             ]
         );
         assert_eq!(one.check_millivolts, Some(12_600));

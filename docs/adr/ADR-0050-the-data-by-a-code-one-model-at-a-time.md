@@ -57,7 +57,8 @@ piece can travel alone, and nothing about the signature has to change.
    models and not this one; the server does not answer; the computer's date is wrong; the disk
    did not take it. What the computer has already keeps working through each of them.
 9. **SDD's help screens are not served.** `ADR-0047` decided that ProwlOne DX speaks its own
-   words, and it shows none of them.
+   words, and it shows none of them. Since 2026-12-27 the possible causes of a code go with its
+   model, as data and not as a screen (`ADR-0054`).
 10. **Whether there is the internet is said beside the voltage** (the owner, the same day): a
     cloud ticked or struck through, with its word where there is room, and on it until when the
     data on this computer open. It is what the computer says of itself and whether our server

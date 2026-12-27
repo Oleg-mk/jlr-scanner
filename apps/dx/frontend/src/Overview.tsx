@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import emblem from "../../../look/brand/prowlone-dx-256.png";
+import emblem from "../../../look/brand/prowlone-dx-wide.webp";
 import { pictureOf } from "./cars";
 import type { Refusal } from "./cloud";
 import { EngineField } from "./EngineField";
@@ -14,9 +14,8 @@ import { blocks as blocksWord, codes as codesWord, counts, decimal, inBlocks, T,
 /** From this second on the wait for a block is said. */
 const WAIT_SAID = 5;
 
-export const Emblem = () => (
-  <img className="emblem breathe" src={emblem} width={256} height={256} alt="" aria-hidden="true" />
-);
+/** The owner's drawing with the rain of codes, whole (2026-12-27): it stands where there is no car to show yet. */
+export const Emblem = () => <img className="emblem breathe" src={emblem} width={1280} height={827} alt="" aria-hidden="true" />;
 
 export interface EngineChoice {
   open: boolean;

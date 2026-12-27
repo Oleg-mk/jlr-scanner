@@ -5,17 +5,22 @@
 //! own - the two dialogs, the folder of the kept sessions.
 //!
 //! What it offers the window is what its pages use and no more. Beyond
-//! ProwlOne's commands it has one: `identify_vehicle`, by which the connected
-//! car is asked for its number (ADR-0049). It is this application's alone.
+//! ProwlOne's commands it has those its own pages brought: the connected car
+//! is asked for its number (ADR-0049), the data comes part by part (ADR-0050),
+//! SDD's service procedures are shown (ADR-0051), the modules are asked when
+//! each of their fault codes was set (ADR-0052), and what is wrong with the car
+//! is set against those codes by SDD's own rules (ADR-0053).
 
 use app_contracts::{
     AdapterSnapshot, AdapterVoltageSnapshot, BatteryReadRequest, BatteryReadSnapshot,
-    CaptureSnapshot, CarIdentificationSnapshot, CcfReadRequest, CcfReadSnapshot, DtcClearRequest,
-    DtcClearSnapshot, LibraryPart, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot,
-    MileageSurveyRequest, MileageSurveySnapshot, ModulePassportRequest, ModulePassportSnapshot,
-    ModuleReadRequest, ModuleReadSnapshot, ReadableIdentifierSummary, SessionReportSnapshot,
-    SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot, VehicleContextInput,
-    VehicleSurveySnapshot, VinDecodeSnapshot,
+    CaptureSnapshot, CarIdentificationSnapshot, CauseList, CauseRequest, CcfReadRequest,
+    CcfReadSnapshot, ComplaintChoice, DtcClearRequest, DtcClearSnapshot, FaultCausesList,
+    FaultCausesRequest, FaultRecordsRequest, FaultRecordsSnapshot, LibraryPart, LibrarySnapshot,
+    LiveReadRequest, LiveReadSnapshot, MileageSurveyRequest, MileageSurveySnapshot,
+    ModulePassportRequest, ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot,
+    ReadableIdentifierSummary, ServiceProcedureList, SessionReportSnapshot, SubNetworkReadRequest,
+    SubNetworkReadSnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
+    VinDecodeSnapshot,
 };
 use app_core::{AppCore, BenchMood};
 use std::path::PathBuf;
@@ -213,6 +218,43 @@ async fn survey_vehicle(
     at_work(&core, move |core| core.survey_vehicle(context)).await
 }
 
+/// SDD's service procedures for the car, step by step (ADR-0051): read out of
+/// the data, with nothing asked of the car.
+#[tauri::command]
+async fn service_procedures(
+    core: State<'_, Arc<AppCore>>,
+    context: VehicleContextInput,
+) -> Result<ServiceProcedureList, String> {
+    at_work(&core, move |core| core.service_procedures(context)).await
+}
+
+/// What the driver may complain of on this car, from the data and the codes
+/// already read (ADR-0053), with nothing asked of the car.
+#[tauri::command]
+async fn complaints(
+    core: State<'_, Arc<AppCore>>,
+    request: CauseRequest,
+) -> Result<ComplaintChoice, String> {
+    at_work(&core, move |core| core.complaints(request)).await
+}
+
+/// What to look at first because of it: to be read, and nothing is asked of
+/// the car.
+#[tauri::command]
+async fn causes(core: State<'_, Arc<AppCore>>, request: CauseRequest) -> Result<CauseList, String> {
+    at_work(&core, move |core| core.causes(request)).await
+}
+
+/// What may be wrong where the car keeps its codes (ADR-0054): read out of
+/// the data, with nothing asked of the car.
+#[tauri::command]
+async fn fault_causes(
+    core: State<'_, Arc<AppCore>>,
+    request: FaultCausesRequest,
+) -> Result<FaultCausesList, String> {
+    at_work(&core, move |core| core.fault_causes(request)).await
+}
+
 #[tauri::command]
 async fn start_ccf_read(
     core: State<'_, Arc<AppCore>>,
@@ -259,6 +301,23 @@ async fn start_mileage_survey(
 #[tauri::command]
 async fn get_mileage_state(core: State<'_, Arc<AppCore>>) -> Result<MileageSurveySnapshot, String> {
     at_work(&core, move |core| core.get_mileage_state()).await
+}
+
+/// What the modules keep with their fault codes (ADR-0052): when each was set,
+/// how often, under which conditions.
+#[tauri::command]
+async fn start_fault_records(
+    core: State<'_, Arc<AppCore>>,
+    request: FaultRecordsRequest,
+) -> Result<FaultRecordsSnapshot, String> {
+    at_work(&core, move |core| core.start_fault_records(request)).await
+}
+
+#[tauri::command]
+async fn get_fault_records_state(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<FaultRecordsSnapshot, String> {
+    at_work(&core, move |core| core.get_fault_records_state()).await
 }
 
 /// What the car's own battery monitor keeps (ADR-0030), for the battery's page:
@@ -514,12 +573,18 @@ pub fn run() {
             read_adapter_voltage,
             identify_vehicle,
             survey_vehicle,
+            service_procedures,
+            complaints,
+            causes,
+            fault_causes,
             start_ccf_read,
             get_ccf_state,
             read_module,
             capture_bus,
             start_mileage_survey,
             get_mileage_state,
+            start_fault_records,
+            get_fault_records_state,
             start_battery_read,
             get_battery_state,
             start_live_read,

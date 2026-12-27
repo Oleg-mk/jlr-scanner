@@ -9,6 +9,7 @@ import type {
   RoutineWithheld,
   SelfTestSummary,
 } from "./contracts.generated";
+import type { Procedure } from "./proceduresView";
 import { T, W } from "./words";
 
 /**
@@ -158,18 +159,32 @@ export function procName(proc: Proc, all: readonly Proc[]): string {
  * After the car's own maintenance (the owner, 2026-12-21: «підтримую твоє бачення»): what a person
  * looks for in his words, each the procedure SDD has for that car - by what SDD says it is for.
  */
-export const AFTER_SERVICE: ReadonlyArray<{ id: string; words: string; fits: (proc: Proc) => boolean }> = [
+export const AFTER_SERVICE: ReadonlyArray<{
+  id: string;
+  words: string;
+  fits: (proc: Proc) => boolean;
+  /** The same work as SDD does it whole (ADR-0051): shown step by step where the block's own reset is not run or not there. */
+  whole: (one: Procedure) => boolean;
+}> = [
   {
     id: "battery",
     words: W("Після заміни акумулятора"),
     fits: (proc) => proc.plan?.occasions?.includes("BATTERY_REPLACED") === true || /battery monitoring/i.test(proc.english),
+    whole: (one) => /^battery replacement$/i.test(one.english),
   },
   {
     id: "oil",
     words: W("Після заміни оливи"),
     fits: (proc) => proc.plan?.occasions?.includes("OIL_CHANGED") === true || /^oil change reset$/i.test(proc.english),
+    // The transfer case has an oil change of the same name.
+    whole: (one) => /^oil (change|service counter) reset$/i.test(one.english) && one.blocks.includes("PCM"),
   },
-  { id: "service", words: W("Сервісний інтервал"), fits: (proc) => /service interval/i.test(proc.english) },
+  {
+    id: "service",
+    words: W("Сервісний інтервал"),
+    fits: (proc) => /service interval/i.test(proc.english),
+    whole: (one) => /^service interval reset$/i.test(one.english),
+  },
 ];
 
 /** Whether the page lists it among the procedures: what runs, and what waits for the engine. */

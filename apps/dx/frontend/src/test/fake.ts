@@ -7,10 +7,20 @@ import type {
   CatalogueComparison,
   CcfReading,
   CarIdentificationSnapshot,
+  CauseAdvice,
+  CauseList,
+  CauseRequest,
   CcfReadSnapshot,
+  ComplaintChoice,
+  ComplaintSummary,
   ConfigurationPresence,
   DtcClearSnapshot,
   DtcSummary,
+  FaultMoment,
+  FaultCausesList,
+  FaultCausesRequest,
+  FaultRecords,
+  FaultRecordsSnapshot,
   LibrarySnapshot,
   LibraryPart,
   LiveReadEntryRequest,
@@ -22,10 +32,16 @@ import type {
   ModuleReadSnapshot,
   ModuleSurveyEntry,
   PassportReading,
+  ProcedureStepBy,
+  ProcedureStepKind,
+  ProcedureStepSummary,
+  ProcedureWording,
   ReadableIdentifierSummary,
   RoutineRunPlan,
   RoutineRunRequest,
   RoutineRunSnapshot,
+  ServiceProcedureList,
+  ServiceProcedureSummary,
   SessionHistorySnapshot,
   RouteSummary,
   SubNetworkModuleRead,
@@ -84,6 +100,22 @@ export const code = (name: string, status = "09", more: Partial<DtcSummary> = {}
   helpPending: false,
   ...more,
 });
+
+/** What a block kept with a code: its first and its last time, so many kilometres ago on a car of 150 134. */
+export const kept = (ecuFamily: string, name: string, firstAgo: number | null, lastAgo: number | null, more: Partial<FaultRecords> = {}): FaultRecords => {
+  const moment = (ago: number | null): FaultMoment | null =>
+    ago === null ? null : { kilometres: 150_134 - ago, kilometresAgo: ago, atUnixMs: null, readings: [] };
+  return {
+    ecuFamily,
+    code: name.split("-")[0],
+    failureType: name.split("-")[1] ?? "00",
+    first: moment(firstAgo),
+    last: moment(lastAgo),
+    counters: null,
+    event: null,
+    ...more,
+  };
+};
 
 export const read = (id: string, more: Partial<ModuleReadSnapshot> = {}): ModuleReadSnapshot => ({
   // The link the read was made over: the test car's cable has the one link.
@@ -504,10 +536,66 @@ export function sky(more: Partial<Sky> = {}): { cloud: Cloud; asked: string[]; s
   };
 }
 
+/** A sentence of a service procedure, made up here, in the three languages. */
+export const line = (ukr: string, eng: string, rus: string): ProcedureWording => ({ ukr, eng, rus });
+
+/** One step of a service procedure, made up here. */
+export const step = (by: ProcedureStepBy, kind: ProcedureStepKind, more: Partial<ProcedureStepSummary> = {}): ProcedureStepSummary => ({
+  by,
+  kind,
+  ecuFamily: null,
+  seconds: null,
+  volts: null,
+  protected: false,
+  routine: null,
+  text: [],
+  options: [],
+  ...more,
+});
+
+/** A service procedure, made up here. */
+export const whole = (id: string, title: ProcedureWording, more: Partial<ServiceProcedureSummary> = {}): ServiceProcedureSummary => ({
+  id,
+  title,
+  group: line("Гальма", "Brakes", "Тормоза"),
+  ecuFamilies: ["ABS"],
+  length: 1,
+  why: [],
+  steps: [step("YOU", "IGNITION_ON")],
+  fails: [],
+  manyFails: false,
+  ...more,
+});
+
 const presence = (ecuFamily: string, verdict: ConfigurationPresence["verdict"]): ConfigurationPresence => ({
   ecuFamily,
   verdict,
   causes: [],
+});
+
+/** One complaint of the list, with the car's codes that concern it by their places. */
+export const complaint = (id: string, phrase: ProcedureWording, codes: number[] = [], byCode = codes.length > 0): ComplaintSummary => ({ id, phrase, codes, byCode });
+
+/** One thing to look at. */
+export const advice = (kind: CauseAdvice["kind"], turn: CauseAdvice["turn"], more: Partial<CauseAdvice> = {}): CauseAdvice => ({
+  kind,
+  turn,
+  title: null,
+  number: null,
+  codes: [],
+  procedure: null,
+  selfTest: null,
+  protected: false,
+  ...more,
+});
+
+export const causes = (list: CauseAdvice[], more: Partial<CauseList> = {}): CauseList => ({
+  codes: [],
+  advice: list,
+  notDone: [],
+  waitingForEngine: 0,
+  byConfiguration: false,
+  ...more,
 });
 
 /** What the fake car is, and what was asked of it. */
@@ -526,6 +614,8 @@ interface Car {
   blocks: ModuleSurveyEntry[];
   configuration: CcfReadSnapshot;
   answers: Record<string, ModuleReadSnapshot>;
+  /** What its blocks keep with their codes. */
+  records: FaultRecords[];
   mileage: MileageSurveySnapshot;
   battery: BatteryReadSnapshot;
   passports: ModulePassportSnapshot;
@@ -538,6 +628,13 @@ interface Car {
   behind: SubNetworkModuleRead[];
   /** The identifiers a block refuses when they are read again and again. */
   refused: string[];
+  /** SDD's service procedures of the car as it is described; nothing where they cannot be read. */
+  procedures: (context: VehicleContextInput) => ServiceProcedureList | null;
+  /** What the driver may complain of on it, and what comes of that; nothing where it cannot be read. */
+  complaints: (request: CauseRequest) => ComplaintChoice | null;
+  causes: (request: CauseRequest) => CauseList | null;
+  /** What may be wrong where it keeps these codes. */
+  faultCauses: (request: FaultCausesRequest) => FaultCausesList;
   /** The car's sessions this computer kept. */
   history: SessionHistorySnapshot;
   /** Reading them fails, or writing the session's own copy does. */
@@ -558,6 +655,7 @@ export function fake(more: Partial<Car> = {}): Fake {
     blocks: BLOCKS,
     configuration: { ...CONFIGURATION, presence: [presence("RLM", "FITTED")] },
     answers: { PCM: read("PCM", { dtcs: [code("P0171-00")] }) },
+    records: [],
     mileage: kilometres({ ABS: 150_134, PCM: 150_134 }),
     battery: batteryRead([
       charge("PCM", "0x4028", "81"),
@@ -576,6 +674,10 @@ export function fake(more: Partial<Car> = {}): Fake {
     behind: [behind("TEL", "ANSWERED")],
     refused: [],
     history: { kept: true, sessions: [], unreadable: 0 },
+    procedures: () => ({ procedures: [], waitingForEngine: 0, byConfiguration: false }),
+    complaints: () => ({ groups: [] }),
+    causes: () => causes([]),
+    faultCauses: ({ codes }) => ({ codes: codes.map(() => []) }),
     ...more,
   };
   // What the window asked the core to do to the car, with the link it named.
@@ -666,6 +768,16 @@ export function fake(more: Partial<Car> = {}): Fake {
       reportAvailable: false,
     };
   };
+  const records = (state: FaultRecordsSnapshot["state"]): FaultRecordsSnapshot => ({
+    state,
+    codes: state === "FINISHED" ? car.records : [],
+    planned: 0,
+    asked: 0,
+    answered: 0,
+    routeValidation: "SOURCE_BACKED",
+    error: null,
+    reportAvailable: false,
+  });
   const asked: string[] = [];
   const did = <T>(what: string, answer: () => T): Promise<T> => {
     asked.push(what);
@@ -769,6 +881,8 @@ export function fake(more: Partial<Car> = {}): Fake {
       })),
     startMileage: () => did("mileage", () => car.mileage),
     mileage: () => did("mileage?", () => car.mileage),
+    startRecords: (_, blocks) => did(`records ${blocks.join(" ")}`, () => records("RUNNING")),
+    records: () => did("records?", () => records("FINISHED")),
     startBattery: (_, blocks) => did(`battery ${blocks.join(" ")}`, () => car.battery),
     battery: () => did("battery?", () => car.battery),
     startPassports: (_, blocks) => did(`passports ${blocks.join(" ")}`, () => car.passports),
@@ -812,6 +926,25 @@ export function fake(more: Partial<Car> = {}): Fake {
         if (car.historyFails) throw new Error("the folder could not be read");
         return car.history;
       }),
+    procedures: (context) =>
+      did(`procedures ${context.vehicleProgram} ${context.yearBreakpoint} ${context.powertrain ?? "-"}`, () => {
+        const list = car.procedures(context);
+        if (list === null) throw new Error("the data could not be read");
+        return list;
+      }),
+    complaints: (request) =>
+      did(`complaints ${request.context.powertrain ?? "-"} ${request.codes.map((one) => one.code).join(",")}`, () => {
+        const choice = car.complaints(request);
+        if (choice === null) throw new Error("the data could not be read");
+        return choice;
+      }),
+    causes: (request) =>
+      did(`causes ${request.complaints.join(",")} of ${request.codes.map((one) => one.code).join(",")}`, () => {
+        const list = car.causes(request);
+        if (list === null) throw new Error("the data could not be read");
+        return list;
+      }),
+    faultCauses: (request) => did(`possible causes of ${request.codes.map((one) => one.code).join(",")}`, () => car.faultCauses(request)),
     names: (language) =>
       did(`names ${language}`, (): Record<string, string> =>
         language === "ukr"

@@ -112,6 +112,13 @@ impl MileageService {
         }
     }
 
+    /// How far the car has gone, by the highest of its modules' running totals,
+    /// where the last survey found one in kilometres.
+    pub fn highest_kilometres(&self) -> Option<f64> {
+        let (row, number) = self.run.as_ref()?.highest()?;
+        (row.unit.as_deref() == Some("km")).then_some(number)
+    }
+
     /// No survey begins, and the reason is the real one — no adapter — not
     /// a claim about the data.
     pub fn refuse(&mut self, error: DiagnosticError) -> MileageSurveySnapshot {
@@ -442,7 +449,7 @@ impl Run {
                             row.negative_response = Some(text.clone());
                         }
                     }
-                    Ok(Some(UdsReadOutcome::DtcReport(_))) => {
+                    Ok(Some(UdsReadOutcome::DtcReport(_) | UdsReadOutcome::DtcRecords(_))) => {
                         set_reason(&mut rows, "a fault-code report answered an identifier read");
                     }
                     Ok(None) => {

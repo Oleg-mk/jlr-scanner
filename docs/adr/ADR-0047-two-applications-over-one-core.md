@@ -86,7 +86,8 @@ it, and a copy would have every finding on a car fixed twice.
      offline after; Professional, and anything paid, is a rule of the
      server, never a check inside the open client;
    - its first release is for everyone, without a code, and it speaks its
-     own words built from facts, not SDD's help screens;
+     own words built from facts, not SDD's help screens (the possible causes of
+     a code are such facts since 2026-12-27, `ADR-0054`);
    - it is AGPL-3.0, as the core is, in this repository;
    - it reads the car by itself once the cable is plugged in - the voltage,
      the VIN, every module's codes - and changes nothing without a person's
@@ -239,3 +240,17 @@ send. All of that is what ProwlOne DX is, and none of it is worth making twice.
 Unchanged: one repository, one core, never a fork; the editions and ProwlOne Cloud
 (decisions 4 and 5); the data issued by name and never in an installer; the safety class of
 every operation and the confirmation of each that changes a car.
+
+## Amendment, 2026-12-27: the look's rules stand in one place
+
+Status: the owner's order of that day, to hold the whole of ProwlOne DX against the rules of
+its look. They stood in five places, and it showed: the shared plate of 2026-12-20 is a grid,
+and the live tiles of ProwlOne DX, drawn as a line of words, had their value pushed onto the
+name's line without a test or an eye noticing.
+
+1. **The rules a page keeps are `docs/DX_LOOK.md`**, changed in one commit with what they
+   speak of.
+2. **A corner is asked for by the look's name**, as a colour is, and `Look.test.ts` holds it.
+3. **One leopard in the whole window**, the owner's wide drawing with the rain of fault codes:
+   whole on the first page, where no car is known, and in the corner of every page its head
+   with the rain behind it. The application's icon keeps the square one.

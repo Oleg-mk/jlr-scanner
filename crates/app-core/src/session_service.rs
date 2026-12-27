@@ -4,8 +4,9 @@
 //! tested without Tauri; this file only holds the state between commands.
 
 use app_contracts::{
-    ConfiguredModuleRoutines, ConfiguredRoutines, LibrarySnapshot, VehicleCatalogueSnapshot,
-    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    CauseList, CauseRequest, ComplaintChoice, ConfiguredModuleRoutines, ConfiguredRoutines,
+    FaultCausesList, FaultCausesRequest, LibrarySnapshot, ServiceProcedureList,
+    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use diagnostic_session::{has_battery_sensor, KnowledgeLibrary};
 use std::collections::BTreeMap;
@@ -151,12 +152,7 @@ impl SessionService {
         // The car described is the car in hand: only its part of a library
         // file stays in (the owner, 2026-12-21).
         self.library.keep_only_programme(&context.vehicle_program);
-        let programme = context.vehicle_program.trim();
-        let configuration = self
-            .configuration
-            .as_ref()
-            .filter(|read| read.programme == programme)
-            .map(|read| &read.options);
+        let configuration = self.configuration_of(context);
         let survey = self.library.survey_configured(context, configuration);
         self.last_survey = Some(Arc::new(KeptSurvey {
             survey: survey.clone(),
@@ -164,6 +160,47 @@ impl SessionService {
         }));
         self.last_context = Some(context.clone());
         survey
+    }
+
+    /// The configuration read in this session out of the car described.
+    fn configuration_of(&self, context: &VehicleContextInput) -> Option<&BTreeMap<String, String>> {
+        self.configuration
+            .as_ref()
+            .filter(|read| read.programme == context.vehicle_program.trim())
+            .map(|read| &read.options)
+    }
+
+    /// SDD's service procedures for the car described, to be read
+    /// (ADR-0051), told apart by its configuration where that was read.
+    pub fn service_procedures(&mut self, context: &VehicleContextInput) -> ServiceProcedureList {
+        self.library.ensure_programme(&context.vehicle_program);
+        self.library
+            .service_procedures(context, self.configuration_of(context))
+    }
+
+    /// What the driver may complain of on this car, and what SDD has a word
+    /// on (ADR-0053).
+    pub fn complaints(&mut self, request: &CauseRequest) -> ComplaintChoice {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        self.library
+            .complaints(request, self.configuration_of(&request.context))
+    }
+
+    /// What to look at first because of the complaints chosen and the codes
+    /// the car has (ADR-0053).
+    pub fn causes(&mut self, request: &CauseRequest) -> CauseList {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        self.library
+            .causes(request, self.configuration_of(&request.context))
+    }
+
+    /// What may be wrong where the car keeps these codes (ADR-0054).
+    pub fn fault_causes(&mut self, request: &FaultCausesRequest) -> FaultCausesList {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        self.library.fault_causes(request)
     }
 
     /// The configuration was read out of the car `context` describes. It is

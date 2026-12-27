@@ -1,10 +1,12 @@
 import blockNames from "./blocks.json";
 import codeWords from "./codes.json";
-import type { DtcSummary, ModuleReadSnapshot, ModuleSurveyEntry } from "./contracts.generated";
+import type { DtcSummary, FaultRecords, ModuleReadSnapshot, ModuleSurveyEntry } from "./contracts.generated";
+import { isTold } from "./faultTimes";
 import { LINES, lineName, ROUTE_NAME } from "./lines";
+import { wording } from "./proceduresView";
 import reasonWords from "./reasons.json";
-import { isAsked, isBehindGateway, lineOf, type Named, type SessionState } from "./session";
-import { fromData, said, T, W, type Wording } from "./words";
+import { isAsked, isBehindGateway, lineOf, type FaultCauses, type Named, type SessionState } from "./session";
+import { fromData, language, said, T, W, type Wording } from "./words";
 
 /**
  * What the pages show of a session: every block with its state, its codes and
@@ -37,9 +39,22 @@ export interface Fault {
   code: string;
   text: string;
   means: string | null;
+  /** What may be wrong where the block keeps it (ADR-0054): empty where the data has no word of it. */
+  causes: string[];
   todo: string | null;
   state: FaultState;
+  /** The status byte the block gave with it; a block of the old serial line gives none. */
+  status: number | null;
+  /** What the block keeps with it: when it came, when it was there last, how often (ADR-0052). */
+  kept: FaultRecords | null;
 }
+
+/** There is more to read of the code than its line: the row opens. */
+export const isExplained = (fault: Fault): boolean => fault.means !== null || fault.causes.length > 0 || fault.todo !== null || isTold(fault.kept);
+
+/** A code is known by its place among its block's. */
+export const keyOfFault = (fault: Fault, among: readonly Fault[]): string =>
+  `${fault.block}|${fault.code}|${among.filter((one) => one.block === fault.block).indexOf(fault)}`;
 
 export interface Block {
   id: string;
@@ -113,14 +128,33 @@ export function blockName(car: string, entry: ModuleSurveyEntry): string {
   return fromData(entry.names, {}, entry.names.eng ?? entry.name) ?? T("Блок {id}", { id: entry.ecuFamily });
 }
 
-/** Bit 0 of the status: the test fails now; bit 3: it has been confirmed; else it is history. A K-line block says only whether it is there. */
+/** A block's name by its letters: as the car's list has it, or ours where the car's list has no such block. */
+export function nameOfBlock(view: View, id: string): string {
+  const known = view.blocks.find((block) => block.id === id)?.name;
+  if (known !== undefined) return known;
+  const ours = NAMES_ON[view.named.car.key]?.[id] ?? NAMES[id];
+  return ours === undefined ? T("Блок {id}", { id }) : said(ours);
+}
+
+/** The status byte of a code; a K-line block has none, it says only whether the code is there. */
+function statusOf(code: DtcSummary): number | null {
+  const status = Number.parseInt(code.status, 16);
+  return (code.present ?? null) !== null || Number.isNaN(status) ? null : status;
+}
+
+/** Bit 0 of the status: the test fails now; bit 3: it has been confirmed; else it is history. */
 function faultState(code: DtcSummary): FaultState {
   if (code.present !== undefined && code.present !== null) return code.present ? "active" : "stored";
-  const status = Number.parseInt(code.status, 16);
+  const status = statusOf(code) ?? 0;
   return status & 0x01 ? "active" : status & 0x08 ? "stored" : "historic";
 }
 
-export function faultsOf(block: string, codes: DtcSummary[]): Fault[] {
+export function faultsOf(
+  block: string,
+  codes: readonly DtcSummary[],
+  records: readonly FaultRecords[] = [],
+  causes: FaultCauses = new Map(),
+): Fault[] {
   return codes.map((code) => {
     const name = code.failureType === "" ? code.code : `${code.code}-${code.failureType}`;
     const ours = CODES[name]?.block === block ? CODES[name] : undefined;
@@ -130,8 +164,11 @@ export function faultsOf(block: string, codes: DtcSummary[]): Fault[] {
       code: name,
       text: text ?? T("Опису цього коду поки немає"),
       means: ours?.means ? said(ours.means) : null,
+      causes: (causes.get(`${block} ${name}`) ?? []).map((one) => wording(one, language())),
       todo: ours?.todo ? said(ours.todo) : null,
       state: faultState(code),
+      status: statusOf(code),
+      kept: records.find((one) => one.ecuFamily === block && one.code === code.code && one.failureType === code.failureType) ?? null,
     };
   });
 }
@@ -174,7 +211,8 @@ export function viewOf(state: SessionState): View | null {
   if (named === null || stage < 2) return null;
   const said_ = new Map((configuration?.presence ?? []).map((one) => [one.ecuFamily, one]));
   const readings = new Map((state.mileage?.readings ?? []).filter((one) => one.kind === "CURRENT").map((one) => [one.ecuFamily, one]));
-  const quiet = stage === 3 || state.doing === "listening" || state.doing === "mileage" ? state.quiet.map((one) => one.route) : [];
+  const listened = stage === 3 || (state.doing !== "configuration" && state.doing !== "blocks");
+  const quiet = listened ? state.quiet.map((one) => one.route) : [];
   const passed = new Set(order.slice(0, stage === 3 ? order.length : state.asked).map((entry) => entry.ecuFamily));
 
   const blocks = order.map((entry): Block => {
@@ -209,14 +247,14 @@ export function viewOf(state: SessionState): View | null {
       if (through === undefined || through.outcome === "GATEWAY_SILENT") return { ...block, state: passed.has(id) ? "gate" : "pending" };
       if (through.outcome === "NOT_LISTED" || through.outcome === "NOT_PASSED_ON") return { ...block, state: "unseen" };
       if (through.outcome === "ANSWERED") {
-        block.codes = faultsOf(id, through.read.dtcs);
+        block.codes = faultsOf(id, through.read.dtcs, state.records, state.faultCauses);
         return { ...block, mayBeGateway: !through.toldApart, state: answerOf(entry, through.read, presence, false) };
       }
       return { ...block, state: through.outcome === "FAILED" ? "fail" : entry.fitment === "mandatory" ? "must" : (presence ?? "unk") };
     }
     if (!isAsked(entry)) return { ...block, state: passed.has(id) ? "notread" : "pending", why: whyNotRead(entry) };
     const read = answers.get(id);
-    if (read?.state === "SUCCEEDED") block.codes = faultsOf(id, read.dtcs);
+    if (read?.state === "SUCCEEDED") block.codes = faultsOf(id, read.dtcs, state.records, state.faultCauses);
     return { ...block, state: answerOf(entry, read, presence, entry.backendRoute !== null && quiet.includes(entry.backendRoute)) };
   });
 

@@ -119,6 +119,49 @@ function stopsOf(box: HTMLElement): Stop[] {
   return [...by.values()].sort((a, b) => a.y - b.y);
 }
 
+/**
+ * What stays over a page that scrolls as a whole: the bar with its plates and, on a page a key led to, the page's name
+ * with the way back. `name` is where that one stops, `line` where the page comes clear of all of it.
+ */
+function pinned(): { name: number; line: number; led: boolean } | null {
+  const bar = document.querySelector(".plates") ?? document.querySelector(".top");
+  if (bar === null) return null;
+  const name = bar.getBoundingClientRect().bottom + 12;
+  const head = document.querySelector<HTMLElement>(".screen.visible > .head.led");
+  const led = head !== null && getComputedStyle(head).position === "sticky";
+  return { name, line: led ? name + head.offsetHeight + 12 : name, led };
+}
+
+/**
+ * A list stands so that one of its rows is in sight with what is open under it, and at its top where both are in sight
+ * there: in its own scroll, or in the page's where that scrolls as a whole and a key led to it.
+ */
+export function standAt(box: HTMLElement, row: HTMLElement): void {
+  const own = endOf(box) > 1;
+  const over = pinned();
+  if (!own && over?.led !== true) return;
+  const next = row.nextElementSibling;
+  const last = next?.classList.contains("explain") ? next : row;
+  const from = own ? box.getBoundingClientRect().top - box.scrollTop : -window.scrollY;
+  const room = own ? box.clientHeight : window.innerHeight;
+  const top = row.getBoundingClientRect().top - from;
+  const past = last.getBoundingClientRect().bottom - from - room;
+  // Never so far that the row itself goes under what is pinned over it; the first of a system rests with that one's name.
+  const stops = own ? stopsOf(box) : [];
+  const line = over?.line ?? 0;
+  const most = own ? (stops.filter((stop) => stop.at < top + 1).at(-1)?.y ?? 0) : top - line - 12;
+  const to = past <= 0 ? 0 : Math.min(most, past + room / 3);
+  if (own) {
+    box.scrollTop = stops.reduce((near, { y }) => (y <= most && Math.abs(y - to) < Math.abs(near - to) ? y : near), 0);
+    return;
+  }
+  // The details beside the list keep their title in sight: at the list's end they would go up with it.
+  const split = box.closest(".split");
+  const beside = split?.lastElementChild;
+  const held = split && beside ? split.getBoundingClientRect().bottom - from - beside.getBoundingClientRect().height - line : to;
+  window.scrollTo(0, Math.min(to, held));
+}
+
 /** The stops of a list the computer scrolls, as its styles snap it. */
 function rowsOf(box: HTMLElement): number[] {
   if (box.matches(BIG)) return stopsOf(box).map((stop) => stop.y);
@@ -129,6 +172,25 @@ function rowsOf(box: HTMLElement): number[] {
       .filter((row) => shown(row) && row.parentElement?.closest(LISTS) === box)
       .map((row) => Math.round(row.getBoundingClientRect().top - top - pixels(getComputedStyle(row).scrollMarginTop))),
   ];
+}
+
+/**
+ * How a page stands when one of its keys leads away from it: how far it and its lists are scrolled, and which key was
+ * pressed. What comes back stands the page so again once it is drawn anew.
+ */
+export function standing(root: HTMLElement): () => void {
+  const boxes = () => all(`.screen :is(${BIG}, ${PLAIN})`, root);
+  const keys = () => all(".screen button", root);
+  const top = window.scrollY;
+  const tops = boxes().map((box) => box.scrollTop);
+  const pressed = keys().findIndex((key) => key === document.activeElement);
+  return () => {
+    window.scrollTo(0, top);
+    boxes().forEach((box, at) => {
+      box.scrollTop = tops[at] ?? 0;
+    });
+    (keys()[pressed] ?? root.querySelector<HTMLElement>(".screen h2"))?.focus({ preventScroll: true });
+  };
 }
 
 export function startScroll(root: HTMLElement): Scroll {
@@ -165,9 +227,10 @@ export function startScroll(root: HTMLElement): Scroll {
   };
   /** A panel passing under the pinned bar and plates is cut 12 px below them, with the radius of its own border. */
   const cut = () => {
-    const pinned = document.querySelector(".plates") ?? document.querySelector(".top");
-    if (pinned === null) return;
-    const line = pinned.getBoundingClientRect().bottom + 12;
+    const over = pinned();
+    if (over === null) return;
+    const { line } = over;
+    document.documentElement.style.setProperty("--headat", `${Math.round(over.name)}px`);
     document.documentElement.style.setProperty("--under", `${Math.round(line)}px`);
     under = Math.round(line);
     for (const element of all(CUT)) {
@@ -444,18 +507,15 @@ export function startScroll(root: HTMLElement): Scroll {
       if (!short && row.offsetHeight >= height) row.classList.remove("snug");
     }
   };
-  /** Another page or another car begins at its top, or at the row already chosen on it; the menu keeps the open page in sight. */
+  /** Another page or another car begins at its top, or at the row already open or chosen on it; the menu keeps the open page in sight. */
   const toTheTop = (place: string) => {
     if (place === seen) return;
     seen = place;
+    window.scrollTo(0, 0);
     for (const box of all(`.screen.visible :is(${BODIES})`)) {
-      const row = box.querySelector<HTMLElement>("tr.sel");
-      const goal = row ? row.offsetTop + row.offsetHeight - box.clientHeight : 0;
-      const third = box.clientHeight / 3;
-      box.scrollTop =
-        goal > 0 && box.matches(BIG)
-          ? stopsOf(box).reduce((x, stop) => (Math.abs(stop.y - goal - third) < Math.abs(x - goal - third) ? stop.y : x), 0)
-          : 0;
+      box.scrollTop = 0;
+      const row = box.querySelector<HTMLElement>("tr.open") ?? box.querySelector<HTMLElement>("tr.sel");
+      if (row !== null) standAt(box, row);
     }
     const middle = document.querySelector<HTMLElement>(".sidemid");
     const open = middle?.querySelector(".nav [aria-current]");

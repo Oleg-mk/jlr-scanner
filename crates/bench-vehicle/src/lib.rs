@@ -25,7 +25,11 @@
 //! each module gets none, one or two codes taken from those the library
 //! describes for that very family, so one number always paints one picture,
 //! a different number paints a different one, and a tester who quotes the
-//! number can be shown the same screen again.
+//! number can be shown the same screen again. An ordinary car has them among
+//! the codes the rules of its diagnosis go by (`ADR-0053`), where the library
+//! holds any: those its model is known for.
+
+mod kept;
 
 use app_contracts::{ModuleSurveyEntry, RoutineRunPlan, VehicleContextInput};
 use diagnostic_environment::{DiagnosticEnvironmentResolver, ReadableParameter};
@@ -35,6 +39,7 @@ use diagnostic_session::ccf::{
 use diagnostic_session::decode::{
     full_width, is_text, parameters_span, parse_encoding, placed_span, Encoding,
 };
+use diagnostic_session::fault_records::CLOCK;
 use diagnostic_session::presence::{evaluate, Verdict};
 use diagnostic_session::{vehicle_context, CatalogueAssembly, KnowledgeLibrary, VehicleContext};
 use obd_j1979::bench::{
@@ -133,8 +138,6 @@ const CANDIDATE_FAULTS: &[(&str, u8)] = &[
 const FALLBACK_FAULT: (&str, u8) = ("U0100", 0x87);
 /// Faults reported per module, at most.
 const FAULTS_PER_MODULE: usize = 2;
-/// UDS status byte of every reported fault: test failed and confirmed.
-const FAULT_STATUS: u8 = 0x09;
 /// The gateway mode of ADR-0036's amendment of 2026-12-17 as it goes on the
 /// wire, and how the data writes that a gateway is opened by it. Written here
 /// and not taken from the code the bench is there to check.
@@ -257,6 +260,8 @@ struct ModuleResponder {
     /// Requests this module has answered with a value; the values walk
     /// with it.
     answered: u32,
+    /// What it wrote down when its faults came, and its clock (ADR-0052).
+    kept: kept::Kept,
 }
 
 /// How a routine is started on a bench module.
@@ -407,6 +412,16 @@ impl BenchVehicle {
             _ => BTreeSet::new(),
         };
         let survey = library.survey_configured(input, equipped.as_ref());
+        let by_the_rules = if mood.ordinary && scenario != SCENARIO_HEALTHY {
+            library.codes_of_the_rules(input, equipped.as_ref())
+        } else {
+            BTreeMap::new()
+        };
+        let known_for = |family: &str| -> Vec<&str> {
+            let names = store.names_of_module(family);
+            let its = names.iter().filter_map(|name| by_the_rules.get(name));
+            its.flatten().map(String::as_str).collect()
+        };
         let responder = |entry: &ModuleSurveyEntry,
                          request: u32,
                          response: u32,
@@ -424,6 +439,8 @@ impl BenchVehicle {
             // engine parameters among them as well (`holds_engine_standard`).
             let own: BTreeSet<u16> = readable.iter().map(|item| item.identifier).collect();
             let generic = library.generic_identifiers();
+            let kilometres = mood.ordinary.then_some(ORDINARY_KILOMETRES);
+            let kept = kept::Kept::of(&readable, generic, scenario, kilometres);
             let first = generic.iter().map(|item| item.identifier).min();
             readable.extend(
                 generic
@@ -479,7 +496,7 @@ impl BenchVehicle {
                 routines: routines_of(entry),
                 self_test: None,
                 low_battery: mood.low_battery,
-                kilometres: mood.ordinary.then_some(ORDINARY_KILOMETRES),
+                kilometres,
                 battery: mood
                     .ordinary
                     .then(|| ordinary_battery(input, scenario, mood.low_battery)),
@@ -508,10 +525,16 @@ impl BenchVehicle {
                     BTreeMap::new()
                 },
                 configuration,
-                faults: choose_faults(library, &entry.ecu_family, scenario),
+                faults: choose_faults(
+                    library,
+                    &entry.ecu_family,
+                    &known_for(&entry.ecu_family),
+                    scenario,
+                ),
                 session: DEFAULT_SESSION,
                 pending: Vec::new(),
                 answered: 0,
+                kept,
             }
         };
         let mut modules = Vec::new();
@@ -528,7 +551,9 @@ impl BenchVehicle {
             }
         }
         if mood.ordinary {
-            keep_few_faults(&mut modules, scenario);
+            keep_few_faults(&mut modules, scenario, |family| {
+                !known_for(family).is_empty()
+            });
         }
         // What sits behind a gateway the data opens with a routine command
         // answers through that gateway, where the gateway is on the bench.
@@ -626,6 +651,15 @@ impl BenchVehicle {
         Some(match service {
             0x22 => {
                 let identifier = u16::from_be_bytes([*request.get(1)?, *request.get(2)?]);
+                // A clock is asked to tell the time.
+                if let Some(ticks) = (identifier == CLOCK)
+                    .then(|| module.kept.clock(0.0))
+                    .flatten()
+                {
+                    let mut payload = vec![0x62, (identifier >> 8) as u8, identifier as u8];
+                    payload.extend(ticks);
+                    return Some(payload);
+                }
                 match module.identifiers.get(&identifier) {
                     Some(length) => {
                         let mut payload = vec![0x62, (identifier >> 8) as u8, identifier as u8];
@@ -697,9 +731,26 @@ impl BenchVehicle {
                     let mut payload = vec![0x59, 0x02, 0xFF];
                     for fault in &module.faults {
                         payload.extend_from_slice(fault);
-                        payload.push(FAULT_STATUS);
+                        payload.push(module.kept.status(&module.family, *fault));
                     }
                     payload
+                }
+                // What it keeps of one of its codes, every record of it: none
+                // of a code it does not hold.
+                Some(&sub @ (0x04 | 0x06)) if kept::keeps_records(&module.family) => {
+                    match request.get(2..) {
+                        Some(&[high, middle, low, 0xFF]) => {
+                            let fault = [high, middle, low];
+                            if !module.faults.contains(&fault) {
+                                vec![0x7F, 0x19, 0x31]
+                            } else if sub == 0x04 {
+                                module.kept.snapshot(&module.family, fault)
+                            } else {
+                                module.kept.counters(&module.family, fault)
+                            }
+                        }
+                        _ => vec![0x7F, 0x19, 0x13],
+                    }
                 }
                 _ => vec![0x7F, 0x19, 0x12],
             },
@@ -1421,8 +1472,13 @@ fn failure_type_for(code: &str) -> u8 {
 }
 
 /// An ordinary car's faults: one to three of the modules the scenario gave
-/// any keep them, the same ones for the same number.
-fn keep_few_faults(modules: &mut [ModuleResponder], scenario: u32) {
+/// any keep them, the same ones for the same number. One the car's rules have
+/// a word on is among them, where there is any.
+fn keep_few_faults(
+    modules: &mut [ModuleResponder],
+    scenario: u32,
+    is_known_for: impl Fn(&str) -> bool,
+) {
     let mut seed = scenario_seed(scenario, "an ordinary car");
     let kept = 1 + next_draw(&mut seed) as usize % ORDINARY_FAULTS;
     let mut drawn: Vec<(u64, usize)> = modules
@@ -1435,6 +1491,12 @@ fn keep_few_faults(modules: &mut [ModuleResponder], scenario: u32) {
         })
         .collect();
     drawn.sort_unstable();
+    let first = drawn
+        .iter()
+        .position(|(_, at)| is_known_for(&modules[*at].family));
+    if let Some(first) = first {
+        drawn[..=first].rotate_right(1);
+    }
     for (_, at) in drawn.into_iter().skip(kept) {
         modules[at].faults.clear();
     }
@@ -1444,8 +1506,14 @@ fn keep_few_faults(modules: &mut [ModuleResponder], scenario: u32) {
 /// every module quiet. Any other number gives the module none, one or two
 /// codes drawn from those the library describes for its family — so every
 /// code reported has wording, that being what it was drawn from — and the
-/// same number always draws the same ones.
-fn choose_faults(library: &KnowledgeLibrary, family: &str, scenario: u32) -> Vec<[u8; 3]> {
+/// same number always draws the same ones. Where the car is known for some of
+/// them, they are drawn from those, by the failure type they are known with.
+fn choose_faults(
+    library: &KnowledgeLibrary,
+    family: &str,
+    known_for: &[&str],
+    scenario: u32,
+) -> Vec<[u8; 3]> {
     if scenario == SCENARIO_HEALTHY {
         return Vec::new();
     }
@@ -1454,7 +1522,23 @@ fn choose_faults(library: &KnowledgeLibrary, family: &str, scenario: u32) -> Vec
     if wanted == 0 {
         return Vec::new();
     }
-    let codes = library.dtc_codes_for(family);
+    let mut codes: Vec<(&str, u8)> = known_for
+        .iter()
+        .filter_map(|code| match code.split_once('-') {
+            Some((code, of)) => Some((code, u8::from_str_radix(of, 16).ok()?)),
+            None => Some((*code, failure_type_for(code))),
+        })
+        .filter(|(code, of)| {
+            let said = library.describe_dtc(code, *of, family);
+            said.description.is_some()
+        })
+        .collect();
+    if codes.is_empty() {
+        let described = library.dtc_codes_for(family).into_iter();
+        codes = described
+            .map(|code| (code, failure_type_for(code)))
+            .collect();
+    }
     let mut drawn: BTreeSet<usize> = BTreeSet::new();
     let mut faults: Vec<[u8; 3]> = Vec::new();
     for _ in 0..DRAW_ATTEMPTS {
@@ -1465,10 +1549,8 @@ fn choose_faults(library: &KnowledgeLibrary, family: &str, scenario: u32) -> Vec
         if !drawn.insert(index) {
             continue;
         }
-        let code = codes[index];
-        if let Some(bytes) = fault_bytes(code, failure_type_for(code)) {
-            faults.push(bytes);
-        }
+        let (code, failure_type) = codes[index];
+        faults.extend(fault_bytes(code, failure_type));
     }
     // A library that describes nothing for this family still has to show that
     // the read path works, so the fixed list answers for it.

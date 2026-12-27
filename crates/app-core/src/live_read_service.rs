@@ -375,7 +375,9 @@ impl LiveReadService {
                                 sample.negative_response = Some(text.clone());
                                 entry.fail(format!("the module declined: {text}"));
                             }
-                            Ok(Some(UdsReadOutcome::DtcReport(_))) => {
+                            Ok(Some(
+                                UdsReadOutcome::DtcReport(_) | UdsReadOutcome::DtcRecords(_),
+                            )) => {
                                 entry
                                     .fail("a fault-code report answered an identifier read".into());
                                 sample.failure = entry.reason.clone();

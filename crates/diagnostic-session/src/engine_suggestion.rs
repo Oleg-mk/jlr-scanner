@@ -21,15 +21,20 @@ pub fn suggest_powertrain(powertrains: &[String], engine_text: &str) -> Option<S
 /// The one variant of `variants` the text's displacement names, if the text
 /// names a displacement and the data has that variant.
 pub fn suggest_variant(variants: &[String], engine_text: &str) -> Option<String> {
-    let litres = tokens(engine_text).into_iter().find_map(|token| {
-        let number: f32 = token.trim_end_matches('L').parse().ok()?;
-        (0.5..10.0).contains(&number).then_some(number)
-    })?;
-    let wanted = variant_name(litres);
+    let wanted = displacement(engine_text)?;
     variants
         .iter()
         .find(|variant| variant.eq_ignore_ascii_case(&wanted))
         .cloned()
+}
+
+/// The displacement the text names, as the data writes one.
+pub fn displacement(engine_text: &str) -> Option<String> {
+    let litres = tokens(engine_text).into_iter().find_map(|token| {
+        let number: f32 = token.trim_end_matches('L').parse().ok()?;
+        (0.5..10.0).contains(&number).then_some(number)
+    })?;
+    Some(variant_name(litres))
 }
 
 /// SDD writes a displacement as `5L`, `2.7L`, `3L`: whole litres without a

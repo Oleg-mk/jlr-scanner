@@ -18,14 +18,21 @@ reading, in this order:
 1. `docs/CURRENT_STATE.md` — where the project is: one table of functions
    against their honest validation states, and what is waited for. Under 200
    lines; read it whole.
-2. `docs/journal/` — what happened and why, by month, newest first. Read the
+2. `docs/CAPABILITY_MATRIX.md` — the measure of the product: every function of
+   SDD's, and how much of it is here. Work is chosen, planned and reported to
+   the owner by its rows, never by cars; a car is only an example on a screen
+   (his words of 2026-12-26: «знову тіж граблі», then «Так, від SDD»). Read its
+   head and the section your work touches, and change the row together with the
+   work.
+3. `docs/journal/` — what happened and why, by month, newest first. Read the
    newest entries of the current month, and an older entry when a document
    cites its date; never the whole folder.
-3. `docs/ROADMAP.md` — what is ahead: the owner's standing decisions, the queue
+4. `docs/ROADMAP.md` — what is ahead: the owner's standing decisions, the queue
    of work in his order with what each item waits for, and what is set aside.
    Under 200 lines; an item that is done leaves it for the journal.
-4. The relevant `docs/F*.md` phase document.
-5. `docs/adr/` — why each architectural decision was taken.
+5. The relevant `docs/F*.md` phase document; and `docs/DX_LOOK.md` before a page of
+   ProwlOne DX is added or restyled: every rule of its look, in one place.
+6. `docs/adr/` — why each architectural decision was taken.
 
 Never ask the owner to re-explain state that these documents already hold. If you
 learn something that matters tomorrow, write it into them today: the day's

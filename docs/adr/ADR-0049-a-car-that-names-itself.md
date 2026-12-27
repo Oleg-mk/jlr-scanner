@@ -402,3 +402,14 @@ application.
 Where ProwlOne DX's data come from is `ADR-0050`: the person types a code, the application
 brings what every car needs and the models the code names, and the piece of any other model it
 opens when a car names itself as one. The key that chooses a file stays beside it.
+
+## Amendment, 2026-12-26: when a code was set
+
+The page of faults, the report and the history say when each code was set, as its module wrote
+it down, and the page can gather the codes by the distance they came at: `ADR-0052`. A check
+asks it beside the mileage and the battery.
+
+## Amendment, 2026-12-26: a second list on «Тести та сервіс»
+
+SDD's service procedures of the car, whole and step by step, to be read: `ADR-0051`. The page's
+first list, what DX runs, is as it was.

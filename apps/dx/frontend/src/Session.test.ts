@@ -54,9 +54,12 @@ describe("a car on the cable", () => {
       "codes ABS",
       "codes PCM",
       "codes RLM",
+      // What the block with a code keeps with it: asked beside what follows, and waited for at the end.
+      "records PCM",
       "mileage",
       // Of the blocks that answered, the one the data say keeps the battery's values.
       "battery PCM",
+      "records?",
       "keep",
     ]);
     expect(state.asked).toBe(BLOCKS.length);

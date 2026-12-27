@@ -24,6 +24,10 @@ pub const ENGINE_SUB_TYPE_QUALIFIER: &str = "CM_ENGINE_SUB_TYPE";
 pub const MODEL_QUALIFIER: &str = "CM_MODEL";
 pub const YEAR_QUALIFIER: &str = "CM_YEAR_BREAKPOINT";
 
+/// What is held of a qualifier a variant has no value for: [`CarQualifiers::hold`]
+/// takes no empty value, so nothing else is written so.
+const NO_VALUE: &str = "";
+
 /// One test: the car's qualifier has this value, or has not.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct Condition {
@@ -104,6 +108,19 @@ impl CarQualifiers {
         self.hold(qualifier, value);
     }
 
+    /// SDD's list of cars gives a variant the description may be no value
+    /// for a qualifier. No condition asks for that by name: a value beside
+    /// it is another variant's, and is this car's only once the two are told
+    /// apart.
+    pub fn hold_none_of_a_variant(&mut self, qualifier: &str) {
+        let qualifier = capitals(qualifier);
+        self.by_variant.insert(qualifier.clone());
+        self.held
+            .entry(qualifier)
+            .or_default()
+            .insert(NO_VALUE.into());
+    }
+
     /// The configuration of this car has an option that sets the qualifier.
     pub fn configuration_can_set(&mut self, qualifier: &str) {
         self.by_configuration.insert(capitals(qualifier));
@@ -125,6 +142,7 @@ impl CarQualifiers {
             .into_iter()
             .flatten()
             .map(String::as_str)
+            .filter(|value| *value != NO_VALUE)
             .collect()
     }
 
@@ -147,52 +165,70 @@ impl CarQualifiers {
         })
     }
 
-    /// Whether one condition holds: `None` where the car's value is not
-    /// known, or two values are held and the one asked for is among them.
+    /// Nothing is known of this qualifier after all.
+    pub fn forget(&mut self, qualifier: &str) {
+        self.held.remove(&capitals(qualifier));
+    }
+
+    /// Whether the car's value passes: `None` where it is not known, or two
+    /// are held and only one of them does. A value is given in capitals.
+    pub(crate) fn passes(&self, qualifier: &str, test: impl Fn(&str) -> bool) -> Option<bool> {
+        let mut held = self.held.get(&capitals(qualifier))?.iter();
+        let first = test(held.next()?);
+        held.all(|value| test(value) == first).then_some(first)
+    }
+
     fn holds(&self, condition: &Condition) -> Option<bool> {
-        let held = self.held.get(&capitals(&condition.qualifier))?;
-        let has = held.contains(&capitals(&condition.value));
-        if has && held.len() > 1 {
-            return None;
-        }
-        Some(has != condition.negated)
+        let wanted = capitals(&condition.value);
+        self.passes(&condition.qualifier, |value| {
+            (value == wanted) != condition.negated
+        })
     }
 
     /// The offer of a procedure by its ways. No way at all is an offer on
     /// every car: the record names no condition.
     pub fn offer(&self, ways: &[Vec<Condition>]) -> Offer {
-        if ways.is_empty() {
-            return Offer::Holds;
-        }
-        let mut hangs_on = BTreeSet::new();
-        for way in ways {
-            let mut open = BTreeSet::new();
-            let mut failed = false;
-            for condition in way {
-                match self.holds(condition) {
-                    Some(true) => {}
-                    Some(false) => {
-                        failed = true;
-                        break;
-                    }
-                    None => {
-                        open.insert(capitals(&condition.qualifier));
-                    }
+        offer_by(ways, |condition| {
+            self.holds(condition)
+                .ok_or_else(|| capitals(&condition.qualifier))
+        })
+    }
+}
+
+/// The offer of something by its ways, each condition answered by `holds`: by
+/// what it hangs on where nothing says.
+pub(crate) fn offer_by<T>(ways: &[Vec<T>], holds: impl Fn(&T) -> Result<bool, String>) -> Offer {
+    if ways.is_empty() {
+        return Offer::Holds;
+    }
+    let mut hangs_on = BTreeSet::new();
+    for way in ways {
+        let mut open = BTreeSet::new();
+        let mut failed = false;
+        for condition in way {
+            match holds(condition) {
+                Ok(true) => {}
+                Ok(false) => {
+                    failed = true;
+                    break;
+                }
+                Err(qualifier) => {
+                    open.insert(qualifier);
                 }
             }
-            if failed {
-                continue;
-            }
-            if open.is_empty() {
-                return Offer::Holds;
-            }
-            hangs_on.extend(open);
         }
-        if hangs_on.is_empty() {
-            Offer::Fails
-        } else {
-            Offer::Open(hangs_on)
+        if failed {
+            continue;
         }
+        if open.is_empty() {
+            return Offer::Holds;
+        }
+        hangs_on.extend(open);
+    }
+    if hangs_on.is_empty() {
+        Offer::Fails
+    } else {
+        Offer::Open(hangs_on)
     }
 }
 

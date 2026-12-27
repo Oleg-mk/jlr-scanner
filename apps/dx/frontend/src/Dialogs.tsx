@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KIND, outcomeOf, stepSentences, type Proc } from "./routinesView";
 import { engineInNumber, engineShort } from "./engines";
+import { timesOf } from "./faultTimes";
 import { SaveFile } from "./parts";
 import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
 import type { Basis, CarSession, NotDone, SessionState } from "./session";
@@ -400,7 +401,12 @@ const CodeTable = ({ faults }: { faults: Fault[] }) => (
           <td>{fault.block}</td>
           <td>{fault.code}</td>
           <td>{faultWord(fault.state)}</td>
-          <td>{fault.text}</td>
+          <td>
+            {fault.text}
+            {timesOf(fault).map((time) => (
+              <small key={time}>{time}</small>
+            ))}
+          </td>
         </tr>
       ))}
     </tbody>

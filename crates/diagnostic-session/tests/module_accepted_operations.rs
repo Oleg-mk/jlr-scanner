@@ -8,20 +8,26 @@
 //! this build, and the row carries its own so the boundary is readable
 //! beside the thing it stops.
 
-use app_contracts::{RoutineOccasion, RoutineStep, RoutineWithheld};
+use app_contracts::{
+    CauseKind, CauseRequest, RoutineOccasion, RoutineStep, RoutineWithheld, VehicleContextInput,
+};
 use knowledge::{
-    sha256_bytes, ContentFingerprint, IngestionAdapter, IngestionBatch, RedistributionStatus,
-    SourceId, SourceRecord, SourceType,
+    sha256_bytes, AdviceKind, AdviceWay, Applicability, ClaimKey, Complaint, ComplaintList,
+    ContentFingerprint, DiagnosticAdvice, EntityKind, EvidenceClass, EvidenceId, EvidenceRecord,
+    IngestionAdapter, IngestionBatch, KnowledgeEntity, KnowledgeRecord, KnowledgeValue,
+    RedistributionStatus, SourceId, SourceLocator, SourceRecord, SourceType, ValidationState,
+    Wording, COMPLAINT_LIST_CLAIM, COMPLAINT_LIST_ID, DIAGNOSTIC_ADVICE_CLAIM,
 };
 use sdd_ingest::{
-    CcfAdapter, ModelYearTimeline, ModuleAccessAdapter, OdstInfoAdapter, ProcedureOffers,
-    RoutineProfileAdapter, VariantQualifiersAdapter, YEAR_BREAKPOINT_DIMENSION,
+    CcfAdapter, ModelYearTimeline, ModuleAccessAdapter, OdstInfoAdapter, PlatformAdapter,
+    ProcedureOffers, RoutineProfileAdapter, VariantQualifiersAdapter, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::BTreeMap;
 
 const MODULE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_mdx_module.xml");
 const PROFILE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_routine_profile.xml");
 const ODST: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_odst_info.xml");
+const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
 
 fn source(id: &str, text: &str) -> SourceRecord {
     SourceRecord {
@@ -534,6 +540,13 @@ fn a_reset_is_run_as_sdd_runs_it_or_says_why_not() {
     assert_eq!((other.run, other.withheld), (None, None));
 }
 
+/// The profile with the self test behind the module's security.
+fn behind_security() -> String {
+    let locked = "<time>2500</time>\n\t\t\t<session>EXTENDED_LOCKED</session>";
+    assert!(PROFILE.contains(locked));
+    PROFILE.replace(locked, &locked.replace("LOCKED", "UNLOCKED"))
+}
+
 /// The self test is settled by the same data: the profile's way where it has
 /// the module, the index and the screen where it has not, and the reason
 /// where SDD opens the module's security for it.
@@ -559,15 +572,9 @@ fn the_self_test_is_run_as_the_profile_says_or_as_the_index_and_the_screen_do() 
     assert_eq!((run.session.as_str(), run.time_ms), ("03", 3000));
     assert_eq!(run.results, None, "nothing says the module keeps any");
 
-    let behind_security = PROFILE.replace(
-        "<time>2500</time>\n\t\t\t<session>EXTENDED_LOCKED</session>",
-        "<time>2500</time>\n\t\t\t<session>EXTENDED_UNLOCKED</session>",
-    );
-    let behind_security = behind_security.as_str();
-    assert_ne!(behind_security, PROFILE);
     let withheld = test(&[
         index("mdx-test", MODULE, &[]),
-        runs(behind_security),
+        runs(&behind_security()),
         screens(),
     ]);
     assert_eq!(withheld.run, None);
@@ -576,6 +583,112 @@ fn the_self_test_is_run_as_the_profile_says_or_as_the_index_and_the_screen_do() 
     // A module whose index does not declare the routine is given neither.
     let undeclared = test(&[runs(PROFILE), screens()]);
     assert_eq!((undeclared.run, undeclared.withheld), (None, None));
+}
+
+/// One complaint, and a rule of SDD's that answers it with the module's own
+/// test.
+fn advice_of_the_self_test() -> IngestionBatch {
+    let list = ComplaintList {
+        items: vec![Complaint {
+            id: "11".into(),
+            ..Complaint::default()
+        }],
+    };
+    let advice = DiagnosticAdvice {
+        kind: AdviceKind::Tool,
+        number: "ODST_SYNTHMOD_0202".into(),
+        title: Wording::default(),
+        ways: vec![AdviceWay {
+            weight: 40,
+            complaints: vec![vec!["11".into()]],
+            ..AdviceWay::default()
+        }],
+    };
+    let evidence = EvidenceId::new("advice-test.ev").unwrap();
+    let source = source("advice-test", "written for this test");
+    let record = |kind: EntityKind, id: &str, claim: &str, said: String| KnowledgeRecord {
+        id: format!("advice-test.{claim}"),
+        entity: KnowledgeEntity {
+            kind,
+            id: id.into(),
+        },
+        key: ClaimKey::Custom { name: claim.into() },
+        value: KnowledgeValue::Text { value: said },
+        applicability: Applicability::default(),
+        evidence_ids: vec![evidence.clone()],
+        validation_state: ValidationState::Unverified,
+    };
+    let records = vec![
+        record(
+            EntityKind::DiagnosticCapability,
+            COMPLAINT_LIST_ID,
+            COMPLAINT_LIST_CLAIM,
+            serde_json::to_string(&list).unwrap(),
+        ),
+        record(
+            EntityKind::VehicleProgram,
+            "SYNTHA",
+            DIAGNOSTIC_ADVICE_CLAIM,
+            serde_json::to_string(&advice).unwrap(),
+        ),
+    ];
+    IngestionBatch {
+        schema_version: knowledge::KNOWLEDGE_SCHEMA_VERSION,
+        evidence: vec![EvidenceRecord {
+            id: evidence.clone(),
+            source_id: source.id.clone(),
+            evidence_class: Some(EvidenceClass::SyntheticTest),
+            locator: SourceLocator {
+                description: "written for this test".into(),
+                document_page: None,
+                document_section: None,
+                record_key: None,
+                capture_timestamp_us: None,
+            },
+            excerpt: None,
+            notes: None,
+        }],
+        source,
+        records,
+    }
+}
+
+/// An advice leads to a module's own test where this product runs it. One it
+/// does not run stands among what it does not do (`ADR-0053`), and is no key
+/// to a page that has no such test.
+#[test]
+fn an_advice_leads_to_a_self_test_only_where_it_is_run() {
+    // Which modules the car has.
+    let modules = PlatformAdapter::new(source("platform-test", PLATFORM))
+        .unwrap()
+        .parse(PLATFORM)
+        .unwrap();
+    let answered = |profile: &str| {
+        let library = library_of(&[
+            modules.clone(),
+            index("mdx-test", MODULE, &[]),
+            runs(profile),
+            screens(),
+            advice_of_the_self_test(),
+        ]);
+        let request = CauseRequest {
+            context: VehicleContextInput {
+                vehicle_program: "SYNTHA".into(),
+                ..VehicleContextInput::default()
+            },
+            vin: None,
+            codes: Vec::new(),
+            complaints: vec!["11".into()],
+        };
+        let list = library.causes(&request, None);
+        let led = list.advice.iter().filter_map(|one| one.self_test.clone());
+        let led: Vec<String> = led.map(|test| test.test_id).collect();
+        let not_done: Vec<CauseKind> = list.not_done.iter().map(|one| one.kind).collect();
+        (led, not_done)
+    };
+    assert_eq!(answered(PROFILE), (vec!["202".to_string()], Vec::new()));
+    let not_run = answered(&behind_security());
+    assert_eq!(not_run, (Vec::new(), vec![CauseKind::SelfTest]));
 }
 
 /// SDD gives many of the engine controller's self tests to some engines only

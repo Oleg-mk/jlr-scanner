@@ -60,6 +60,7 @@ edit("apps/dx/src-tauri/tauri.conf.json", /("version": ")[^"]+(")/, `$1${version
 // carried a stray `abandoned/...` tag to the public repository.
 console.log(`
 next:
+  docs/CAPABILITY_MATRIX.md: go over its rows and name ${version} there
   git commit -am "release: ${version}"
   git tag v${version}
   git push origin main v${version}

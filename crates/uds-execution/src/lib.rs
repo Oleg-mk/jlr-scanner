@@ -21,8 +21,9 @@ use std::time::Duration;
 use transport_api::{CanFrameSource, CanId, CanSourceError, CanSourceKind};
 use transport_replay::{FixtureClass, ReplaySource};
 use uds::{
-    NegativeResponse, TypedDiagnosticResult, UdsError, UdsRequest, UdsResponse,
-    SUB_FUNCTION_REPORT_DTC_BY_STATUS_MASK,
+    NegativeResponse, TypedDiagnosticResult, UdsError, UdsRequest, UdsResponse, ALL_DTC_RECORDS,
+    SUB_FUNCTION_REPORT_DTC_BY_STATUS_MASK, SUB_FUNCTION_REPORT_DTC_EXTENDED_DATA,
+    SUB_FUNCTION_REPORT_DTC_SNAPSHOT,
 };
 
 /// Capability identifiers the knowledge base records for ISO 14229 modules.
@@ -310,7 +311,10 @@ fn fold_name(name: &str) -> String {
         .to_ascii_lowercase()
 }
 /// The group that means every code, re-exported so the shell needs no protocol crate.
-pub use uds::{decode_dtc_by_status_mask, DtcStatusReport, NegativeResponseCode, ALL_DTC_GROUPS};
+pub use uds::{
+    decode_dtc_by_status_mask, snapshot_records, DtcRecord, DtcRecords, DtcStatusReport,
+    NegativeResponseCode, Snapshot, SnapshotRecord, ALL_DTC_GROUPS,
+};
 /// Diagnostic protocol name the SDD platform corpus declares for UDS buses.
 pub const UDS_PROTOCOL_FAMILY: &str = "ISO14229";
 /// ISO 15765-2 addressing modes this crate can frame: the request and response
@@ -396,6 +400,23 @@ impl DtcStatusMask {
     }
 }
 
+/// What a module keeps of one code it holds (`ADR-0052`): the readings it
+/// wrote down when it set it, or its counters. Every record of them is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum KeptOfDtc {
+    Snapshot,
+    Counters,
+}
+
+impl KeptOfDtc {
+    fn sub_function(self) -> u8 {
+        match self {
+            Self::Snapshot => SUB_FUNCTION_REPORT_DTC_SNAPSHOT,
+            Self::Counters => SUB_FUNCTION_REPORT_DTC_EXTENDED_DATA,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ReadOnlyUdsIntent {
     ReadDataByIdentifier {
@@ -405,6 +426,11 @@ pub enum ReadOnlyUdsIntent {
     ReadDtcInformation {
         target: DiagnosticTargetIdentity,
         status_mask: DtcStatusMask,
+    },
+    ReadDtcRecords {
+        target: DiagnosticTargetIdentity,
+        code: [u8; 3],
+        kept: KeptOfDtc,
     },
 }
 
@@ -423,18 +449,29 @@ impl ReadOnlyUdsIntent {
         }
     }
 
+    /// `code` is one the module itself reported: the three bytes as it wrote them.
+    pub fn read_dtc_records(
+        target: DiagnosticTargetIdentity,
+        code: [u8; 3],
+        kept: KeptOfDtc,
+    ) -> Self {
+        Self::ReadDtcRecords { target, code, kept }
+    }
+
     fn target(&self) -> &DiagnosticTargetIdentity {
         match self {
-            Self::ReadDataByIdentifier { target, .. } | Self::ReadDtcInformation { target, .. } => {
-                target
-            }
+            Self::ReadDataByIdentifier { target, .. }
+            | Self::ReadDtcInformation { target, .. }
+            | Self::ReadDtcRecords { target, .. } => target,
         }
     }
 
     fn required_capability(&self) -> &'static str {
         match self {
             Self::ReadDataByIdentifier { .. } => READ_DATA_BY_IDENTIFIER_CAPABILITY,
-            Self::ReadDtcInformation { .. } => READ_DTC_INFORMATION_CAPABILITY,
+            Self::ReadDtcInformation { .. } | Self::ReadDtcRecords { .. } => {
+                READ_DTC_INFORMATION_CAPABILITY
+            }
         }
     }
 }
@@ -1144,6 +1181,17 @@ pub fn prepare_read_only_transaction(
             ),
             None,
         ),
+        ReadOnlyUdsIntent::ReadDtcRecords {
+            code: [high, middle, low],
+            kept,
+            ..
+        } => (
+            UdsRequest::read_dtc_information(
+                kept.sub_function(),
+                &[*high, *middle, *low, ALL_DTC_RECORDS],
+            ),
+            None,
+        ),
     };
     if let Some(entry) = &identifier {
         route
@@ -1472,8 +1520,13 @@ pub struct ExecutionFixtureProvenance {
 /// of this crate, so it is a result carrying its code.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum UdsReadOutcome {
-    DataByIdentifier { identifier: u16, data: Vec<u8> },
+    DataByIdentifier {
+        identifier: u16,
+        data: Vec<u8>,
+    },
     DtcReport(DtcStatusReport),
+    /// What the module keeps of the one code it was asked about (`ADR-0052`).
+    DtcRecords(DtcRecords),
     Negative(NegativeResponse),
 }
 
@@ -1609,9 +1662,20 @@ pub fn decode_response(
         TypedDiagnosticResult::ReadDataByIdentifier { identifier, data } => {
             UdsReadOutcome::DataByIdentifier { identifier, data }
         }
-        TypedDiagnosticResult::ReadDtcInformation { data, .. } => {
-            UdsReadOutcome::DtcReport(uds::decode_dtc_by_status_mask(&data)?)
-        }
+        TypedDiagnosticResult::ReadDtcInformation { sub_function, data } => match sub_function {
+            SUB_FUNCTION_REPORT_DTC_BY_STATUS_MASK => {
+                UdsReadOutcome::DtcReport(uds::decode_dtc_by_status_mask(&data)?)
+            }
+            SUB_FUNCTION_REPORT_DTC_SNAPSHOT | SUB_FUNCTION_REPORT_DTC_EXTENDED_DATA => {
+                let records = uds::decode_dtc_records(&data)?;
+                // The answer names the code it is about: it is the one asked.
+                if transaction.request.as_bytes().get(2..5) != Some(&records.dtc.code[..]) {
+                    return Err(ExecutionError::Uds(UdsError::CorrelationMismatch));
+                }
+                UdsReadOutcome::DtcRecords(records)
+            }
+            _ => return Err(ExecutionError::Uds(UdsError::CorrelationMismatch)),
+        },
         TypedDiagnosticResult::Negative(negative) => UdsReadOutcome::Negative(negative),
         // The two request constructors cannot yield any other service;
         // anything else is an uncorrelated answer.

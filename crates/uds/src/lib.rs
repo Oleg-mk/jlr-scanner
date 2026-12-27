@@ -9,7 +9,10 @@ use std::fmt;
 
 mod dtc;
 pub use dtc::{
-    decode_dtc_by_status_mask, DtcRecord, DtcStatusReport, SUB_FUNCTION_REPORT_DTC_BY_STATUS_MASK,
+    decode_dtc_by_status_mask, decode_dtc_records, snapshot_records, DtcRecord, DtcRecords,
+    DtcStatusReport, Snapshot, SnapshotReading, SnapshotRecord, ALL_DTC_RECORDS,
+    SUB_FUNCTION_REPORT_DTC_BY_STATUS_MASK, SUB_FUNCTION_REPORT_DTC_EXTENDED_DATA,
+    SUB_FUNCTION_REPORT_DTC_SNAPSHOT,
 };
 
 pub const SID_DIAGNOSTIC_SESSION_CONTROL: u8 = 0x10;

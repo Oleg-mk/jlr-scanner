@@ -493,6 +493,234 @@ maxRunTime: string | null, restartWhileRunning: string | null,
 safetyClass: string, };
 
 /**
+ * A sentence in the languages the interface speaks, by SDD's codes for them.
+ */
+export type ProcedureWording = { eng: string, rus: string, ukr: string, };
+
+/**
+ * Who does a step of a service procedure.
+ */
+export type ProcedureStepBy = "YOU" | "BLOCK" | "PROGRAM";
+
+/**
+ * What a step of a service procedure is. Those the window has words of its
+ * own for come first; the rest carry theirs.
+ */
+export type ProcedureStepKind = "IGNITION_ON" | "IGNITION_OFF" | "ENGINE_RUN" | "ENGINE_OFF" | "GEAR_PARK" | "VOLTAGE" | "CLEAR_CODES" | "READ_CODES" | "WAIT" | "ONE_OF" | "TEXT" | "CHOICE" | "ROUTINE" | "OUTPUT" | "WRITE" | "READ" | "WATCH" | "RESTART" | "MESSAGE";
+
+export type ProcedureAnswer = "YES" | "NO";
+
+/**
+ * One way on from a choice: words of its own, or a plain yes or no. With no
+ * steps it leads straight to the step after the choice.
+ */
+export type ProcedureOptionSummary = { label: ProcedureWording | null, answer: ProcedureAnswer | null, steps: Array<ProcedureStepSummary>, };
+
+/**
+ * One step of a service procedure (`ADR-0051`).
+ */
+export type ProcedureStepSummary = { by: ProcedureStepBy, kind: ProcedureStepKind, 
+/**
+ * The module that does it, or that it is done to.
+ */
+ecuFamily: string | null, 
+/**
+ * The longest it may take.
+ */
+seconds: number | null, volts: string | null, 
+/**
+ * The module is unlocked for it first, which this product does not do.
+ */
+protected: boolean, 
+/**
+ * `0x0406`: which routine of the module it is, so that the list of the
+ * module's routines can point at the procedure one of them is part of.
+ */
+routine: string | null, text: Array<ProcedureWording>, options: Array<ProcedureOptionSummary>, };
+
+/**
+ * One of SDD's service procedures, whole and in words (`ADR-0051`): to be
+ * read. This product runs none of them, and nothing here is a request.
+ */
+export type ServiceProcedureSummary = { 
+/**
+ * The record it is kept under: the row's name in the window.
+ */
+id: string, title: ProcedureWording, 
+/**
+ * The system of the car it is listed under.
+ */
+group: ProcedureWording, 
+/**
+ * The modules its steps are done by, in the order of the steps.
+ */
+ecuFamilies: Array<string>, 
+/**
+ * How many steps there are on the longest way through.
+ */
+length: number, 
+/**
+ * What it is for, and after which work.
+ */
+why: Array<ProcedureWording>, steps: Array<ProcedureStepSummary>, 
+/**
+ * What to do where it did not go well.
+ */
+fails: Array<ProcedureWording>, 
+/**
+ * There are more ways to fail than belong in a list: the procedure
+ * names the one it met.
+ */
+manyFails: boolean, };
+
+/**
+ * The service procedures of the car described (`ADR-0051`), with what is
+ * known of it: its engine and, once read, its configuration.
+ */
+export type ServiceProcedureList = { procedures: Array<ServiceProcedureSummary>, 
+/**
+ * How many more there are that the engine decides, and which engine the
+ * car has is not stated.
+ */
+waitingForEngine: number, 
+/**
+ * Some of those listed are for equipment the car may not have: its
+ * configuration would say, and has not been read.
+ */
+byConfiguration: boolean, };
+
+/**
+ * One fault code the check found, as SDD's rules ask of it.
+ */
+export type HeldFaultCode = { ecuFamily: string, 
+/**
+ * `P0235-94`.
+ */
+code: string, 
+/**
+ * The status byte the module gave with it, where it gives one.
+ */
+status: number | null, };
+
+/**
+ * What the search for a cause goes by: the car, its codes and what the
+ * driver complains of. Everything of it is known already; nothing is asked
+ * of the car.
+ */
+export type CauseRequest = { context: VehicleContextInput, 
+/**
+ * The car's own number: some of the advice is for a run of numbers, and
+ * the number says the market.
+ */
+vin: string | null, codes: Array<HeldFaultCode>, 
+/**
+ * The complaints chosen, by their numbers.
+ */
+complaints: Array<string>, };
+
+/**
+ * What the causes of the codes are asked by: the car and its codes
+ * (`ADR-0054`). Nothing is asked of the car.
+ */
+export type FaultCausesRequest = { context: VehicleContextInput, codes: Array<HeldFaultCode>, };
+
+/**
+ * What may be wrong where the car keeps those codes.
+ */
+export type FaultCausesList = { 
+/**
+ * One list for every code of the request, in its order: empty where the
+ * data has no word of it on this car.
+ */
+codes: Array<Array<ProcedureWording>>, };
+
+/**
+ * One complaint SDD has something to say to on this car.
+ */
+export type ComplaintSummary = { id: string, phrase: ProcedureWording, 
+/**
+ * The codes of the request that concern it, by their places there.
+ */
+codes: Array<number>, 
+/**
+ * A code of the car speaks of this very complaint, and not only of the
+ * system it belongs to.
+ */
+byCode: boolean, };
+
+export type ComplaintGroup = { title: ProcedureWording, complaints: Array<ComplaintSummary>, };
+
+/**
+ * The complaints to choose from on the car described, by the systems of the
+ * car, in SDD's order. Empty where the loaded data has none.
+ */
+export type ComplaintChoice = { groups: Array<ComplaintGroup>, };
+
+/**
+ * What an advice is.
+ */
+export type CauseKind = "CHECK" | "BULLETIN" | "GUIDE" | "SERVICE" | "SELF_TEST" | "CODE";
+
+/**
+ * How soon SDD would look at it.
+ */
+export type CauseTurn = "FIRST" | "NEXT" | "GENERAL";
+
+export type CauseSelfTest = { ecuFamily: string, testId: string, };
+
+/**
+ * One thing to look at.
+ */
+export type CauseAdvice = { kind: CauseKind, turn: CauseTurn, 
+/**
+ * Nothing for a code and for a self test: the window has the name of the
+ * code, and of the module, already.
+ */
+title: ProcedureWording | null, 
+/**
+ * The number of the maker's document.
+ */
+number: string | null, 
+/**
+ * The codes it is here because of, by their places in the request; none
+ * where the complaint alone brings it.
+ */
+codes: Array<number>, 
+/**
+ * The service procedure it is, by its record.
+ */
+procedure: string | null, selfTest: CauseSelfTest | null, 
+/**
+ * A module is unlocked for it, which this product does not do.
+ */
+protected: boolean, };
+
+/**
+ * Something SDD would do itself and this product does not: a self test, or a
+ * service function.
+ */
+export type CauseNotDone = { kind: CauseKind, title: ProcedureWording, };
+
+/**
+ * What to look at because of the complaints chosen, the likeliest first.
+ */
+export type CauseList = { 
+/**
+ * The codes of the request that concern the complaints.
+ */
+codes: Array<number>, advice: Array<CauseAdvice>, notDone: Array<CauseNotDone>, 
+/**
+ * How many more there are that the engine decides, and which engine the
+ * car has is not stated.
+ */
+waitingForEngine: number, 
+/**
+ * Some of it is for equipment the car may not have: its configuration
+ * would say, and has not been read.
+ */
+byConfiguration: boolean, };
+
+/**
  * One on-demand self test a module declares for this car (`ADR-0032`).
  * It is knowledge, not an operation: this product lists these and runs
  * none of them.
@@ -1677,6 +1905,80 @@ routeValidation: string,
  */
 refused?: Array<ModuleRefusal>, error: DiagnosticError | null, reportAvailable: boolean, };
 
+export type FaultRecordsState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * What each module keeps with its fault codes (`ADR-0052`): when a code was
+ * set, first and last, under which conditions, and how often.
+ */
+export type FaultRecordsRequest = { context: VehicleContextInput, 
+/**
+ * The modules whose codes are asked about, in the window's order. One
+ * whose codes were not read on this connection is left out: what is not
+ * known to be set has nothing to be asked about.
+ */
+ecuFamilies: Array<string>, };
+
+/**
+ * One moment a module wrote down with a code.
+ */
+export type FaultMoment = { 
+/**
+ * The car's distance then, and how many kilometres ago that was by the
+ * module's own count.
+ */
+kilometres: number | null, kilometresAgo: number | null, 
+/**
+ * When it was, by the module's clock: only where the clock's pace was
+ * measured on this car, for SDD's data gives it more than one.
+ */
+atUnixMs: number | null, 
+/**
+ * The other readings of that moment: the supply voltage, temperatures,
+ * whatever the module's maker chose.
+ */
+readings: Array<DecodedParameterSummary>, };
+
+/**
+ * The counters a module keeps of one code, in its operation cycles.
+ */
+export type FaultCounters = { cyclesSinceLast: number | null, 
+/**
+ * Those of them in which the module tested for the fault and found none.
+ */
+passedSinceLast: number | null, cyclesSinceFirst: number | null, occurrences: number | null, 
+/**
+ * The state of the module's own test now: above nothing it is failing, at
+ * 127 it has failed; below nothing it passes; at nothing it has not run.
+ */
+testNow: number | null, };
+
+/**
+ * What a module keeps with one code.
+ */
+export type FaultRecords = { ecuFamily: string, code: string, failureType: string, first: FaultMoment | null, last: FaultMoment | null, counters: FaultCounters | null, 
+/**
+ * The codes that came together, by the distance of their first time:
+ * SDD's rule, no more than a kilometre from one to the next. The events
+ * are numbered in the order of the distance; a code without one has none.
+ */
+event: number | null, };
+
+export type FaultRecordsSnapshot = { state: FaultRecordsState, 
+/**
+ * Every code of this car asked about so far, those of this run last; one
+ * whose module keeps nothing of it has neither moment nor counters.
+ */
+codes: Array<FaultRecords>, 
+/**
+ * Requests planned, made and answered.
+ */
+planned: number, asked: number, answered: number, 
+/**
+ * `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
 /**
  * One code of a session kept on this computer: the block that held it, the
  * code worded as the loaded data words it, and whether the check's first
@@ -1686,7 +1988,11 @@ export type KeptCode = { ecuFamily: string, dtc: DtcSummary,
 /**
  * The first read did not hold it: the engine's start brought it, say.
  */
-late: boolean, };
+late: boolean, 
+/**
+ * What its module kept with it, where the session asked (`ADR-0052`).
+ */
+kept?: FaultRecords | null, };
 
 /**
  * A session of this car kept on this computer, as its file holds it (the

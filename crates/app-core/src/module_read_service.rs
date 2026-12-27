@@ -19,9 +19,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use uds_execution::{
-    decode_response, prepare_read_only_transaction, DiagnosticTargetIdentity, DtcStatusMask,
-    DtcStatusReport, PreparedUdsTransaction, ReadOnlyUdsIntent, UdsReadOutcome,
-    READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY,
+    decode_dtc_by_status_mask, decode_response, prepare_read_only_transaction,
+    DiagnosticTargetIdentity, DtcRecord, DtcStatusMask, DtcStatusReport, PreparedUdsTransaction,
+    ReadOnlyUdsIntent, UdsReadOutcome, READ_DATA_BY_IDENTIFIER_CAPABILITY,
+    READ_DTC_INFORMATION_CAPABILITY,
 };
 
 static SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
@@ -128,7 +129,7 @@ impl ModuleReadService {
 /// What a module may be read by on this car: its own list, then SDD's
 /// generic identifiers it does not already hold (ADR-0044) - offered as SDD
 /// offers them, and declined by the module at read time when it lacks one.
-fn readable_for(
+pub(crate) fn readable_for(
     library: &KnowledgeLibrary,
     context: &diagnostic_session::VehicleContext,
     ecu_family: &str,
@@ -149,7 +150,7 @@ fn readable_for(
 
 /// The module's route for `capability`, resolved, with its validation
 /// label; every refusal is a preparation error in the resolver's words.
-fn resolve_route(
+pub(crate) fn resolve_route(
     library: &KnowledgeLibrary,
     context: &diagnostic_session::VehicleContext,
     ecu_family: &str,
@@ -300,6 +301,11 @@ impl ModuleReadService {
                             report.status_availability_mask
                         ));
                     }
+                    // What a module keeps of one code is asked by the run of
+                    // `fault_record_service`, never by a single read.
+                    UdsReadOutcome::DtcRecords(_) => {
+                        decoded_result = Some("the records of one fault code".into());
+                    }
                     UdsReadOutcome::Negative(negative) => {
                         snapshot.negative_response = Some(format!("{:?}", negative.code));
                         decoded_result = Some(format!(
@@ -447,6 +453,18 @@ impl ModuleReadService {
         self.fault_codes
             .get(ecu_family)
             .filter(|_| self.links.get(ecu_family) == Some(&link))
+    }
+
+    /// The codes a module gave over UDS when they were last read on this link,
+    /// as it wrote them: what it can be asked about one by one (`ADR-0052`).
+    pub fn uds_codes_on(&self, ecu_family: &str, link: u64) -> Option<Vec<DtcRecord>> {
+        let (snapshot, _) = self.last_fault_codes_on(ecu_family, link)?;
+        if snapshot.operation != FAULT_CODES_OPERATION {
+            return None;
+        }
+        let answer = bytes_of(snapshot.raw_response_hex.as_deref()?)?;
+        let report = decode_dtc_by_status_mask(answer.strip_prefix(&[0x59, 0x02])?).ok()?;
+        Some(report.records)
     }
 
     /// The last successful fault-code read of a module in this session, on
@@ -640,6 +658,13 @@ pub(crate) fn hex(bytes: &[u8]) -> String {
         .map(|byte| format!("{byte:02X}"))
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// The bytes a record keeps as text.
+pub(crate) fn bytes_of(hex: &str) -> Option<Vec<u8>> {
+    hex.split_whitespace()
+        .map(|byte| u8::from_str_radix(byte, 16).ok())
+        .collect()
 }
 
 fn build_report(

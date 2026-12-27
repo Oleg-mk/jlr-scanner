@@ -9,6 +9,7 @@ mod capture_service;
 mod ccf_service;
 mod diagnostic_service;
 mod dtc_clear_service;
+mod fault_record_service;
 mod identification_service;
 mod kline_read_service;
 mod live_read_service;
@@ -30,13 +31,15 @@ use adapter_service::{
 };
 use app_contracts::{
     AdapterSnapshot, AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
-    BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CarIdentificationSnapshot,
-    CcfReadRequest, CcfReadSnapshot, CcfReadState, DiagnosticError, DiagnosticSnapshot,
-    DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest, DtcHelpSnapshot, LibraryPart,
-    LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, LiveReadState, MileageSurveyRequest,
-    MileageSurveySnapshot, MileageSurveyState, ModulePassportRequest, ModulePassportSnapshot,
-    ModulePassportState, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot,
-    ModuleReadState, ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState,
+    BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CarIdentificationSnapshot, CauseList,
+    CauseRequest, CcfReadRequest, CcfReadSnapshot, CcfReadState, ComplaintChoice, DiagnosticError,
+    DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest,
+    DtcHelpSnapshot, FaultCausesList, FaultCausesRequest, FaultRecordsRequest,
+    FaultRecordsSnapshot, FaultRecordsState, LibraryPart, LibrarySnapshot, LiveReadRequest,
+    LiveReadSnapshot, LiveReadState, MileageSurveyRequest, MileageSurveySnapshot,
+    MileageSurveyState, ModulePassportRequest, ModulePassportSnapshot, ModulePassportState,
+    ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot, ModuleReadState,
+    ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState, ServiceProcedureList,
     SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot, SubNetworkReadRequest,
     SubNetworkReadSnapshot, SubNetworkReadState, VehicleCatalogueSnapshot, VehicleContextInput,
     VehicleSurveySnapshot, VinDecodeSnapshot,
@@ -52,6 +55,7 @@ use diagnostic_session::{issue, parameter_text};
 use dtc_clear_service::{
     not_offered, ClearResult, DtcClearService, PreparedDtcClear, DTC_CLEAR_TIMEOUT,
 };
+use fault_record_service::{FaultRecordService, FaultRecordStep, FAULT_RECORDS_TIMEOUT};
 use identification_service::{IdentificationService, CAR_NUMBER_TIMEOUT};
 use kline_read_service::{KlineReadService, PreparedKlineRead, KLINE_READ_TIMEOUT};
 use live_read_service::{LiveReadService, LIVE_READ_TIMEOUT};
@@ -77,7 +81,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard, TryLockError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use sub_network_service::{SubNetworkDue, SubNetworkService, SUB_NETWORK_STEP_TIMEOUT};
 use transport_api::{BenchBus, EmptyBench};
 use uds_execution::PreparedUdsTransaction;
@@ -109,6 +113,8 @@ type SharedStandardObdService = Mutex<StandardObdService>;
 type SharedLiveReadService = Mutex<LiveReadService>;
 
 type SharedMileageService = Mutex<MileageService>;
+
+type SharedFaultRecordService = Mutex<FaultRecordService>;
 
 type SharedPassportService = Mutex<PassportService>;
 
@@ -145,6 +151,14 @@ fn lock_ccf<'a>(state: &'a SharedCcfService) -> MutexGuard<'a, CcfService> {
 }
 
 fn lock_mileage<'a>(state: &'a SharedMileageService) -> MutexGuard<'a, MileageService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_fault_records<'a>(
+    state: &'a SharedFaultRecordService,
+) -> MutexGuard<'a, FaultRecordService> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2044,6 +2058,101 @@ fn mileage_survey_step_now(
     lock_mileage(mileage_state).snapshot()
 }
 
+/// A finished asking joins the session bundle once.
+fn record_fault_records(
+    records_state: &SharedFaultRecordService,
+    report_state: &SharedSessionReportService,
+) {
+    let report = { lock_fault_records(records_state).take_report_json() };
+    if let Some((json, bench)) = report {
+        let mut session_report = lock_session_report(report_state);
+        session_report.set_mode(if bench {
+            SESSION_MODE_BENCH
+        } else {
+            SESSION_MODE_REAL
+        });
+        let _ = session_report.add_fault_records(&json);
+    }
+}
+
+fn start_fault_records_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    records_state: &SharedFaultRecordService,
+    request: FaultRecordsRequest,
+) -> FaultRecordsSnapshot {
+    let (adapter, link) = {
+        let service = lock_service(adapter_state);
+        (service.connected_adapter(), service.car_link())
+    };
+    let Some(adapter) = adapter else {
+        return lock_fault_records(records_state).refuse(adapter_unavailable());
+    };
+    // Only what was read of this car: the codes of another connection are
+    // not this one's to be asked about.
+    let codes = {
+        let reads = lock_module_read(module_read_state);
+        request
+            .ecu_families
+            .iter()
+            .map(|family| (family.clone(), reads.uds_codes_on(family, link)))
+            .collect()
+    };
+    let mut session = lock_session(session_state);
+    let library = session.library_for(&request.context);
+    lock_fault_records(records_state).start(library, Some(&adapter), &request.context, codes)
+}
+
+fn fault_records_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    mileage_state: &SharedMileageService,
+    records_state: &SharedFaultRecordService,
+    report_state: &SharedSessionReportService,
+) -> FaultRecordsState {
+    let silent = silent_now(adapter_state, module_read_state);
+    let gone = { lock_mileage(mileage_state).highest_kilometres() };
+    let step = {
+        let mut records = lock_fault_records(records_state);
+        records.pass_over(&silent);
+        records.car_has_gone(gone);
+        records.next_step(Instant::now())
+    };
+    match step {
+        FaultRecordStep::Rest => return FaultRecordsState::Running,
+        FaultRecordStep::Ended => {
+            record_fault_records(records_state, report_state);
+            return FaultRecordsState::Finished;
+        }
+        FaultRecordStep::Ask(due) => {
+            let asked = ask_in_a_run(
+                adapter_state,
+                module_read_state,
+                &due.ecu_family,
+                &due.transaction,
+                FAULT_RECORDS_TIMEOUT,
+            );
+            let mut records = lock_fault_records(records_state);
+            records.record(
+                due.index,
+                asked.outcome,
+                asked.trace,
+                asked.bench,
+                Instant::now(),
+            );
+            // An adapter that is gone will not come back for the next code;
+            // what was read stays, as in the other runs.
+            if asked.connected {
+                return FaultRecordsState::Running;
+            }
+            records.finish();
+        }
+    }
+    record_fault_records(records_state, report_state);
+    FaultRecordsState::Finished
+}
+
 /// A finished run joins the session bundle once.
 fn record_module_passport(
     passport_state: &SharedPassportService,
@@ -2502,6 +2611,7 @@ pub struct AppCore {
     standard_obd: SharedStandardObdService,
     live_read: SharedLiveReadService,
     mileage: SharedMileageService,
+    fault_records: SharedFaultRecordService,
     passport: SharedPassportService,
     ccf: SharedCcfService,
     battery: SharedBatteryService,
@@ -2553,6 +2663,7 @@ impl AppCore {
             standard_obd: Mutex::new(StandardObdService::new()),
             live_read: Mutex::new(LiveReadService::new()),
             mileage: Mutex::new(MileageService::new()),
+            fault_records: Mutex::new(FaultRecordService::new()),
             passport: Mutex::new(PassportService::new()),
             ccf: Mutex::new(CcfService::new()),
             battery: Mutex::new(BatteryService::new()),
@@ -2858,6 +2969,33 @@ impl AppCore {
         ))
     }
 
+    /// SDD's service procedures for the car described (ADR-0051): something
+    /// to read, from the data alone. Nothing is asked of the car.
+    pub fn service_procedures(
+        &self,
+        context: VehicleContextInput,
+    ) -> Result<ServiceProcedureList, String> {
+        Ok(lock_session(&self.session).service_procedures(&context))
+    }
+
+    /// The complaints to choose from on the car described (ADR-0053), from
+    /// the data and the codes its check found. Nothing is asked of the car.
+    pub fn complaints(&self, request: CauseRequest) -> Result<ComplaintChoice, String> {
+        Ok(lock_session(&self.session).complaints(&request))
+    }
+
+    /// What to look at first because of them (ADR-0053): something to read,
+    /// from the same data.
+    pub fn causes(&self, request: CauseRequest) -> Result<CauseList, String> {
+        Ok(lock_session(&self.session).causes(&request))
+    }
+
+    /// What may be wrong where the car keeps these codes (ADR-0054), a list
+    /// for each: something to read, from the data alone.
+    pub fn fault_causes(&self, request: FaultCausesRequest) -> Result<FaultCausesList, String> {
+        Ok(lock_session(&self.session).fault_causes(&request))
+    }
+
     pub fn capture_bus(
         &self,
         route_id: String,
@@ -2968,6 +3106,12 @@ impl AppCore {
             &self.session_report,
             request,
         );
+        if matches!(
+            snapshot.state,
+            DtcClearState::Cleared | DtcClearState::Unknown
+        ) {
+            lock_fault_records(&self.fault_records).forget(&snapshot.ecu_family);
+        }
         drop(under_way);
         Ok(snapshot)
     }
@@ -3236,6 +3380,42 @@ impl AppCore {
         lock_mileage(mileage_state).finish();
         record_mileage_survey(mileage_state, report_state, bench);
         Ok(lock_mileage(mileage_state).snapshot())
+    }
+    // ---------------------------------------------------------------------------
+    // What the modules keep with their fault codes (ADR-0052): when each was set,
+    // under which conditions, how often. Asked only of the codes the check read
+    // on this connection.
+    // ---------------------------------------------------------------------------
+    pub fn get_fault_records_state(&self) -> Result<FaultRecordsSnapshot, String> {
+        Ok(lock_fault_records(&self.fault_records).snapshot())
+    }
+
+    pub fn start_fault_records(
+        self: &Arc<Self>,
+        request: FaultRecordsRequest,
+    ) -> Result<FaultRecordsSnapshot, String> {
+        let snapshot = start_fault_records_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.fault_records,
+            request,
+        );
+        if snapshot.state == FaultRecordsState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::FaultRecords, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    fault_records_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.mileage,
+                        &core.fault_records,
+                        &core.session_report,
+                    ) == FaultRecordsState::Running
+                });
+        }
+        Ok(snapshot)
     }
     // ---------------------------------------------------------------------------
     // The module passport (ADR-0027): part numbers, serial, hardware and software
@@ -3628,6 +3808,7 @@ impl AppCore {
         // A live read never survives a new session (ADR-0022, decision 4).
         replace(&self.live_read, LiveReadService::new());
         replace(&self.mileage, MileageService::new());
+        replace(&self.fault_records, FaultRecordService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());
         // The battery read belongs to the car it was made of: the next car's

@@ -196,6 +196,8 @@ const UK: readonly Rule[] = [
   [/модуль/g, "блок"],
 ];
 const EN: readonly Rule[] = [
+  // Every block has it (0xDD02), and it is the block's own: SDD's help calls it so, its list spells ECU out as the engine's.
+  [/^Main engine control module voltage supply$/, "Control module supply voltage"],
   [/lighting DTCs/g, "lighting fault codes"],
   [/most recent DTC clear/g, "most recent clear of fault codes"],
   [/when DTC /g, "when fault code "],
@@ -342,17 +344,20 @@ export function stateWord(state: string, texts: Record<string, string> | undefin
 /** A reading's decimals are its converter's own: the smallest and largest are written with them too. */
 export const decimalsOf = (text: string | null | undefined): number => /\.(\d+)$/.exec(text ?? "")?.[1].length ?? 0;
 
+/** A reading as the data tells it, live or kept with a fault code. */
+export type Reading = Pick<LiveReadValue, "value" | "unit" | "state" | "stateTexts">;
+
 /** The reading as a number a line can be drawn of: not a state, not a text. */
-export function numberOf(value: LiveReadValue | null | undefined): number | null {
+export function numberOf(value: Reading | null | undefined): number | null {
   if (value === null || value === undefined || value.state !== null || value.value === null) return null;
   const number = Number(value.value);
   return Number.isFinite(number) ? number : null;
 }
 
-export const numberText = (number: number, value: LiveReadValue): string => fixed(number, decimalsOf(value.value));
+export const numberText = (number: number, value: Reading): string => fixed(number, decimalsOf(value.value));
 
 /** The reading as the page writes it, with its unit. */
-export function valueText(value: LiveReadValue | null | undefined): string {
+export function valueText(value: Reading | null | undefined): string {
   if (value === null || value === undefined) return "—";
   if (value.state !== null) return stateWord(value.state, value.stateTexts);
   const number = numberOf(value);

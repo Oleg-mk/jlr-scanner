@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { carsOf } from "./cars";
+import { momentsOf, timesOf } from "./faultTimes";
 import { FIRST_STATE, type SessionState } from "./session";
-import { BLOCKS, behind, block, broken, code, CONFIGURATION, kilometres, read, silent } from "./test/fake";
+import { BLOCKS, behind, block, broken, code, CONFIGURATION, kept, kilometres, read, silent } from "./test/fake";
 import { answerText, faultsOf, linesOf, lowBattery, presenceText, viewOf } from "./view";
 import { setLanguage } from "./words";
 
@@ -117,6 +118,25 @@ describe("a code", () => {
     expect(english).toBe("B13D8-11 in English");
     setLanguage("en");
     expect(faultsOf("BCM", [code("P0171-00", "09", { descriptionTexts: { ukr: "Надто бідна суміш" } })])[0].text).toBe("P0171-00 in English");
+  });
+});
+
+describe("when a code was set (2026-12-26)", () => {
+  it("is one moment only where the block wrote down one: what came again within a kilometre is two", () => {
+    setLanguage("uk");
+    const volts = (value: string) => [{ name: "Supply voltage", nameTexts: {}, raw: 1, value, unit: "V", state: null, note: null }];
+    const one = kept("PCM", "P0171-00", 34, 34);
+    const again = { ...one, last: { ...one.last!, readings: volts("9.50") } };
+    expect(momentsOf(one, {}).columns).toEqual(["Вперше і востаннє"]);
+    expect(momentsOf(again, {})).toMatchObject({ columns: ["Вперше", "Востаннє"], rows: [{ label: "Пробіг" }, { values: [{ main: "—" }, { main: "9,50 В" }] }] });
+    // In the report they stand at one place either way.
+    expect(faultsOf("PCM", [code("P0171-00")], [again]).flatMap(timesOf)).toEqual(["150 100 км"]);
+  });
+
+  it("is said of the code it was kept with, and of no other of the block", () => {
+    const [set, other] = faultsOf("PCM", [code("P0171-00"), code("P0171-13")], [kept("PCM", "P0171-13", 34, 34), kept("ABS", "P0171-00", 1, 1)]);
+    expect(set.kept).toBeNull();
+    expect(other.kept?.failureType).toBe("13");
   });
 });
 

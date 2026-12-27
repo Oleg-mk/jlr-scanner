@@ -53,6 +53,7 @@ describe("the words of a parameter", () => {
     expect(parameterName("ECU temperature", {}, {})).toBe("Module temperature");
     setLanguage("en");
     expect(parameterName("Number of DTCs", {}, {})).toBe("Number of fault codes");
+    expect(parameterName("Main engine control module voltage supply", {}, {})).toBe("Control module supply voltage");
     setLanguage("ru");
     expect(parameterName("x", { rus: "Напряжение в модуле" }, {})).toBe("Напряжение в блоке");
     expect(parameterName("x", {}, { rus: { x: "RPM двигателя" } })).toBe("обороты двигателя");

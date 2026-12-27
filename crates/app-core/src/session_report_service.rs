@@ -40,6 +40,8 @@ pub struct SessionReportService {
     live_read_runs: Vec<Record>,
     /// Mileage surveys: every module's answer side by side (ADR-0024).
     mileage_surveys: Vec<Record>,
+    /// What the modules keep with their fault codes (`ADR-0052`).
+    fault_records: Vec<Record>,
     /// Module passports: what each module says it is (ADR-0027).
     module_passports: Vec<Record>,
     /// Configuration reads: the car's configuration as its modules hold it
@@ -96,6 +98,7 @@ impl SessionReportService {
             standard_obd_reads: Vec::new(),
             live_read_runs: Vec::new(),
             mileage_surveys: Vec::new(),
+            fault_records: Vec::new(),
             module_passports: Vec::new(),
             ccf_reads: Vec::new(),
             battery_reads: Vec::new(),
@@ -245,6 +248,13 @@ impl SessionReportService {
         Ok(())
     }
 
+    /// One asking of what the modules keep with their codes (`ADR-0052`). The
+    /// codes it is about are records of their own, so it is never alone.
+    pub fn add_fault_records(&mut self, json: &str) -> Result<(), String> {
+        self.fault_records.push(record(json)?);
+        Ok(())
+    }
+
     /// One whole module passport run, every identifier's text (ADR-0027).
     pub fn add_module_passport(&mut self, json: &str) -> Result<(), String> {
         self.module_passports.push(record(json)?);
@@ -366,6 +376,7 @@ impl SessionReportService {
                 ("standard_obd_reads", many(&self.standard_obd_reads)),
                 ("live_read_runs", many(&self.live_read_runs)),
                 ("mileage_surveys", many(&self.mileage_surveys)),
+                ("fault_records", many(&self.fault_records)),
                 ("module_passports", many(&self.module_passports)),
                 ("ccf_reads", many(&self.ccf_reads)),
                 ("battery_reads", many(&self.battery_reads)),
@@ -709,6 +720,7 @@ mod tests {
             SessionReportService::add_standard_obd_read,
             SessionReportService::add_live_read_run,
             SessionReportService::add_mileage_survey,
+            SessionReportService::add_fault_records,
             SessionReportService::add_module_passport,
             SessionReportService::add_ccf_read,
             SessionReportService::add_battery_read,
@@ -743,6 +755,7 @@ mod tests {
                 "car_identifications",
                 "ccf_reads",
                 "dtc_clears",
+                "fault_records",
                 "live_read_runs",
                 "mileage_surveys",
                 "module_passports",

@@ -24,12 +24,13 @@ use super::{
 use app_contracts::{
     AdapterErrorCode, AdapterInfo, AdapterState, BatteryReadRequest, BatteryReadSnapshot,
     BatteryReadState, CarIdentificationState, CarNumberOutcome, CcfReadRequest, CcfReadState,
-    DiagnosticErrorCategory, LiveReadEntryRequest, LiveReadRequest, LiveReadState, MileageKind,
-    MileageSurveyRequest, MileageSurveyState, ModulePassportRequest, ModulePassportState,
-    ModuleReadKind, ModuleReadRequest, ModuleReadState, RouteStatus, RoutineRunRequest,
-    RoutineRunState, RoutineVerdict, RoutineWithheld, StandardObdReadKind, StandardObdRequest,
-    SubNetworkModuleRead, SubNetworkOutcome, SubNetworkReadRequest, SubNetworkReadSnapshot,
-    SubNetworkReadState, VehicleContextInput,
+    DiagnosticErrorCategory, FaultRecords, FaultRecordsRequest, FaultRecordsState,
+    LiveReadEntryRequest, LiveReadRequest, LiveReadState, MileageKind, MileageSurveyRequest,
+    MileageSurveyState, ModulePassportRequest, ModulePassportState, ModuleReadKind,
+    ModuleReadRequest, ModuleReadState, RouteStatus, RoutineRunRequest, RoutineRunState,
+    RoutineVerdict, RoutineWithheld, StandardObdReadKind, StandardObdRequest, SubNetworkModuleRead,
+    SubNetworkOutcome, SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState,
+    VehicleContextInput,
 };
 use app_contracts::{DtcClearRequest, DtcClearState};
 use bench_vehicle::BenchMood;
@@ -3309,6 +3310,123 @@ fn a_module_that_kept_silent_is_not_asked_again() {
             .expect("it may keep a mileage, and that is said");
         assert!(silent.value.is_none() && silent.reason.is_some());
     }
+}
+
+/// `ADR-0052`: every code the check read is asked about of its module, beside
+/// the reading of the mileage; what the module kept is told in the car's
+/// kilometres and this computer's time, and is in the session's file with its
+/// bytes. A clear takes it away with the codes.
+#[test]
+fn what_a_module_kept_with_its_codes_is_asked_and_told() {
+    // SDD's general readings of a snapshot, beside the module's own distance.
+    let general: String = [
+        ("0xDD00", 56_576, 4, "Global real time"),
+        ("0xDD02", 56_578, 2, "Vehicle battery voltage"),
+    ]
+    .iter()
+    .map(|(identifier, key, size, name)| {
+        format!(
+            "<KeyedData id=\"DID {identifier}\"><Properties><keySize>{key}</keySize>\
+             <dataSize>{size}</dataSize></Properties>\
+             <ReadParameter id=\"1\" mask=\"-1\" lsbNumber=\"0\" msbNumber=\"{}\">\
+             <Properties><name><![CDATA[{name}]]></name></Properties>\
+             <SHORTCUT id=\"CVT_SYNTH_VOLT\" \
+             xlink:href=\"../Converters/CVT_SYNTH_VOLT.xml#CVT_SYNTH_VOLT\"/>\
+             </ReadParameter></KeyedData>",
+            size - 1
+        )
+    })
+    .collect();
+    let end = "</KeyedDataRecordContainer>";
+    let dids = DIDS.replace(end, &format!("{general}{end}"));
+    let car = library_described(PLATFORM, RUN_PROFILE, "", CCF, &dids);
+    let core = Arc::new(core_at(car, vehicle()));
+    let read = |family: &str| {
+        core.read_module(ModuleReadRequest {
+            ecu_family: family.into(),
+            kind: ModuleReadKind::FaultCodes,
+            identifier: None,
+            context: vehicle(),
+        })
+        .unwrap()
+    };
+    let mood = BenchMood {
+        ordinary: true,
+        ..BenchMood::default()
+    };
+    let before = (1..30)
+        .find_map(|scenario| {
+            core.connect_model(scenario, mood).unwrap();
+            Some(read("SYNTHMOD")).filter(|read| !read.dtcs.is_empty())
+        })
+        .expect("a scenario that gives SYNTHMOD a code");
+    let ask = || {
+        core.start_fault_records(FaultRecordsRequest {
+            context: vehicle(),
+            // OTHERMOD's codes were not read: nothing is known to ask about.
+            ecu_families: vec!["SYNTHMOD".into(), "OTHERMOD".into()],
+        })
+        .unwrap();
+        core.start_mileage_survey(MileageSurveyRequest { context: vehicle() })
+            .unwrap();
+        to_its_end(
+            &core,
+            || core.get_fault_records_state().unwrap(),
+            |seen| seen.state == FaultRecordsState::Running,
+        )
+    };
+    let seen = ask();
+    assert_eq!(seen.asked, seen.planned, "{seen:?}");
+    assert_eq!(seen.asked as usize, 3 + 2 * before.dtcs.len(), "{seen:?}");
+    assert_eq!(seen.answered, seen.asked, "{seen:?}");
+    let named = |codes: &[FaultRecords]| -> Vec<(String, String)> {
+        codes
+            .iter()
+            .map(|kept| (kept.code.clone(), kept.failure_type.clone()))
+            .collect()
+    };
+    let read_codes: Vec<(String, String)> = before
+        .dtcs
+        .iter()
+        .map(|dtc| (dtc.code.clone(), dtc.failure_type.clone()))
+        .collect();
+    assert_eq!(named(&seen.codes), read_codes);
+    let now = unix_ms();
+    for kept in &seen.codes {
+        let (first, last) = (kept.first.as_ref().unwrap(), kept.last.as_ref().unwrap());
+        for moment in [first, last] {
+            let gone = moment.kilometres.unwrap() + moment.kilometres_ago.unwrap();
+            assert!((gone - 118_000.0).abs() < 1.0, "{moment:?}");
+            let volts = &moment.readings[0];
+            assert_eq!(volts.name, "Vehicle battery voltage");
+            assert_eq!(volts.unit.as_deref(), Some("V"));
+        }
+        // By the module's own clock, whose pace was measured.
+        assert!(first.at_unix_ms.unwrap() <= last.at_unix_ms.unwrap());
+        assert!(last.at_unix_ms.unwrap() < now, "{last:?}");
+        assert!(kept.counters.unwrap().occurrences.is_some());
+        assert!(kept.event.is_some());
+    }
+    let session: serde_json::Value =
+        serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
+    let run = &session["fault_records"][0];
+    assert_eq!(run["safety_class"], "READ_ONLY");
+    assert_eq!(run["route_validation"], "SYNTHETIC");
+    assert_eq!(run["modules"][0]["clock_ticks_a_second"], 10.0);
+    assert!(run["kept"][0]["snapshot"].is_string() && run["kept"][0]["counters"].is_string());
+
+    core.set_service_mode(true).unwrap();
+    let cleared = core
+        .clear_dtcs(DtcClearRequest {
+            ecu_family: "SYNTHMOD".into(),
+            context: vehicle(),
+            link: before.link,
+        })
+        .unwrap();
+    assert_eq!(cleared.state, DtcClearState::Cleared, "{cleared:?}");
+    assert_eq!(core.get_fault_records_state().unwrap().codes, []);
+    // It holds no code now: there is nothing to ask it.
+    assert_eq!(ask().planned, 0);
 }
 
 /// 2026-12-26: the record of a read of codes names them, so that the session's

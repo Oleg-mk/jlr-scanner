@@ -1,20 +1,33 @@
 import { useMemo } from "react";
+import { useAtRow } from "./atRow";
 import { EngineField } from "./EngineField";
 import type { EngineChoice } from "./Overview";
 import { Empty, Head, Stat, type Go } from "./parts";
+import { ProcedureDetails, ProcedureTable } from "./Procedures";
+import { noticeOf, proceduresOf, wholeOf, type Procedure } from "./proceduresView";
 import { AFTER_SERVICE, KIND, listed, occasionSentence, procName, procsOf, stepSentences, withheldSentence, type Proc, type ProcKind } from "./routinesView";
 import { readOver, type SessionState } from "./session";
-import type { View } from "./view";
-import { codes, counts, T, W } from "./words";
+import { nameOfBlock, type View } from "./view";
+import { codes, counts, language, T, W } from "./words";
+
+/** What the blocks run by themselves and DX runs with them, or SDD's procedures whole, to be read. */
+export type ServiceTab = "run" | "whole";
 
 export interface ServiceProps {
   state: SessionState;
   view: View | null;
   go: Go;
   engine: EngineChoice;
+  tab: ServiceTab;
+  onTab: (tab: ServiceTab) => void;
   /** The procedure whose details are open. */
   chosen: string | null;
   onChoose: (key: string | null) => void;
+  /** The whole one whose steps are open. */
+  whole: string | null;
+  onWhole: (key: string | null) => void;
+  /** To a whole procedure from the reset that is a step of it. */
+  onShow: (key: string) => void;
   onRun: (proc: Proc, name: string, by: HTMLElement) => void;
   onPro: (by: HTMLElement) => void;
   /** Read these blocks' codes again over the link in hand (2026-12-22). */
@@ -29,6 +42,10 @@ function answeredOf(state: SessionState) {
   return state.order.filter((entry) => state.answers.get(entry.ecuFamily)?.state === "SUCCEEDED");
 }
 
+/** The same work as SDD does it whole: by the routine itself, or by what a person looks for it under. */
+const entireOf = (proc: Proc, all: readonly Procedure[]): Procedure | undefined =>
+  wholeOf(proc.block, proc.routine, all) ?? AFTER_SERVICE.filter((one) => one.fits(proc)).flatMap((one) => all.filter(one.whole))[0];
+
 const Fact = ({ label, value }: { label: string; value: string }) => (
   <>
     <dt>{T(label)}</dt>
@@ -40,18 +57,27 @@ function Details({
   view,
   all,
   proc,
+  entire,
   engine,
   able,
   fresh,
   refreshing,
   onChoose,
+  onShow,
   onRun,
   onPro,
   onRefresh,
-}: { view: View; all: Proc[]; proc: Proc | undefined; able: boolean; fresh: boolean; refreshing: boolean } & Pick<
-  ServiceProps,
-  "engine" | "onChoose" | "onRun" | "onPro" | "onRefresh"
->) {
+}: {
+  view: View;
+  all: Proc[];
+  proc: Proc | undefined;
+  /** The whole procedure this one is part of, or is done by. */
+  entire: Procedure | undefined;
+  able: boolean;
+  fresh: boolean;
+  refreshing: boolean;
+  onShow: (key: string) => void;
+} & Pick<ServiceProps, "engine" | "onChoose" | "onRun" | "onPro" | "onRefresh">) {
   if (proc === undefined) {
     return (
       <>
@@ -107,7 +133,14 @@ function Details({
           <EngineField named={view.named} choice={engine} />
         </>
       ) : proc.withheld !== null ? (
-        <p className="pronote">{withheldSentence(proc.withheld)}</p>
+        <>
+          <p className="pronote">{withheldSentence(proc.withheld)}</p>
+          {entire === undefined ? null : (
+            <button className="primary" type="button" onClick={() => onShow(entire.key)}>
+              {T("Показати всі кроки")}
+            </button>
+          )}
+        </>
       ) : proc.pro ? (
         <>
           <p className="pronote">{T("Ця процедура — у Pro.")}</p>
@@ -131,10 +164,23 @@ function Details({
   );
 }
 
-export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPro, onRefresh }: ServiceProps) {
+/** The first list's frame: opened from a cause to look at, it stands at that row. */
+const OwnList = ({ children }: { children: React.ReactNode }) => (
+  <div className="tablewrap" ref={useAtRow("tr.sel")}>
+    {children}
+  </div>
+);
+
+export function Service({ state, view, go, engine, tab, onTab, chosen, onChoose, whole, onWhole, onShow, onRun, onPro, onRefresh }: ServiceProps) {
   const answered = useMemo(() => answeredOf(state), [state]);
   const everything = useMemo(() => procsOf(answered, state.configuration?.routines), [answered, state.configuration]);
   const all = useMemo(() => everything.filter(listed), [everything]);
+  const tongue = language();
+  const { procedures } = state;
+  const list = useMemo(
+    () => (procedures === null || procedures === "failed" ? null : proceduresOf(procedures, tongue)),
+    [procedures, tongue],
+  );
   if (view === null || state.stage < 3) {
     return (
       <>
@@ -145,13 +191,17 @@ export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPr
       </>
     );
   }
-  if (everything.length === 0) {
-    const why =
-      answered.length > 0
+  const why =
+    everything.length > 0
+      ? null
+      : answered.length > 0
         ? T("Для блоків, що відповіли, процедур у даних немає.")
         : view.blocks.every((block) => block.state === "notread")
           ? T("Блоки цього авто поки не читаємо.")
           : T("Жоден блок не відповів.");
+  const steps = list?.all ?? [];
+  const wholes = steps.length + (list?.waiting ?? 0);
+  if (why !== null && wholes === 0) {
     return (
       <>
         <Head page="tests" go={go} />
@@ -176,7 +226,7 @@ export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPr
     .join(" · ");
   const faultBlocks = new Set(view.faults.map((fault) => fault.block)).size;
   // What a person looks for after the car's own maintenance, in his words: those procedures stand there, and not again below.
-  const service = AFTER_SERVICE.map((one) => ({ ...one, procs: everything.filter(one.fits) }));
+  const service = AFTER_SERVICE.map((one) => ({ ...one, procs: everything.filter(one.fits), entire: steps.find(one.whole) }));
   const shown = new Set(service.flatMap((one) => one.procs.map((proc) => proc.key)));
   const selected = everything.find((proc) => proc.key === chosen);
   const row = (proc: Proc, label?: string) => {
@@ -215,6 +265,28 @@ export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPr
       ...list.map((proc) => row(proc)),
     ];
   };
+  // Where the block has no reset of its own for it, SDD's whole procedure stands in its place.
+  const entireRow = (id: string, label: string, one: Procedure) => (
+    <tr key={id}>
+      <td data-l={T("Блок")}>
+        {one.blocks.join(", ")}
+        <small>{one.blocks.map((block) => nameOfBlock(view, block)).join(", ")}</small>
+      </td>
+      <td data-l={T("Процедура")}>
+        {label}
+        <small>{one.name}</small>
+        <small>{T("лише показуємо")}</small>
+      </td>
+      <td className="num" data-l={T("Триває")}>
+        —
+      </td>
+      <td data-l="">
+        <button className="secondary detbtn" type="button" onClick={() => onShow(one.key)}>
+          {T("Деталі")}
+        </button>
+      </td>
+    </tr>
+  );
   const planned = (words: string) => (
     <tr className="plan" key={words}>
       <td data-l={T("Блок")}>—</td>
@@ -224,6 +296,52 @@ export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPr
         <span className="state plan">{T("у планах")}</span>
       </td>
     </tr>
+  );
+  const own = (
+    <OwnList>
+      <table className="data stack rttable proctable">
+        <thead>
+          <tr>
+            <th className="by">{T("Блок")}</th>
+            <th>{T("Процедура")}</th>
+            <th className="num">{T("Триває")}</th>
+            <th className="det">
+              <span className="sr">{T("Деталі")}</span>
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="grp">
+            <th colSpan={4} scope="colgroup">
+              {T("Після обслуговування")}
+            </th>
+          </tr>
+          {service.flatMap((one) => {
+            if (one.procs.length) return one.procs.map((proc) => row(proc, T(one.words)));
+            if (one.entire !== undefined) return [entireRow(one.id, T(one.words), one.entire)];
+            return [
+              <tr className="plan" key={one.id}>
+                <td data-l={T("Блок")}>—</td>
+                <td data-l={T("Процедура")}>
+                  {T(one.words)}
+                  <small>{T("для цього авто немає")}</small>
+                </td>
+                <td data-l={T("Триває")}>—</td>
+                <td data-l="" />
+              </tr>,
+            ];
+          })}
+          {ORDER.map(group)}
+          <tr className="grp">
+            <th colSpan={4} scope="colgroup">
+              {T("У планах")}
+            </th>
+          </tr>
+          {planned(W("Активні тести — керування виконавчими механізмами"))}
+        </tbody>
+      </table>
+      <div className="notice in">{T(NOTICE)}</div>
+    </OwnList>
   );
   return (
     <>
@@ -247,79 +365,66 @@ export function Service({ state, view, go, engine, chosen, onChoose, onRun, onPr
             )}
           </small>
         </div>
-        <Stat label="Активні тести й адаптації" value={T("у планах")} words={[T("керування механізмами, навчання й калібрування")]} tone="muted word" />
+        <Stat
+          label="Калібрування та сервіс"
+          value={list === null ? "—" : steps.length}
+          words={[list !== null && steps.length === 0 ? T("для цього авто немає") : T("процедури цього авто, крок за кроком")]}
+        />
       </div>
-      <div className="split rtsplit">
+      <div className={tab === "run" ? "split rtsplit prsplit runs" : "split rtsplit prsplit"}>
         <div className="panel">
-          <div className="panelhead">
+          <div className="panelhead prochead">
             <h3>{T("Процедури цього авто")}</h3>
-            <span className="muted" style={{ fontSize: 12 }}>
-              {`${all.length} ${counts(all.length, "процедура", "процедури", "процедур")}`}
-            </span>
+            <div className="seg" role="group" aria-label={T("Що показати")}>
+              <button className="secondary" type="button" aria-pressed={tab === "run"} onClick={() => onTab("run")}>
+                {T("Самотести й скидання")}
+              </button>
+              <button className="secondary" type="button" aria-pressed={tab === "whole"} onClick={() => onTab("whole")}>
+                {T("Калібрування та сервіс")}
+              </button>
+            </div>
           </div>
-          <div className="tablewrap">
-            <table className="data stack rttable">
-              <thead>
-                <tr>
-                  <th>{T("Блок")}</th>
-                  <th>{T("Процедура")}</th>
-                  <th>{T("Триває")}</th>
-                  <th>
-                    <span className="sr">{T("Деталі")}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr className="grp">
-                  <th colSpan={4} scope="colgroup">
-                    {T("Після обслуговування")}
-                  </th>
-                </tr>
-                {service.flatMap((one) =>
-                  one.procs.length
-                    ? one.procs.map((proc) => row(proc, T(one.words)))
-                    : [
-                        <tr className="plan" key={one.id}>
-                          <td data-l={T("Блок")}>—</td>
-                          <td data-l={T("Процедура")}>
-                            {T(one.words)}
-                            <small>{T("для цього авто немає")}</small>
-                          </td>
-                          <td data-l={T("Триває")}>—</td>
-                          <td data-l="" />
-                        </tr>,
-                      ],
-                )}
-                {ORDER.map(group)}
-                <tr className="grp">
-                  <th colSpan={4} scope="colgroup">
-                    {T("У планах")}
-                  </th>
-                </tr>
-                {planned(W("Активні тести — керування виконавчими механізмами"))}
-                {planned(W("Адаптації та калібрування"))}
-              </tbody>
-            </table>
-            <div className="notice in">{T(NOTICE)}</div>
-          </div>
+          {tab === "run" ? (
+            why === null ? (
+              own
+            ) : (
+              <Empty>{why}</Empty>
+            )
+          ) : list !== null && wholes > 0 ? (
+            <ProcedureTable list={list} view={view} chosen={whole} onChoose={onWhole} />
+          ) : (
+            <Empty>
+              {list !== null
+                ? T("Для цього авто таких процедур у даних немає.")
+                : procedures === "failed"
+                  ? T("Перелік процедур не вдалося прочитати. Відкрийте сторінку ще раз.")
+                  : T("Складаю перелік процедур…")}
+            </Empty>
+          )}
         </div>
         <div className="panel rtpanel" aria-live="polite">
-          <Details
-            view={view}
-            all={everything}
-            proc={selected}
-            engine={engine}
-            able={state.stage === 3 && state.connected && state.here}
-            fresh={selected === undefined || readOver(state, selected.block)}
-            refreshing={state.refreshing !== null}
-            onChoose={onChoose}
-            onRun={onRun}
-            onPro={onPro}
-            onRefresh={onRefresh}
-          />
+          {tab === "whole" && list !== null ? (
+            <ProcedureDetails list={list} view={view} engine={engine} chosen={whole} onChoose={onWhole} />
+          ) : (
+            <Details
+              view={view}
+              all={everything}
+              proc={tab === "run" ? selected : undefined}
+              entire={selected === undefined ? undefined : entireOf(selected, steps)}
+              engine={engine}
+              able={state.stage === 3 && state.connected && state.here}
+              fresh={selected === undefined || readOver(state, selected.block)}
+              refreshing={state.refreshing !== null}
+              onChoose={onChoose}
+              onShow={onShow}
+              onRun={onRun}
+              onPro={onPro}
+              onRefresh={onRefresh}
+            />
+          )}
         </div>
       </div>
-      <div className="notice">{T(NOTICE)}</div>
+      <div className="notice">{tab === "whole" && list !== null ? noticeOf(list, view) : T(NOTICE)}</div>
     </>
   );
 }

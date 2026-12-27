@@ -459,9 +459,11 @@ impl Run {
                     Ok(Some(UdsReadOutcome::Negative(negative))) => {
                         Decoded::Negative(format!("{:?}", negative.code))
                     }
-                    Ok(Some(UdsReadOutcome::DtcReport(_))) => Decoded::Reason(
-                        "a fault-code report answered an identifier read".to_string(),
-                    ),
+                    Ok(Some(UdsReadOutcome::DtcReport(_) | UdsReadOutcome::DtcRecords(_))) => {
+                        Decoded::Reason(
+                            "a fault-code report answered an identifier read".to_string(),
+                        )
+                    }
                     Ok(None) => {
                         Decoded::Reason("the final answer was still ResponsePending".to_string())
                     }

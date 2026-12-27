@@ -14,6 +14,13 @@ const SHAPES: Record<PageId, React.ReactNode> = {
       <path d="M9.5 5.5h5M12 5.5v3M5.5 13.25H3M3 11v4.5" />
     </>
   ),
+  // Something is looked for: a glass with the sign of a warning in it.
+  cause: (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="M15.4 15.4 21 21M10.5 7.5v3.5M10.5 13.4v.1" />
+    </>
+  ),
   network: (
     <>
       <rect x="9" y="2.5" width="6" height="5" rx="1" />

@@ -12,7 +12,25 @@
 //! one observes every breakpoint marker the platform and DID documents
 //! declare, pass two ingests with the resulting timeline (ADR-0011).
 //!
-//! Usage: `cargo run -p sdd-ingest --example export_manifests -- <out dir> <root>...`
+//! Usage: `cargo run -p sdd-ingest --example export_manifests --
+//! [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>]
+//! <out dir> <root>...`
+//!
+//! SDD's service procedures are told in reviewed words (`ADR-0051`), which
+//! are kept with the library and not in the tree. `--procedures` names the
+//! folder they are in: `words.json`, and in `texts` the items of SDD's text
+//! database the procedures are read by. Without it none is exported.
+//!
+//! SDD's rules of diagnosis (`ADR-0053`) are kept the same way. `--diagnosis`
+//! names their folder: `rules` with the maps and the shared lists under the
+//! names the model-years' files call them by, `EN` and `RU` with those files
+//! and the list of complaints, and `words.json`. What of the advice has no
+//! reviewed name yet is written there into `names-to-write.json`.
+//!
+//! The possible causes of the codes (`ADR-0054`) are read from the same help
+//! documents as SDD's screens. `--causes` names the folder of their reviewed
+//! words, `words.json`; what has none yet is written there into
+//! `rows-to-write.json`. Without it none is exported.
 
 use knowledge::{
     sha256_bytes, ContentFingerprint, DimensionConstraint, IngestionAdapter, IngestionBatch,
@@ -21,16 +39,20 @@ use knowledge::{
 };
 use sdd_ingest::{
     ccf_document_qualification, is_text_item_id, BatteryFormatting, CanLinkMonitorAdapter,
-    CcfAdapter, ConfigurationMenuAdapter, ConverterCatalogue, DidFormattingAdapter,
-    DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, IvsLineageAdapter,
-    ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleLayouts,
-    ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers, RoutineProfileAdapter,
-    TextLookup, VariantQualifiersAdapter, VinDecodeAdapter, CLUSTER_ODOMETER,
-    DTC_HELP_LANGUAGE_RUSSIAN, PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
+    CauseShelf, CauseWords, CcfAdapter, ComplaintListAdapter, ConfigurationMenuAdapter,
+    ConverterCatalogue, DiagnosisLeftOut, DiagnosisWords, DiagnosisYear, DiagnosticAdviceAdapter,
+    DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter,
+    IvsLineageAdapter, LeftOut, ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter,
+    ModuleLayouts, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
+    ProcedureWords, RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter,
+    TextLookup, VariantQualifiersAdapter, VinDecodeAdapter, CLUSTER_ODOMETER, DIAGNOSIS_PARSER_ID,
+    DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN, FAULT_CAUSES_PARSER_ID,
+    FAULT_CAUSES_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 #[derive(Default)]
 struct Corpus {
@@ -74,6 +96,8 @@ struct Corpus {
     /// SDD's run profiles, `MDX_PROFILE_*.xml`: how it runs each routine of
     /// a programme-year (`ADR-0036`, 2026-12-19).
     run_profiles: Vec<Found>,
+    /// The screens SDD's procedures put before a person, `Message/*.xml`.
+    screens: Vec<Found>,
     /// SDD's own list of documents per car, `VEHICLE_MANIFEST.xml`.
     vehicle_manifest: Option<Found>,
     /// Every item of SDD's text database, for the configuration's titles
@@ -179,6 +203,8 @@ fn walk(root: &Path, dir: &Path, corpus: &mut Corpus) -> std::io::Result<()> {
             corpus.converters.push(found);
         } else if parent == "Snapshot" {
             corpus.snapshots.push(found);
+        } else if parent == "Message" {
+            corpus.screens.push(found);
         } else if name.starts_with("rdsDtcHelp") {
             corpus.dtc_help.push(found);
         } else if matches!(
@@ -465,6 +491,19 @@ impl Pairing {
             .or_else(|| programme_year(folder))
     }
 
+    /// What SDD's list of cars states of every variant of a model-year.
+    fn variants_of(&self, program: &str, marker: &str) -> Vec<BTreeMap<String, String>> {
+        self.cars
+            .iter()
+            .filter(|(_, (model, year))| {
+                model.eq_ignore_ascii_case(program) && year.eq_ignore_ascii_case(marker)
+            })
+            .filter_map(|(folder, _)| self.variants.get(folder))
+            .flatten()
+            .cloned()
+            .collect()
+    }
+
     /// The document of `prefix` that goes with a programme-year's folder:
     /// the one SDD's list names, or the one of the folder's name where the
     /// list is not there.
@@ -678,13 +717,22 @@ fn source_in(
         ),
         None => (format!("sdd-169-{}", slug(stem)), format!("SDD {stem}")),
     };
+    source_record(id, title, found.relative.clone(), text.as_bytes())
+}
+
+fn source_record(
+    id: String,
+    title: String,
+    locator: String,
+    content: &[u8],
+) -> Result<SourceRecord, KnowledgeError> {
     Ok(SourceRecord {
         id: SourceId::new(id)?,
         title,
         source_type: SourceType::Documented,
         origin: "Jaguar Land Rover SDD 169.00.001".into(),
-        source_locator: found.relative.clone(),
-        content_fingerprint: Some(ContentFingerprint::sha256(sha256_bytes(text.as_bytes()))?),
+        source_locator: locator,
+        content_fingerprint: Some(ContentFingerprint::sha256(sha256_bytes(content))?),
         acquired_on: Some("2026-09-02".into()),
         declared_vehicle_programs: vec![],
         provenance: "Extracted from the official installer; see docs/research/sdd/PROVENANCE.md"
@@ -827,6 +875,280 @@ fn export(
     }
 }
 
+/// SDD's service procedures, whole and in words (`ADR-0051`): of every
+/// programme-year its menu's items, told by the run profile beside it and by
+/// the screens they show. What is not told is printed by its name with the
+/// reason, so that a new sentence is seen and not lost.
+#[allow(clippy::too_many_arguments)]
+fn export_procedures<'a>(
+    words: &Path,
+    out: &Path,
+    corpus: &Corpus,
+    folders: impl Iterator<Item = &'a Path>,
+    pairing: &Pairing,
+    timeline: &ModelYearTimeline,
+    store: &mut KnowledgeStore,
+    rejections: &mut Rejections,
+) -> Result<(String, usize, usize), Box<dyn std::error::Error>> {
+    let mut texts = TextLookup::new();
+    for item in std::fs::read_dir(words.join("texts"))? {
+        texts.insert_from_xml(&std::fs::read_to_string(item?.path())?)?;
+    }
+    let texts = Arc::new(texts);
+    let words: ProcedureWords =
+        serde_json::from_str(&std::fs::read_to_string(words.join("words.json"))?)?;
+    let words = Arc::new(words);
+    let mut screens = ScreenLookup::default();
+    for found in &corpus.screens {
+        let name = found.path.file_name().and_then(|value| value.to_str());
+        screens.insert_from_xml(name.unwrap_or_default(), &read(found)?)?;
+    }
+    if screens.is_empty() {
+        return Err("the screens of SDD's procedures are not among the folders given".into());
+    }
+    let screens = Arc::new(screens);
+
+    let mut bundle = Bundle::create(out, "procedures.json")?;
+    let mut left_out: BTreeMap<LeftOut, usize> = BTreeMap::new();
+    for directory in folders {
+        let folder = directory.file_name().and_then(|value| value.to_str());
+        let folder = folder.unwrap_or_default();
+        let (Some(profile), Some(menu), Some((program, marker))) = (
+            pairing.document(directory, "MDX_PROFILE"),
+            pairing.menu(directory, &corpus.menus),
+            pairing.car(folder),
+        ) else {
+            continue;
+        };
+        let Some(found) = corpus.menus.iter().find(|found| found.path == menu) else {
+            continue;
+        };
+        let text = read(found)?;
+        let mut source = source(found, &text)?;
+        source.id = SourceId::new(format!("sdd-169-{}-procedures", slug(folder)))?;
+        source.title = format!("{} ({folder})", source.title);
+        let adapter = ServiceProcedureAdapter::new(
+            source,
+            program,
+            marker,
+            std::fs::read_to_string(&profile)?,
+        )?
+        .with_model_year_timeline(timeline.clone())
+        .with_screens(screens.clone())
+        .with_texts(texts.clone())
+        .with_words(words.clone());
+        for item in adapter.procedures(&text)?.1 {
+            *left_out.entry(item).or_default() += 1;
+        }
+        export(
+            store,
+            &mut bundle,
+            &adapter,
+            &text,
+            "service procedures",
+            rejections,
+        )?;
+    }
+    println!("  service procedures left out, by programme-years:");
+    for (item, years) in left_out {
+        println!("    {years:>3}  \"{}\": {}", item.name, item.reason);
+    }
+    Ok(bundle.finish()?)
+}
+
+/// From a complaint to what SDD would look at first (`ADR-0053`): its rules
+/// of diagnosis, each programme's as one source, and the list of complaints
+/// they begin from.
+///
+/// `folder` holds the rules by the paths the model-years' files call them by
+/// (`rules`), those files in English and Russian under one name (`EN`, `RU`)
+/// with the list of complaints beside them, and the reviewed words.
+fn export_diagnosis(
+    folder: &Path,
+    out: &Path,
+    pairing: &Pairing,
+    timeline: &ModelYearTimeline,
+    store: &mut KnowledgeStore,
+    rejections: &mut Rejections,
+) -> Result<(String, usize, usize), Box<dyn std::error::Error>> {
+    const LISTS: &str = "/Common/Expressions/";
+    const COMPLAINTS: &str = "SymptomList.xml";
+    let words: DiagnosisWords = match std::fs::read_to_string(folder.join("words.json")) {
+        Ok(text) => serde_json::from_str(&text)?,
+        Err(_) => DiagnosisWords::default(),
+    };
+    let words = Arc::new(words);
+    let mut shelf = RuleShelf::default();
+    let rules = folder.join("rules");
+    let mut waiting = vec![rules.clone()];
+    while let Some(directory) = waiting.pop() {
+        for item in std::fs::read_dir(directory)? {
+            let path = item?.path();
+            if path.is_dir() {
+                waiting.push(path);
+                continue;
+            }
+            let text = std::fs::read_to_string(&path)?;
+            let name = path.strip_prefix(&rules)?.to_string_lossy();
+            let name = format!("/{}", name.replace('\\', "/"));
+            match name
+                .strip_prefix(LISTS)
+                .and_then(|rest| rest.split_once('/'))
+            {
+                Some((year, _)) => shelf.insert_lists(year, &text)?,
+                None => shelf.insert_map(&name, &text)?,
+            }
+        }
+    }
+    let both = |name: &str| -> std::io::Result<(String, String)> {
+        Ok((
+            std::fs::read_to_string(folder.join("EN").join(name))?,
+            std::fs::read_to_string(folder.join("RU").join(name))?,
+        ))
+    };
+    let (english, russian) = both(COMPLAINTS)?;
+    shelf.insert_complaints(&english)?;
+    let shelf = Arc::new(shelf);
+
+    let mut names: Vec<String> = std::fs::read_dir(folder.join("EN"))?
+        .filter_map(|item| item.ok()?.file_name().into_string().ok())
+        .filter(|name| name != COMPLAINTS)
+        .collect();
+    names.sort();
+    let mut programmes: BTreeMap<String, (Vec<DiagnosisYear>, Vec<u8>)> = BTreeMap::new();
+    for name in names {
+        let (english, russian) = both(&name)?;
+        let year = DiagnosisYear::read(&english)?;
+        if year.maps().is_empty() {
+            println!(
+                "    {} {}: no diagnosis of its own",
+                year.program, year.marker
+            );
+            continue;
+        }
+        let engines = pairing.variants_of(&year.program, &year.marker);
+        let (years, bytes) = programmes.entry(year.program.clone()).or_default();
+        years.push(year.with_russian(&russian)?.with_engines(engines));
+        bytes.extend(english.into_bytes());
+    }
+
+    let mut bundle = Bundle::create(out, "diagnosis.json")?;
+    let mut push = |batch: IngestionBatch, rejections: &mut Rejections| match store.ingest_batch(
+        DIAGNOSIS_PARSER_ID,
+        DIAGNOSIS_PARSER_VERSION,
+        batch.clone(),
+    ) {
+        Ok(_) => bundle.push(&batch),
+        Err(error) => {
+            rejections.note("diagnosis", error);
+            Ok(())
+        }
+    };
+    let source = source_record(
+        "sdd-169-complaints".into(),
+        "SDD list of complaints".into(),
+        COMPLAINTS.into(),
+        english.as_bytes(),
+    )?;
+    let list = ComplaintListAdapter::new(source, words.clone())?;
+    push(list.batch(&english, &russian)?, rejections)?;
+
+    let mut left_out = DiagnosisLeftOut::default();
+    for (program, (years, bytes)) in programmes {
+        let markers: Vec<&str> = years.iter().map(|year| year.marker.as_str()).collect();
+        let source = source_record(
+            format!("sdd-169-{}-diagnosis", slug(&program)),
+            format!("SDD rules of diagnosis ({program})"),
+            format!("{program} {}", markers.join(", ")),
+            &bytes,
+        )?;
+        let adapter = DiagnosticAdviceAdapter::new(
+            source,
+            years,
+            timeline.clone(),
+            shelf.clone(),
+            words.clone(),
+        )?;
+        let (batch, left) = adapter.batch()?;
+        push(batch, rejections)?;
+        for (reason, count) in left.rules {
+            *left_out.rules.entry(reason).or_default() += count;
+        }
+        for (name, (kinds, russian)) in left.names {
+            let stands = left_out.names.entry(name).or_default();
+            stands.0.extend(kinds);
+            if stands.1.is_empty() {
+                stands.1 = russian;
+            }
+        }
+    }
+    println!("  rules of diagnosis left out, by model-years:");
+    for (reason, count) in &left_out.rules {
+        println!("    {count:>7}  {reason}");
+    }
+    let unwritten = folder.join("names-to-write.json");
+    println!(
+        "  names of advice with no reviewed words: {}",
+        left_out.names.len()
+    );
+    std::fs::write(unwritten, serde_json::to_string_pretty(&left_out.names)?)?;
+    Ok(bundle.finish()?)
+}
+
+/// What may be wrong where a module keeps a code (`ADR-0054`): the causes of
+/// SDD's help on codes, by the cars and the modules they are for, with the
+/// reviewed words of `folder`.
+fn export_fault_causes(
+    folder: &Path,
+    out: &Path,
+    corpus: &Corpus,
+    timeline: &ModelYearTimeline,
+    store: &mut KnowledgeStore,
+) -> Result<(String, usize, usize), Box<dyn std::error::Error>> {
+    let words: CauseWords =
+        serde_json::from_str(&std::fs::read_to_string(folder.join("words.json"))?)?;
+    let name_of = |found: &Found| found.path.file_name().map(|name| name.to_ascii_lowercase());
+    let russian: BTreeMap<_, &Found> = corpus
+        .dtc_help_rus
+        .iter()
+        .map(|found| (name_of(found), found))
+        .collect();
+    let mut shelf = CauseShelf::new(timeline.clone());
+    // The source is all of the documents: its fingerprint is that of theirs.
+    let mut prints = String::new();
+    for found in &corpus.dtc_help {
+        let ours = read(found)?;
+        let theirs = match russian.get(&name_of(found)) {
+            Some(found) => Some(read(found)?),
+            None => None,
+        };
+        shelf.insert(&ours, theirs.as_deref())?;
+        for text in [Some(ours), theirs].into_iter().flatten() {
+            prints += &sha256_bytes(text.as_bytes());
+        }
+    }
+    let source = source_record(
+        "sdd-169-fault-causes".into(),
+        "SDD possible causes of fault codes".into(),
+        format!("{} documents of help on codes", corpus.dtc_help.len()),
+        prints.as_bytes(),
+    )?;
+    let (batch, unwritten) = shelf.batch(&source, &words)?;
+    println!("  causes with no reviewed words: {}", unwritten.len());
+    std::fs::write(
+        folder.join("rows-to-write.json"),
+        serde_json::to_string_pretty(&unwritten)?,
+    )?;
+    let mut bundle = Bundle::create(out, "fault_causes.json")?;
+    store.ingest_batch(
+        FAULT_CAUSES_PARSER_ID,
+        FAULT_CAUSES_PARSER_VERSION,
+        batch.clone(),
+    )?;
+    bundle.push(&batch)?;
+    Ok(bundle.finish()?)
+}
+
 /// A DID record's id without its source — `did.<keyed>.p<n>` — the part both
 /// language packs build identically (`ADR-0034`, amended 2026-10-03).
 fn record_tail(id: &str) -> Option<&str> {
@@ -854,12 +1176,25 @@ fn read(found: &Found) -> std::io::Result<String> {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    const USAGE: &str =
+        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] <out dir> <root>...";
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let (Some(out), roots) = (args.first(), &args[1.min(args.len())..]) else {
-        return Err("usage: export_manifests <out dir> <root>...".into());
+    let (mut procedures, mut diagnosis, mut causes) = (None, None, None);
+    let mut args = &args[..];
+    while let [option, folder, rest @ ..] = args {
+        match option.as_str() {
+            "--procedures" => procedures = Some(Path::new(folder)),
+            "--diagnosis" => diagnosis = Some(Path::new(folder)),
+            "--causes" => causes = Some(Path::new(folder)),
+            _ => break,
+        }
+        args = rest;
+    }
+    let [out, roots @ ..] = args else {
+        return Err(USAGE.into());
     };
     if roots.is_empty() {
-        return Err("usage: export_manifests <out dir> <root>...".into());
+        return Err(USAGE.into());
     }
     let out = Path::new(out);
     std::fs::create_dir_all(out)?;
@@ -870,7 +1205,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         walk(root, root, &mut corpus)?;
     }
     println!(
-        "found: {} platform, {} module index, {} converter, {} converter (rus), {} DID snapshot, {} DID snapshot (rus), {} DTC help, {} DTC help (rus), {} DTC index, {} DTC index (rus), {} ODST, {} ODST (rus), {} IVS, {} link monitor, {} VIN decode, {} module text, {} CCF, {} other text items",
+        "found: {} platform, {} module index, {} converter, {} converter (rus), {} DID snapshot, {} DID snapshot (rus), {} DTC help, {} DTC help (rus), {} DTC index, {} DTC index (rus), {} ODST, {} ODST (rus), {} IVS, {} link monitor, {} VIN decode, {} module text, {} CCF, {} screens, {} other text items",
         corpus.platforms.len(),
         corpus.mdx.len(),
         corpus.converters.len(),
@@ -888,6 +1223,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         corpus.vin.len(),
         corpus.module_text.len(),
         corpus.ccf.len(),
+        corpus.screens.len(),
         corpus.texts.len()
     );
 
@@ -1286,6 +1622,37 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     summary.push(bundle.finish()?);
 
+    match procedures {
+        Some(words) => summary.push(export_procedures(
+            words,
+            out,
+            &corpus,
+            folders.keys().map(PathBuf::as_path),
+            &pairing,
+            &timeline,
+            &mut store,
+            &mut rejections,
+        )?),
+        None => println!("  no reviewed words given: SDD's service procedures are not exported"),
+    }
+    match diagnosis {
+        Some(folder) => summary.push(export_diagnosis(
+            folder,
+            out,
+            &pairing,
+            &timeline,
+            &mut store,
+            &mut rejections,
+        )?),
+        None => println!("  no rules of diagnosis given: SDD's advice is not exported"),
+    }
+    match causes {
+        Some(folder) => summary.push(export_fault_causes(
+            folder, out, &corpus, &timeline, &mut store,
+        )?),
+        None => println!("  no words of the causes given: they are not exported"),
+    }
+
     let mut bundle = Bundle::create(out, "did_catalogue.json")?;
     for found in &corpus.snapshots {
         let text = read(found)?;
@@ -1521,7 +1888,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             rejections.note("text-item", error);
         }
     }
-    let lookup = std::sync::Arc::new(lookup);
+    let lookup = Arc::new(lookup);
     let mut bundle = Bundle::create(out, "ccf.json")?;
     for found in &corpus.ccf {
         let text = read(found)?;

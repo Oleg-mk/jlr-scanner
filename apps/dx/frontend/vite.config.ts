@@ -13,6 +13,9 @@ export default defineConfig({
   plugins: [react()],
   define: { __APP_VERSION__: JSON.stringify(version), __BUILT_ON__: JSON.stringify(builtOn), __CLOUD__: JSON.stringify(cloud) },
   clearScreen: false,
+  // The oldest engines that draw this window: WebView2 on Windows renews itself, a Mac's comes with its system, and macOS 12
+  // has that of Safari 15 for good. The build writes no syntax newer than theirs; of a newer call the lint is told by name.
+  build: { target: ["chrome109", "safari15"] },
   // Beside ProwlOne's window, which has 1420.
   server: { host: "127.0.0.1", port: 1421, strictPort: true },
   test: {

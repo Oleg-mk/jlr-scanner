@@ -6,8 +6,12 @@ import type {
   BatteryReadSnapshot,
   CaptureSnapshot,
   CarIdentificationSnapshot,
+  CauseList,
   CcfReadSnapshot,
+  ComplaintChoice,
   DtcClearSnapshot,
+  FaultRecords,
+  HeldFaultCode,
   LibraryPart,
   LibrarySnapshot,
   LiveReadEntryRequest,
@@ -16,9 +20,11 @@ import type {
   ModulePassportSnapshot,
   ModuleReadSnapshot,
   ModuleSurveyEntry,
+  ProcedureWording,
   ProgrammeEntry,
   ReadableIdentifierSummary,
   RoutineRunSnapshot,
+  ServiceProcedureList,
   SessionHistorySnapshot,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
@@ -44,7 +50,7 @@ import { FIRST_KEEPER, keepsBattery } from "./monitor";
 export type Stage = 0 | 1 | 2 | 3;
 
 /** What of the check is going on. */
-export type Doing = "configuration" | "blocks" | "listening" | "mileage" | "battery";
+export type Doing = "configuration" | "blocks" | "listening" | "mileage" | "battery" | "records";
 
 /** The digital model: which car it stands for, and the hands a person has on it. */
 export interface Model {
@@ -66,10 +72,28 @@ export interface Named {
   chosen: boolean;
 }
 
+/** The complaints to choose from (ADR-0053), with the codes they were asked for: the list speaks of them by their places. */
+export interface Complaints {
+  codes: HeldFaultCode[];
+  choice: ComplaintChoice;
+}
+
+/** What there is to look at because of the complaints chosen, for the same codes. */
+export interface Causes {
+  codes: HeldFaultCode[];
+  chosen: readonly string[];
+  list: CauseList;
+}
+
+/** What may be wrong where the car keeps each of its codes (ADR-0054), by the block and the code: `PCM P0235-94`. */
+export type FaultCauses = ReadonlyMap<string, readonly ProcedureWording[]>;
+const nameOfCode = ({ ecuFamily, code }: HeldFaultCode): string => `${ecuFamily} ${code}`;
+
 export interface Cleared {
   result: DtcClearSnapshot;
-  /** The codes the check had found in the block. */
+  /** The codes the check had found in the block, and what it kept with them. */
   found: ModuleReadSnapshot["dtcs"];
+  records: readonly FaultRecords[];
 }
 
 /** What the cable says of a car's battery: seen, none - the cable is in no car - or not known yet. */
@@ -131,6 +155,8 @@ export interface SessionState {
   doing: Doing | null;
   now: { block: string; since: number } | null;
   answers: ReadonlyMap<string, ModuleReadSnapshot>;
+  /** What the blocks keep with their codes (ADR-0052); a block that keeps nothing, or was not asked, has none here. */
+  records: readonly FaultRecords[];
   configuration: CcfReadSnapshot | null;
   /** The lines on which nobody answered, and what listening to them heard. */
   quiet: ReadonlyArray<{ route: string; asked: number; heard: CaptureSnapshot | null }>;
@@ -161,6 +187,13 @@ export interface SessionState {
   history: SessionHistorySnapshot | null;
   /** They could not be read: the page says so, and asks again when it is opened again (2026-12-22). */
   historyFailed: boolean;
+  /** SDD's service procedures of the car (ADR-0051): asked when their page opens, once a check and once an engine. */
+  procedures: ServiceProcedureList | "failed" | null;
+  /** From a complaint to its cause (ADR-0053): asked when the page opens, and again where the car's codes or its engine are others. */
+  complaints: Complaints | "failed" | null;
+  causes: Causes | "failed" | null;
+  /** What may be wrong where it keeps its codes: asked once for each code the check found. */
+  faultCauses: FaultCauses;
   /** The session's own copy could not be written: said on every page until one is (2026-12-22). */
   saveFailed: boolean;
   /** The procedure running or last run, and those run in this session, for the history and the report. */
@@ -186,6 +219,7 @@ const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "
   doing: null,
   now: null,
   answers: new Map(),
+  records: [],
   configuration: null,
   quiet: [],
   mileage: null,
@@ -203,6 +237,10 @@ const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "
   live: null,
   history: null,
   historyFailed: false,
+  procedures: null,
+  complaints: null,
+  causes: null,
+  faultCauses: new Map(),
   saveFailed: false,
   routineRun: null,
   done: [],
@@ -312,6 +350,9 @@ function inOrder(modules: ModuleSurveyEntry[]): ModuleSurveyEntry[] {
     .map(({ block }) => block);
 }
 
+/** Two askings that are one. */
+const alike = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.stringify(b);
+
 /** The cable went while something was being read. */
 class CableGone extends Error {}
 
@@ -356,6 +397,9 @@ export class CarSession {
   private life = 0;
   /** «Поточні дані» is open; the reading that follows it is the newest of these. */
   private liveOn = false;
+  /** Which asking for the complaints, and for their causes, was the last. */
+  private complaintTurn = 0;
+  private causeTurn = 0;
   private liveRun = 0;
   /** The blocks and identifiers the core is reading, as one text; empty while it reads nothing. */
   private liveReading = "";
@@ -826,11 +870,15 @@ export class CarSession {
       if (over()) return;
       await this.listen(context, over);
       if (over()) return;
+      const records = this.readRecords(this.withCodes(), context, over);
       this.set({ doing: "mileage" });
       await this.readMileage(context, over);
       if (over()) return;
       this.set({ doing: "battery" });
       await this.readBattery(context, over);
+      if (over()) return;
+      this.set({ doing: "records" });
+      await records;
       if (over()) return;
       // The car is in hand where a block answered: a check nobody answered says nothing of a car (2026-12-22).
       this.set({ stage: 3, here: anyAnswered(this.state.answers), doing: null, now: null, readAt: new Date() });
@@ -886,6 +934,41 @@ export class CarSession {
       if (over()) return;
       this.set({ quiet: this.state.quiet.map((one) => (one.route === line.route ? { ...one, heard } : one)) });
     }
+  }
+
+  private withCodes(): string[] {
+    const { order, answers } = this.state;
+    return order.map((entry) => entry.ecuFamily).filter((id) => (answers.get(id)?.dtcs.length ?? 0) > 0);
+  }
+
+  /**
+   * What these blocks keep with their codes. It goes on beside what is read after it, for the core takes the runs in
+   * turns, a request at a time; and a car that tells nothing of it is read all the same.
+   */
+  private async readRecords(blocks: string[], context: VehicleContextInput, over: () => boolean): Promise<void> {
+    if (blocks.length === 0) return;
+    try {
+      let seen = await this.core.startRecords(context, blocks);
+      while (!over()) {
+        this.set({ records: seen.codes });
+        if (seen.state !== "RUNNING") break;
+        await wait(this.pace.follow);
+        if (over()) return;
+        seen = await this.core.records();
+      }
+    } catch {
+      // The codes stand without it.
+    }
+    if (!over() && this.state.records.some((one) => (one.last ?? one.first)?.readings.length)) await this.loadNames();
+  }
+
+  /** The same, of blocks whose codes were read again later in the session. */
+  private async readRecordsAgain(blocks: string[]): Promise<void> {
+    const { named } = this.state;
+    if (named === null || blocks.length === 0) return;
+    const mine = this.run;
+    await this.readRecords(blocks, this.contextOf(named), () => mine !== this.run);
+    if (mine === this.run) await this.keep();
   }
 
   private async readMileage(context: VehicleContextInput, over: () => boolean): Promise<void> {
@@ -973,6 +1056,65 @@ export class CarSession {
     if (mine === this.run) this.set({ history: seen, historyFailed: false });
   }
 
+  // ---------------------------------------------------------------- the service procedures
+
+  /**
+   * SDD's service procedures of the car, by its data and what was read of its configuration (ADR-0051).
+   * The car is asked nothing, so they are there for one that has been unplugged too.
+   */
+  async readProcedures(): Promise<void> {
+    const { named, stage, procedures } = this.state;
+    if (named === null || stage !== 3 || (procedures !== null && procedures !== "failed")) return;
+    const mine = this.run;
+    const seen = await this.core.procedures(this.contextOf(named)).catch(() => "failed" as const);
+    if (mine === this.run && this.state.named === named) this.set({ procedures: seen });
+  }
+
+  // ---------------------------------------------------------------- from a complaint to its cause
+
+  /**
+   * What the driver may complain of on this car, by its data, its configuration and the codes it has now (ADR-0053).
+   * The car is asked nothing. A list that was made for the same codes stands.
+   */
+  async readComplaints(codes: HeldFaultCode[]): Promise<void> {
+    const { named, stage, complaints } = this.state;
+    if (named === null || stage !== 3) return;
+    if (complaints !== null && complaints !== "failed" && alike(complaints.codes, codes)) return;
+    const mine = this.run;
+    const turn = ++this.complaintTurn;
+    const choice = await this.core
+      .complaints({ context: this.contextOf(named), vin: named.vin, codes, complaints: [] })
+      .catch(() => "failed" as const);
+    if (mine !== this.run || turn !== this.complaintTurn || this.state.named !== named) return;
+    this.set({ complaints: choice === "failed" ? choice : { codes, choice } });
+  }
+
+  /** What there is to look at because of the complaints chosen; of several askings the last one is answered. */
+  async readCauses(codes: HeldFaultCode[], chosen: readonly string[]): Promise<void> {
+    const { named, stage, causes } = this.state;
+    if (named === null || stage !== 3) return;
+    const turn = ++this.causeTurn;
+    if (chosen.length === 0) return causes === null ? undefined : this.set({ causes: null });
+    if (causes !== null && causes !== "failed" && alike([causes.codes, causes.chosen], [codes, chosen])) return;
+    const mine = this.run;
+    const list = await this.core
+      .causes({ context: this.contextOf(named), vin: named.vin, codes, complaints: [...chosen] })
+      .catch(() => "failed" as const);
+    if (mine !== this.run || turn !== this.causeTurn || this.state.named !== named) return;
+    this.set({ causes: list === "failed" ? list : { codes, chosen, list } });
+  }
+
+  /** What may be wrong where the car keeps these codes (ADR-0054), by its data alone; one already told of is not asked for again. */
+  async readFaultCauses(codes: HeldFaultCode[]): Promise<void> {
+    const { named, stage, faultCauses } = this.state;
+    const asked = codes.filter((one) => !faultCauses.has(nameOfCode(one)));
+    if (named === null || stage !== 3 || asked.length === 0) return;
+    const mine = this.run;
+    const told = await this.core.faultCauses({ context: this.contextOf(named), codes: asked }).catch(() => null);
+    if (told === null || mine !== this.run) return;
+    this.set({ faultCauses: new Map([...this.state.faultCauses, ...asked.map((one, at) => [nameOfCode(one), told.codes[at] ?? []] as const)]) });
+  }
+
   // ---------------------------------------------------------------- the live values
 
   /** The page is open: its set is made for the car the first time, and the reading runs while the page stays open. */
@@ -989,17 +1131,7 @@ export class CarSession {
       }
       this.set({ general });
     }
-    if (this.state.names.ukr === undefined) {
-      const names: NameTables = {};
-      for (const code of ["ukr", "rus"] as const) {
-        try {
-          names[code] = await this.core.names(code);
-        } catch {
-          names[code] = {};
-        }
-      }
-      this.set({ names });
-    }
+    await this.loadNames();
     const now = this.state.named;
     if (!this.liveOn || now === null || this.state.stage !== 3) return this.liveSync();
     if (this.state.live?.car !== now.car.key) {
@@ -1007,6 +1139,20 @@ export class CarSession {
       this.set({ live: opening(now.car.key, answered, this.state.general ?? []) });
     }
     this.liveSync();
+  }
+
+  /** The parameters' names in our words, once a window. */
+  private async loadNames(): Promise<void> {
+    if (this.state.names.ukr !== undefined) return;
+    const names: NameTables = {};
+    for (const code of ["ukr", "rus"] as const) {
+      try {
+        names[code] = await this.core.names(code);
+      } catch {
+        names[code] = {};
+      }
+    }
+    this.set({ names });
   }
 
   /** The page is closed, or the car is no longer read: the reading stops, and what it showed stays. */
@@ -1191,14 +1337,14 @@ export class CarSession {
     // The engine of a car that is not in hand is taken for when it is: nothing is read without the car (2026-12-22).
     const away = !this.state.connected || this.state.supply === "none" || (stage === 3 && !this.state.here);
     if (JSON.stringify(this.contextOf(next)) === JSON.stringify(this.contextOf(named)) || away) {
-      return this.set({ named: next });
+      return this.set({ named: next, procedures: null, complaints: null, causes: null });
     }
     const mine = ++this.run;
     if (stage !== 3) return this.check(mine, next);
     const over = () => mine !== this.run;
     const context = this.contextOf(next);
     // The engine gives the engine block its list: the live page's set is made anew, as at a new check.
-    this.set({ named: next, stage: 2, doing: "blocks", gateway: null, live: null });
+    this.set({ named: next, stage: 2, doing: "blocks", gateway: null, live: null, procedures: null, complaints: null, causes: null });
     try {
       const survey = await this.core.survey(context);
       if (over()) return;
@@ -1220,11 +1366,15 @@ export class CarSession {
       }
       await this.ask(left, context, over);
       if (over()) return;
+      const records = this.readRecords(this.withCodes(), context, over);
       this.set({ doing: "mileage" });
       await this.readMileage(context, over);
       if (over()) return;
       this.set({ doing: "battery" });
       await this.readBattery(context, over);
+      if (over()) return;
+      this.set({ doing: "records" });
+      await records;
       if (over()) return;
       this.set({ stage: 3, here: anyAnswered(this.state.answers), doing: null, now: null });
       await this.keep();
@@ -1282,12 +1432,15 @@ export class CarSession {
         // A block the core could not read again after the clear: what it holds now is not known, so it
         // is no longer a block that answered with these codes, nor one with none.
         const after = was ? (result.codesAfter === null ? { ...was, state: "FAILED" as const, dtcs: [] } : { ...was, dtcs: result.codesAfter }) : undefined;
+        const its = this.state.records.filter((one) => one.ecuFamily === block);
         this.set({
+          // Gone with the codes: one that is there again is a new one.
+          records: this.state.records.filter((one) => one.ecuFamily !== block),
           answers: after ? new Map(this.state.answers).set(block, after) : this.state.answers,
           unsure: unsureAfter(this.state.unsure, block, result.codesAfter !== null),
           cleared:
             result.state === "CLEARED"
-              ? new Map(this.state.cleared).set(block, { result, found: before?.found ?? was?.dtcs ?? [] })
+              ? new Map(this.state.cleared).set(block, { result, found: before?.found ?? was?.dtcs ?? [], records: before?.records ?? its })
               : this.state.cleared,
         });
       }
@@ -1295,6 +1448,7 @@ export class CarSession {
       await this.core.consent(false);
       this.set({ clearing: null });
     }
+    void this.readRecordsAgain(blocks.filter((block) => (this.state.answers.get(block)?.dtcs.length ?? 0) > 0));
     await this.keep();
     return results.length === 0 ? "another car" : results;
   }
@@ -1343,6 +1497,7 @@ export class CarSession {
       unsure: reached ? unsureAfter(this.state.unsure, proc.block, after !== null) : this.state.unsure,
       done: [...this.state.done, { kind: proc.kind, block: proc.block, name: proc.name, run: seen }],
     });
+    if (reached && after !== null) void this.readRecordsAgain([proc.block]);
     await this.keep();
     return seen;
   }
@@ -1408,6 +1563,7 @@ export class CarSession {
     } finally {
       if (mine === this.run) this.set({ refreshing: null });
     }
+    void this.readRecordsAgain(blocks);
     await this.keep();
   }
 

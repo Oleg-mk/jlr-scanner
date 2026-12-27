@@ -1,10 +1,13 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Battery } from "./Battery";
 import type { Car } from "./cars";
+import { Cause } from "./Cause";
+import { heldOf, type Lead } from "./causesView";
 import { Configuration, type ConfigTab } from "./Configuration";
+import type { HeldFaultCode } from "./contracts.generated";
 import { DialogWindow, type Dialog } from "./Dialogs";
 import type { Engine } from "./engines";
-import { Faults } from "./Faults";
+import { Faults, type FaultsBy } from "./Faults";
 import { History } from "./History";
 import { InWork } from "./InWork";
 import { Live } from "./Live";
@@ -12,20 +15,23 @@ import { Mileage } from "./Mileage";
 import { Network } from "./Network";
 import { Overview, type EngineChoice } from "./Overview";
 import type { PageId } from "./pages";
-import { startScroll, type Scroll } from "./scroll";
-import { Service } from "./Service";
+import type { Go } from "./parts";
+import { standing, startScroll, type Scroll } from "./scroll";
+import { Service, type ServiceTab } from "./Service";
 import type { CarSession } from "./session";
 import type { Sess } from "./sessionsView";
 import { Side, type Picking } from "./Side";
 import { Plates, TopBar } from "./TopBar";
-import { viewOf } from "./view";
-import { language, setLanguage, T } from "./words";
+import { keyOfFault, viewOf } from "./view";
+import { language, setLanguage, T, W } from "./words";
 
 /** The application's window over one session (ADR-0049). */
 export function App({ session }: { session: CarSession }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const [tongue, setTongue] = useState(language);
   const [page, setPage] = useState<PageId>("overview");
+  // The pages whose own keys led on to the open one, the nearest last, each with what stands it again as it was left.
+  const [trail, setTrail] = useState<ReadonlyArray<{ page: PageId; stand: () => void; within?: { label: string; undo: () => void } }>>([]);
   const [picking, setPicking] = useState<Picking>(null);
   const [unfolded, setUnfolded] = useState(false);
   const [block, setBlock] = useState<string | null>(null);
@@ -35,11 +41,17 @@ export function App({ session }: { session: CarSession }) {
   const [configRow, setConfigRow] = useState<string | null>(null);
   const [liveBlock, setLiveBlock] = useState<string | null>(null);
   const [sessionRow, setSessionRow] = useState<string | null>(null);
+  const [serviceTab, setServiceTab] = useState<ServiceTab>("run");
   const [procRow, setProcRow] = useState<string | null>(null);
+  const [wholeRow, setWholeRow] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
   const [liveQuery, setLiveQuery] = useState("");
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [openFault, setOpenFault] = useState<string | null>(null);
+  const [faultsBy, setFaultsBy] = useState<FaultsBy>("blocks");
+  const [complaints, setComplaints] = useState<string[]>([]);
+  const [everyComplaint, setEveryComplaint] = useState<boolean | null>(null);
+  const [complaintTyped, setComplaintTyped] = useState("");
   const [choosing, setChoosing] = useState(false);
   const [peek, setPeek] = useState<Engine | null | undefined>(undefined);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -68,6 +80,7 @@ export function App({ session }: { session: CarSession }) {
   const car = state.named?.car.key ?? null;
   const { stage } = state;
   useEffect(() => {
+    setTrail([]);
     setBlock(null);
     setMileageBlock(null);
     setBatteryValue(null);
@@ -77,8 +90,12 @@ export function App({ session }: { session: CarSession }) {
     setSessionRow(null);
     setComparing(false);
     setProcRow(null);
+    setWholeRow(null);
     setTicked(new Set());
     setOpenFault(null);
+    setComplaints([]);
+    setEveryComplaint(null);
+    setComplaintTyped("");
     setChoosing(false);
   }, [car]);
   useEffect(() => {
@@ -110,6 +127,24 @@ export function App({ session }: { session: CarSession }) {
     if (page === "live" && stage === 3 && connected) void session.openLive();
     else session.closeLive();
   }, [page, stage, car, connected, session]);
+  // The service procedures are asked for when their page opens; another engine has others.
+  const motor = state.named?.engine?.id ?? null;
+  useEffect(() => {
+    if (page === "tests" && stage === 3) void session.readProcedures();
+  }, [page, stage, car, motor, session]);
+  // What to complain of, and what comes of it, are worked out for the codes the car has now.
+  const heldText = view === null ? "[]" : JSON.stringify(heldOf(view));
+  const held = useMemo(() => JSON.parse(heldText) as HeldFaultCode[], [heldText]);
+  useEffect(() => {
+    if (page === "cause" && stage === 3) void session.readComplaints(held);
+  }, [page, stage, car, motor, held, session]);
+  useEffect(() => {
+    if (page === "cause" && stage === 3) void session.readCauses(held, complaints);
+  }, [page, stage, car, motor, held, complaints, session]);
+  // What may be wrong where the car keeps its codes is there before a code is opened.
+  useEffect(() => {
+    if (stage === 3) void session.readFaultCauses(held);
+  }, [stage, car, held, session]);
   // The sessions this computer kept are read when the history's page opens.
   useEffect(() => {
     if (page === "sessions" && stage === 3) void session.readHistory();
@@ -118,13 +153,73 @@ export function App({ session }: { session: CarSession }) {
   const liveMark = useCallback((kind: "tiles" | "chart", key: string, on: boolean) => session.liveMark(kind, key, on), [session]);
   const liveToggle = useCallback(() => session.liveToggle(), [session]);
 
-  const go = useCallback((to: PageId) => {
+  const show = useCallback((to: PageId, then?: () => void) => {
     setPage(to);
     setOpenFault(null);
-    window.scrollTo(0, 0);
     // The page's name takes the focus once the page is there.
-    requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".screen h2")?.focus());
+    requestAnimationFrame(then ?? (() => root.current?.querySelector<HTMLElement>(".screen h2")?.focus({ preventScroll: true })));
   }, []);
+  const go = useMemo<Go>(() => {
+    const last = trail.at(-1);
+    const leave = (within?: { label: string; undo: () => void }) => {
+      if (root.current !== null) setTrail([...trail, { page, stand: standing(root.current), within }]);
+    };
+    return Object.assign(
+      (to: PageId) => {
+        leave();
+        show(to);
+      },
+      {
+        within: (label: string, undo: () => void) => {
+          leave({ label, undo });
+          show(page);
+        },
+        turn: (to: PageId) => {
+          setTrail([]);
+          show(to);
+        },
+        back:
+          last === undefined
+            ? null
+            : {
+                page: last.page,
+                label: last.within?.label ?? null,
+                press: () => {
+                  setTrail(trail.slice(0, -1));
+                  last.within?.undo();
+                  show(last.page, last.stand);
+                },
+              },
+      },
+    );
+  }, [page, trail, show]);
+
+  /** From a reset that is not run to the procedure it is a step of, in the other list of the same page. */
+  const showWhole = (key: string) => {
+    go.within(W("Повернутися до самотестів і скидань"), () => setServiceTab("run"));
+    setWholeRow(key);
+    setServiceTab("whole");
+  };
+
+  /** From the list of sessions to two of them side by side, and back by the cross beside them. */
+  const compare = (on: boolean) => {
+    if (on) go.within(W("Повернутися до переліку сесій"), () => setComparing(false));
+    else setTrail(trail.filter((one) => one.within === undefined));
+    setComparing(on);
+  };
+
+  /** From a cause to where it is seen or done: the code, the procedure's steps, the block's own test. */
+  const follow = (lead: Lead) => {
+    go(lead.to === "fault" ? "faults" : "tests");
+    if (lead.to === "fault") setOpenFault(keyOfFault(lead.fault, view?.faults ?? []));
+    else if (lead.to === "procedure") {
+      setWholeRow(lead.id);
+      setServiceTab("whole");
+    } else {
+      setProcRow(lead.key);
+      setServiceTab("run");
+    }
+  };
 
   const open = useCallback((next: Dialog, by: HTMLElement) => {
     opener.current = by;
@@ -197,7 +292,10 @@ export function App({ session }: { session: CarSession }) {
           state={state}
           view={view}
           page={page}
-          onPage={setPage}
+          onPage={(to) => {
+            if (to !== page) setTrail([]);
+            setPage(to);
+          }}
           picking={picking}
           onPicking={setPicking}
           onCar={choose}
@@ -257,8 +355,24 @@ export function App({ session }: { session: CarSession }) {
                   }}
                   open={openFault}
                   onOpen={setOpenFault}
+                  by={faultsBy}
+                  onBy={setFaultsBy}
                   onClear={(by, blocks, chosen) => open({ kind: "clear", blocks, chosen, basis: session.basis() }, by)}
                   onRefresh={(blocks) => void session.refreshCodes(blocks)}
+                />
+              ) : page === "cause" ? (
+                <Cause
+                  state={state}
+                  view={view}
+                  go={go}
+                  engine={engineChoice}
+                  chosen={complaints}
+                  onChoose={setComplaints}
+                  all={everyComplaint}
+                  onAll={setEveryComplaint}
+                  typed={complaintTyped}
+                  onType={setComplaintTyped}
+                  onLead={follow}
                 />
               ) : page === "network" ? (
                 <Network
@@ -294,8 +408,16 @@ export function App({ session }: { session: CarSession }) {
                   view={view}
                   go={go}
                   engine={engineChoice}
+                  tab={serviceTab}
+                  onTab={(next) => {
+                    setServiceTab(next);
+                    setTrail(trail.filter((one) => one.within === undefined));
+                  }}
                   chosen={procRow}
                   onChoose={setProcRow}
+                  whole={wholeRow}
+                  onWhole={setWholeRow}
+                  onShow={showWhole}
                   onRun={(proc, name, by) => open({ kind: "routine", proc, name, basis: session.basis() }, by)}
                   onRefresh={(blocks) => void session.refreshCodes(blocks)}
                   onPro={(by) => open({ kind: "pro" }, by)}
@@ -311,7 +433,7 @@ export function App({ session }: { session: CarSession }) {
                     setComparing(false);
                   }}
                   comparing={comparing}
-                  onCompare={setComparing}
+                  onCompare={compare}
                   onReport={(chosen, by) => report(by, chosen)}
                   onPro={(by) => open({ kind: "pro" }, by)}
                 />

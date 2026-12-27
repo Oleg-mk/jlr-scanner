@@ -89,7 +89,7 @@ const Face = memo(function Face({ kind, unit }: { kind: DialKind; unit: string }
     const big = onStep(x, a.big);
     const [fx, fy] = dialPt(dialDeg(x, a.max), 101);
     figures.push(
-      <text key={x} x={fx} y={fy} fontSize={big ? 20 : 14} fill={red(x, "at") ? "#e0242a" : big ? "#f2f2f2" : "#8d8f90"}>
+      <text key={x} className={big ? undefined : "low"} x={fx} y={fy} fontSize={big ? 20 : 14} fill={red(x, "at") ? "#e0242a" : big ? "#f2f2f2" : "#8d8f90"}>
         {x / a.per}
       </text>,
     );
@@ -126,7 +126,7 @@ const Face = memo(function Face({ kind, unit }: { kind: DialKind; unit: string }
       <g>{ticks}</g>
       <g className="figs" textAnchor="middle" dominantBaseline="central">
         {figures}
-        <text x={DC} y={(DC - 101 * DK + 20).toFixed(2)} fontSize={12} fill="#a7a9aa">
+        <text className="unit" x={DC} y={(DC - 101 * DK + 20).toFixed(2)} fontSize={12} fill="#a7a9aa">
           {unit}
         </text>
       </g>

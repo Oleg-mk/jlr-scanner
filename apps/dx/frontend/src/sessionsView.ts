@@ -55,7 +55,7 @@ export interface Sess {
 function foundOf(state: SessionState, view: View): Fault[] {
   return [
     ...view.faults.filter((fault) => !state.cleared.has(fault.block)),
-    ...[...state.cleared].flatMap(([block, one]) => faultsOf(block, one.found)),
+    ...[...state.cleared].flatMap(([block, one]) => faultsOf(block, one.found, one.records)),
   ];
 }
 
@@ -121,7 +121,7 @@ function mileageOf(readings: MileageReading[]): { km: number | null; unit: strin
 
 /** A session this computer kept of the car, as its file holds it. */
 export function keptSession(kept: KeptSession): Sess {
-  const codes = kept.codes.flatMap((one) => faultsOf(one.ecuFamily, [one.dtc]));
+  const codes = kept.codes.flatMap((one) => faultsOf(one.ecuFamily, [one.dtc], one.kept ? [one.kept] : []));
   const asked = kept.answered.length + kept.silent.length + kept.untold.length;
   const did = asked ? [T("перевірка блоків")] : [];
   if (kept.cleared.length) did.push(T("стерто коди ({blocks})", { blocks: blocksWord(kept.cleared.length) }));
@@ -188,11 +188,15 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
   for (let i = 0; i < 2; i += 1) {
     back += 35 + ((hh >>> (i * 7)) % 110);
     km = km === null ? null : km - (900 + ((hh >>> (i * 5)) % 5200));
-    const kept = found.filter((fault) => !through.has(fault.block)).filter((fault, j) => (hash(fault.code + i) + j) % 3 !== 0);
+    // What a block keeps with its codes is of now, and not of a day before.
+    const kept = found
+      .filter((fault) => !through.has(fault.block))
+      .filter((fault, j) => (hash(fault.code + i) + j) % 3 !== 0)
+      .map((fault): Fault => ({ ...fault, kept: null }));
     const start = (hh >>> i) % 5;
     const gone = POOL.filter((one) => usual.includes(one.block) && !found.some((fault) => fault.block === one.block && fault.code === one.code))
       .slice(start, start + (i === 0 ? 1 : 0))
-      .map((one): Fault => ({ block: one.block, code: one.code, text: said(one.text), means: null, todo: null, state: "stored" }));
+      .map((one): Fault => ({ block: one.block, code: one.code, text: said(one.text), means: null, causes: [], todo: null, state: "stored", status: null, kept: null }));
     const wiped = (hh >>> i) % 3 === 0;
     const codes = [...kept, ...gone];
     const able = usual.filter((id) => !codes.some((fault) => fault.block === id));

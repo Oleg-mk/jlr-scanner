@@ -17,9 +17,11 @@
 mod addressing;
 mod ccf;
 mod converters;
+mod diagnosis;
 mod did;
 mod dtc;
 mod dtc_index;
+mod fault_causes;
 mod ivs;
 mod layouts;
 mod mdx;
@@ -28,6 +30,7 @@ mod model_year;
 mod odst;
 mod platform;
 mod presence;
+mod procedure;
 mod routine_profile;
 mod text;
 mod variant;
@@ -40,6 +43,10 @@ pub use ccf::{
     CCF_PARAMETER_CLAIM, CCF_PARSER_ID, CCF_SCHEME_CLAIM, CCF_SOURCE_CLAIM_PREFIX,
 };
 pub use converters::{ConverterCatalogue, ConverterInfo, ConverterKind};
+pub use diagnosis::{
+    ComplaintListAdapter, DiagnosisLeftOut, DiagnosisWords, DiagnosisYear, DiagnosticAdviceAdapter,
+    RuleShelf, DIAGNOSIS_PARSER_ID, DIAGNOSIS_PARSER_VERSION,
+};
 pub use did::{
     DidFormattingAdapter, DID_FORMATTING_PARSER_ID, PARAMETER_TEXT_NAMESPACE,
     YEAR_BREAKPOINT_DIMENSION,
@@ -53,6 +60,9 @@ pub use dtc::{
 pub use dtc_index::{
     DtcDescriptionAdapter, DtcFaultTypeAdapter, DTC_DESCRIPTION_CLAIM_PREFIX,
     DTC_DESCRIPTION_PARSER_ID, DTC_FAULT_TYPE_PARSER_ID, FAILURE_TYPE_CLAIM,
+};
+pub use fault_causes::{
+    CauseShelf, CauseWords, FAULT_CAUSES_PARSER_ID, FAULT_CAUSES_PARSER_VERSION,
 };
 pub use ivs::{IvsLineageAdapter, IVS_ASSEMBLY_CLAIM, IVS_PARSER_ID};
 pub use layouts::{IdentifierLayout, ModuleLayouts};
@@ -84,6 +94,9 @@ pub use platform::{
 pub use presence::{
     ConfigurationMenuAdapter, ModuleDefinitionAdapter, CONFIGURATION_MENU_PARSER_ID,
     DEFINITION_CONDITION_CLAIM, MENU_CONDITION_CLAIM, MODULE_DEFINITION_PARSER_ID,
+};
+pub use procedure::{
+    LeftOut, ProcedureWords, ScreenLookup, ServiceProcedureAdapter, SERVICE_PROCEDURE_PARSER_ID,
 };
 pub use routine_profile::{
     qualifier_name, Engines, MenuCondition, OwnItem, ProcedureOffers, RoutineProfileAdapter,

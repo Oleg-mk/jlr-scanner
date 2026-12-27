@@ -50,6 +50,9 @@ const PART_WITHIN = 180_000;
 
 async function ask<T>(path: string, asked: object, within: number, take: (answer: Response) => Promise<T>): Promise<T> {
   let refused: { error?: string; models?: string[] | null } = {};
+  // Not AbortSignal.timeout: Safari 16 brought it, and a Mac on macOS 12 keeps an older engine for good.
+  const patience = new AbortController();
+  const over = setTimeout(() => patience.abort(), within);
   try {
     const answer = await fetch(`${ADDRESS}${path}`, {
       method: "POST",
@@ -58,7 +61,7 @@ async function ask<T>(path: string, asked: object, within: number, take: (answer
       credentials: "omit",
       referrerPolicy: "no-referrer",
       redirect: "error",
-      signal: AbortSignal.timeout(within),
+      signal: patience.signal,
     });
     serverSaid(true);
     if (answer.ok) return await take(answer);
@@ -66,6 +69,8 @@ async function ask<T>(path: string, asked: object, within: number, take: (answer
   } catch {
     serverSaid(false);
     throw new Refused("offline");
+  } finally {
+    clearTimeout(over);
   }
   throw new Refused(SAID[refused.error ?? ""] ?? "server", refused.models ?? null);
 }

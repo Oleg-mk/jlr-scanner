@@ -6,30 +6,47 @@ import { T } from "./words";
 
 /** What a page may ask of the application. */
 export interface Go {
+  /** One of the page's own keys leads to another page: over that one a key leads back here. */
   (page: PageId): void;
+  /** To the page beside it in the menu's order, as by the menu itself. */
+  turn: (page: PageId) => void;
+  /** One of the page's own keys leads to another of its lists: the way back is over it, under the name given. */
+  within: (label: string, undo: () => void) => void;
+  /** The page whose key led to the one open now, and the way back to it; null where the person came by the menu. */
+  back: { page: PageId; label: string | null; press: () => void } | null;
 }
 
-/** The page's name; over the pages after the first, the way back and the way on, in the menu's order. */
+/**
+ * The page's name and the two ways from it. Back: to the page whose key led here, by a key that says so (the owner,
+ * 2026-12-27: «очевидного шляху повернення … немає»), and otherwise to the one before it in the menu. On: to the next
+ * one in the menu, unless that is the one to go back to.
+ */
 export function Head({ page, go, children }: { page: PageId; go: Go; children?: React.ReactNode }) {
   const at = PAGES.findIndex((one) => one.id === page);
   const { over, title } = PAGES[at];
+  const { back } = go;
+  const origin = PAGES.find((one) => one.id === back?.page);
   const before = page === "overview" ? undefined : PAGES[at - 1];
-  const after = page === "overview" ? undefined : PAGES[at + 1];
+  const after = page === "overview" || PAGES[at + 1] === origin ? undefined : PAGES[at + 1];
   return (
-    <div className="head">
+    <div className={back === null ? "head" : "head led"}>
       <div>
         <div className="eyebrow">{T(over)}</div>
         <h2 tabIndex={-1}>{T(title)}</h2>
       </div>
-      {before || after || children ? (
+      {before || after || origin || children ? (
         <div className="headbtns">
-          {before ? (
-            <button className="primary" type="button" onClick={() => go(before.id)}>
+          {back !== null && origin !== undefined ? (
+            <button className="primary" type="button" onClick={back.press}>
+              ← {T(back.label ?? origin.back)}
+            </button>
+          ) : before ? (
+            <button className="primary" type="button" onClick={() => go.turn(before.id)}>
               ← {T(before.label)}
             </button>
           ) : null}
           {after ? (
-            <button className="primary" type="button" onClick={() => go(after.id)}>
+            <button className="primary" type="button" onClick={() => go.turn(after.id)}>
               {T(after.label)} →
             </button>
           ) : null}

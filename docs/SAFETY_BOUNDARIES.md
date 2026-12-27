@@ -23,6 +23,7 @@ record in the session bundle is called:
 | `module_passports` | `prowlone.module-passport`, operation `MODULE_PASSPORT` | one `ReadDataByIdentifier` per identification identifier the platform declares for a module — part numbers, serial, software and hardware levels, shown as the text they are | `ADR-0027` |
 | `battery_reads` | `prowlone.battery-state`, operation `BATTERY_STATE` | one `ReadDataByIdentifier` per module and battery identifier the loaded data names — state of charge, current, estimated temperature, quiescent current, cumulative charge and discharge, time in service, monitor resets, cold cranking voltage, battery type, and the traction battery of a hybrid — each value the number the data describes or the bytes it does not; no threshold of this product is applied and nothing is written: battery registration and monitor reset stay out of stage 1, and `0x4020` is read as a count of them | `ADR-0030` |
 | `ccf_reads` | `prowlone.ccf-read`, operation `CCF_READ` | one `ReadDataByIdentifier` per module and identifier holding a block of the car configuration file, sync module first and then each copy - on the cars of 2014 and later one answer holds every block behind a list of them, and they are taken out of it by that list and by the numbers of their rows - decoded with SDD's own layout; every value the type it is, a copy's difference two readings side by side, nothing judged; the write service SDD names beside every block is not recorded | `ADR-0028`, amended 2026-12-19 |
+| `fault_records` | `prowlone.fault-records`, operation `FAULT_RECORDS` | what the modules keep with the fault codes the check has read: for each code of a module on a CAN bus one `ReadDTCInformation` with the subfunction `0x04`, the readings written down when it was set, and one with `0x06`, its counters, every record of that one code; beside them one `ReadDataByIdentifier` of the module's distance and two of its clock. No session is opened, no module unlocked. Only ProwlOne DX has it | `ADR-0052` |
 
 An operation not in this table does not exist in the product. Adding one
 means adding it here, with its class, in the same change. The first three
@@ -40,6 +41,11 @@ classified here: `ADR-0032` **lists** them per module, with SDD's own name,
 timings and instructions, and `ADR-0036` runs the one self test `0x0202`.
 Listing is knowledge, running is a routine, and the class is what keeps the
 two apart.
+
+So it is with SDD's service procedures told whole (`ADR-0051`): ProwlOne DX
+shows them step by step and runs none. Their record says that a routine of a
+module is a step; it holds no request, no level of access and nothing of how
+a module is unlocked.
 
 The operations of this class the product has, since stage 2 began
 (`ADR-0036`, 2026-09-18). Each exists in the interface only inside the

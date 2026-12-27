@@ -12,11 +12,14 @@
 
 pub mod archive;
 pub mod car_number;
+mod causes;
 pub mod ccf;
 pub mod conditions;
 pub mod decode;
 pub mod dtc_text;
 pub mod engine_suggestion;
+mod fault_causes;
+pub mod fault_records;
 pub mod issue;
 pub mod manifest_stream;
 pub mod mileage;
@@ -26,6 +29,7 @@ pub mod presence;
 pub mod routine_runs;
 mod routine_steps;
 pub mod server_copy;
+mod service_procedures;
 pub mod vin;
 
 pub use issue::ISSUE_STAMP_FILE;
@@ -47,12 +51,13 @@ pub use knowledge::battery::{
 };
 
 use app_contracts::{
-    AcceptedOperationSummary, CatalogueComparison, GatewaySummary, LibraryIssue,
+    AcceptedOperationSummary, CatalogueComparison, CauseList, CauseRequest, CauseSelfTest,
+    ComplaintChoice, FaultCausesList, FaultCausesRequest, GatewaySummary, LibraryIssue,
     LibraryIssueIntegrity, LibraryPart, LibrarySnapshot, LibraryState, ManifestFailure,
     MarkerEntry, ModuleApplicability, ModuleSurveyEntry, PassportReading, PowertrainVariants,
     ProgrammeEntry, ReadableIdentifierSummary, RouteStatus, RouteSummary, RoutineRunPlan,
-    RoutineWithheld, SelfTestSummary, VehicleCatalogueSnapshot, VehicleContextInput,
-    VehicleSurveySnapshot, VinDecodeSnapshot, WakeSummary,
+    RoutineWithheld, SelfTestSummary, ServiceProcedureList, VehicleCatalogueSnapshot,
+    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot, WakeSummary,
 };
 use diagnostic_environment::{
     DiagnosticEnvironmentPlan, DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver,
@@ -1535,7 +1540,19 @@ impl KnowledgeLibrary {
         car: &conditions::CarQualifiers,
     ) -> Vec<SelfTestSummary> {
         let screens = self_test_screens(&self.store, context);
-        let tests = self_tests_of(&self.store, context, ecu_family, &screens);
+        self.self_tests_shown(context, ecu_family, car, &screens)
+    }
+
+    /// The same, for one who asks of several modules: the screens are
+    /// gathered once for all of them.
+    fn self_tests_shown(
+        &self,
+        context: &VehicleContext,
+        ecu_family: &str,
+        car: &conditions::CarQualifiers,
+        screens: &SelfTestScreens,
+    ) -> Vec<SelfTestSummary> {
+        let tests = self_tests_of(&self.store, context, ecu_family, screens);
         let (accepted, ways) = accepted_operations_for(&self.store, context, ecu_family, car);
         let mut tests = settle_the_self_test(tests, &accepted, &ways, car, self.is_older());
         self.say_what_the_copy_is_too_old_for(tests.iter_mut().map(|test| &mut test.withheld));
@@ -1598,6 +1615,112 @@ impl KnowledgeLibrary {
         let mut accepted = accepted_operations_for(&self.store, context, ecu_family, car).0;
         self.say_what_the_copy_is_too_old_for(accepted.iter_mut().map(|row| &mut row.withheld));
         accepted
+    }
+
+    /// SDD's service procedures for this car, whole and to be read
+    /// (`ADR-0051`). `configuration` is as [`Self::survey_configured`]
+    /// takes it.
+    pub fn service_procedures(
+        &self,
+        input: &VehicleContextInput,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> ServiceProcedureList {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, configuration);
+        service_procedures::of_car(&self.store, &context, &car).list
+    }
+
+    /// The complaints SDD has something to say to on this car (`ADR-0053`).
+    /// `configuration` is as [`Self::survey_configured`] takes it.
+    pub fn complaints(
+        &self,
+        request: &CauseRequest,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> ComplaintChoice {
+        let context = vehicle_context(&request.context);
+        let car = self.car_qualifiers(&context, configuration);
+        causes::complaints(&self.case(request, &context, car))
+    }
+
+    /// The fault codes the rules of this car's diagnosis go by (`ADR-0053`),
+    /// by the module's name in the rules; a failure type stands after the code
+    /// where the rule names one. An ordinary car on the bench has its faults
+    /// among them. `configuration` is as [`Self::survey_configured`] takes it.
+    pub fn codes_of_the_rules(
+        &self,
+        input: &VehicleContextInput,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> BTreeMap<String, BTreeSet<String>> {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, configuration);
+        causes::codes_of_the_rules(&causes::Case::new(&self.store, &context, car, None, &[]))
+    }
+
+    /// What SDD would look at because of the complaints chosen and the codes
+    /// the car has, the likeliest first (`ADR-0053`): to be read, and nothing
+    /// is asked of the car.
+    pub fn causes(
+        &self,
+        request: &CauseRequest,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> CauseList {
+        let context = vehicle_context(&request.context);
+        let car = self.car_qualifiers(&context, configuration);
+        // The same list the page of the procedures shows, by the same facts:
+        // an advice opens nothing that is not there.
+        let own = service_procedures::of_car(&self.store, &context, &car);
+        let families = DiagnosticEnvironmentResolver::enumerate_ecu_families(&self.store, &context);
+        let screens = self_test_screens(&self.store, &context);
+        let case = self.case(request, &context, car.clone());
+        // Of the self tests this product shows those it runs, and those that
+        // wait for the engine to be stated.
+        let is_shown = |test: &SelfTestSummary| {
+            test.run.is_some() || test.withheld == Some(RoutineWithheld::EngineNotStated)
+        };
+        let self_test = |module: &str, routine: &str| {
+            let number = routine.trim_start_matches('0');
+            families
+                .iter()
+                .filter(|family| family.resolution != ApplicabilityResolution::NotApplicable)
+                .map(|family| &family.ecu_family)
+                .filter(|family| {
+                    self.store
+                        .names_of_module(family)
+                        .iter()
+                        .any(|name| name == module)
+                })
+                .find_map(|family| {
+                    self.self_tests_shown(&context, family, &car, &screens)
+                        .into_iter()
+                        .find(|test| {
+                            is_shown(test) && test.test_id.trim_start_matches('0') == number
+                        })
+                        .map(|test| CauseSelfTest {
+                            ecu_family: family.clone(),
+                            test_id: test.test_id,
+                        })
+                })
+        };
+        causes::causes(&case, &request.complaints, &own, &self_test)
+    }
+
+    /// What may be wrong where this car keeps these codes (`ADR-0054`), a
+    /// list for each: to be read, and nothing is asked of the car.
+    pub fn fault_causes(&self, request: &FaultCausesRequest) -> FaultCausesList {
+        let context = vehicle_context(&request.context);
+        FaultCausesList {
+            codes: fault_causes::of_codes(&self.store, &context, &request.codes),
+        }
+    }
+
+    fn case<'a>(
+        &'a self,
+        request: &CauseRequest,
+        context: &'a VehicleContext,
+        car: conditions::CarQualifiers,
+    ) -> causes::Case<'a> {
+        let number = request.vin.as_deref().map(|vin| self.decode_vin(vin));
+        causes::Case::new(&self.store, context, car, number.as_ref(), &request.codes)
     }
 
     /// What is known of this car in the words SDD's menus ask by
@@ -2866,6 +2989,7 @@ pub fn car_qualifiers(
     // each sets.
     let result =
         store.query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
+    let mut variants = Vec::new();
     for entry in &result.records {
         if entry.applicability_resolution == ApplicabilityResolution::NotApplicable {
             continue;
@@ -2875,9 +2999,7 @@ pub fn car_qualifiers(
         };
         match (&entry.record.key, entry.record.entity.kind) {
             (ClaimKey::Custom { name }, _) if name == VARIANT_QUALIFIERS_CLAIM => {
-                for (qualifier, value) in presence::parse_condition(value) {
-                    car.hold_of_a_variant(&qualifier, &value);
-                }
+                variants.push(presence::parse_condition(value));
             }
             (_, EntityKind::ConfigurationParameter)
                 if entry.applicability_resolution == ApplicabilityResolution::Applicable =>
@@ -2898,10 +3020,42 @@ pub fn car_qualifiers(
             _ => {}
         }
     }
+    hold_variants(&mut car, context, &variants);
     if configuration.is_some() {
         car.configuration_was_read();
     }
     car
+}
+
+/// What the variants this description may be state, a variant that states
+/// nothing of a qualifier another one does included: with the engine not
+/// known, the 5 litres of the one engine that has a capacity in the list are
+/// not the car's. The list gives a capacity where one engine comes in two, so
+/// one engine without it is asked for none (2026-12-26).
+fn hold_variants(
+    car: &mut conditions::CarQualifiers,
+    context: &VehicleContext,
+    variants: &[Vec<(String, String)>],
+) {
+    let mut stated: BTreeSet<&str> = variants
+        .iter()
+        .flatten()
+        .map(|(qualifier, _)| qualifier.as_str())
+        .collect();
+    stated.insert(conditions::ENGINE_SUB_TYPE_QUALIFIER);
+    for variant in variants {
+        for qualifier in &stated {
+            match variant.iter().find(|(of, _)| of == qualifier) {
+                Some((_, value)) => car.hold_of_a_variant(qualifier, value),
+                // The description itself says it.
+                None if *qualifier == conditions::ENGINE_QUALIFIER
+                    && context.powertrain.is_some() => {}
+                None if *qualifier == conditions::ENGINE_SUB_TYPE_QUALIFIER
+                    && context.variant.is_some() => {}
+                None => car.hold_none_of_a_variant(qualifier),
+            }
+        }
+    }
 }
 
 /// The survey, its routes worked out by whoever asks for it: a library keeps

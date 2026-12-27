@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import emblem from "../../../look/brand/prowlone-dx-128.png";
+import emblem from "../../../look/brand/prowlone-dx-corner.webp";
+import emblemTwice from "../../../look/brand/prowlone-dx-corner-2x.webp";
 import { carFits, pictureOf, yearsOf, type Car } from "./cars";
 import { PageIcon } from "./icons";
 import { CHECKS, WORKSPACE, type PageId, type PageName } from "./pages";
@@ -42,7 +43,7 @@ export function Side(props: SideProps) {
     <aside className="side">
       <div className="sidetop">
         <div className="brand">
-          <img className="emblem" src={emblem} alt="" aria-hidden="true" />
+          <img className="emblem" src={emblem} srcSet={`${emblem} 1x, ${emblemTwice} 2x`} width={64} height={48} alt="" aria-hidden="true" />
           <div>
             <strong>
               ProwlOne<b>DX</b>

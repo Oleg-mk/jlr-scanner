@@ -497,7 +497,7 @@ impl Run {
                         row.state = ModuleReadState::Succeeded;
                         row.negative_response = Some(format!("{:?}", negative.code));
                     }
-                    Ok(Some(UdsReadOutcome::DtcReport(_))) => {
+                    Ok(Some(UdsReadOutcome::DtcReport(_) | UdsReadOutcome::DtcRecords(_))) => {
                         row.reason =
                             Some("a fault-code report answered an identifier read".to_string());
                     }

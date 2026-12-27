@@ -45,9 +45,10 @@ pub enum RunKind {
     Ccf,
     Battery,
     SubNetwork,
+    FaultRecords,
 }
 
-const KINDS: usize = 7;
+const KINDS: usize = 8;
 
 /// One counter per kind: a new run of a kind takes the next number, and a
 /// thread still driving the run before it sees the number has moved and

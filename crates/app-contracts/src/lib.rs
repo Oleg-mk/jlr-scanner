@@ -864,6 +864,306 @@ pub struct AcceptedOperationSummary {
     pub safety_class: String,
 }
 
+/// A sentence in the languages the interface speaks, by SDD's codes for them.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ProcedureWording {
+    pub eng: String,
+    pub rus: String,
+    pub ukr: String,
+}
+
+/// Who does a step of a service procedure.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ProcedureStepBy {
+    You,
+    Block,
+    Program,
+}
+
+/// What a step of a service procedure is. Those the window has words of its
+/// own for come first; the rest carry theirs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ProcedureStepKind {
+    IgnitionOn,
+    IgnitionOff,
+    EngineRun,
+    EngineOff,
+    GearPark,
+    /// The battery is measured: `volts` is the least it may be.
+    Voltage,
+    ClearCodes,
+    ReadCodes,
+    Wait,
+    /// One of these sentences is shown, by what the module answered.
+    OneOf,
+    Text,
+    /// The person answers, and goes one of `options`.
+    Choice,
+    Routine,
+    Output,
+    Write,
+    Read,
+    /// A value is shown until the person sees what was waited for.
+    Watch,
+    Restart,
+    Message,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ProcedureAnswer {
+    Yes,
+    No,
+}
+
+/// One way on from a choice: words of its own, or a plain yes or no. With no
+/// steps it leads straight to the step after the choice.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ProcedureOptionSummary {
+    pub label: Option<ProcedureWording>,
+    pub answer: Option<ProcedureAnswer>,
+    pub steps: Vec<ProcedureStepSummary>,
+}
+
+/// One step of a service procedure (`ADR-0051`).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ProcedureStepSummary {
+    pub by: ProcedureStepBy,
+    pub kind: ProcedureStepKind,
+    /// The module that does it, or that it is done to.
+    pub ecu_family: Option<String>,
+    /// The longest it may take.
+    pub seconds: Option<u32>,
+    pub volts: Option<String>,
+    /// The module is unlocked for it first, which this product does not do.
+    pub protected: bool,
+    /// `0x0406`: which routine of the module it is, so that the list of the
+    /// module's routines can point at the procedure one of them is part of.
+    pub routine: Option<String>,
+    pub text: Vec<ProcedureWording>,
+    pub options: Vec<ProcedureOptionSummary>,
+}
+
+/// One of SDD's service procedures, whole and in words (`ADR-0051`): to be
+/// read. This product runs none of them, and nothing here is a request.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceProcedureSummary {
+    /// The record it is kept under: the row's name in the window.
+    pub id: String,
+    pub title: ProcedureWording,
+    /// The system of the car it is listed under.
+    pub group: ProcedureWording,
+    /// The modules its steps are done by, in the order of the steps.
+    pub ecu_families: Vec<String>,
+    /// How many steps there are on the longest way through.
+    pub length: u32,
+    /// What it is for, and after which work.
+    pub why: Vec<ProcedureWording>,
+    pub steps: Vec<ProcedureStepSummary>,
+    /// What to do where it did not go well.
+    pub fails: Vec<ProcedureWording>,
+    /// There are more ways to fail than belong in a list: the procedure
+    /// names the one it met.
+    pub many_fails: bool,
+}
+
+/// The service procedures of the car described (`ADR-0051`), with what is
+/// known of it: its engine and, once read, its configuration.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ServiceProcedureList {
+    pub procedures: Vec<ServiceProcedureSummary>,
+    /// How many more there are that the engine decides, and which engine the
+    /// car has is not stated.
+    pub waiting_for_engine: u32,
+    /// Some of those listed are for equipment the car may not have: its
+    /// configuration would say, and has not been read.
+    pub by_configuration: bool,
+}
+
+// ---------------------------------------------------------------------------
+// From what the driver complains of to what to look at first (ADR-0053).
+// ---------------------------------------------------------------------------
+
+/// One fault code the check found, as SDD's rules ask of it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct HeldFaultCode {
+    pub ecu_family: String,
+    /// `P0235-94`.
+    pub code: String,
+    /// The status byte the module gave with it, where it gives one.
+    pub status: Option<u8>,
+}
+
+/// What the search for a cause goes by: the car, its codes and what the
+/// driver complains of. Everything of it is known already; nothing is asked
+/// of the car.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CauseRequest {
+    pub context: VehicleContextInput,
+    /// The car's own number: some of the advice is for a run of numbers, and
+    /// the number says the market.
+    pub vin: Option<String>,
+    pub codes: Vec<HeldFaultCode>,
+    /// The complaints chosen, by their numbers.
+    pub complaints: Vec<String>,
+}
+
+/// What the causes of the codes are asked by: the car and its codes
+/// (`ADR-0054`). Nothing is asked of the car.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FaultCausesRequest {
+    pub context: VehicleContextInput,
+    pub codes: Vec<HeldFaultCode>,
+}
+
+/// What may be wrong where the car keeps those codes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FaultCausesList {
+    /// One list for every code of the request, in its order: empty where the
+    /// data has no word of it on this car.
+    pub codes: Vec<Vec<ProcedureWording>>,
+}
+
+/// One complaint SDD has something to say to on this car.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ComplaintSummary {
+    pub id: String,
+    pub phrase: ProcedureWording,
+    /// The codes of the request that concern it, by their places there.
+    pub codes: Vec<u32>,
+    /// A code of the car speaks of this very complaint, and not only of the
+    /// system it belongs to.
+    pub by_code: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ComplaintGroup {
+    pub title: ProcedureWording,
+    pub complaints: Vec<ComplaintSummary>,
+}
+
+/// The complaints to choose from on the car described, by the systems of the
+/// car, in SDD's order. Empty where the loaded data has none.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ComplaintChoice {
+    pub groups: Vec<ComplaintGroup>,
+}
+
+/// What an advice is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CauseKind {
+    /// A part or a circuit.
+    Check,
+    /// A bulletin or a service message of the maker's, by its number.
+    Bulletin,
+    /// A guide of the maker's.
+    Guide,
+    /// One of the service procedures ([`CauseAdvice::procedure`]).
+    Service,
+    /// One of the self tests ([`CauseAdvice::self_test`]).
+    SelfTest,
+    /// A code itself: what it means is what there is to go by.
+    Code,
+}
+
+/// How soon SDD would look at it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CauseTurn {
+    First,
+    Next,
+    General,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CauseSelfTest {
+    pub ecu_family: String,
+    pub test_id: String,
+}
+
+/// One thing to look at.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CauseAdvice {
+    pub kind: CauseKind,
+    pub turn: CauseTurn,
+    /// Nothing for a code and for a self test: the window has the name of the
+    /// code, and of the module, already.
+    pub title: Option<ProcedureWording>,
+    /// The number of the maker's document.
+    pub number: Option<String>,
+    /// The codes it is here because of, by their places in the request; none
+    /// where the complaint alone brings it.
+    pub codes: Vec<u32>,
+    /// The service procedure it is, by its record.
+    pub procedure: Option<String>,
+    pub self_test: Option<CauseSelfTest>,
+    /// A module is unlocked for it, which this product does not do.
+    pub protected: bool,
+}
+
+/// Something SDD would do itself and this product does not: a self test, or a
+/// service function.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CauseNotDone {
+    pub kind: CauseKind,
+    pub title: ProcedureWording,
+}
+
+/// What to look at because of the complaints chosen, the likeliest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CauseList {
+    /// The codes of the request that concern the complaints.
+    pub codes: Vec<u32>,
+    pub advice: Vec<CauseAdvice>,
+    pub not_done: Vec<CauseNotDone>,
+    /// How many more there are that the engine decides, and which engine the
+    /// car has is not stated.
+    pub waiting_for_engine: u32,
+    /// Some of it is for equipment the car may not have: its configuration
+    /// would say, and has not been read.
+    pub by_configuration: bool,
+}
+
 /// One on-demand self test a module declares for this car (`ADR-0032`).
 /// It is knowledge, not an operation: this product lists these and runs
 /// none of them.
@@ -2591,10 +2891,100 @@ pub struct MileageReading {
     pub reason: Option<String>,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FaultRecordsState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// What each module keeps with its fault codes (`ADR-0052`): when a code was
+/// set, first and last, under which conditions, and how often.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FaultRecordsRequest {
+    pub context: VehicleContextInput,
+    /// The modules whose codes are asked about, in the window's order. One
+    /// whose codes were not read on this connection is left out: what is not
+    /// known to be set has nothing to be asked about.
+    pub ecu_families: Vec<String>,
+}
+
+/// One moment a module wrote down with a code.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FaultMoment {
+    /// The car's distance then, and how many kilometres ago that was by the
+    /// module's own count.
+    pub kilometres: Option<f64>,
+    pub kilometres_ago: Option<f64>,
+    /// When it was, by the module's clock: only where the clock's pace was
+    /// measured on this car, for SDD's data gives it more than one.
+    #[cfg_attr(test, ts(type = "number | null"))]
+    pub at_unix_ms: Option<u64>,
+    /// The other readings of that moment: the supply voltage, temperatures,
+    /// whatever the module's maker chose.
+    pub readings: Vec<DecodedParameterSummary>,
+}
+
+/// The counters a module keeps of one code, in its operation cycles.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FaultCounters {
+    pub cycles_since_last: Option<u8>,
+    /// Those of them in which the module tested for the fault and found none.
+    pub passed_since_last: Option<u8>,
+    pub cycles_since_first: Option<u8>,
+    pub occurrences: Option<u8>,
+    /// The state of the module's own test now: above nothing it is failing, at
+    /// 127 it has failed; below nothing it passes; at nothing it has not run.
+    pub test_now: Option<i8>,
+}
+
+/// What a module keeps with one code.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FaultRecords {
+    pub ecu_family: String,
+    pub code: String,
+    pub failure_type: String,
+    pub first: Option<FaultMoment>,
+    pub last: Option<FaultMoment>,
+    pub counters: Option<FaultCounters>,
+    /// The codes that came together, by the distance of their first time:
+    /// SDD's rule, no more than a kilometre from one to the next. The events
+    /// are numbered in the order of the distance; a code without one has none.
+    pub event: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FaultRecordsSnapshot {
+    pub state: FaultRecordsState,
+    /// Every code of this car asked about so far, those of this run last; one
+    /// whose module keeps nothing of it has neither moment nor counters.
+    pub codes: Vec<FaultRecords>,
+    /// Requests planned, made and answered.
+    pub planned: u32,
+    pub asked: u32,
+    pub answered: u32,
+    /// `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
 /// One code of a session kept on this computer: the block that held it, the
 /// code worded as the loaded data words it, and whether the check's first
 /// read of the block held it already.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct KeptCode {
@@ -2602,6 +2992,10 @@ pub struct KeptCode {
     pub dtc: DtcSummary,
     /// The first read did not hold it: the engine's start brought it, say.
     pub late: bool,
+    /// What its module kept with it, where the session asked (`ADR-0052`).
+    #[serde(default)]
+    #[cfg_attr(test, ts(optional = nullable))]
+    pub kept: Option<FaultRecords>,
 }
 
 /// A session of this car kept on this computer, as its file holds it (the

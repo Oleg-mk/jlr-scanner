@@ -22,15 +22,16 @@ use transport_api::CanId;
 use transport_replay::{PlaybackMode, ReplaySource};
 use uds::NegativeResponseCode;
 use uds_execution::{
-    decode_service_response, decode_sub_network_answer, execute_replay, execute_simulator,
-    prepare_read_only_transaction, prepare_service_transaction, prepare_sub_network_read,
-    reviewed_routine, DiagnosticTargetIdentity, DtcStatusMask, OfflineExecutionSource,
-    PreparationError, ProvenanceField, ReadOnlyUdsIntent, RoutineKind, RoutineRun, RoutineSession,
-    RoutineStep, ServiceUdsIntent, SessionUse, StageTwoRoutine, SubNetworkAnswer, SubNetworkNode,
-    SubNetworkStep, TransactionSafetyClass, UdsReadOutcome, UdsServiceOutcome, ALL_DTC_GROUPS,
-    CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY, DTC_CLEAR_OPERATION, GATEWAY_MODE_CAPABILITY,
-    GATEWAY_OPENED_BY_ROUTINE, READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY,
-    STAGE_2_ROUTINES, SUB_NETWORK_READ_OPERATION,
+    decode_response, decode_service_response, decode_sub_network_answer, execute_replay,
+    execute_simulator, prepare_read_only_transaction, prepare_service_transaction,
+    prepare_sub_network_read, reviewed_routine, DiagnosticTargetIdentity, DtcStatusMask, KeptOfDtc,
+    OfflineExecutionSource, PreparationError, ProvenanceField, ReadOnlyUdsIntent, RoutineKind,
+    RoutineRun, RoutineSession, RoutineStep, ServiceUdsIntent, SessionUse, StageTwoRoutine,
+    SubNetworkAnswer, SubNetworkNode, SubNetworkStep, TransactionSafetyClass, UdsReadOutcome,
+    UdsServiceOutcome, ALL_DTC_GROUPS, CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY,
+    DTC_CLEAR_OPERATION, GATEWAY_MODE_CAPABILITY, GATEWAY_OPENED_BY_ROUTINE,
+    READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY, STAGE_2_ROUTINES,
+    SUB_NETWORK_READ_OPERATION,
 };
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
@@ -510,6 +511,47 @@ fn dtc_report_decodes_sae_codes_with_failure_type() {
             ("U0123-45".to_string(), 0x2F)
         ]
     );
+}
+
+/// ADR-0052: what a module keeps of one code is asked by the code's own three
+/// bytes, read-only, and an answer about another code is not taken for it.
+#[test]
+fn what_a_module_keeps_of_a_code_is_asked_by_the_code() {
+    let prepared = |kept| {
+        prepare_read_only_transaction(
+            &resolved(READ_DTC_INFORMATION_CAPABILITY),
+            ReadOnlyUdsIntent::read_dtc_records(family(), [0x90, 0x12, 0x11], kept),
+            &[],
+        )
+        .unwrap()
+    };
+    let counters = prepared(KeptOfDtc::Counters);
+    assert_eq!(counters.safety_class(), TransactionSafetyClass::ReadOnly);
+    assert_eq!(
+        counters.encoded_payload(),
+        &[0x19, 0x06, 0x90, 0x12, 0x11, 0xFF]
+    );
+    let snapshot = prepared(KeptOfDtc::Snapshot);
+    assert_eq!(
+        snapshot.encoded_payload(),
+        &[0x19, 0x04, 0x90, 0x12, 0x11, 0xFF]
+    );
+
+    let answer = [0x59, 0x04, 0x90, 0x12, 0x11, 0x2F, 0x00, 0x00];
+    let Some(UdsReadOutcome::DtcRecords(records)) = decode_response(&snapshot, &answer).unwrap()
+    else {
+        panic!("expected the records of a code");
+    };
+    assert_eq!(records.dtc.code_with_failure_type(), "B1012-11");
+    assert_eq!(records.data, [0x00, 0x00]);
+
+    let another = [0x59, 0x04, 0x90, 0x13, 0x11, 0x2F, 0x00, 0x00];
+    assert!(decode_response(&snapshot, &another).is_err());
+    // A module that keeps none says so, and that is an answer.
+    assert!(matches!(
+        decode_response(&snapshot, &[0x7F, 0x19, 0x31]).unwrap(),
+        Some(UdsReadOutcome::Negative(_))
+    ));
 }
 
 #[test]

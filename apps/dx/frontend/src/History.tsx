@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { timesOf } from "./faultTimes";
 import { Empty, FaultPill, Head, Stat, type Go } from "./parts";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
@@ -122,7 +123,12 @@ function Details({ list, chosen, onChoose, onCompare, onReport }: { list: Sess[]
           <div className="eyebrow">{T("Коди")}</div>
           <ul className="sscodes">
             {x.faults.map((fault, at) => (
-              <li key={`${fault.block} ${fault.code} ${at}`}>{`${fault.block} · ${fault.code} — ${fault.text}`}</li>
+              <li key={`${fault.block} ${fault.code} ${at}`}>
+                {`${fault.block} · ${fault.code} — ${fault.text}`}
+                {timesOf(fault).map((time) => (
+                  <small key={time}>{time}</small>
+                ))}
+              </li>
             ))}
           </ul>
         </>
@@ -142,16 +148,13 @@ function Details({ list, chosen, onChoose, onCompare, onReport }: { list: Sess[]
 const Plate = ({ state }: { state: CompareRow["was"] }) => (state === null ? <span className="muted">—</span> : <FaultPill state={state} />);
 
 /** Two sessions side by side: every code of either and what became of it. */
-function Comparison({ x, y, rows, names, onBack }: { x: Sess; y: Sess; rows: CompareRow[]; names: Record<string, string>; onBack: () => void }) {
+function Comparison({ x, y, rows, names }: { x: Sess; y: Sess; rows: CompareRow[]; names: Record<string, string> }) {
   const then = dayShort(y.date);
   const now = dayShort(x.date);
   return (
     <div className="panel">
       <div className="panelhead">
         <h3>{T("Що змінилося")}</h3>
-        <button className="secondary" type="button" onClick={onBack}>
-          {T("← Усі сесії")}
-        </button>
       </div>
       {rows.length ? (
         <div className="tablewrap">
@@ -207,7 +210,7 @@ function ComparisonSide({ x, y, rows, onBack }: { x: Sess; y: Sess; rows: Compar
     <>
       <div className="panelhead">
         <h3>{T("Порівняння")}</h3>
-        <button className="pickclose" type="button" aria-label={T("Назад до переліку сесій")} onClick={onBack}>
+        <button className="pickclose" type="button" aria-label={T("Повернутися до переліку сесій")} onClick={onBack}>
           ×
         </button>
       </div>
@@ -268,7 +271,7 @@ export function History({ state, view, go, chosen, onChoose, comparing, onCompar
         <Head page="sessions" go={go} />
         <Tiles list={list} model={model} />
         <div className="split rtsplit">
-          <Comparison x={x} y={y} rows={rows} names={names} onBack={back} />
+          <Comparison x={x} y={y} rows={rows} names={names} />
           <div className="panel sspanel" aria-live="polite">
             <ComparisonSide x={x} y={y} rows={rows} onBack={back} />
           </div>

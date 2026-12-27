@@ -6,13 +6,17 @@ use app_contracts::VehicleContextInput;
 use bench_vehicle::{BenchMood, BenchVehicle};
 use diagnostic_session::KnowledgeLibrary;
 use knowledge::{
-    sha256_bytes, ContentFingerprint, IngestionAdapter, RedistributionStatus, SourceId,
-    SourceRecord, SourceType,
+    sha256_bytes, AdviceKind, AdviceWay, Applicability, ClaimKey, ContentFingerprint,
+    DiagnosticAdvice, DimensionConstraint, EntityKind, EvidenceClass, EvidenceId, EvidenceRecord,
+    IngestionAdapter, IngestionBatch, KnowledgeEntity, KnowledgeRecord, KnowledgeValue,
+    RedistributionStatus, SourceId, SourceLocator, SourceRecord, SourceType, ValidationState,
+    Wording, DIAGNOSTIC_ADVICE_CLAIM,
 };
 use sdd_ingest::{
     ConverterCatalogue, DidFormattingAdapter, DtcDescriptionAdapter, ModelYearTimeline,
     ModuleTextAdapter, PlatformAdapter, VinDecodeAdapter,
 };
+use std::collections::BTreeSet;
 use transport_api::{BenchBus, BenchRoute, CanFrame, CanId};
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
@@ -55,6 +59,11 @@ fn library() -> KnowledgeLibrary {
 
 /// The same library over another platform document.
 fn library_of(platform_text: &str) -> KnowledgeLibrary {
+    library_with(platform_text, None)
+}
+
+/// The same with one manifest more.
+fn library_with(platform_text: &str, more: Option<IngestionBatch>) -> KnowledgeLibrary {
     let mut timeline = ModelYearTimeline::new();
     for marker in ["MY08", "MY10", "MY12"] {
         timeline.observe("SYNTHA", marker).unwrap();
@@ -92,9 +101,14 @@ fn library_of(platform_text: &str) -> KnowledgeLibrary {
             serde_json::to_string(&vec![did_batch, text_batch, vin_batch, dtc_batch]).unwrap(),
         ),
     ];
+    let more = more.map(|batch| {
+        let text = serde_json::to_string(&batch).unwrap();
+        ("more.json".to_string(), text)
+    });
     KnowledgeLibrary::from_manifests(
         manifests
             .iter()
+            .chain(&more)
             .map(|(name, text)| (name.as_str(), text.as_str())),
     )
 }
@@ -766,4 +780,84 @@ fn a_slow_engine_says_that_it_is_working_until_it_answers() {
     // What is no reading of its faults comes at once.
     let other = bench.on_frame(route, &request(route, 0x7E0, &[0x02, 0x10, 0x01]));
     assert_eq!(other[0].data[1], 0x50);
+}
+
+/// An ordinary car has the faults its model is known for: the codes the rules
+/// of its diagnosis go by, failure type and all (ADR-0053), and not whatever
+/// the wording happens to hold.
+#[test]
+fn an_ordinary_cars_faults_are_those_its_rules_go_by() {
+    let id = EvidenceId::new("made-up.ev").unwrap();
+    let source = synthetic_source("bench-rules", "");
+    // The second is a code no wording is held for: a car on the bench reports
+    // what can be told.
+    let codes = ["SYNTHMOD B1250-15", "SYNTHMOD C1999-15"];
+    let records = codes.map(|code| {
+        let advice = DiagnosticAdvice {
+            kind: AdviceKind::Check,
+            number: code.into(),
+            title: Wording::default(),
+            ways: vec![AdviceWay {
+                weight: 80,
+                complaints: vec![vec!["11".into()]],
+                codes: vec![vec![code.into()]],
+                when: Vec::new(),
+            }],
+        };
+        KnowledgeRecord {
+            id: format!("made-up.{}", &code[9..14]),
+            entity: KnowledgeEntity {
+                kind: EntityKind::VehicleProgram,
+                id: "SYNTHA".into(),
+            },
+            key: ClaimKey::Custom {
+                name: DIAGNOSTIC_ADVICE_CLAIM.into(),
+            },
+            value: KnowledgeValue::Text {
+                value: serde_json::to_string(&advice).unwrap(),
+            },
+            applicability: Applicability {
+                vehicle_program: DimensionConstraint::one_of(["SYNTHA".to_string()]).unwrap(),
+                ..Applicability::default()
+            },
+            evidence_ids: vec![id.clone()],
+            validation_state: ValidationState::Unverified,
+        }
+    });
+    let rules = IngestionBatch {
+        schema_version: knowledge::KNOWLEDGE_SCHEMA_VERSION,
+        evidence: vec![EvidenceRecord {
+            id: id.clone(),
+            source_id: source.id.clone(),
+            evidence_class: Some(EvidenceClass::SyntheticTest),
+            locator: SourceLocator {
+                description: "written for this test".into(),
+                document_page: None,
+                document_section: None,
+                record_key: None,
+                capture_timestamp_us: None,
+            },
+            excerpt: None,
+            notes: None,
+        }],
+        source,
+        records: records.to_vec(),
+    };
+    let library = library_with(PLATFORM, Some(rules));
+    let ordinary = BenchMood {
+        ordinary: true,
+        ..BenchMood::default()
+    };
+    let route = BenchRoute::HsCan;
+    let told: BTreeSet<Vec<u8>> = (1..40)
+        .map(|scenario| {
+            let mut bench = BenchVehicle::in_a_mood(&library, &vehicle(), None, scenario, ordinary);
+            bench.on_frame(route, &request(route, 0x7E0, &[0x03, 0x19, 0x02, 0xFF]))[0]
+                .data
+                .clone()
+        })
+        .filter(|answer| answer[0] > 3)
+        .map(|answer| answer[4..7].to_vec())
+        .collect();
+    assert_eq!(told, BTreeSet::from([vec![0x92, 0x50, 0x15]]));
 }
