@@ -49,7 +49,7 @@ over again: check that same circuit by the wiring diagram, replace the part, cle
 ## Consequences
 
 - An edition of the library made before this has no causes, and the window shows a code as it did.
-  The first edition with them goes with the next version.
+  The first edition with them went up with 2.2.2 (2026-12-27).
 - ProwlOne has the lists in its core and does not show them: it has the screens they come from.
   ProwlOne DX's shell offers one command more, `fault_causes`: a car and its codes in, their lists
   out, by the library alone.

@@ -13,7 +13,7 @@ hand, listening to a bus, standard OBD-II. The two stand side by side on one com
   screen of 1024 by 768 is enough.
 - A MongoosePro JLR cable, original or a clone.
 - Your code: sixteen letters and digits in our letter, for you alone. The application
-  downloads your car's data by it, about 3 MB.
+  downloads your car's data by it, 3 to 4 MB.
 - The internet for the first start. After it the car is checked without the internet too.
 - A Jaguar or Land Rover of about 2005 to 2016.
 
@@ -25,9 +25,11 @@ hand, listening to a bus, standard OBD-II. The two stand side by side on one com
 - **Mac:** open `ProwlOne-DX_<version>_universal.dmg` and drag ProwlOne DX into Applications.
   macOS refuses the first start of an application that is not signed; what to do is in
   [the other guide](TESTER_GUIDE.md#installing-on-a-mac), and in its two commands the name is
-  `/Applications/ProwlOne DX.app`. On macOS 12 version 2.2.1 opens and cannot
-  get its data: it says that the server does not answer. The next version mends that; tell us
-  what you see.
+  `/Applications/ProwlOne DX.app`. On macOS 12 take version 2.2.2 or later: 2.2.1 opens there
+  and gets no data.
+- **A newer version** goes over the one you have, and your code stays. What is new in the data
+  comes in silence at the first start of a day with the internet and opens at the next one: if a
+  new page is empty, close the application after a minute and start it again.
 
 ## The first start
 

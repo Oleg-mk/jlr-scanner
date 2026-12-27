@@ -67,7 +67,7 @@ its advice a weight.
 - The names are the product's own in Ukrainian, and in Russian where SDD has none; the English is
   SDD's. Like the procedures' words they are kept with the library and not in the public tree.
 - An edition of the library made before this has no complaints in it, and the page says that the
-  data has none. The first edition with them goes with the next version.
+  data has none. The first edition with them went up with 2.2.2 (2026-12-27).
 - ProwlOne has the answers in its core and does not show them.
 - A digital model with an ordinary car's faults draws them from the codes its model-year's rules
   go by, where the library has any. Codes drawn from the wording alone hardly ever met a rule, and

@@ -56,7 +56,7 @@ deliberate choice.
 - A personal code for the data library. The library is not in this repository and
   not on the Releases page: it is derived from SDD's own data and is given to each
   tester by name. ProwlOne DX downloads your car's part of it by the code in our
-  letter, about 3 MB, and then works without the internet for a month at a time.
+  letter, 3 to 4 MB, and then works without the internet for a month at a time.
   Without it ProwlOne DX goes no further than its first page. ProwlOne opens the
   library as a file; without one it connects to the cable and listens to a bus, but
   cannot survey the car or word its fault codes.
