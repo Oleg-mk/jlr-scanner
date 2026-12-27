@@ -1,6 +1,6 @@
 {
   "name": "jlr-scanner",
-  "version": "2.2.2",
+  "version": "2.2.3",
   "private": true,
   "packageManager": "pnpm@11.19.0",
   "engines": {

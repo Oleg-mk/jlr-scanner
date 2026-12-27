@@ -28,8 +28,8 @@ hand, listening to a bus, standard OBD-II. The two stand side by side on one com
   `/Applications/ProwlOne DX.app`. On macOS 12 take version 2.2.2 or later: 2.2.1 opens there
   and gets no data.
 - **A newer version** goes over the one you have, and your code stays. What is new in the data
-  comes in silence at the first start of a day with the internet and opens at the next one: if a
-  new page is empty, close the application after a minute and start it again.
+  comes by itself at a start with the internet and opens as soon as it is here, or, where a car is
+  being checked at that moment, at the next start.
 
 ## The first start
 
@@ -59,8 +59,11 @@ later opens as it came.
 3. ProwlOne DX reads the car's number and begins by itself: the configuration, the fault
    codes of every module and when each was set, the mileage, the battery. It takes from ten
    seconds to two minutes, by the car. If the car gives no number, choose its model from the
-   list at the left.
-4. Look through the pages. In **Faults** click on a code: where the module wrote down when it
+   list at the left. If the number does not say which engine the car has, the application asks at
+   once and begins when you have chosen it: the size and the fuel are in the car's papers.
+4. Look through the pages. A page that has nothing to show yet has a lock in the menu: press it
+   and see what to do first; it opens by itself.
+   In **Faults** click on a code: where the module wrote down when it
    was set, you see the mileage, the date and the readings of the first time and the last.
    In **Finding the cause** tick what is wrong with the car, or type it in your own words, and
    see what to check first because of it and of the codes; nothing is sent to the car.
