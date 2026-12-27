@@ -27,11 +27,12 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 2.2.2 (2026-12-27), a pre-release on the Releases page —
+- **Released:** 2.2.3 (2026-12-27), a pre-release on the Releases page —
   unsigned installers of both applications for Windows x64, Windows x86 and macOS
   (universal). ProwlOne DX: from a complaint to its cause, the possible causes under a
   code and when it was set, SDD's service procedures to be read, a way back after a
-  jump, data on macOS 12 too. A new edition of the data went up on the server with it.
+  jump, data on macOS 12 too (2.2.2, the same day, with a new edition of the data on the server); no page
+  opens empty and the engine comes first (2.2.3).
   The page at prowlone.com gives this version, and is made anew with every release.
   The data library is never with it; it is issued to each tester by name, since
   1.2.19 as one file read by the car (`ADR-0048`), and opens in its archive since
