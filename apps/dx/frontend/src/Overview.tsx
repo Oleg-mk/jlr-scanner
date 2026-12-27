@@ -42,7 +42,7 @@ interface Props {
 
 export function Overview(props: Props) {
   const { state, view, go } = props;
-  // Its blocks are known a moment after the car is: till then there is nothing to count.
+  // Its blocks are known a moment after its engine is: till then there is nothing to count.
   const met = state.survey === null ? null : view;
   return (
     <>
@@ -248,30 +248,20 @@ function Tiles({ view, state }: { view: View; state: SessionState }) {
   ];
   const running = state.stage === 2 ? T("перевірка триває") : null;
   const nothingRead = blocks.every((block) => block.state === "notread");
-  // Nothing is asked before the engine is chosen, and a nought would say that something was.
-  const waits = state.doing === "engine";
-  const nobody = waits
-    ? T("після вибору двигуна")
-    : state.stage === 3 && answered.length === 0
-      ? T(nothingRead ? "блоки поки не читаємо" : "жоден блок не відповів")
-      : null;
+  const nobody = state.stage === 3 && answered.length === 0 ? T(nothingRead ? "блоки поки не читаємо" : "жоден блок не відповів") : null;
   const withCodes = new Set(faults.map((fault) => fault.block)).size;
   return (
     <>
       <Stat
         label="Блоків відомо"
         value={blocks.length}
-        words={
-          waits
-            ? [T("перевірку ще не почато")]
-            : [
-                `${answered.length} ${counts(answered.length, "відповідає", "відповідають", "відповідають")}`,
-                ...(behind ? [T("{n} за шлюзом", { n: behind })] : []),
-                ...(unseen ? [T("{n} не бачить шлюз", { n: unseen })] : []),
-                ...(failed ? [T("{n} не вдалося прочитати", { n: failed })] : []),
-                ...(unread ? [T("{n} поки не читаємо", { n: unread })] : []),
-              ]
-        }
+        words={[
+          `${answered.length} ${counts(answered.length, "відповідає", "відповідають", "відповідають")}`,
+          ...(behind ? [T("{n} за шлюзом", { n: behind })] : []),
+          ...(unseen ? [T("{n} не бачить шлюз", { n: unseen })] : []),
+          ...(failed ? [T("{n} не вдалося прочитати", { n: failed })] : []),
+          ...(unread ? [T("{n} поки не читаємо", { n: unread })] : []),
+        ]}
       />
       {nobody !== null ? (
         <>
@@ -294,7 +284,7 @@ function Tiles({ view, state }: { view: View; state: SessionState }) {
           />
         </>
       )}
-      {waits || (state.stage === 3 && nothingRead) ? (
+      {state.stage === 3 && nothingRead ? (
         <Stat label="Не відповідають" value="—" words={[nobody ?? ""]} />
       ) : (
         <Stat

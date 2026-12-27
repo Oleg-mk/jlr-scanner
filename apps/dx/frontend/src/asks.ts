@@ -89,9 +89,11 @@ export function askOf(state: SessionState): Ask {
       { key: "ask", file: true },
     );
   }
+  // The model's is on: it is being read, and nothing is waited for from the person.
+  if (model?.ignition) return says(T("Запалювання ввімкнено"), T("Читаю номер кузова."));
   return says(
     T("Увімкніть запалювання"),
     T("Двигун заводити не треба. Щойно запалювання ввімкнеться, ProwlOne DX прочитає номер кузова і конфігурацію авто."),
-    { key: model !== null && !model.ignition ? "ignition" : null },
+    { key: model === null ? null : "ignition" },
   );
 }

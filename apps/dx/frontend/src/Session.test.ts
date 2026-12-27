@@ -275,8 +275,9 @@ describe("the engine", () => {
     begin(car);
     const state = await when((now) => now.doing === "engine");
     expect(state).toMatchObject({ stage: 2, named: { engine: null, car: { key: "L319 MY10" } } });
-    // The survey is of the data alone: the car itself was asked its number, and nothing more.
-    expect(reads(car)).toEqual(["connect", "identify", "new session", "survey L319 MY10 ? -"]);
+    // The car was asked its number, and nothing more; and its blocks are not looked up without the engine: that list would
+    // be thrown away, and the choice would wait till it is made.
+    expect(reads(car)).toEqual(["connect", "identify", "new session"]);
     await engineOf("306DT");
     expect(session.getState()).toMatchObject({ stage: 3, named: { engine: { id: "306DT" }, chosen: true } });
     expect(reads(car).filter((what) => what.startsWith("codes"))).toEqual(["codes ABS", "codes PCM", "codes RLM"]);

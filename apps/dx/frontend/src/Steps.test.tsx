@@ -95,6 +95,27 @@ describe("a page that has nothing to show yet", () => {
     expect(document.querySelectorAll(".nav button.closed")).toHaveLength(0);
   });
 
+  it("does not ask for the model's ignition once it is on: it says what is being read", async () => {
+    const car = unnamed();
+    const identify = car.core.identify;
+    let answer = () => {};
+    car.core.identify = async () => {
+      await new Promise<void>((over) => (answer = over));
+      return identify();
+    };
+    open(car);
+    fireEvent.click(await screen.findByRole("button", { name: /Під’єднати модель/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "2010–2011 · L319" }));
+    fireEvent.click(menu("live"));
+    await waitFor(async () => expect(steps(await hint())[1]).toBe("> Увімкніть запалювання"));
+    fireEvent.click(within(await hint()).getByRole("button", { name: "Увімкнути запалювання" }));
+    await waitFor(async () => expect(steps(await hint())[1]).toBe("> Запалювання ввімкнено"));
+    expect(document.querySelector(".hero h3")).toHaveTextContent("Запалювання ввімкнено");
+    expect(screen.queryByText(/Увімкніть запалювання/)).toBeNull();
+    await act(async () => answer());
+    await waitFor(async () => expect(steps(await hint())).toContain("> Виберіть двигун"));
+  });
+
   it("has the steps in its place where it was open and its car went", async () => {
     open(fake());
     fireEvent.click(await screen.findByRole("button", { name: /Під’єднати модель/ }));
@@ -134,9 +155,8 @@ describe("the engine", () => {
     expect(document.querySelector(".engbtn")).toHaveClass("awaited");
     expect(screen.getByText(/Перевірка почнеться, щойно ви виберете двигун/)).toBeVisible();
     // Nothing was asked, and no nought says that something was.
-    expect([...document.querySelectorAll(".stat strong")].map((figure) => figure.textContent)).toEqual(["5", "—", "—", "—"]);
-    expect(document.querySelector(".stat small")).toHaveTextContent("перевірку ще не почато");
-    expect(document.querySelector(".strips")).not.toHaveTextContent("відповіда");
+    expect([...document.querySelectorAll(".stat strong")].map((figure) => figure.textContent)).toEqual(["—", "—", "—", "—"]);
+    expect(document.querySelector(".strips")).toBeNull();
     expect(car.asked.filter((what) => /^(configuration|codes|mileage|battery|records)/.test(what))).toEqual([]);
     for (const page of PAGES.filter((one) => one.id !== "overview")) {
       fireEvent.click(menu(page.id));
@@ -151,38 +171,31 @@ describe("the engine", () => {
     expect(document.querySelectorAll(".nav button.closed")).toHaveLength(0);
   });
 
-  it("once chosen, takes nobody back a step; and while the car's blocks are looked up no nought is said", async () => {
-    // The first look-up is that of the car not asked for its engine yet, the second that of the choice: each takes its time.
-    const looks = [0, 1].map(() => {
-      let done = () => {};
-      const wait = new Promise<void>((over) => (done = over));
-      return { wait, done: () => done() };
-    });
+  it("once chosen, is taken at once; and while the car's blocks are looked up the steps say to wait, and no nought is said", async () => {
+    let found = () => {};
+    const look = new Promise<void>((over) => (found = over));
     const car = unnamed({ cable: "ADAPTER_DETECTED" });
     const survey = car.core.survey;
-    let asked = 0;
     car.core.survey = async (context) => {
-      await looks[asked++]?.wait;
+      await look;
       return survey(context);
     };
     const figures = () => [...document.querySelectorAll(".stat strong")].map((figure) => figure.textContent);
     open(car);
-    // It is asked for at once.
     await screen.findByRole("button", { name: DIESEL });
     expect(document.querySelector(".top .sub")).toHaveTextContent(/L319 · двигун ще не вибрано$/);
     expect(figures()).toEqual(["—", "—", "—", "—"]);
-    await act(async () => looks[0].done());
-    await waitFor(() => expect(figures()).toEqual(["5", "—", "—", "—"]));
-    fireEvent.click(menu("live"));
+    fireEvent.click(menu("network"));
     fireEvent.click(within(await hint()).getByRole("button", { name: DIESEL }));
-    await waitFor(() => expect(asked).toBe(2));
-    expect(steps(await hint())).toEqual(["✓ Кабель під’єднано", "✓ Запалювання ввімкнено", "✓ Двигун: 3,0 л · V6 · дизель · турбо", "> Зачекайте, іде перевірка блоків"]);
+    // On his Mac and on the walk of 2026-12-27 a press on an engine was answered after five seconds: it looked as if it had not worked.
+    const said = ["✓ Кабель під’єднано", "✓ Запалювання ввімкнено", "✓ Двигун: 3,0 л · V6 · дизель · турбо", "> Зачекайте, іде перевірка блоків"];
+    await waitFor(async () => expect(steps(await hint())).toEqual(said));
     expect(document.querySelector(".top .sub")).toHaveTextContent(/L319$/);
     expect(figures()).toEqual(["—", "—", "—", "—"]);
-    // And no page of the car's blocks opens before there are any to show.
+    // No page of the car's blocks opens before there are any to show.
     expect(menu("network")).toHaveClass("closed");
-    await act(async () => looks[1].done());
-    await waitFor(() => expect(title()).toBe("Поточні параметри"));
+    await act(async () => found());
+    await waitFor(() => expect(title()).toBe("Мережа автомобіля"));
   });
 
   it("that did not answer is said on the live page, and not left to be missed", async () => {

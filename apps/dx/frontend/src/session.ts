@@ -69,7 +69,7 @@ export interface Named {
   decoded: VinDecodeSnapshot | null;
   /** The engine the number leaves alone, or the one the person chose. */
   engine: Engine | null;
-  /** Whether the person settled the engine, "not known" among it. */
+  /** Whether the person settled the engine. */
   chosen: boolean;
 }
 
@@ -894,13 +894,14 @@ export class CarSession {
       const context = this.contextOf(named);
       // Nothing is read of a car whose engine is not known: its own block would be left out, and what is shown would look
       // whole and not be (the owner, 2026-12-27: «без вибору двигуна ми не повинні давати йти далі»). It is asked for at
-      // once, and the choice begins the check anew.
+      // once, and the choice begins the check anew. Nor are its blocks looked up: that list would be thrown away, and the
+      // choice stood in line behind it for five seconds, as if the press had not worked.
       const awaited = isEngineAwaited(named);
       this.set({ ...EMPTY, named, stage: 2, doing: awaited ? "engine" : null, checkVolts: this.state.volts.at(-1) ?? null });
+      if (awaited) return;
       const survey = await this.core.survey(context);
       if (over()) return;
       const order = inOrder(survey.modules);
-      if (awaited) return this.set({ survey, order });
       this.set({ survey, order, doing: "configuration" });
       await this.readConfiguration(context, over);
       if (over()) return;

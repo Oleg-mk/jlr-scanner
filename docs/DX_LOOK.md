@@ -24,8 +24,12 @@ built window.
   engines it is - and its kind alone is not enough - it is chosen before the first block is asked: the
   check does not begin and no page opens until then. **T** There is no «not determined» among the
   engines, and a car already met on this computer is not asked about again.
-- A nought is a count of something asked. Before anything was, a tile has the quiet dash and a line of
-  the network only the number of its blocks. **T**
+- A nought is a count of something asked. Before the car's blocks are known a tile has the quiet dash
+  and the network is not drawn; before one of a line was asked, the line has only their number. **T**
+- **A press is answered at once.** What was pressed shows that it was taken, and the step after it says
+  what is being waited for, however long the core is busy: an engine chosen is ticked and the check is
+  under way in the same moment, and an ignition switched on is not asked for. **T** (An answer that came
+  after five seconds looked like a press that had not worked, 2026-12-27.)
 - What needs what is one table, `steps.ts`: the overview nothing, the faults and the network the car,
   every other page the whole check. A new page has a row there. **T**
 - What did not answer is said on the page it is missing from, and not left to be missed.

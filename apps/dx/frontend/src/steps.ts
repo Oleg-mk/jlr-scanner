@@ -57,7 +57,8 @@ export function stepsTo(page: PageId, state: SessionState): Step[] | null {
     "cable",
     "ignition",
     "engine",
-    ...(need === "check" ? (["check"] as const) : []),
+    // A page of its blocks waits for their list alone, once the engine is known; and that wait is said too.
+    ...(need === "check" || engine ? (["check"] as const) : []),
   ];
   const now = ids.find((id) => !done[id]);
   return ids.map((id) => ({ id, state: done[id] ? "done" : id === now ? "now" : "later" }));
