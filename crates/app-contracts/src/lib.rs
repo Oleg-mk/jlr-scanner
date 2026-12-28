@@ -1083,7 +1083,8 @@ pub struct ComplaintChoice {
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum CauseKind {
-    /// A part or a circuit.
+    /// A part or a circuit, or a whole check of SDD's that this product makes
+    /// ([`CauseAdvice::page`]).
     Check,
     /// A bulletin or a service message of the maker's, by its number.
     Bulletin,
@@ -1115,6 +1116,19 @@ pub struct CauseSelfTest {
     pub test_id: String,
 }
 
+/// One of SDD's own checks this product makes on a page of its own.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CheckPage {
+    /// The engine's own stops and starts (`ADR-0055`).
+    StopStart,
+    /// The misfires of each cylinder (`ADR-0056`).
+    Misfire,
+    /// What the automatic gearbox has learned (`ADR-0057`).
+    Gearbox,
+}
+
 /// One thing to look at.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -1133,6 +1147,8 @@ pub struct CauseAdvice {
     /// The service procedure it is, by its record.
     pub procedure: Option<String>,
     pub self_test: Option<CauseSelfTest>,
+    /// The page that makes this very check, where this car has it.
+    pub page: Option<CheckPage>,
     /// A module is unlocked for it, which this product does not do.
     pub protected: bool,
 }
@@ -2981,6 +2997,584 @@ pub struct FaultRecordsSnapshot {
     pub report_available: bool,
 }
 
+// ---------------------------------------------------------------------------
+// SDD's check of the stop-start system (`ADR-0055`): what keeps the engine
+// running, and a short drive that shows whether it stops and starts by itself.
+// All of it is read; nothing is written into the car.
+// ---------------------------------------------------------------------------
+
+/// Whether SDD has the check for this car, or what has to be said first.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StopStartOffer {
+    Ready,
+    NoCheck,
+    /// The loaded data are older than the check: nothing is known of this car.
+    NotInData,
+    EngineNotStated,
+    GearboxNotStated,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StopStartRequest {
+    pub context: VehicleContextInput,
+    /// The car's own number: SDD's table goes by its year, and the number may
+    /// say the gearbox.
+    pub vin: Option<String>,
+    /// Whether the gearbox is an automatic one, as the person named it: only
+    /// where nothing the car says of itself does.
+    pub automatic: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StopStartState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// The steps of the check, one after another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StopStartStage {
+    /// The engine runs and the car stands: everything is looked over.
+    Standing,
+    /// The car is to pass the speed the system asks for.
+    Driving,
+    /// It is brought to a stop, and the engine is to stop after it.
+    Stopping,
+    /// The engine rests, and is to start by itself.
+    Restarting,
+}
+
+/// How the check ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StopStartVerdict {
+    /// The engine stopped and started again by itself.
+    Works,
+    /// The car stood long enough and the engine ran on.
+    NotStopped,
+    /// The engine stopped and did not start again.
+    NotStarted,
+    /// The engine was stopped by the key and not by the system.
+    IgnitionOff,
+    /// The engine's module no longer says how fast it turns.
+    NoAnswer,
+    /// The person ended it, or its time ran out.
+    Ended,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StopStartMark {
+    /// Nothing to say of it yet: not read, or not judged at this step.
+    Waiting,
+    Good,
+    /// In the way.
+    Bad,
+    /// The module does not answer it.
+    Silent,
+}
+
+/// What a condition asks for at this step.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StopStartNeed {
+    /// To stand between its limits.
+    Within,
+    /// To pass the lower one, once the car moves.
+    Above,
+    /// To be nought.
+    Nought,
+}
+
+/// A number the car must have, as last read.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StopStartReading {
+    pub id: String,
+    pub name: ProcedureWording,
+    pub value: Option<f64>,
+    pub unit: String,
+    pub min: f64,
+    pub max: f64,
+    pub need: StopStartNeed,
+    pub mark: StopStartMark,
+}
+
+/// A switch of the driver's or a system of the car, and what it says.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StopStartLine {
+    pub id: String,
+    /// The driver can put it right from the seat.
+    pub by_driver: bool,
+    pub name: ProcedureWording,
+    /// Each thing it says: one, where nothing is in the way.
+    pub says: Vec<ProcedureWording>,
+    pub mark: StopStartMark,
+}
+
+/// The page of the application an advice leads to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum StopStartPage {
+    Battery,
+    Faults,
+    Configuration,
+}
+
+/// What is in the way, and what a person can do about it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StopStartHindrance {
+    /// The conditions and the lines it is about: more than one where the
+    /// same is to be done for them.
+    pub names: Vec<ProcedureWording>,
+    /// What the car's own reasons are called, where it named them.
+    pub reasons: Vec<ProcedureWording>,
+    pub says: Option<ProcedureWording>,
+    pub steps: Vec<ProcedureWording>,
+    pub page: Option<StopStartPage>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct StopStartSnapshot {
+    pub state: StopStartState,
+    pub stage: StopStartStage,
+    pub verdict: Option<StopStartVerdict>,
+    /// An automatic gearbox: the engine stops with the brake pressed, and
+    /// starts when it is released. A manual one: in neutral with the clutch
+    /// released, and when it is pressed.
+    pub automatic: bool,
+    pub readings: Vec<StopStartReading>,
+    pub lines: Vec<StopStartLine>,
+    /// What is in the way now; once the check is over, what was.
+    pub hindrances: Vec<StopStartHindrance>,
+    /// How many crosses there are while the car stands before the drive; none
+    /// said until everything was asked once.
+    pub in_the_way: Option<u32>,
+    /// The speed to pass and the highest reached, in km/h.
+    pub speed_needed: f64,
+    pub top_speed: Option<f64>,
+    /// How long the engine is given to stop once the car stands, and how long
+    /// the car has stood.
+    pub stand_limit_ms: u32,
+    pub stood_ms: Option<u32>,
+    /// How soon the engine stopped, and how long it has rested.
+    pub stopped_after_ms: Option<u32>,
+    pub rested_ms: Option<u32>,
+    /// `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
+/// The check of a session kept on this computer: how it ended, and what was
+/// in the way.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptStopStart {
+    pub verdict: StopStartVerdict,
+    pub hindrances: Vec<StopStartHindrance>,
+}
+
+// ---------------------------------------------------------------------------
+// SDD's check for misfires by cylinder (`ADR-0056`): how often each cylinder
+// has not fired, as the engine's own module counts it. All of it is read.
+// ---------------------------------------------------------------------------
+
+/// Whether SDD has the check for the engine of this car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MisfireOffer {
+    Ready,
+    NoCheck,
+    /// The loaded data are too old to say how any engine of this car stands.
+    NotInData,
+    EngineNotStated,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MisfireState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// How the check ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum MisfireVerdict {
+    /// The person ended it, or its time was up: what was counted stands.
+    Ended,
+    /// The engine's module was silent, or the cable was gone.
+    NoAnswer,
+    /// It answers, and gives no such count for any cylinder.
+    NotCounted,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CylinderMark {
+    /// Not asked yet.
+    Waiting,
+    /// The module gives no count for it.
+    Silent,
+    Good,
+    /// It misfires.
+    Bad,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CylinderReading {
+    pub number: u8,
+    pub mark: CylinderMark,
+    /// How often it has not fired since the engine was started - since the
+    /// last start, where the engine is at rest - and how often on average
+    /// over the last ten drives.
+    pub count: Option<u32>,
+    pub average: Option<u32>,
+    /// How many of them came while the check went on.
+    pub grown: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct MisfireSnapshot {
+    pub state: MisfireState,
+    pub verdict: Option<MisfireVerdict>,
+    /// The cylinders in the order of their numbers.
+    pub cylinders: Vec<CylinderReading>,
+    /// Their numbers as they stand seen from above, the front of the car at
+    /// the bottom.
+    pub rows: Vec<Vec<u8>>,
+    /// In rpm, °C, km/h and per cent.
+    pub engine_speed: Option<f64>,
+    pub coolant: Option<f64>,
+    pub road_speed: Option<f64>,
+    pub load: Option<f64>,
+    /// Whether the module has finished its own watch for misfires: before
+    /// that a nought is no word yet. None where it has not said.
+    pub watch_complete: Option<bool>,
+    /// `SOURCE_BACKED`: the standard's own request; `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
+/// The check of a session kept on this computer: what each cylinder had.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptMisfire {
+    pub cylinders: Vec<CylinderReading>,
+}
+
+// ---------------------------------------------------------------------------
+// SDD's check of what the automatic gearbox has learned (`ADR-0057`): how far
+// its module has corrected each clutch, and the drive that teaches those it
+// has not learned yet. All of it is read.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxRequest {
+    pub context: VehicleContextInput,
+    /// The car's own number: the module is to have the same.
+    #[serde(default)]
+    pub vin: Option<String>,
+}
+
+/// Whether SDD has the check for this car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxOffer {
+    Ready,
+    NoCheck,
+    /// The loaded data are older than the check.
+    NotInData,
+    /// Some of its engines have it, and which it is has not been said.
+    EngineNotStated,
+    /// The gearbox's module kept silent when the car was read: a manual
+    /// gearbox has none.
+    NoAnswer,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// How the check ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxVerdict {
+    /// By itself: what was found stands.
+    Done,
+    /// The person ended it, or its time was up.
+    Ended,
+    /// The gearbox's module was silent, or the cable was gone.
+    NoAnswer,
+}
+
+/// What the numbers say, the first of these that is so (SDD's own order).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxFinding {
+    /// The module holds another car's number.
+    AnotherCar,
+    /// A clutch has learned too few times to be judged.
+    Learning,
+    /// A clutch is beyond the limits.
+    Outside,
+    Good,
+    /// The module answers, and tells none of it.
+    NotTold,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxMark {
+    /// Not asked yet.
+    Waiting,
+    /// The module does not tell it.
+    Silent,
+    /// Learned too few times to be judged.
+    Learning,
+    Good,
+    Bad,
+    /// SDD shows it and sets no limit.
+    NotJudged,
+}
+
+/// How long a clutch is filled, or how hard.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxMeasured {
+    Time,
+    Pressure,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxValue {
+    pub mark: GearboxMark,
+    /// How far the module has corrected it, and how many times it has.
+    pub value: Option<i32>,
+    pub learned: Option<i32>,
+}
+
+/// One clutch, by its letter.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxClutch {
+    pub name: String,
+    pub mark: GearboxMark,
+    pub time: GearboxValue,
+    pub pressure: GearboxValue,
+}
+
+/// What a correction is shown against.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxScale {
+    pub unit: String,
+    pub from: f64,
+    pub to: f64,
+    /// The limits; none where SDD sets none.
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+}
+
+/// A clutch at its limit, or nearest to it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxPoint {
+    pub clutch: String,
+    pub measure: GearboxMeasured,
+    pub value: i32,
+    pub limit: i32,
+}
+
+/// A number of this moment. While a clutch is taught it is to be within
+/// `min` and `max`, and `fits` says whether it is.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxReading {
+    pub value: Option<f64>,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
+    pub fits: Option<bool>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxMoment {
+    /// `P`, `R`, `N`, `D`, or the gear's number.
+    pub gear: Option<String>,
+    pub gear_fits: Option<bool>,
+    /// In rpm, °C and Nm.
+    pub revs: GearboxReading,
+    pub oil: GearboxReading,
+    pub torque: GearboxReading,
+}
+
+/// How the clutches are taught on the road.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxWay {
+    /// The gear is held.
+    Hold,
+    /// It is held, and left for the next one after every time it taught.
+    HoldAndLeave,
+    /// From rest up to the gear, and down again with no brake.
+    UpAndDown,
+}
+
+/// What the driver is to do at this very moment, the first thing that is
+/// wrong; `GOES_WELL` where nothing is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxHint {
+    StartTheEngine,
+    WarmTheOil,
+    LetItCool,
+    /// The lever to and fro on the spot, before the drive.
+    MoveTheLever,
+    TakeTheGear,
+    /// It has just taught: the next gear, and back.
+    LeaveTheGear,
+    /// Up through the gears.
+    GoUp,
+    /// The pedal let go, and no brake.
+    LetItRoll,
+    MoreRevs,
+    FewerRevs,
+    MoreGas,
+    LessGas,
+    /// All was as it should be, and nothing was learned for a while.
+    TryAnother,
+    GoesWell,
+}
+
+/// The drive that teaches: which clutches, and how.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxLesson {
+    pub measure: GearboxMeasured,
+    pub clutches: Vec<String>,
+    pub way: GearboxWay,
+    /// The gear that is held, or the highest the drive goes up to.
+    pub gear: u8,
+    /// The gear it comes down to.
+    pub down_to: Option<u8>,
+    /// The gear it was slow to learn in, where another teaches it instead.
+    pub slow_in: Option<u8>,
+    /// About how fast the car goes, in km/h.
+    pub speed_from: Option<f64>,
+    pub speed_to: Option<f64>,
+    pub hint: GearboxHint,
+}
+
+/// Whether the module holds this car's number.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxCarNumber {
+    /// Not asked yet.
+    Waiting,
+    Same,
+    Another,
+    /// The module does not tell it, or the car's own is not known.
+    NotCompared,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxSnapshot {
+    pub state: GearboxState,
+    pub verdict: Option<GearboxVerdict>,
+    pub finding: Option<GearboxFinding>,
+    pub clutches: Vec<GearboxClutch>,
+    /// So many times a clutch must have learned.
+    pub learned_from: u16,
+    pub time: Option<GearboxScale>,
+    pub pressure: Option<GearboxScale>,
+    pub moment: GearboxMoment,
+    /// None where nothing has to be taught.
+    pub lesson: Option<GearboxLesson>,
+    /// Of clutches that are all within the limits, the one nearest to them.
+    pub nearest: Option<GearboxPoint>,
+    pub outside: Vec<GearboxPoint>,
+    pub car_number: GearboxCarNumber,
+    /// How many fault codes the module holds; none where it has not said.
+    pub codes: Option<u32>,
+    /// A clutch was taught while the check went on, and this gearbox wants the
+    /// lever moved to and fro once more after it.
+    pub lever_after: bool,
+    /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
+/// The check of a session kept on this computer: what it found, and the
+/// numbers it goes by, for one who is to judge of the gearbox.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptGearbox {
+    pub finding: GearboxFinding,
+    pub clutches: Vec<GearboxClutch>,
+    pub outside: Vec<GearboxPoint>,
+}
+
 /// One code of a session kept on this computer: the block that held it, the
 /// code worded as the loaded data words it, and whether the check's first
 /// read of the block held it already.
@@ -3035,6 +3629,15 @@ pub struct KeptSession {
     pub gateways: Vec<String>,
     /// Whether live values were read.
     pub live_read: bool,
+    /// The last check of the stop-start system (`ADR-0055`).
+    #[serde(default)]
+    pub stop_start: Option<KeptStopStart>,
+    /// The last check for misfires by cylinder (`ADR-0056`).
+    #[serde(default)]
+    pub misfire: Option<KeptMisfire>,
+    /// The last check of what the gearbox has learned (`ADR-0057`).
+    #[serde(default)]
+    pub gearbox: Option<KeptGearbox>,
     /// The blocks read through their gateway whose part number was not told
     /// from the gateway's: their codes may be the gateway's own (the re-audit
     /// of 2026-12-22, finding 10).

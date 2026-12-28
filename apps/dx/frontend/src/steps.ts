@@ -1,5 +1,5 @@
 import { enginesOf } from "./engines";
-import type { PageId } from "./pages";
+import { isTrialPage, type PageId, type TrialPage } from "./pages";
 import type { Named, SessionState } from "./session";
 
 /**
@@ -8,14 +8,14 @@ import type { Named, SessionState } from "./session";
  * клік - вспливає підказка, що потрібно зробити»). A page that waits is closed: the menu has a lock beside it, and a press
  * on it leads nowhere and says these steps.
  */
-export type StepId = "data" | "cable" | "ignition" | "engine" | "check";
+export type StepId = "data" | "cable" | "ignition" | "engine" | "check" | "gearbox";
 export interface Step {
   id: StepId;
   state: "done" | "now" | "later";
 }
 
-/** Nothing; the car, whose blocks are shown as they answer; the whole check. */
-const NEEDS: Record<PageId, "nothing" | "car" | "check"> = {
+/** Nothing; the data alone; the car, whose blocks are shown as they answer; the whole check. */
+const NEEDS: Record<PageId, "nothing" | "data" | "car" | "check"> = {
   overview: "nothing",
   faults: "car",
   cause: "check",
@@ -26,6 +26,10 @@ const NEEDS: Record<PageId, "nothing" | "car" | "check"> = {
   sessions: "check",
   mileage: "check",
   battery: "check",
+  stopstart: "check",
+  misfire: "check",
+  gearbox: "check",
+  model: "data",
 };
 
 /**
@@ -35,30 +39,64 @@ const NEEDS: Record<PageId, "nothing" | "car" | "check"> = {
  */
 export const isEngineAwaited = ({ engine, car }: Named): boolean => engine === null && enginesOf(car).length > 1;
 
-/** The steps to a page, each as it stands; null where the page has what it shows. */
+/** Whether this car has the check of that page, and what of it is still to be said where it has. */
+export const offerOf = (page: TrialPage, { stopStartOffer, misfireOffer, gearboxOffer }: SessionState) =>
+  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer })[page];
+/** That check as it was last seen. */
+const seenOf = (page: TrialPage, { stopStart, misfire, gearbox }: SessionState) => ({ stopstart: stopStart, misfire, gearbox })[page];
+
+/**
+ * A page may have nothing for this car, whatever is done: SDD has no such check for it, the data of this computer are older
+ * than the check, and then nothing is known of the car (2026-12-27), or the block it is made with kept silent.
+ */
+export type Lack = "car" | "data" | "silent";
+export function lackOf(page: PageId, state: SessionState): Lack | null {
+  if (!isTrialPage(page)) return null;
+  const offer = offerOf(page, state);
+  if (offer === "NO_ANSWER") return "silent";
+  return offer === "NO_CHECK" ? "car" : offer === "NOT_IN_DATA" ? "data" : null;
+}
+
+/**
+ * The steps to a page, each as it stands; none where the page has nothing for this car, and `lackOf` says why; null where
+ * the page has what it shows.
+ */
 export function stepsTo(page: PageId, state: SessionState): Step[] | null {
+  if (lackOf(page, state) !== null) return [];
   const need = NEEDS[page];
+  // The digital models are made of the data: with them there is the whole catalogue, and no car is waited for.
+  if (need === "data") return state.data.state === "ready" ? null : [{ id: "data", state: "now" }];
   const { stage, named, model, part, survey } = state;
   const met = named !== null && stage >= 2;
   const engine = met && !isEngineAwaited(named);
   // Its blocks are known a moment after its engine is, and only then has a page of them what to show.
-  if (need === "nothing" || (engine && survey !== null && (need === "car" || stage === 3))) return null;
+  const isThere = engine && survey !== null && (need === "car" || stage === 3);
+  const trial = isTrialPage(page) && isThere;
+  // What is shown there is made with the car: it has to be in hand, and what decides its check to be known.
+  const offer = isTrialPage(page) ? offerOf(page, state) : null;
+  const seen = isTrialPage(page) ? seenOf(page, state) : null;
+  const inHand = state.connected && state.here;
+  if (need === "nothing" || (isThere && (!trial || seen !== null || (inHand && offer === "READY")))) return null;
   const done: Record<StepId, boolean> = {
     data: state.data.state === "ready" && part === null,
     cable: state.connected && (model !== null ? stage >= 1 : state.supply !== "none"),
-    // The car has said who it is, though its part of the data may still be on its way.
-    ignition: met || part !== null,
-    engine,
-    check: false,
+    // The car has said who it is, though its part of the data may still be on its way; a digital model's is switched on here.
+    ignition: trial ? inHand : met || (part !== null && (model === null || model.ignition)),
+    engine: (engine || model !== null) && !(trial && offer === "ENGINE_NOT_STATED"),
+    check: trial && offer !== null,
+    gearbox: false,
   };
   const ids: StepId[] = [
     // Said only while it is to be done: it is done once for a month and more.
     ...(done.data ? [] : (["data"] as const)),
     "cable",
     "ignition",
-    "engine",
+    // A digital model has its engine from the start (2026-12-28).
+    ...(model === null || !done.engine ? (["engine"] as const) : []),
     // A page of its blocks waits for their list alone, once the engine is known; and that wait is said too.
     ...(need === "check" || engine ? (["check"] as const) : []),
+    // Asked for only where nothing the car says of itself tells it, and that is known after the check.
+    ...(trial && offer === "GEARBOX_NOT_STATED" ? (["gearbox"] as const) : []),
   ];
   const now = ids.find((id) => !done[id]);
   return ids.map((id) => ({ id, state: done[id] ? "done" : id === now ? "now" : "later" }));

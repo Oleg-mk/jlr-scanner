@@ -20,9 +20,11 @@ pub mod dtc_text;
 pub mod engine_suggestion;
 mod fault_causes;
 pub mod fault_records;
+pub mod gearbox;
 pub mod issue;
 pub mod manifest_stream;
 pub mod mileage;
+pub mod misfire;
 pub mod pack;
 pub mod parameter_text;
 pub mod presence;
@@ -30,6 +32,7 @@ pub mod routine_runs;
 mod routine_steps;
 pub mod server_copy;
 mod service_procedures;
+pub mod stop_start;
 pub mod vin;
 
 pub use issue::ISSUE_STAMP_FILE;
@@ -52,12 +55,13 @@ pub use knowledge::battery::{
 
 use app_contracts::{
     AcceptedOperationSummary, CatalogueComparison, CauseList, CauseRequest, CauseSelfTest,
-    ComplaintChoice, FaultCausesList, FaultCausesRequest, GatewaySummary, LibraryIssue,
+    CheckPage, ComplaintChoice, FaultCausesList, FaultCausesRequest, GatewaySummary, LibraryIssue,
     LibraryIssueIntegrity, LibraryPart, LibrarySnapshot, LibraryState, ManifestFailure,
     MarkerEntry, ModuleApplicability, ModuleSurveyEntry, PassportReading, PowertrainVariants,
     ProgrammeEntry, ReadableIdentifierSummary, RouteStatus, RouteSummary, RoutineRunPlan,
-    RoutineWithheld, SelfTestSummary, ServiceProcedureList, VehicleCatalogueSnapshot,
-    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot, WakeSummary,
+    RoutineWithheld, SelfTestSummary, ServiceProcedureList, StopStartRequest,
+    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    WakeSummary,
 };
 use diagnostic_environment::{
     DiagnosticEnvironmentPlan, DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver,
@@ -1701,7 +1705,33 @@ impl KnowledgeLibrary {
                         })
                 })
         };
-        causes::causes(&case, &request.complaints, &own, &self_test)
+        let has = |page: CheckPage| match page {
+            CheckPage::Misfire => !matches!(
+                misfire::of_car(&car),
+                misfire::CylinderOffer::NoCheck | misfire::CylinderOffer::NotInData
+            ),
+            CheckPage::Gearbox => !matches!(
+                self.gearbox(&request.context, request.vin.as_deref(), configuration),
+                gearbox::GearboxOffer::NoCheck | gearbox::GearboxOffer::NotInData
+            ),
+            CheckPage::StopStart => {
+                let request = StopStartRequest {
+                    context: request.context.clone(),
+                    vin: request.vin.clone(),
+                    automatic: None,
+                };
+                !matches!(
+                    self.stop_start(&request, configuration),
+                    stop_start::CheckOffer::NoCheck | stop_start::CheckOffer::NotInData
+                )
+            }
+        };
+        let own = causes::Own {
+            procedures: &own,
+            self_test: &self_test,
+            has: &has,
+        };
+        causes::causes(&case, &request.complaints, &own)
     }
 
     /// What may be wrong where this car keeps these codes (`ADR-0054`), a
@@ -1710,6 +1740,79 @@ impl KnowledgeLibrary {
         let context = vehicle_context(&request.context);
         FaultCausesList {
             codes: fault_causes::of_codes(&self.store, &context, &request.codes),
+        }
+    }
+
+    /// SDD's check of the stop-start system for this car (`ADR-0055`), or why
+    /// there is none to begin. `configuration` is as
+    /// [`Self::survey_configured`] takes it.
+    pub fn stop_start(
+        &self,
+        request: &StopStartRequest,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> stop_start::CheckOffer {
+        let context = vehicle_context(&request.context);
+        let car = self.car_qualifiers(&context, configuration);
+        let number = request.vin.as_deref().map(|vin| self.decode_vin(vin));
+        stop_start::of_car(
+            &self.store,
+            &context,
+            &self.years_of(&request.context),
+            car,
+            number.as_ref(),
+            request.automatic,
+        )
+    }
+
+    /// SDD's check of what this car's automatic gearbox has learned
+    /// (`ADR-0057`), or why there is none to begin. `configuration` is as
+    /// [`Self::survey_configured`] takes it.
+    pub fn gearbox(
+        &self,
+        input: &VehicleContextInput,
+        vin: Option<&str>,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> gearbox::GearboxOffer {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, configuration);
+        let number = vin.map(|vin| self.decode_vin(vin));
+        gearbox::of_car(&self.store, &context, car, number.as_ref())
+    }
+
+    /// How the cylinders of this car stand, and what counts the misfires of
+    /// each (`ADR-0056`), or why that is not known.
+    pub fn cylinders(&self, context: &VehicleContextInput) -> misfire::CylinderOffer {
+        let context = vehicle_context(context);
+        let offer = misfire::of_car(&self.car_qualifiers(&context, None));
+        if offer != misfire::CylinderOffer::NotInData {
+            return offer;
+        }
+        // Another year of the same model is in SDD's list: the list is here,
+        // and leaves this one out. A menu that asks for the cylinders does
+        // not offer the check for it, and newer data would not either.
+        let any_year = VehicleContext {
+            vehicle_program: context.vehicle_program,
+            ..VehicleContext::default()
+        };
+        if self.car_qualifiers(&any_year, None).is_of_the_list() {
+            misfire::CylinderOffer::NoCheck
+        } else {
+            offer
+        }
+    }
+
+    /// The years the description of a car covers in the list of models: from
+    /// its marker to the next.
+    fn years_of(&self, car: &VehicleContextInput) -> Vec<u16> {
+        let mut programmes = self.catalogue().programmes.iter();
+        let marker = programmes
+            .find(|one| one.program == car.vehicle_program)
+            .zip(car.year_breakpoint.as_ref())
+            .and_then(|(one, marker)| one.markers.iter().find(|its| its.marker == *marker));
+        let span = marker.and_then(|its| its.model_year_from.zip(its.model_year_to));
+        match span {
+            Some((from, to)) => (from..=to).collect(),
+            None => car.model_year.into_iter().collect(),
         }
     }
 
@@ -2457,7 +2560,7 @@ fn help_in(
     };
     if screens.len() > 1 {
         said.note = Some(
-            "the loaded data holds several help screens for this code; describe the vehicle's model year to choose between them".into(),
+            "the loaded data holds several help screens for this code; describe the vehicle's model year and engine to choose between them".into(),
         );
         return said;
     }

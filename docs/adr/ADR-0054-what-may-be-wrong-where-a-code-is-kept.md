@@ -1,7 +1,8 @@
 # ADR-0054: What may be wrong where a module keeps a code
 
 - Status: **Accepted, 2026-12-27**, on the owner's «Так, беремося» to the proposal to show the
-  possible causes of every fault code in ProwlOne DX.
+  possible causes of every fault code in ProwlOne DX. **Amended 2026-12-28** (`ADR-0056`): the
+  causes are those of the car's own engine, decision 3.
 - Refines: `ADR-0047`, decision 5, by which ProwlOne DX speaks its own words and not SDD's help
   screens, and `ADR-0050`, item 9, by which those screens are not served. Both hold: it is the
   causes alone that are taken, as data, and said in the product's own words. `ADR-0034` stays as it
@@ -30,9 +31,17 @@ over again: check that same circuit by the wiring diagram, replace the part, cle
    library that exist already.
 3. **A car is given its own list or none.** The failure type's own list goes before the one of the
    code whatever its type, and the name the module has in this product before the second one SDD
-   knows it by. Where the model-years the car may be of have different lists, none is given. Where
-   SDD has a screen for each of two engines of a model-year, both lists are given as one: its data
-   does not say which engine a screen is of.
+   knows it by. Where the model-years the car may be of have different lists, none is given.
+   **Amended 2026-12-28:** where SDD has a screen for each of two engines of a model-year, each
+   engine is given its own. Until then both lists were given as one, and this decision said that the
+   data does not tell which engine a screen is of. It does: beside every screen stand the conditions
+   it is for, and SDD's own list of cars answers them. The import makes that choice for each car of
+   the list and writes the engine into the record:
+   - a condition met is a point, one that fails puts the screen out, one the list does not speak of
+     counts for nothing; the most points win, first for whose code it is and then for the screen;
+   - a screen whose own name says the engine is that engine's;
+   - among equals the first that says anything is taken, and where equals differ by something no car
+     of the list says of itself, none is given.
 4. **The words are the product's own in Ukrainian, and SDD's in English and Russian**, as with the
    procedures and the complaints. They are kept with the library and not in the public tree.
    A wording a person finds clumsy is mended when it is met in use, and not by a reading of all of
@@ -57,3 +66,10 @@ over again: check that same circuit by the wiring diagram, replace the part, cle
   their help from the maker's service.
 - The help screens and the causes are read from the same documents by one choice of the screen a car
   is given, so that the two applications cannot tell a person of two different screens.
+- **2026-12-28.** Counted over every car of SDD's list, with every code: of the 266,561 lists a car
+  could be given until now 202,679 were its own. In place of 5,071 SDD gives that engine another
+  one, and for 58,811 there is none now: SDD has none for that engine, but for 93 where its choice
+  hangs on what nobody says of the car. So one in four was not for the car's engine, nearly all of
+  them of the engine's own module. 3,535 lists come where there was none. The edition of the
+  data with this went up on the server the same day, before any new build: the windows of 2.2.2 and
+  2.2.3 give the right lists from it as they are.

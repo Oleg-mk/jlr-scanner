@@ -8,28 +8,36 @@
 //! ProwlOne's commands it has those its own pages brought: the connected car
 //! is asked for its number (ADR-0049), the data comes part by part (ADR-0050),
 //! SDD's service procedures are shown (ADR-0051), the modules are asked when
-//! each of their fault codes was set (ADR-0052), and what is wrong with the car
-//! is set against those codes by SDD's own rules (ADR-0053).
+//! each of their fault codes was set (ADR-0052), what is wrong with the car is
+//! set against those codes by SDD's own rules (ADR-0053), and three of SDD's
+//! checks are made: of the engine's own stops and starts (ADR-0055), of the
+//! misfires of each cylinder (ADR-0056), and of what the automatic gearbox has
+//! learned (ADR-0057).
 
 use app_contracts::{
     AdapterSnapshot, AdapterVoltageSnapshot, BatteryReadRequest, BatteryReadSnapshot,
     CaptureSnapshot, CarIdentificationSnapshot, CauseList, CauseRequest, CcfReadRequest,
     CcfReadSnapshot, ComplaintChoice, DtcClearRequest, DtcClearSnapshot, FaultCausesList,
-    FaultCausesRequest, FaultRecordsRequest, FaultRecordsSnapshot, LibraryPart, LibrarySnapshot,
-    LiveReadRequest, LiveReadSnapshot, MileageSurveyRequest, MileageSurveySnapshot,
+    FaultCausesRequest, FaultRecordsRequest, FaultRecordsSnapshot, GearboxOffer, GearboxRequest,
+    GearboxSnapshot, LibraryPart, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot,
+    MileageSurveyRequest, MileageSurveySnapshot, MisfireOffer, MisfireSnapshot,
     ModulePassportRequest, ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot,
-    ReadableIdentifierSummary, ServiceProcedureList, SessionReportSnapshot, SubNetworkReadRequest,
-    SubNetworkReadSnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
-    VinDecodeSnapshot,
+    ReadableIdentifierSummary, ServiceProcedureList, SessionReportSnapshot, StopStartOffer,
+    StopStartRequest, StopStartSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot,
+    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
-use app_core::{AppCore, BenchMood};
+use app_core::{AppCore, BenchGearbox, BenchMood};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::State;
 
-/// The numbers under which the digital model shows more than faults: an
+/// The numbers under which the digital model shows more than faults: a gearbox
+/// that is still learning and one that is worn, a cylinder that misfires, an
 /// engine's block that takes its time, and a line on which nobody answers.
+const YOUNG_GEARBOX: u32 = 995;
+const WORN_GEARBOX: u32 = 996;
+const MISFIRE: u32 = 997;
 const SLOW_ENGINE: u32 = 998;
 const SILENT_LINE: u32 = 999;
 const SLOW_ANSWER: Duration = Duration::from_secs(12);
@@ -43,6 +51,12 @@ fn mood_of(scenario: u32, low_battery: bool) -> BenchMood {
         low_battery,
         silent_ms_can: scenario == SILENT_LINE,
         slow_engine: (scenario == SLOW_ENGINE).then_some(SLOW_ANSWER),
+        misfire: scenario == MISFIRE,
+        gearbox: match scenario {
+            YOUNG_GEARBOX => BenchGearbox::Learning,
+            WORN_GEARBOX => BenchGearbox::Worn,
+            _ => BenchGearbox::Sound,
+        },
     }
 }
 
@@ -335,6 +349,93 @@ async fn get_battery_state(core: State<'_, Arc<AppCore>>) -> Result<BatteryReadS
     at_work(&core, move |core| core.get_battery_state()).await
 }
 
+/// SDD's check of the engine's own stops and starts (ADR-0055): whether the
+/// connected car has one, then the same reads repeated through its four steps.
+/// Nothing is written to the car; the core keeps the steps, the pace and the end.
+#[tauri::command]
+async fn stop_start_offer(
+    core: State<'_, Arc<AppCore>>,
+    request: StopStartRequest,
+) -> Result<StopStartOffer, String> {
+    at_work(&core, move |core| core.stop_start_offer(request)).await
+}
+
+#[tauri::command]
+async fn start_stop_start(
+    core: State<'_, Arc<AppCore>>,
+    request: StopStartRequest,
+) -> Result<StopStartSnapshot, String> {
+    at_work(&core, move |core| core.start_stop_start(request)).await
+}
+
+#[tauri::command]
+async fn get_stop_start_state(core: State<'_, Arc<AppCore>>) -> Result<StopStartSnapshot, String> {
+    at_work(&core, move |core| core.get_stop_start_state()).await
+}
+
+#[tauri::command]
+async fn stop_stop_start(core: State<'_, Arc<AppCore>>) -> Result<StopStartSnapshot, String> {
+    at_work(&core, move |core| core.stop_stop_start()).await
+}
+
+/// SDD's check for misfires by cylinder (ADR-0056): whether it has one for this
+/// engine, then the engine's own counts read again and again until the person
+/// ends it. Nothing is written to the car.
+#[tauri::command]
+async fn misfire_offer(
+    core: State<'_, Arc<AppCore>>,
+    context: VehicleContextInput,
+) -> Result<MisfireOffer, String> {
+    at_work(&core, move |core| core.misfire_offer(context)).await
+}
+
+#[tauri::command]
+async fn start_misfire_check(
+    core: State<'_, Arc<AppCore>>,
+    context: VehicleContextInput,
+) -> Result<MisfireSnapshot, String> {
+    at_work(&core, move |core| core.start_misfire_check(context)).await
+}
+
+#[tauri::command]
+async fn get_misfire_state(core: State<'_, Arc<AppCore>>) -> Result<MisfireSnapshot, String> {
+    at_work(&core, move |core| core.get_misfire_state()).await
+}
+
+#[tauri::command]
+async fn stop_misfire_check(core: State<'_, Arc<AppCore>>) -> Result<MisfireSnapshot, String> {
+    at_work(&core, move |core| core.stop_misfire_check()).await
+}
+
+/// SDD's check of what the automatic gearbox has learned (ADR-0057): whether it
+/// has one for this car, then everything read once, and where a clutch has
+/// still to learn, the drive that teaches it. Nothing is written to the car.
+#[tauri::command]
+async fn gearbox_offer(
+    core: State<'_, Arc<AppCore>>,
+    request: GearboxRequest,
+) -> Result<GearboxOffer, String> {
+    at_work(&core, move |core| core.gearbox_offer(request)).await
+}
+
+#[tauri::command]
+async fn start_gearbox_check(
+    core: State<'_, Arc<AppCore>>,
+    request: GearboxRequest,
+) -> Result<GearboxSnapshot, String> {
+    at_work(&core, move |core| core.start_gearbox_check(request)).await
+}
+
+#[tauri::command]
+async fn get_gearbox_state(core: State<'_, Arc<AppCore>>) -> Result<GearboxSnapshot, String> {
+    at_work(&core, move |core| core.get_gearbox_state()).await
+}
+
+#[tauri::command]
+async fn stop_gearbox_check(core: State<'_, Arc<AppCore>>) -> Result<GearboxSnapshot, String> {
+    at_work(&core, move |core| core.stop_gearbox_check()).await
+}
+
 /// The live values (ADR-0022): the same reads, repeated until stopped. The
 /// set is blocks and identifiers the data lists; the core keeps the pace,
 /// the floor and the ten-minute cap, and the window only looks.
@@ -587,6 +688,18 @@ pub fn run() {
             get_fault_records_state,
             start_battery_read,
             get_battery_state,
+            stop_start_offer,
+            start_stop_start,
+            get_stop_start_state,
+            stop_stop_start,
+            misfire_offer,
+            start_misfire_check,
+            get_misfire_state,
+            stop_misfire_check,
+            gearbox_offer,
+            start_gearbox_check,
+            get_gearbox_state,
+            stop_gearbox_check,
             start_live_read,
             get_live_read_state,
             stop_live_read,
@@ -629,5 +742,9 @@ mod tests {
         assert!(mood_of(0, true).low_battery);
         assert!(mood_of(999, false).silent_ms_can && !mood_of(999, false).low_battery);
         assert_eq!(mood_of(998, false).slow_engine, Some(SLOW_ANSWER));
+        assert!(mood_of(997, false).misfire && !mood_of(998, false).misfire);
+        assert_eq!(mood_of(996, false).gearbox, BenchGearbox::Worn);
+        assert_eq!(mood_of(995, false).gearbox, BenchGearbox::Learning);
+        assert_eq!(mood_of(994, false), ordinary);
     }
 }

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enginesOf } from "./engines";
+import { LAST_FAULTS, SILENT_LINE, WORN_GEARBOX, YOUNG_GEARBOX } from "./model";
 import { BATTERY_GONE_AFTER, CarSession, supplyAfter, type Pace, type SessionState } from "./session";
 import { keptSession } from "./sessionsView";
 import { BLOCKS, block, CODE, code, CONFIGURATION, DISCOVERY, fake, gone, named, OTHER, read, silent, sky, VIN, type Fake } from "./test/fake";
@@ -430,6 +431,66 @@ describe("the live values", () => {
 });
 
 describe("the digital model", () => {
+  it("is the model with what was chosen from the press on, however long the core takes to put it on (2026-12-28)", async () => {
+    const car = fake();
+    begin(car);
+    const { cars } = await when((state) => state.data.state === "ready");
+    await session.connectModel(cars.find((one) => one.key === "L319 MY10")!);
+    const put = car.core.connectModel;
+    car.core.connectModel = async (...asked) => {
+      await new Promise((go) => setTimeout(go, 40));
+      return put(...asked);
+    };
+    // The ignition goes on before the core has answered: the banner over the page kept the scenario of before.
+    void session.setScenario(997);
+    void session.switchIgnition(true);
+    await when((state) => state.stage === 3);
+    expect(session.getState().model).toMatchObject({ scenario: 997, ignition: true });
+    void session.setLowBattery(true);
+    void session.setScenario(3);
+    expect(session.getState().model).toMatchObject({ scenario: 3, lowBattery: true, ignition: true });
+    await when((state) => state.stage === 3 && car.asked.includes("model 3 low"));
+    expect(session.getState().model).toMatchObject({ scenario: 3, lowBattery: true, ignition: true });
+  });
+
+  it("is the one pressed last, however long the one before it takes to be put together (2026-12-28)", async () => {
+    const car = fake();
+    begin(car);
+    const { cars } = await when((state) => state.data.state === "ready");
+    const [first, last] = ["L319 MY10", "L319 MY12"].map((key) => cars.find((one) => one.key === key)!);
+    const { survey } = car.core;
+    let looking = false;
+    car.core.survey = async (context) => {
+      looking = true;
+      if (context.yearBreakpoint === "MY10") await new Promise((go) => setTimeout(go, 40));
+      return survey(context);
+    };
+    const one = session.connectModel(first);
+    await when(() => looking);
+    await Promise.all([one, session.connectModel(last)]);
+    expect(session.getState()).toMatchObject({ connected: true, stage: 1, model: { car: { key: "L319 MY12" } } });
+    // The core has it on too: what stands there is the car it was told of last, and it was put on once.
+    expect(car.asked.filter((what) => what.startsWith("survey")).at(-1)).toMatch(/^survey L319 MY12/);
+    expect(car.asked.filter((what) => what.startsWith("model"))).toEqual(["model 1"]);
+  });
+
+  it("takes on what was chosen while the core was busy with its blocks (2026-12-28)", async () => {
+    const car = fake();
+    begin(car);
+    const { cars } = await when((state) => state.data.state === "ready");
+    await session.connectModel(cars.find((one) => one.key === "L319 MY10")!);
+    const put = car.core.connectModel;
+    let refusals = 2;
+    car.core.connectModel = async (...asked) => {
+      const seen = await put(...asked);
+      // As the core: while the blocks are looked up it changes nothing, and says that what was on is on.
+      return refusals-- > 0 ? { ...seen, error: { code: "SESSION_BUSY", message: "", technicalDetails: null } } : seen;
+    };
+    await session.setScenario(7);
+    expect(refusals).toBe(-1);
+    expect(session.getState()).toMatchObject({ connected: true, model: { scenario: 7 } });
+  });
+
   it("stands in place of a cable, is met as a car is, and goes without a trace", async () => {
     const car = fake({ answers: { PCM: read("PCM", { dtcs: [code("P0171-00")] }) } });
     begin(car);
@@ -451,14 +512,82 @@ describe("the digital model", () => {
     expect(session.getState()).toMatchObject({ stage: 0, model: null, connected: false });
   });
 
-  it("is the car that was chosen also where the car cannot name itself", async () => {
+  it("taken off gives its place back to the car on the cable, which is checked again, as the window says (2026-12-28)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    begin(car);
+    const { cars } = await when(read3);
+    const times = (what: string) => car.asked.filter((one) => one === what).length;
+    // What was read of the car stays in its history.
+    expect([times("identify"), times("codes ABS"), times("keep") > 0]).toEqual([1, 1, true]);
+    await session.connectModel(cars.find((one) => one.key === "L319 MY12")!);
+    expect(session.getState()).toMatchObject({ connected: true, named: null, model: { car: { key: "L319 MY12" } } });
+    // The cable is in the car all the while: the core finds it again once the model has gone.
+    car.set({ cable: "ADAPTER_DETECTED" });
+    await session.disconnectModel();
+    expect(await when(read3)).toMatchObject({ model: null, named: { vin: VIN, car: { key: "L319 MY10" } } });
+    expect([times("identify"), times("codes ABS")]).toEqual([2, 2]);
+  });
+
+  it("is the car that was chosen also where the car cannot name itself, and has its engine from the start (2026-12-28)", async () => {
     const car = fake({ identity: () => named(null, null) });
     begin(car);
     const { cars } = await when((state) => state.data.state === "ready");
     await session.connectModel(cars[0]);
+    const { engine } = session.getState().model!;
+    expect(engine).toEqual(enginesOf(cars[0]).find((one) => one.kind !== null));
     await session.switchIgnition(true);
-    await engineOf("276DT");
-    expect(session.getState()).toMatchObject({ stage: 3, named: { vin: null, car: { key: "L319 MY05", model: "Discovery 3" } } });
+    expect(session.getState()).toMatchObject({ stage: 3, named: { vin: null, car: { key: "L319 MY05", model: "Discovery 3" }, engine } });
+    // Another of its engines is another model: it is read anew with that one, and does not stop to ask.
+    const next = enginesOf(cars[0]).find((one) => one.id === "276DT")!;
+    expect(next.id).not.toBe(engine?.id);
+    await session.chooseEngine(next);
+    expect(session.getState()).toMatchObject({ stage: 3, model: { engine: next, ignition: true }, named: { engine: next } });
+  });
+
+  it("goes on with what was pressed while it was being put together, and with what is wrong for the next car (2026-12-28)", async () => {
+    const car = fake();
+    begin(car);
+    const { cars } = await when((state) => state.data.state === "ready");
+    const [first, last] = ["L319 MY10", "L319 MY12"].map((key) => cars.find((one) => one.key === key)!);
+    void session.connectModel(first);
+    void session.setScenario(5);
+    void session.setLowBattery(true);
+    void session.switchIgnition(true);
+    await when((state) => state.stage === 3);
+    expect(session.getState().model).toMatchObject({ car: first, scenario: 5, lowBattery: true, ignition: true });
+    expect(car.asked.filter((what) => what.startsWith("model"))).toEqual(["model 5 low"]);
+    await session.connectModel(last);
+    expect(session.getState()).toMatchObject({ stage: 1, model: { car: last, scenario: 5, lowBattery: true, ignition: false } });
+  });
+
+  it("falls back to its last set of faults where the next car cannot show what is wrong (2026-12-28)", async () => {
+    const car = fake();
+    begin(car);
+    const { cars } = await when((state) => state.data.state === "ready");
+    const [first, last] = ["L319 MY10", "L319 MY12"].map((key) => cars.find((one) => one.key === key)!);
+    await session.connectModel(first);
+    await session.setScenario(12);
+    await session.setScenario(SILENT_LINE);
+    // Its blocks are known by now, and there are not enough of them on that line.
+    await session.connectModel(last);
+    expect(session.getState().model).toMatchObject({ car: last, scenario: 12, faults: 12, shows: { silent: false } });
+    expect(car.asked.filter((what) => what.startsWith("model")).at(-1)).toBe("model 12");
+  });
+
+  it("has a worn clutch, or one that is still learning, where SDD has the check of its gearbox, and nowhere else (ADR-0057)", async () => {
+    const car = fake({ gearboxOffer: ({ context }) => (context.yearBreakpoint === "MY10" ? "READY" : "NO_CHECK") });
+    begin(car);
+    const { cars } = await when((state) => state.data.state === "ready");
+    const [first, last] = ["L319 MY10", "L319 MY12"].map((key) => cars.find((one) => one.key === key)!);
+    await session.connectModel(first);
+    expect(session.getState().model?.shows?.gearbox).toBe(true);
+    await session.setScenario(WORN_GEARBOX);
+    await session.setScenario(YOUNG_GEARBOX);
+    expect(car.asked.filter((what) => what.startsWith("model")).slice(-2)).toEqual(["model 996", "model 995"]);
+    // Its numbers are none of the sets of faults.
+    expect([WORN_GEARBOX, YOUNG_GEARBOX].filter((one) => one <= LAST_FAULTS)).toEqual([]);
+    await session.connectModel(last);
+    expect(session.getState().model).toMatchObject({ car: last, scenario: 1, shows: { gearbox: false } });
   });
 });
 
@@ -503,6 +632,7 @@ describe("a kept session", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
+      stopStart: null, misfire: null, gearbox: null,
       writtenBy: null,
     });
     expect(x.answered).toBe(2);

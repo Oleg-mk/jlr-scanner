@@ -73,6 +73,10 @@ pub enum Offer {
     Open(BTreeSet<String>),
 }
 
+/// More than one value is held, and nothing says which is the car's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct NotSettled;
+
 /// What is known of one car in the words SDD's menus ask by.
 ///
 /// SDD compares a value without regard to the case it is written in, so the
@@ -144,6 +148,22 @@ impl CarQualifiers {
             .map(String::as_str)
             .filter(|value| *value != NO_VALUE)
             .collect()
+    }
+
+    /// The value held where one and only one is: nothing where the car has
+    /// none, or nothing is known. Two held, or one variant's beside another
+    /// that has none, do not say which is the car's.
+    pub fn settled(&self, qualifier: &str) -> Result<Option<&str>, NotSettled> {
+        let mut held = self.held.get(&capitals(qualifier)).into_iter().flatten();
+        match (held.next(), held.next()) {
+            (_, Some(_)) => Err(NotSettled),
+            (one, None) => Ok(one.map(String::as_str).filter(|one| *one != NO_VALUE)),
+        }
+    }
+
+    /// SDD's list of cars has a variant the description may be.
+    pub fn is_of_the_list(&self) -> bool {
+        !self.by_variant.is_empty()
     }
 
     /// The configuration would say one of these, and has not been read.

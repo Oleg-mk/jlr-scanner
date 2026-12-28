@@ -124,6 +124,19 @@ fn rules() -> Vec<Value> {
             "A program of the maker's",
             json!({"w": 60, "s": [["11"]]}),
         ),
+        // Two of SDD's checks this product makes: the car has the first.
+        advice(
+            "SERVICE",
+            "74280",
+            "Which cylinder",
+            json!({"w": 60, "s": [["11"]]}),
+        ),
+        advice(
+            "FUNCTION",
+            "74310",
+            "Stops and starts",
+            json!({"w": 60, "s": [["11"]]}),
+        ),
         advice(
             "PROGRAMMING",
             "50100",
@@ -294,7 +307,7 @@ fn asked(
         rus: text.into(),
         ukr: text.into(),
     };
-    let own = Gathered {
+    let procedures = Gathered {
         list: ServiceProcedureList {
             procedures: vec![ServiceProcedureSummary {
                 id: "ours".into(),
@@ -323,12 +336,17 @@ fn asked(
         waiting_items: BTreeSet::new(),
     };
     let chosen: Vec<String> = chosen.iter().map(|line| line.to_string()).collect();
-    let list = causes(&case, &chosen, &own, &|module, routine| {
-        (module == "PCM" && routine == "0202").then(|| CauseSelfTest {
-            ecu_family: "PCM".into(),
-            test_id: "202".into(),
-        })
-    });
+    let own = Own {
+        procedures: &procedures,
+        self_test: &|module, routine| {
+            (module == "PCM" && routine == "0202").then(|| CauseSelfTest {
+                ecu_family: "PCM".into(),
+                test_id: "202".into(),
+            })
+        },
+        has: &|page| page == CheckPage::Misfire,
+    };
+    let list = causes(&case, &chosen, &own);
     let short = list
         .advice
         .iter()
@@ -389,20 +407,23 @@ fn what_to_look_at_comes_by_its_weight_with_the_codes_it_is_here_for() {
             "First Bulletin B1 []",
             "First Bulletin B1NAS1 []",
             "Next Bulletin SSM1 [0]",
+            "Next Check Which cylinder []",
             "Next Check Early loom []",
             "Next SelfTest - []",
             "Next Service Our words for it []",
         ]
     );
     assert_eq!(list.codes, [0]);
-    // The procedure and the self test are pages of this product's own;
-    // the rest SDD does itself, and it is said so.
-    let service = &list.advice[6];
+    // The procedure, the self test and the check of SDD's that this car has
+    // are pages of this product's own; the rest SDD does itself, and it is
+    // said so.
+    assert_eq!(list.advice[4].page, Some(CheckPage::Misfire));
+    let service = &list.advice[7];
     assert_eq!(
         (service.procedure.as_deref(), service.protected),
         (Some("ours"), true)
     );
-    assert_eq!(list.advice[5].self_test.as_ref().unwrap().test_id, "202");
+    assert_eq!(list.advice[6].self_test.as_ref().unwrap().test_id, "202");
     let not_done: Vec<(CauseKind, &str)> = list
         .not_done
         .iter()
@@ -414,6 +435,7 @@ fn what_to_look_at_comes_by_its_weight_with_the_codes_it_is_here_for() {
             (CauseKind::Service, "Programming"),
             (CauseKind::SelfTest, "Park brake"),
             (CauseKind::Service, "A program of the maker's"),
+            (CauseKind::Service, "Stops and starts"),
         ]
     );
     assert_eq!(list.waiting_for_engine, 0, "the pump is another engine's");

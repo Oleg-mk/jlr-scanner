@@ -13,11 +13,11 @@
 
 use crate::diagnosis::plain_sentence;
 use crate::dtc::{
-    applicability_from_qualifier, chosen_screens, help_screens, mnemonic_texts,
-    MODEL_YEAR_DESIGNATION_DIMENSION,
+    applicability_from_qualifier, help_screens, mnemonic_texts, MODEL_YEAR_DESIGNATION_DIMENSION,
 };
+use crate::help_choice::{told_of_places, OfEngine};
 use crate::xml::child_text;
-use crate::{evidence_class_for, slugify, validation_state_for, ModelYearTimeline};
+use crate::{evidence_class_for, slugify, validation_state_for, CarList, ModelYearTimeline};
 use knowledge::{
     Applicability, CausesOfType, ClaimKey, EntityKind, EvidenceId, EvidenceRecord, FaultCauses,
     IngestionBatch, KnowledgeEntity, KnowledgeError, KnowledgeRecord, KnowledgeValue,
@@ -28,7 +28,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 pub const FAULT_CAUSES_PARSER_ID: &str = "sdd-fault-causes";
-pub const FAULT_CAUSES_PARSER_VERSION: &str = "1";
+pub const FAULT_CAUSES_PARSER_VERSION: &str = "2";
 
 /// What SDD's name for a text says of one that is no cause.
 const OTHER_KINDS: [&str; 6] = ["NOTE", "ACTION", "TITLE", "DESC", "SYMPTOM", "WARN"];
@@ -49,13 +49,15 @@ pub struct CauseWords {
 
 /// One row of SDD's: the English, and the Russian where there is one.
 type Row = (String, String);
+/// The causes of each code by its failure types.
+type Codes = BTreeMap<String, BTreeMap<Option<u8>, Vec<Row>>>;
 
-/// What one module of one model-year says of its codes.
+/// What one module of one model-year says of its codes: what every car of it
+/// is told, and what one engine alone is.
 #[derive(Clone, Debug)]
 struct Shelved {
     applicability: Applicability,
-    documents: usize,
-    codes: BTreeMap<String, BTreeMap<Option<u8>, Vec<Row>>>,
+    told: BTreeMap<OfEngine, Codes>,
 }
 
 /// SDD's help read document by document, a code in each, and turned over: by
@@ -63,14 +65,17 @@ struct Shelved {
 #[derive(Clone, Debug, Default)]
 pub struct CauseShelf {
     timeline: ModelYearTimeline,
+    cars: CarList,
     /// Programme, model-year, module.
     places: BTreeMap<(String, String, String), Shelved>,
 }
 
 impl CauseShelf {
-    pub fn new(timeline: ModelYearTimeline) -> Self {
+    /// `cars` is SDD's own list: which engines each model-year has.
+    pub fn new(timeline: ModelYearTimeline, cars: CarList) -> Self {
         Self {
             timeline,
+            cars,
             places: BTreeMap::new(),
         }
     }
@@ -90,18 +95,19 @@ impl CauseShelf {
             .into_iter()
             .map(|(id, (_, items))| (id, causes_of(&items, &ours, &theirs)))
             .collect();
-        for chosen in chosen_screens(root) {
-            let Some(rows) = screens.get(&chosen.screen).filter(|rows| !rows.is_empty()) else {
+        let says = |screen: &str| screens.get(screen).filter(|rows| !rows.is_empty());
+        for said in told_of_places(root, &self.cars, says) {
+            if said.told.is_empty() {
                 continue;
-            };
-            let kind = match chosen.fault_type {
+            }
+            let kind = match said.fault_type {
                 Some(kind) => Some(kind.parse::<u8>().map_err(|_| {
                     KnowledgeError::Parse(format!("{code}: {kind:?} is no failure type"))
                 })?),
                 None => None,
             };
             let of = |name: &str| {
-                let value = chosen.qualifier.attribute(name).unwrap_or_default();
+                let value = said.qualifier.attribute(name).unwrap_or_default();
                 value.trim().to_string()
             };
             let place = (of("model"), of("year"), of("module"));
@@ -109,7 +115,7 @@ impl CauseShelf {
                 Some(shelved) => shelved,
                 None => {
                     let mut applicability =
-                        applicability_from_qualifier(chosen.qualifier, Some(&self.timeline))?;
+                        applicability_from_qualifier(said.qualifier, Some(&self.timeline))?;
                     // How the module keeps its codes and the file SDD
                     // describes it in part no two cars of a model-year.
                     applicability
@@ -117,29 +123,22 @@ impl CauseShelf {
                         .retain(|dimension, _| dimension == MODEL_YEAR_DESIGNATION_DIMENSION);
                     self.places.entry(place).or_insert(Shelved {
                         applicability,
-                        documents: 0,
-                        codes: BTreeMap::new(),
+                        told: BTreeMap::new(),
                     })
                 }
             };
-            let lists = shelved.codes.entry(code.to_string()).or_insert_with(|| {
-                shelved.documents += 1;
-                BTreeMap::new()
-            });
-            // Two screens for one question are two engines of the model-year:
-            // the codes are of a module of the same name.
-            let list = lists.entry(kind).or_default();
-            for row in rows {
-                if !list.contains(row) {
-                    list.push(row.clone());
-                }
+            for told in said.told {
+                let codes = shelved.told.entry(told.of).or_default();
+                let lists = codes.entry(code.to_string()).or_default();
+                lists.insert(kind, told.what.clone());
             }
         }
         Ok(())
     }
 
-    /// One record for every module of every model-year. Beside it stand the
-    /// rows nobody has written yet, each with its Russian.
+    /// One record for every module of every model-year, and one more for each
+    /// engine told something of its own. Beside them stand the rows nobody has
+    /// written yet, each with its Russian.
     pub fn batch(
         &self,
         source: &SourceRecord,
@@ -149,12 +148,21 @@ impl CauseShelf {
         let mut unwritten = BTreeMap::new();
         let mut evidence = Vec::new();
         let mut records = Vec::new();
-        for ((program, year, module), shelved) in &self.places {
-            let causes = folded(shelved, words, &mut unwritten);
+        let told = self.places.iter().flat_map(|(place, shelved)| {
+            shelved.told.iter().map(move |told| (place, shelved, told))
+        });
+        for ((program, year, module), shelved, (of, codes)) in told {
+            let causes = folded(codes, words, &mut unwritten);
             if causes.codes.is_empty() {
                 continue;
             }
-            let place = slugify(&format!("{program}-{year}-{module}"), "the causes' car")?;
+            let mut applicability = shelved.applicability.clone();
+            of.narrow(&mut applicability)?;
+            let engine = of.in_a_name();
+            let place = slugify(
+                &format!("{program}-{year}-{module}{engine}"),
+                "the causes' car",
+            )?;
             let evidence_id = EvidenceId::new(format!("{}.ev.{place}", source.id.0))?;
             evidence.push(EvidenceRecord {
                 id: evidence_id.clone(),
@@ -162,8 +170,8 @@ impl CauseShelf {
                 evidence_class: Some(evidence_class_for(source.source_type)),
                 locator: SourceLocator {
                     description: format!(
-                        "help on fault codes, {module} of {program} {year}: {} documents",
-                        shelved.documents
+                        "help on fault codes, {module} of {program} {year}{engine}: {} documents",
+                        codes.len()
                     ),
                     document_page: None,
                     document_section: Some("helpScreenList".into()),
@@ -186,7 +194,7 @@ impl CauseShelf {
                     value: serde_json::to_string(&causes)
                         .map_err(|error| KnowledgeError::Parse(error.to_string()))?,
                 },
-                applicability: shelved.applicability.clone(),
+                applicability,
                 evidence_ids: vec![evidence_id],
                 validation_state: validation_state_for(source.source_type),
             });
@@ -211,13 +219,13 @@ fn a_line_of_a_list(written: &str) -> String {
 
 /// Every cause said once, and the lists by their places among them.
 fn folded(
-    shelved: &Shelved,
+    codes: &Codes,
     words: &CauseWords,
     unwritten: &mut BTreeMap<String, String>,
 ) -> FaultCauses {
     let mut causes = FaultCauses::default();
     let mut places: BTreeMap<Row, u32> = BTreeMap::new();
-    for (code, lists) in &shelved.codes {
+    for (code, lists) in codes {
         let mut told: Vec<CausesOfType> = Vec::new();
         for (kind, rows) in lists {
             let mut list: Vec<u32> = Vec::new();

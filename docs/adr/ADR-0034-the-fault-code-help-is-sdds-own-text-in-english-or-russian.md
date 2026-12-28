@@ -303,3 +303,17 @@ read so.
 
 `FIXTURE_TESTED`; the thirteen codes of the F-Type looked up in its tester's
 own library, where one is left without words.
+
+## Amendment, 2026-12-28: the screen of the car's own engine
+
+SDD keeps several help screens for one code of a model-year where its engines
+differ, and chooses among them by the engine. This product took the first, or
+said that there were several and asked for the model-year, which could not
+settle it. The import makes SDD's choice now for every car of SDD's own list
+and writes the engine into the record (`ADR-0054`, decision 3, amended the
+same day): the screen that is shown is the one SDD shows for that engine.
+
+- **With the engine not stated** a code whose screens differ by it has none
+  shown, and the note asks for the model-year and the engine.
+- **An older copy of the library** has no engine in its records and is read as
+  before.

@@ -11,6 +11,7 @@ mod complaint;
 mod error;
 mod evidence;
 mod fault_causes;
+mod gearbox;
 mod ingestion;
 /// Manifests on a disk: what counts as one, and how to read and write it
 /// whether it is packed or not (ADR-0023).
@@ -20,6 +21,7 @@ mod model;
 pub mod part_number;
 mod procedure;
 mod source;
+mod stop_start;
 mod store;
 
 pub use applicability::{
@@ -37,6 +39,11 @@ pub use complaint::{
 pub use error::KnowledgeError;
 pub use evidence::{EvidenceClass, EvidenceId, EvidenceRecord, SourceLocator};
 pub use fault_causes::{CausesOfType, FaultCauses, FAULT_CAUSES_CLAIM};
+pub use gearbox::{
+    GearboxCheck, GearboxClutch, GearboxKind, GearboxLesson, GearboxMeasure, GearboxMeasured,
+    GearboxParts, GearboxPlace, GearboxRange, GearboxReading, GearboxRole, GearboxWay,
+    GEARBOX_CLAIM, GEARBOX_PARTS_CLAIM, GEARBOX_PARTS_ID,
+};
 pub use ingestion::{
     IngestionAdapter, IngestionBatch, IngestionReceipt, JsonManifestAdapter,
     KNOWLEDGE_SCHEMA_VERSION,
@@ -53,6 +60,10 @@ pub use procedure::{
 pub use source::{
     sha256_bytes, sha256_file, ContentFingerprint, RedistributionStatus, RegistrationOutcome,
     SourceId, SourceRecord, SourceRegistry, SourceType,
+};
+pub use stop_start::{
+    StopStartAdvice, StopStartCheck, StopStartCondition, StopStartParts, StopStartReason,
+    StopStartRole, StopStartRow, STOP_START_CLAIM, STOP_START_PARTS_CLAIM, STOP_START_PARTS_ID,
 };
 pub use store::{
     ConflictReport, EvidenceTrace, KnowledgeQuery, KnowledgeQueryResult, KnowledgeStore,

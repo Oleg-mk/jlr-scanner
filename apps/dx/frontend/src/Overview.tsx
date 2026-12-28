@@ -3,7 +3,7 @@ import emblem from "../../../look/brand/prowlone-dx-wide.webp";
 import { askOf } from "./asks";
 import { pictureOf } from "./cars";
 import { EngineField } from "./EngineField";
-import { engineInNumber, enginePicture, engineShort, engineWords, enginesOf, fuelWord, type Engine } from "./engines";
+import { engineInNumber, enginePicture, engineWords, enginesOf, fuelWord, modelWithEngine, type Engine } from "./engines";
 import { EngineOutline } from "./icons";
 import { Empty, FaultCard, Head, Legend, SaveFile, Stat, type Go } from "./parts";
 import { noCodes, unitText } from "./sayings";
@@ -144,7 +144,7 @@ function Waiting({ state, onData, onCode, onBringAgain, onAskAgain, onIgnition, 
         <h3>{title}</h3>
         <div className="model">{words}</div>
         {code ? <CodeField asked={data.state === "withheld" ? data.code : ""} onCode={onCode} onData={onData} /> : null}
-        {trouble !== null && stage === 0 ? <div className="model muted">{T("Кабель є, але під’єднатися не вдалося. Вийміть його з комп’ютера і вставте знову.")}</div> : null}
+        {trouble !== null && stage === 0 && state.model === null ? <div className="model muted">{T("Кабель є, але під’єднатися не вдалося. Вийміть його з комп’ютера і вставте знову.")}</div> : null}
         {press !== null || file ? (
           <div className="herostep headbtns">
             {press !== null ? (
@@ -164,9 +164,8 @@ function Waiting({ state, onData, onCode, onBringAgain, onAskAgain, onIgnition, 
 }
 
 function CarPlates({ state, view, go, engine }: Props & { view: View }) {
-  const { car, year, vin, decoded } = view.named;
-  const named = engineInNumber(decoded);
-  const name = `${car.model}${named === null ? "" : ` ${engineShort(named)}`}`;
+  const { car, year, vin } = view.named;
+  const name = modelWithEngine(view.named);
   const picture = pictureOf(car, year);
   return (
     <div className="hero three">

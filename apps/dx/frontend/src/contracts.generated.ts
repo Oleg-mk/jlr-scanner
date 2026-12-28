@@ -669,6 +669,11 @@ export type CauseTurn = "FIRST" | "NEXT" | "GENERAL";
 export type CauseSelfTest = { ecuFamily: string, testId: string, };
 
 /**
+ * One of SDD's own checks this product makes on a page of its own.
+ */
+export type CheckPage = "STOP_START" | "MISFIRE" | "GEARBOX";
+
+/**
  * One thing to look at.
  */
 export type CauseAdvice = { kind: CauseKind, turn: CauseTurn, 
@@ -690,6 +695,10 @@ codes: Array<number>,
  * The service procedure it is, by its record.
  */
 procedure: string | null, selfTest: CauseSelfTest | null, 
+/**
+ * The page that makes this very check, where this car has it.
+ */
+page: CheckPage | null, 
 /**
  * A module is unlocked for it, which this product does not do.
  */
@@ -1980,6 +1989,315 @@ planned: number, asked: number, answered: number,
 routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
 
 /**
+ * Whether SDD has the check for this car, or what has to be said first.
+ */
+export type StopStartOffer = "READY" | "NO_CHECK" | "NOT_IN_DATA" | "ENGINE_NOT_STATED" | "GEARBOX_NOT_STATED";
+
+export type StopStartRequest = { context: VehicleContextInput, 
+/**
+ * The car's own number: SDD's table goes by its year, and the number may
+ * say the gearbox.
+ */
+vin: string | null, 
+/**
+ * Whether the gearbox is an automatic one, as the person named it: only
+ * where nothing the car says of itself does.
+ */
+automatic: boolean | null, };
+
+export type StopStartState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * The steps of the check, one after another.
+ */
+export type StopStartStage = "STANDING" | "DRIVING" | "STOPPING" | "RESTARTING";
+
+/**
+ * How the check ended.
+ */
+export type StopStartVerdict = "WORKS" | "NOT_STOPPED" | "NOT_STARTED" | "IGNITION_OFF" | "NO_ANSWER" | "ENDED";
+
+export type StopStartMark = "WAITING" | "GOOD" | "BAD" | "SILENT";
+
+/**
+ * What a condition asks for at this step.
+ */
+export type StopStartNeed = "WITHIN" | "ABOVE" | "NOUGHT";
+
+/**
+ * A number the car must have, as last read.
+ */
+export type StopStartReading = { id: string, name: ProcedureWording, value: number | null, unit: string, min: number, max: number, need: StopStartNeed, mark: StopStartMark, };
+
+/**
+ * A switch of the driver's or a system of the car, and what it says.
+ */
+export type StopStartLine = { id: string, 
+/**
+ * The driver can put it right from the seat.
+ */
+byDriver: boolean, name: ProcedureWording, 
+/**
+ * Each thing it says: one, where nothing is in the way.
+ */
+says: Array<ProcedureWording>, mark: StopStartMark, };
+
+/**
+ * The page of the application an advice leads to.
+ */
+export type StopStartPage = "BATTERY" | "FAULTS" | "CONFIGURATION";
+
+/**
+ * What is in the way, and what a person can do about it.
+ */
+export type StopStartHindrance = { 
+/**
+ * The conditions and the lines it is about: more than one where the
+ * same is to be done for them.
+ */
+names: Array<ProcedureWording>, 
+/**
+ * What the car's own reasons are called, where it named them.
+ */
+reasons: Array<ProcedureWording>, says: ProcedureWording | null, steps: Array<ProcedureWording>, page: StopStartPage | null, };
+
+export type StopStartSnapshot = { state: StopStartState, stage: StopStartStage, verdict: StopStartVerdict | null, 
+/**
+ * An automatic gearbox: the engine stops with the brake pressed, and
+ * starts when it is released. A manual one: in neutral with the clutch
+ * released, and when it is pressed.
+ */
+automatic: boolean, readings: Array<StopStartReading>, lines: Array<StopStartLine>, 
+/**
+ * What is in the way now; once the check is over, what was.
+ */
+hindrances: Array<StopStartHindrance>, 
+/**
+ * How many crosses there are while the car stands before the drive; none
+ * said until everything was asked once.
+ */
+inTheWay: number | null, 
+/**
+ * The speed to pass and the highest reached, in km/h.
+ */
+speedNeeded: number, topSpeed: number | null, 
+/**
+ * How long the engine is given to stop once the car stands, and how long
+ * the car has stood.
+ */
+standLimitMs: number, stoodMs: number | null, 
+/**
+ * How soon the engine stopped, and how long it has rested.
+ */
+stoppedAfterMs: number | null, restedMs: number | null, 
+/**
+ * `SOURCE_BACKED` or the route's own state; `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * The check of a session kept on this computer: how it ended, and what was
+ * in the way.
+ */
+export type KeptStopStart = { verdict: StopStartVerdict, hindrances: Array<StopStartHindrance>, };
+
+/**
+ * Whether SDD has the check for the engine of this car.
+ */
+export type MisfireOffer = "READY" | "NO_CHECK" | "NOT_IN_DATA" | "ENGINE_NOT_STATED";
+
+export type MisfireState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * How the check ended.
+ */
+export type MisfireVerdict = "ENDED" | "NO_ANSWER" | "NOT_COUNTED";
+
+export type CylinderMark = "WAITING" | "SILENT" | "GOOD" | "BAD";
+
+export type CylinderReading = { number: number, mark: CylinderMark, 
+/**
+ * How often it has not fired since the engine was started - since the
+ * last start, where the engine is at rest - and how often on average
+ * over the last ten drives.
+ */
+count: number | null, average: number | null, 
+/**
+ * How many of them came while the check went on.
+ */
+grown: number, };
+
+export type MisfireSnapshot = { state: MisfireState, verdict: MisfireVerdict | null, 
+/**
+ * The cylinders in the order of their numbers.
+ */
+cylinders: Array<CylinderReading>, 
+/**
+ * Their numbers as they stand seen from above, the front of the car at
+ * the bottom.
+ */
+rows: Array<Array<number>>, 
+/**
+ * In rpm, °C, km/h and per cent.
+ */
+engineSpeed: number | null, coolant: number | null, roadSpeed: number | null, load: number | null, 
+/**
+ * Whether the module has finished its own watch for misfires: before
+ * that a nought is no word yet. None where it has not said.
+ */
+watchComplete: boolean | null, 
+/**
+ * `SOURCE_BACKED`: the standard's own request; `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * The check of a session kept on this computer: what each cylinder had.
+ */
+export type KeptMisfire = { cylinders: Array<CylinderReading>, };
+
+export type GearboxRequest = { context: VehicleContextInput, 
+/**
+ * The car's own number: the module is to have the same.
+ */
+vin: string | null, };
+
+/**
+ * Whether SDD has the check for this car.
+ */
+export type GearboxOffer = "READY" | "NO_CHECK" | "NOT_IN_DATA" | "ENGINE_NOT_STATED" | "NO_ANSWER";
+
+export type GearboxState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * How the check ended.
+ */
+export type GearboxVerdict = "DONE" | "ENDED" | "NO_ANSWER";
+
+/**
+ * What the numbers say, the first of these that is so (SDD's own order).
+ */
+export type GearboxFinding = "ANOTHER_CAR" | "LEARNING" | "OUTSIDE" | "GOOD" | "NOT_TOLD";
+
+export type GearboxMark = "WAITING" | "SILENT" | "LEARNING" | "GOOD" | "BAD" | "NOT_JUDGED";
+
+/**
+ * How long a clutch is filled, or how hard.
+ */
+export type GearboxMeasured = "TIME" | "PRESSURE";
+
+export type GearboxValue = { mark: GearboxMark, 
+/**
+ * How far the module has corrected it, and how many times it has.
+ */
+value: number | null, learned: number | null, };
+
+/**
+ * One clutch, by its letter.
+ */
+export type GearboxClutch = { name: string, mark: GearboxMark, time: GearboxValue, pressure: GearboxValue, };
+
+/**
+ * What a correction is shown against.
+ */
+export type GearboxScale = { unit: string, from: number, to: number, 
+/**
+ * The limits; none where SDD sets none.
+ */
+min: number | null, max: number | null, };
+
+/**
+ * A clutch at its limit, or nearest to it.
+ */
+export type GearboxPoint = { clutch: string, measure: GearboxMeasured, value: number, limit: number, };
+
+/**
+ * A number of this moment. While a clutch is taught it is to be within
+ * `min` and `max`, and `fits` says whether it is.
+ */
+export type GearboxReading = { value: number | null, min: number | null, max: number | null, fits: boolean | null, };
+
+export type GearboxMoment = { 
+/**
+ * `P`, `R`, `N`, `D`, or the gear's number.
+ */
+gear: string | null, gearFits: boolean | null, 
+/**
+ * In rpm, °C and Nm.
+ */
+revs: GearboxReading, oil: GearboxReading, torque: GearboxReading, };
+
+/**
+ * How the clutches are taught on the road.
+ */
+export type GearboxWay = "HOLD" | "HOLD_AND_LEAVE" | "UP_AND_DOWN";
+
+/**
+ * What the driver is to do at this very moment, the first thing that is
+ * wrong; `GOES_WELL` where nothing is.
+ */
+export type GearboxHint = "START_THE_ENGINE" | "WARM_THE_OIL" | "LET_IT_COOL" | "MOVE_THE_LEVER" | "TAKE_THE_GEAR" | "LEAVE_THE_GEAR" | "GO_UP" | "LET_IT_ROLL" | "MORE_REVS" | "FEWER_REVS" | "MORE_GAS" | "LESS_GAS" | "TRY_ANOTHER" | "GOES_WELL";
+
+/**
+ * The drive that teaches: which clutches, and how.
+ */
+export type GearboxLesson = { measure: GearboxMeasured, clutches: Array<string>, way: GearboxWay, 
+/**
+ * The gear that is held, or the highest the drive goes up to.
+ */
+gear: number, 
+/**
+ * The gear it comes down to.
+ */
+downTo: number | null, 
+/**
+ * The gear it was slow to learn in, where another teaches it instead.
+ */
+slowIn: number | null, 
+/**
+ * About how fast the car goes, in km/h.
+ */
+speedFrom: number | null, speedTo: number | null, hint: GearboxHint, };
+
+/**
+ * Whether the module holds this car's number.
+ */
+export type GearboxCarNumber = "WAITING" | "SAME" | "ANOTHER" | "NOT_COMPARED";
+
+export type GearboxSnapshot = { state: GearboxState, verdict: GearboxVerdict | null, finding: GearboxFinding | null, clutches: Array<GearboxClutch>, 
+/**
+ * So many times a clutch must have learned.
+ */
+learnedFrom: number, time: GearboxScale | null, pressure: GearboxScale | null, moment: GearboxMoment, 
+/**
+ * None where nothing has to be taught.
+ */
+lesson: GearboxLesson | null, 
+/**
+ * Of clutches that are all within the limits, the one nearest to them.
+ */
+nearest: GearboxPoint | null, outside: Array<GearboxPoint>, carNumber: GearboxCarNumber, 
+/**
+ * How many fault codes the module holds; none where it has not said.
+ */
+codes: number | null, 
+/**
+ * A clutch was taught while the check went on, and this gearbox wants the
+ * lever moved to and fro once more after it.
+ */
+leverAfter: boolean, 
+/**
+ * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * The check of a session kept on this computer: what it found, and the
+ * numbers it goes by, for one who is to judge of the gearbox.
+ */
+export type KeptGearbox = { finding: GearboxFinding, clutches: Array<GearboxClutch>, outside: Array<GearboxPoint>, };
+
+/**
  * One code of a session kept on this computer: the block that held it, the
  * code worded as the loaded data words it, and whether the check's first
  * read of the block held it already.
@@ -2043,6 +2361,18 @@ gateways: Array<string>,
  * Whether live values were read.
  */
 liveRead: boolean, 
+/**
+ * The last check of the stop-start system (`ADR-0055`).
+ */
+stopStart: KeptStopStart | null, 
+/**
+ * The last check for misfires by cylinder (`ADR-0056`).
+ */
+misfire: KeptMisfire | null, 
+/**
+ * The last check of what the gearbox has learned (`ADR-0057`).
+ */
+gearbox: KeptGearbox | null, 
 /**
  * The blocks read through their gateway whose part number was not told
  * from the gateway's: their codes may be the gateway's own (the re-audit

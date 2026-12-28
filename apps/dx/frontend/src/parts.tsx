@@ -1,5 +1,5 @@
 import { Fragment, useRef, useState } from "react";
-import { PAGES, type PageId } from "./pages";
+import { CAR_PAGES, PAGES, type PageId, type PageName } from "./pages";
 import { faultWord } from "./sayings";
 import { ANSWER, routeName, type Block, type BlockState, type Fault, type FaultState, type View } from "./view";
 import { T } from "./words";
@@ -12,6 +12,8 @@ export interface Go {
   turn: (page: PageId) => void;
   /** One of the page's own keys leads to another of its lists: the way back is over it, under the name given. */
   within: (label: string, undo: () => void) => void;
+  /** Whether a page has nothing for this car, whatever is done: no key turns to it, and the page after it is turned to. */
+  lacks: (page: PageId) => boolean;
   /** The page whose key led to the one open now, and the way back to it; null where the person came by the menu. */
   back: { page: PageId; label: string | null; press: () => void } | null;
 }
@@ -19,15 +21,18 @@ export interface Go {
 /**
  * The page's name and the two ways from it. Back: to the page whose key led here, by a key that says so (the owner,
  * 2026-12-27: «очевидного шляху повернення … немає»), and otherwise to the one before it in the menu. On: to the next
- * one in the menu, unless that is the one to go back to.
+ * one in the menu, unless that is the one to go back to. A page that has nothing for this car is passed over. The overview
+ * begins the row and the digital model stands outside it: from neither is there a page beside it to turn to.
  */
 export function Head({ page, go, children }: { page: PageId; go: Go; children?: React.ReactNode }) {
-  const at = PAGES.findIndex((one) => one.id === page);
-  const { over, title } = PAGES[at];
+  const { over, title } = PAGES.find((one) => one.id === page) ?? PAGES[0];
+  const at = CAR_PAGES.findIndex((one) => one.id === page);
   const { back } = go;
   const origin = PAGES.find((one) => one.id === back?.page);
-  const before = page === "overview" ? undefined : PAGES[at - 1];
-  const after = page === "overview" || PAGES[at + 1] === origin ? undefined : PAGES[at + 1];
+  const has = (one: PageName) => !go.lacks(one.id);
+  const before = at < 1 ? undefined : CAR_PAGES.slice(0, at).reverse().find(has);
+  const next = at < 1 ? undefined : CAR_PAGES.slice(at + 1).find(has);
+  const after = next === origin ? undefined : next;
   return (
     <div className={back === null ? "head" : "head led"}>
       <div>
@@ -116,14 +121,30 @@ export const Pieces = ({ list }: { list: string[] }) =>
     </>
   );
 
+export interface StatProps {
+  label: string;
+  value: string | number;
+  words: string[];
+  tone?: string;
+  /** The tiles are steps, and this one is under way. */
+  now?: boolean;
+  /** Whether the number is as it is asked to be: a tick or a cross before its words. */
+  fits?: boolean | null;
+}
+
 /** A tile of a page's row: its caption, its figure, its words. */
-export function Stat({ label, value, words, tone }: { label: string; value: string | number; words: string[]; tone?: string }) {
+export function Stat({ label, value, words, tone, now, fits }: StatProps) {
   const shown = String(value);
   return (
-    <div className="stat">
+    <div className={now ? "stat now" : fits === false ? "stat off" : "stat"} aria-current={now ? "step" : undefined}>
       <div className="eyebrow">{T(label)}</div>
       <strong className={(shown === "—" ? "muted" : tone) || undefined}>{shown}</strong>
       <small>
+        {fits == null ? null : (
+          <b className={fits ? "fit" : "fit not"} aria-hidden="true">
+            {fits ? "✓" : "✗"}
+          </b>
+        )}
         <Pieces list={words} />
       </small>
     </div>

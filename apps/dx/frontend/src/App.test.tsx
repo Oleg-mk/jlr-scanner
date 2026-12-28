@@ -13,6 +13,13 @@ const key = (name: string | RegExp) => screen.getByRole("button", { name });
 /** The keys at the page's head. */
 const atHead = () => [...document.querySelectorAll(".headbtns button")].map((one) => one.textContent);
 const tile = (label: string) => screen.getByText(label, { selector: ".stat .eyebrow" }).closest(".stat") as HTMLElement;
+/** To the digital model's page, and there the one car of the catalogue that a search leaves. */
+const onModel = async () => {
+  fireEvent.click(await screen.findByRole("button", { name: "Цифрова модель" }));
+  fireEvent.change(screen.getByRole("searchbox", { name: "Пошук моделі" }), { target: { value: "disc 2011" } });
+  fireEvent.click(within(screen.getByRole("group", { name: "Каталог" })).getByRole("button", { name: "Discovery 4" }));
+  await screen.findByText("DX перевірить блоки, як у справжньому авто. Числа вигадані.");
+};
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -609,6 +616,7 @@ describe("the window", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
+      stopStart: null, misfire: null, gearbox: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
@@ -649,11 +657,8 @@ describe("the window", () => {
   it("gives the digital model a history of its own, and keeps none of it", async () => {
     const car = fake();
     open(car);
-    await waitFor(() => expect(key(/Під’єднати модель/)).toBeEnabled());
-    fireEvent.click(key(/Під’єднати модель/));
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
-    fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
-    fireEvent.click(await screen.findByRole("button", { name: "Запалювання" }));
+    await onModel();
+    fireEvent.click(key("Увімкнути запалювання"));
     await checked();
     fireEvent.click(key("Історія сесій"));
     expect(tile("Сесій цього авто")).toHaveTextContent(/3.*у цифровій моделі/);
@@ -711,27 +716,60 @@ describe("the window", () => {
     expect(within(screen.getByRole("table")).getAllByRole("row")[1]).toHaveTextContent(/скидання PCM/);
   });
 
-  it("connects the digital model from its list, and says on every page that it is not the person's car", async () => {
+  it("connects the digital model on a page of its own, and says on every other that it is not the person's car (2026-12-28)", async () => {
     const car = fake();
     open(car);
-    await waitFor(() => expect(key(/Під’єднати модель/)).toBeEnabled());
-    fireEvent.click(key(/Під’єднати модель/));
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
-    const rows = within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button");
-    expect(rows.map((row) => row.textContent)).toEqual(["2010–2011 · L319"]);
-    fireEvent.click(rows[0]);
-    expect(await screen.findByText(/не ваше авто/)).toBeVisible();
-    const ignition = await screen.findByRole("button", { name: "Запалювання" });
-    await waitFor(() => expect(screen.getByRole("heading", { name: "Увімкніть запалювання" })).toBeVisible());
-    fireEvent.click(ignition);
+    await onModel();
+    // The car, its years and its engine, and what is wrong with it: all of it on the page, and no line over it says it again.
+    expect(screen.getByRole("heading", { name: "Discovery 4", level: 3 })).toBeVisible();
+    expect(screen.getByRole("combobox", { name: "Роки випуску" })).toHaveDisplayValue("2010–2011 · L319");
+    const engines = within(screen.getByRole("combobox", { name: "Двигун" })).getAllByRole("option").map((one) => one.textContent);
+    expect(engines).toHaveLength(4);
+    expect(screen.queryByText(/не ваше авто/)).toBeNull();
+    expect(screen.getByRole("radio", { name: "Несправності" })).toBeChecked();
+    // The car has too few blocks on that line for it to be silent: that is said, and cannot be chosen.
+    await waitFor(() => expect(screen.getByRole("radio", { name: /Мовчить лінія MS-CAN.*не для цього авто/ })).toBeDisabled());
+    fireEvent.click(key("Наступний набір несправностей"));
+    fireEvent.click(key("Увімкнути запалювання"));
+    // The check is seen on the overview.
+    expect(screen.getByRole("heading", { name: "Огляд систем" })).toBeVisible();
     await checked();
     fireEvent.click(key("Модулі / мережа"));
-    expect(screen.getByText(/не ваше авто/)).toBeVisible();
+    expect(document.querySelector(".plate")).toHaveTextContent("Цифрова модель — не ваше авто · несправності №2");
+    // From any page to the model and back to that page, also with something else wrong.
+    fireEvent.click(key("Змінити"));
+    expect(screen.getByRole("heading", { name: "Цифрова модель", level: 2 })).toBeVisible();
+    fireEvent.click(screen.getByRole("radio", { name: "Справне авто" }));
+    await waitFor(() => expect(car.asked).toContain("model 0"));
+    await screen.findByText("Блоки перевірено. Сторінки ліворуч відкрито.");
+    fireEvent.click(key("← Повернутися до мережі"));
+    expect(document.querySelector(".plate")).toHaveTextContent("справне авто");
+    fireEvent.click(key("Змінити"));
     fireEvent.click(key("Від’єднати модель"));
-    await waitFor(() => expect(document.querySelector(".side .modelbox .pickbtn")).toHaveTextContent("Під’єднати модель"));
+    await waitFor(() => expect(screen.getByRole("heading", { name: "Виберіть авто" })).toBeVisible());
+    // The page that was left has nothing to show any more, and says what to begin with.
+    fireEvent.click(key("← Повернутися до мережі"));
     expect(screen.queryByText(/не ваше авто/)).toBeNull();
-    // The page that was open has nothing to show any more, and says what to begin with.
     expect(screen.getByRole("heading", { name: "Спершу зробіть це" })).toBeVisible();
+  });
+
+  it("does not leave the car on the cable for a digital model without a word (2026-12-28)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED" });
+    open(car);
+    await checked();
+    fireEvent.click(key("Цифрова модель"));
+    const press = () => fireEvent.click(within(screen.getByRole("group", { name: "Каталог" })).getByRole("button", { name: "Discovery 3" }));
+    press();
+    const question = screen.getByRole("dialog", { name: "Перейти на цифрову модель?" });
+    expect(question).toHaveTextContent(/ця сесія лишиться в його історії/);
+    fireEvent.click(within(question).getByRole("button", { name: "Скасувати" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Виберіть авто" })).toBeVisible();
+    expect(car.asked.filter((what) => /^model|disconnect/.test(what))).toEqual([]);
+    press();
+    fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Перейти" }));
+    expect(await screen.findByRole("heading", { name: "Discovery 3" })).toBeVisible();
+    await waitFor(() => expect(car.asked.filter((what) => what.startsWith("model"))).toEqual(["model 1"]));
   });
 
 describe("a confirmation (2026-12-22)", () => {
@@ -881,6 +919,7 @@ describe("the cable taken out of the car (2026-12-25)", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
+      stopStart: null, misfire: null, gearbox: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [kept], unreadable: 0 } });
@@ -1031,6 +1070,7 @@ describe("what came of an operation (2026-12-22)", () => {
     gateways: [],
     liveRead: false,
     mayBeGateway: [],
+    stopStart: null, misfire: null, gearbox: null,
     writtenBy: null,
     ...more,
   });
@@ -1256,6 +1296,7 @@ describe("the session's file (2026-12-26)", () => {
             gateways: [],
             liveRead: false,
             mayBeGateway: [],
+            stopStart: null, misfire: null, gearbox: null,
             writtenBy: null,
           },
         ],
@@ -1271,12 +1312,10 @@ describe("the session's file (2026-12-26)", () => {
     expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Зберегти файл сесії" })).toBeNull();
     cleanup();
     open(fake());
-    await waitFor(() => expect(key(/Під’єднати модель/)).toBeEnabled());
-    fireEvent.click(key(/Під’єднати модель/));
-    fireEvent.change(screen.getByRole("searchbox"), { target: { value: "disc 2011" } });
-    fireEvent.click(within(screen.getByRole("group", { name: "Оберіть модель" })).getAllByRole("button")[0]);
+    await onModel();
+    fireEvent.click(key("Огляд"));
     expect(screen.queryByRole("button", { name: "Зберегти файл сесії" })).toBeNull();
-    fireEvent.click(await screen.findByRole("button", { name: "Запалювання" }));
+    fireEvent.click(key("Увімкнути запалювання"));
     await checked();
     fireEvent.click(key("Звіт перевірки"));
     expect(within(screen.getByRole("dialog")).queryByRole("button", { name: "Зберегти файл сесії" })).toBeNull();

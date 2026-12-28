@@ -1,0 +1,126 @@
+import type {
+  CylinderReading,
+  GearboxSnapshot,
+  KeptGearbox,
+  KeptMisfire,
+  KeptStopStart,
+  MisfireSnapshot,
+  StopStartSnapshot,
+} from "./contracts.generated";
+import type { Named } from "./session";
+
+/**
+ * A check made with the car in hand while its page is open: the core repeats its reads, and the window looks. Three go this
+ * way: of the engine's own stops and starts (ADR-0055), of the misfires of its cylinders (ADR-0056), and of what the
+ * automatic gearbox has learned (ADR-0057).
+ */
+interface Made {
+  state: "IDLE" | "RUNNING" | "FINISHED";
+  verdict: string | null;
+}
+export type Seen<S extends Made> = S | "failed" | null;
+
+/** Whether the core is making it, by what was last heard of it. */
+export const isGoing = <S extends Made>(seen: Seen<S>): seen is S & { state: "RUNNING" } =>
+  seen !== null && seen !== "failed" && seen.state === "RUNNING";
+
+/** One that lost its car has no end of its own. */
+export const withoutItsCar = <S extends { state: Made["state"]; verdict: "NO_ANSWER" | string | null }>(seen: Seen<S>): Seen<S> =>
+  isGoing(seen) ? { ...seen, state: "FINISHED", verdict: "NO_ANSWER" } : seen;
+
+/** Every cylinder has been come to: until then what is known is of those read so far, and that there are none is not known. */
+export const isWhole = (cylinders: readonly CylinderReading[]): boolean => cylinders.every(({ mark }) => mark !== "WAITING");
+
+/** What the history keeps of a check is the last that came to its end: one only broken off after it takes nothing from it (2026-12-28). */
+export const keptStopStart = (seen: Seen<StopStartSnapshot>, before: KeptStopStart | null): KeptStopStart | null =>
+  seen === null || seen === "failed" || seen.verdict === null || seen.verdict === "ENDED" ? before : { verdict: seen.verdict, hindrances: seen.hindrances };
+/** The misfires' is one when every cylinder was come to, or one that misfires was found. */
+export const keptMisfire = (seen: Seen<MisfireSnapshot>, before: KeptMisfire | null): KeptMisfire | null =>
+  seen === null || seen === "failed" || seen.verdict === null || !(isWhole(seen.cylinders) || seen.cylinders.some(({ mark }) => mark === "BAD"))
+    ? before
+    : { cylinders: seen.cylinders };
+/** The gearbox's is one that has said something of its clutches, whether they had all learned or not. */
+export const keptGearbox = (seen: Seen<GearboxSnapshot>, before: KeptGearbox | null): KeptGearbox | null =>
+  seen === null || seen === "failed" || seen.finding === null || seen.finding === "NOT_TOLD"
+    ? before
+    : { finding: seen.finding, clutches: seen.clutches, outside: seen.outside };
+
+export interface Hands<S extends Made> {
+  /** The car, where it is in hand and has been read; nothing is begun without it. */
+  car: () => Named | null;
+  /** A start and a stop reach the core in the order they were made. */
+  start: (car: Named) => Promise<S>;
+  look: () => Promise<S>;
+  stop: () => Promise<S>;
+  /** What was last heard of it, and where that is told. */
+  seen: () => Seen<S>;
+  tell: (seen: S | "failed") => void;
+  /** Between two looks. */
+  rest: () => Promise<void>;
+  /** The session's own copy, once it is over. */
+  keep: () => Promise<void>;
+}
+
+export class Course<S extends Made> {
+  private isOpen = false;
+  /** What an older run of it hears is told no more. */
+  private run = 0;
+  private isOn = false;
+
+  constructor(private readonly hands: Hands<S>) {}
+
+  /** The page is open: the check begins by itself where none was made of this car, or the last one was only broken off. */
+  open(): void {
+    this.isOpen = true;
+    const seen = this.hands.seen();
+    // One that still looks to be going while the core makes none has just been told to stop.
+    const isBroken = isGoing(seen) || (seen !== null && seen !== "failed" && seen.verdict === "ENDED");
+    if (seen === null || isBroken) void this.begin();
+  }
+
+  /** The page is closed, or its car is no longer read: the check ends with it, as the live reading does. */
+  close(): void {
+    this.isOpen = false;
+    void this.end();
+  }
+
+  /** What was seen is not of this car as it is now: where the page is open, the check begins anew. */
+  again(): void {
+    if (this.isOpen) this.open();
+  }
+
+  /** Begin it, or begin it anew: the core repeats its reads and says how it stands and how it ended. */
+  async begin(): Promise<void> {
+    const car = this.hands.car();
+    if (car === null || this.isOn) return;
+    const mine = ++this.run;
+    this.isOn = true;
+    let seen: S | "failed";
+    try {
+      seen = await this.hands.start(car);
+      while (mine === this.run && seen.state === "RUNNING") {
+        this.hands.tell(seen);
+        await this.hands.rest();
+        if (mine !== this.run) return;
+        seen = await this.hands.look();
+      }
+    } catch {
+      seen = "failed";
+    }
+    if (mine !== this.run) return;
+    this.isOn = false;
+    this.hands.tell(seen);
+    await this.hands.keep();
+  }
+
+  /** «Зупинити», and the page that closes. */
+  async end(): Promise<void> {
+    if (!this.isOn) return;
+    this.isOn = false;
+    this.run += 1;
+    const seen = await this.hands.stop().catch(() => null);
+    // One that is over already keeps how it ended; another car's check is not this one's.
+    if (seen !== null && !this.isOn && isGoing(this.hands.seen())) this.hands.tell(seen);
+    await this.hands.keep();
+  }
+}

@@ -919,7 +919,7 @@ const uk: Record<string, string> = {
   "It could not be read from the library.": "Не вдалося прочитати з бібліотеки.",
   "The library holds nothing about this code.": "У бібліотеці про цей код нічого немає.",
   "The loaded data's own words, in its own English.": "Слова завантажених даних, їхньою англійською.",
-  "the loaded data holds several help screens for this code; describe the vehicle's model year to choose between them": "у завантажених даних кілька екранів допомоги для цього коду; вкажи модельний рік, щоб обрати між ними",
+  "the loaded data holds several help screens for this code; describe the vehicle's model year and engine to choose between them": "у завантажених даних кілька екранів допомоги для цього коду; вкажи модельний рік і двигун, щоб обрати між ними",
   // The odometer read from every module (ADR-0024)
   "Mileage": "Пробіг",
   "Day look, for bright light": "Денний вигляд, для яскравого світла",
@@ -1366,6 +1366,7 @@ const uk: Record<string, string> = {
   "purge flow monitor": "монітор потоку продувки",
   "boost pressure control monitor": "монітор керування наддувом",
   "misfire monitor, general": "монітор пропусків запалювання, загальний",
+  "misfire monitor, the cylinder depends on the engine": "монітор пропусків запалювання, циліндр залежить від двигуна",
   "evaporative system monitor, 0.020\"": "монітор системи EVAP, 0.020\"",
   "evaporative system monitor, 0.040\"": "монітор системи EVAP, 0.040\"",
   "evaporative system monitor, 0.090\"": "монітор системи EVAP, 0.090\"",
@@ -2533,7 +2534,7 @@ const ru: Record<string, string> = {
   "It could not be read from the library.": "Не удалось прочитать из библиотеки.",
   "The library holds nothing about this code.": "В библиотеке об этом коде ничего нет.",
   "The loaded data's own words, in its own English.": "Слова загруженных данных, их английским.",
-  "the loaded data holds several help screens for this code; describe the vehicle's model year to choose between them": "в загруженных данных несколько экранов помощи для этого кода; укажите модельный год, чтобы выбрать между ними",
+  "the loaded data holds several help screens for this code; describe the vehicle's model year and engine to choose between them": "в загруженных данных несколько экранов помощи для этого кода; укажите модельный год и двигатель, чтобы выбрать между ними",
   // The odometer read from every module (ADR-0024)
   "Mileage": "Пробег",
   "Day look, for bright light": "Дневной вид, для яркого света",
@@ -2982,6 +2983,7 @@ const ru: Record<string, string> = {
   "purge flow monitor": "монитор потока продувки",
   "boost pressure control monitor": "монитор управления наддувом",
   "misfire monitor, general": "монитор пропусков зажигания, общий",
+  "misfire monitor, the cylinder depends on the engine": "монитор пропусков зажигания, цилиндр зависит от двигателя",
   "evaporative system monitor, 0.020\"": "монитор системы EVAP, 0.020\"",
   "evaporative system monitor, 0.040\"": "монитор системы EVAP, 0.040\"",
   "evaporative system monitor, 0.090\"": "монитор системы EVAP, 0.090\"",

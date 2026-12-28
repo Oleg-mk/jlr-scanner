@@ -5,9 +5,13 @@
 
 use app_contracts::{
     CauseList, CauseRequest, ComplaintChoice, ConfiguredModuleRoutines, ConfiguredRoutines,
-    FaultCausesList, FaultCausesRequest, LibrarySnapshot, ServiceProcedureList,
-    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    FaultCausesList, FaultCausesRequest, GearboxRequest, LibrarySnapshot, ServiceProcedureList,
+    StopStartRequest, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
+    VinDecodeSnapshot,
 };
+use diagnostic_session::gearbox::GearboxOffer;
+use diagnostic_session::misfire::CylinderOffer;
+use diagnostic_session::stop_start::CheckOffer;
 use diagnostic_session::{has_battery_sensor, KnowledgeLibrary};
 use std::collections::BTreeMap;
 use std::ops::Deref;
@@ -201,6 +205,32 @@ impl SessionService {
         self.library
             .ensure_programme(&request.context.vehicle_program);
         self.library.fault_causes(request)
+    }
+
+    /// How the cylinders of the car described stand (ADR-0056).
+    pub fn cylinders(&mut self, context: &VehicleContextInput) -> CylinderOffer {
+        self.library.ensure_programme(&context.vehicle_program);
+        self.library.cylinders(context)
+    }
+
+    /// SDD's check of the stop-start system for the car described (ADR-0055).
+    pub fn stop_start(&mut self, request: &StopStartRequest) -> CheckOffer {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        self.library
+            .stop_start(request, self.configuration_of(&request.context))
+    }
+
+    /// What SDD checks of the automatic gearbox of the car described
+    /// (ADR-0057).
+    pub fn gearbox(&mut self, request: &GearboxRequest) -> GearboxOffer {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        self.library.gearbox(
+            &request.context,
+            request.vin.as_deref(),
+            self.configuration_of(&request.context),
+        )
     }
 
     /// The configuration was read out of the car `context` describes. It is

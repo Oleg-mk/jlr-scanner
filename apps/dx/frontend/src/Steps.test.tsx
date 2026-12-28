@@ -1,7 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
-import { PAGES, type PageId } from "./pages";
+import { CAR_PAGES, PAGES, type PageId } from "./pages";
 import { CarSession, type Pace } from "./session";
 import { stepsTo } from "./steps";
 import { BLOCKS, CODE, DISCOVERY, fake, named, silent, sky, VIN, type Fake } from "./test/fake";
@@ -33,6 +33,18 @@ const unnamed = (more: Parameters<typeof fake>[0] = {}) => {
   return fake({ identity: () => ({ ...identity, decoded: { ...identity.decoded!, attributes: [], suggestedPowertrain: null } }), ...more });
 };
 const DIESEL = /^3,0 л · V6 · дизель/;
+/** On the digital model's page: the car of its catalogue that a search leaves. */
+const pickModel = async () => {
+  expect(title()).toBe("Цифрова модель");
+  fireEvent.change(screen.getByRole("searchbox", { name: "Пошук моделі" }), { target: { value: "disc 2011" } });
+  fireEvent.click(within(screen.getByRole("group", { name: "Каталог" })).getByRole("button"));
+  await waitFor(() => expect(session.getState()).toMatchObject({ connected: true, stage: 1, model: { car: { key: "L319 MY10" } } }));
+};
+const toModel = async () => {
+  await waitFor(() => expect(menu("model")).not.toHaveClass("closed"));
+  fireEvent.click(menu("model"));
+  await pickModel();
+};
 
 beforeEach(() => {
   window.localStorage.clear();
@@ -43,7 +55,7 @@ describe("a page that has nothing to show yet", () => {
   it("is not gone to: a press on it, on every page, says what is to be done first", async () => {
     open(fake());
     await screen.findByRole("heading", { name: "Під’єднайте кабель" });
-    for (const page of PAGES.filter((one) => one.id !== "overview")) {
+    for (const page of CAR_PAGES.slice(1)) {
       expect(menu(page.id)).toHaveClass("closed");
       fireEvent.click(menu(page.id));
       const window = await hint();
@@ -54,6 +66,8 @@ describe("a page that has nothing to show yet", () => {
       expect(screen.queryByRole("dialog")).toBeNull();
     }
     expect(menu("overview")).not.toHaveClass("closed");
+    // The digital model needs no car: only the data it is made of.
+    expect(menu("model")).not.toHaveClass("closed");
   });
 
   it("leads to the code's field where there are no data, and goes on once they have come", async () => {
@@ -71,28 +85,70 @@ describe("a page that has nothing to show yet", () => {
     expect(steps(await hint())[0]).toBe("> Під’єднайте кабель");
   });
 
+  it("says that the code does not open a digital model, and speaks there of no cable (2026-12-28)", async () => {
+    const server = sky({ models: null });
+    open(fake({ data: "NOT_LOADED", copy: [] }), server);
+    fireEvent.change(await screen.findByRole("textbox", { name: "Код доступу" }), { target: { value: CODE } });
+    fireEvent.click(key("Завантажити дані"));
+    await waitFor(() => expect(menu("model")).not.toHaveClass("closed"));
+    server.set({ refuses: "model" });
+    fireEvent.click(menu("model"));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Пошук моделі" }), { target: { value: "disc 2011" } });
+    fireEvent.click(within(screen.getByRole("group", { name: "Каталог" })).getByRole("button"));
+    expect(await screen.findByText(/^Discovery 4: даних ще немає\. Цей код не відкриває даних для такого авто/)).toBeVisible();
+    fireEvent.click(menu("faults"));
+    expect(steps(await hint())).toEqual(["> Discovery 4: даних ще немає", "2 Цифрова модель під’єднається сама", "3 Увімкніть запалювання"]);
+    // The letter widened the code: the same key brings the car.
+    server.set({ refuses: undefined });
+    fireEvent.click(within(await hint()).getByRole("button", { name: "Спробувати ще раз" }));
+    await waitFor(() => expect(session.getState()).toMatchObject({ connected: true, stage: 1, part: null, model: { car: { key: "L319 MY10" } } }));
+  });
+
   it("opens by itself after the last step, and every step is done in the one window", async () => {
-    open(unnamed());
-    await screen.findByRole("heading", { name: "Під’єднайте кабель" });
+    const car = unnamed({ cable: "ADAPTER_DETECTED", millivolts: 0 });
+    open(car);
+    await screen.findByRole("heading", { name: "Вставте кабель у діагностичний роз’єм авто" });
     fireEvent.click(menu("live"));
-    fireEvent.click(within(await hint()).getByRole("button", { name: "Під’єднати модель" }));
-    fireEvent.click(await screen.findByRole("button", { name: "2010–2011 · L319" }));
-    // The steps come back by themselves, and nobody is told of a cable while the model is put together.
-    expect(steps(screen.getByRole("dialog"))[0]).toBe("> Під’єдную цифрову модель");
-    await waitFor(async () =>
-      expect(steps(await hint())).toEqual([
-        "✓ Цифрову модель під’єднано",
-        "> Увімкніть запалювання",
-        "3 Виберіть двигун, якщо авто не назве його саме",
-        "4 Дочекайтеся перевірки блоків",
-      ]),
-    );
-    fireEvent.click(within(await hint()).getByRole("button", { name: "Увімкнути запалювання" }));
+    expect(steps(await hint())).toEqual([
+      "> Вставте кабель у діагностичний роз’єм авто",
+      "2 Увімкніть запалювання",
+      "3 Виберіть двигун, якщо авто не назве його саме",
+      "4 Дочекайтеся перевірки блоків",
+    ]);
+    car.set({ millivolts: 12_600 });
     await waitFor(async () => expect(steps(await hint()).slice(1)).toEqual(["✓ Запалювання ввімкнено", "> Виберіть двигун", "4 Дочекайтеся перевірки блоків"]));
     fireEvent.click(within(await hint()).getByRole("button", { name: DIESEL }));
     await waitFor(() => expect(title()).toBe("Поточні параметри"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.querySelectorAll(".nav button.closed")).toHaveLength(0);
+  });
+
+  it("leads a person without a cable to the digital model, and comes back once its ignition is on (2026-12-28)", async () => {
+    // The car's number does not settle the engine: a model has the one it was chosen with, and nothing is asked on the way.
+    const car = unnamed();
+    const { readCodes } = car.core;
+    let answer = () => {};
+    const look = new Promise<void>((over) => (answer = over));
+    car.core.readCodes = async (...asked) => {
+      await look;
+      return readCodes(...asked);
+    };
+    open(car);
+    await screen.findByRole("heading", { name: "Під’єднайте кабель" });
+    fireEvent.click(menu("live"));
+    fireEvent.click(within(await hint()).getByRole("button", { name: "До цифрової моделі →" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(key("← Повернутися до огляду")).toBeVisible();
+    await pickModel();
+    fireEvent.click(key("Увімкнути запалювання"));
+    // Over the overview, where the check is seen, the steps go on; the engine is not among them.
+    expect(title()).toBe("Огляд систем");
+    await waitFor(async () =>
+      expect(steps(await hint())).toEqual(["✓ Цифрову модель під’єднано", "✓ Запалювання ввімкнено", "> Зачекайте, іде перевірка блоків"]),
+    );
+    await act(async () => answer());
+    await waitFor(() => expect(title()).toBe("Поточні параметри"));
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("does not ask for the model's ignition once it is on: it says what is being read", async () => {
@@ -104,23 +160,21 @@ describe("a page that has nothing to show yet", () => {
       return identify();
     };
     open(car);
-    fireEvent.click(await screen.findByRole("button", { name: /Під’єднати модель/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "2010–2011 · L319" }));
+    await toModel();
+    fireEvent.click(menu("overview"));
     fireEvent.click(menu("live"));
-    await waitFor(async () => expect(steps(await hint())[1]).toBe("> Увімкніть запалювання"));
+    expect(steps(await hint())).toEqual(["✓ Цифрову модель під’єднано", "> Увімкніть запалювання", "3 Дочекайтеся перевірки блоків"]);
     fireEvent.click(within(await hint()).getByRole("button", { name: "Увімкнути запалювання" }));
     await waitFor(async () => expect(steps(await hint())[1]).toBe("> Запалювання ввімкнено"));
     expect(document.querySelector(".hero h3")).toHaveTextContent("Запалювання ввімкнено");
     expect(screen.queryByText(/Увімкніть запалювання/)).toBeNull();
     await act(async () => answer());
-    await waitFor(async () => expect(steps(await hint())).toContain("> Виберіть двигун"));
+    await waitFor(() => expect(title()).toBe("Поточні параметри"));
   });
 
   it("has the steps in its place where it was open and its car went", async () => {
     open(fake());
-    fireEvent.click(await screen.findByRole("button", { name: /Під’єднати модель/ }));
-    fireEvent.click(await screen.findByRole("button", { name: "2010–2011 · L319" }));
-    await waitFor(() => expect(session.getState()).toMatchObject({ connected: true, stage: 1 }));
+    await toModel();
     await act(() => session.switchIgnition(true));
     fireEvent.click(menu("configuration"));
     expect(title()).toBe("Конфігурація і програми блоків");
@@ -134,9 +188,9 @@ describe("a page that has nothing to show yet", () => {
       const whole = { ...new CarSession(fake().core, QUICK).getState(), data: { state: "ready" as const, message: null }, ...state };
       return PAGES.map(({ id }) => stepsTo(id, whole)?.find((step) => step.state === "now")?.id ?? "open");
     };
-    const all = (step: string) => ["open", ...PAGES.slice(1).map(() => step)];
+    const all = (step: string, model = "open") => ["open", ...CAR_PAGES.slice(1).map(() => step), model];
     open(fake());
-    expect(now({ data: { state: "absent", message: null } })).toEqual(all("data"));
+    expect(now({ data: { state: "absent", message: null } })).toEqual(all("data", "data"));
     expect(now({})).toEqual(all("cable"));
     // The cable is in the computer and in no car.
     expect(now({ connected: true, supply: "none", stage: 1 })).toEqual(all("cable"));
@@ -158,7 +212,7 @@ describe("the engine", () => {
     expect([...document.querySelectorAll(".stat strong")].map((figure) => figure.textContent)).toEqual(["—", "—", "—", "—"]);
     expect(document.querySelector(".strips")).toBeNull();
     expect(car.asked.filter((what) => /^(configuration|codes|mileage|battery|records)/.test(what))).toEqual([]);
-    for (const page of PAGES.filter((one) => one.id !== "overview")) {
+    for (const page of CAR_PAGES.slice(1)) {
       fireEvent.click(menu(page.id));
       expect(steps(await hint())).toContain("> Виберіть двигун");
       expect(title()).toBe("Огляд систем");
@@ -169,6 +223,18 @@ describe("the engine", () => {
     expect(car.asked.filter((what) => what.startsWith("survey")).at(-1)).toBe("survey L319 MY10 V6DIESEL 3L");
     expect(car.asked.filter((what) => what.startsWith("codes"))).toEqual(["codes ABS", "codes PCM", "codes RLM"]);
     expect(document.querySelectorAll(".nav button.closed")).toHaveLength(0);
+  });
+
+  it("that the person chose stands beside the car's name, on its plate and in the report, whatever the number said", async () => {
+    // The number names an engine the year's list has not: it settles nothing, and the person is asked.
+    const identity = named(VIN, { ...DISCOVERY, powertrain: null });
+    const decoded = { ...identity.decoded!, attributes: [{ name: "Engine", value: "4.4L V8 Diesel" }], suggestedPowertrain: null };
+    open(fake({ cable: "ADAPTER_DETECTED", identity: () => ({ ...identity, decoded }) }));
+    expect(await screen.findByRole("heading", { name: "Discovery 4 4,4 V8" })).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: DIESEL }));
+    expect(await screen.findByRole("heading", { name: "Discovery 4 3,0 V6" })).toBeVisible();
+    fireEvent.click(await screen.findByRole("button", { name: "Звіт перевірки" }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent("Land Rover Discovery 4 3,0 V6 · 2011 · L319");
   });
 
   it("once chosen, is taken at once; and while the car's blocks are looked up the steps say to wait, and no nought is said", async () => {

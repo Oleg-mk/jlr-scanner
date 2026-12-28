@@ -1,7 +1,7 @@
 # The look of ProwlOne DX
 
 The rules a page of ProwlOne DX keeps, in one place. They were agreed with the owner between
-2026-12-07 and 2026-12-27, most of them at the screen, and stood in five: the description of the
+2026-12-07 and 2026-12-28, most of them at the screen, and stood in five: the description of the
 prototype the window was drawn from, `ADR-0047`, two stylesheets and a test. On 2026-12-27 he asked
 that the whole application be held against them, and what had come apart is told in the journal of
 that day.
@@ -30,8 +30,14 @@ built window.
   what is being waited for, however long the core is busy: an engine chosen is ticked and the check is
   under way in the same moment, and an ignition switched on is not asked for. **T** (An answer that came
   after five seconds looked like a press that had not worked, 2026-12-27.)
-- What needs what is one table, `steps.ts`: the overview nothing, the faults and the network the car,
-  every other page the whole check. A new page has a row there. **T**
+- What needs what is one table, `steps.ts`: the overview nothing, the digital model the data alone, the
+  faults and the network the car, every other page the whole check. A new page has a row there. **T**
+- **A person with no cable at hand is led to the digital model** by the same steps, and they come back
+  over the overview once its ignition is on. A model has the engine it was chosen with: it is not asked
+  about, and its steps speak of no cable. **T**
+- A page may have nothing for this car whatever is done: SDD has no such check for it. It stays closed,
+  the window over it says so in place of the steps, and no key leads to it. Data that are older than
+  the page are told apart from that: of the car they say nothing. **T**
 - What did not answer is said on the page it is missing from, and not left to be missed.
 
 ## Type and colour
@@ -50,18 +56,33 @@ built window.
 - The page is four quarters with 12 px between them, and 12 px between everything that stands one
   under another. **T** The car's own plates on the overview are three equal ones.
 - Corners come from the look by name: 5 px a key, 4 px a plate, 7 px a panel and a window. **T**
+- Three lists of equal weight share the three quarters equally, and what to do about them has the
+  fourth.
 - A list has three quarters and what is chosen in it one. Where what is chosen is itself long - a
-  procedure's steps, what to check - each has a half.
+  procedure's steps, what to check - each has a half. On «Цифрова модель» the car chosen has at least
+  300 px: under 1920 points its lists of years and engines find no room in a quarter.
 - A panel has 18 px above and 20 at its sides, 14 and 20 in a laptop's window.
 - Two panels side by side have their titles on one line, whatever key or plate stands in either.
 - A group's name in a list is gold small capitals, on every page alike. **T**
 
 ## Tiles
 
+- The catalogue of «Цифрова модель» is tiles of its own: a car's picture over its name, five in a row,
+  four under 1280 points and three under 1200. A search leaves some of them out and changes the size of
+  none. The one chosen has a gold rim and a tick.
 - At most four in a row, all of one height: the caption, the words under it, the figure at the
   right, 28 px. A word or a date in the figure's place is 20 px, a figure that is not known a quiet
   dash. Where a caption finds no room beside its figure the whole row steps down together
   (`fitTiles`).
+- Where the tiles are the steps of something the person is doing, the one under way has a gold rim on a
+  lighter ground, and its words say what to do. The words of such a row change while it is looked at,
+  so the page keeps the room for them (`steady`) and the row never steps down a size; under 1700
+  points a step's name has the whole of its line, and two lines are kept for its words. **T** The four
+  values of «Пропуски запалювання» and of «Коробка передач» keep one line for theirs, and under 1366
+  points the figure has a line of its own.
+- A tile whose figure is asked for says before its words whether it is as it should be, a tick or a cross,
+  and not by its colour alone; its words then say how much is asked for. One cross at a time, on what the
+  person is told to do first. **T**
 - Live data: the parameter's name has the whole line, under it the lowest and the highest, and at
   the right on their line the value with its unit. **T** Between the dials of a laptop the value has
   a line of its own, and three or four tiles leave the lowest and the highest to the table under
@@ -69,11 +90,19 @@ built window.
 
 ## Keys and plates
 
-- What is pressed is 44 px high on a page, in the side column 34, on the model's plate 28. The
-  switch of day and night is drawn 36 and pressed on 44. Agreed exceptions, in windows up to 1100 px
-  high: the overview's links, 28 and 40; the engines on the car's own plate share the height it has.
+- What is pressed is 44 px high on a page, the key on the model's plate with it. A page's name in the
+  side column is 34, and in a window under 898 px high less, down to 28; what stands round the names
+  draws closer below 934, 804 and 736 px, each where one of them would no longer go in whole. So all
+  thirteen are in sight from 696 px, what a laptop of 768 lines leaves to a window; a page that is
+  added has to find its 28 px there. The switch of day and night is drawn 36 and pressed on 44. Agreed exceptions, in windows up
+  to 1100 px high: the overview's links, 28 and 40; the engines on the car's own plate share the height
+  it has; on «Цифрова модель» the fields 40, what is wrong with the car 36 a row and the keys beside a
+  number 28, and up to 800 px high 34 and 30, so that its gold key is never below the window's edge.
   Among the steps to a closed page an engine's row is 36 in a window up to 1000 px high, so that ten
   of them go into a laptop's window with little to scroll.
+- The digital model is one line of the side column, a page's name like the others, over «Перейти на
+  Pro» and always in sight (2026-12-28; its box there had left room for eight names of twelve on a
+  laptop). Its plate stands over every page but its own, and has the key that leads there. **T**
 - Gold is for the one step a page is for, dark metal for the rest; what is switched lies flat.
 - A plate is 28 px high, 12 px semibold, and plates of one kind keep one width, 108 px, as «Деталі»
   beside them does.
@@ -97,9 +126,20 @@ built window.
 - **A switch moves neither a key nor a column.** The lists it changes between have the same columns,
   each with a width of its own. **T** On a laptop the self tests keep three quarters and the whole
   procedures take a half; there the switch stands at the left, where it stays.
-- To choose a row moves no title.
+- To choose a row moves no title. Another car moves nothing either: the car's card in the side column is
+  as high for a name of one line as for a name of two.
+- What is looked at while the car is driven, «Стоп-старт», changes marks, figures and words and nothing
+  else: no row, tile or panel moves or grows from its first step to its last, and nobody has to press
+  anything on the way. «Пропуски запалювання», looked at with the engine running, keeps the same rule:
+  the engine is drawn for the room it has and stands still while its counts grow. So does «Коробка
+  передач» through the whole of its drive: what to do at this moment stands in a box of its own in the
+  quarter beside the clutches, 78 px high whatever it says, with its mark before it.
+- The details beside a list keep the room for their bar as the list does: nothing in them shifts when
+  another row, or another step, makes them longer than the page.
 - The engine of macOS 12 (Safari 15) draws this window too. What it does not know - container queries,
   their units - has a way beside it: `@supports not (container-type:inline-size)` and the window's width.
+  A measure the page sets is given by a plain rule first, never registered: where it was, the side column
+  lost its margin there in every version up to 2.2.3. **T**
 - A name has room for its longest word in every language. Where a laptop's half of the page leaves
   none, a small figure goes under the name instead of into a column: the number of a procedure's
   steps does so under 1600 points. **T**
@@ -108,6 +148,8 @@ built window.
 
 - From 1280 by 768 up the page stands, and only what has no room scrolls: a table's rows, a drawing,
   the details. A smaller window scrolls as a whole, under the bar.
+- Under 1280 points what to do on «Стоп-старт» and what was found on «Пропуски запалювання» stand
+  first, over the whole width and always of one height, so that what is under them stays where it is.
 - What says what one reads stays in sight: the section's title, the columns' names, the group's
   name, the line's, the module's beside its codes, the dials. **T** in part. A table inside a row
   is not such a list: its head goes with it, or it would lie over the names of the columns. **T**

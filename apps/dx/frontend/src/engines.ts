@@ -45,6 +45,15 @@ export const engineWords = (engine: Engine): string =>
     T(BREATH[engine.breath]),
   ].join(" · ");
 
+/** The engines of the car's years in words; two that read alike have JLR's own names for them beside. */
+export function engineRows(car: Car): Array<{ engine: Engine; words: string }> {
+  const rows = enginesOf(car).map((engine) => ({ engine, words: engineWords(engine) }));
+  return rows.map(({ engine, words }) => ({
+    engine,
+    words: rows.filter((one) => one.words === words).length > 1 ? `${words} · ${engine.id}` : words,
+  }));
+}
+
 export function enginePicture(engine: Engine | null): { url: string; name: string; width: number; height: number } | null {
   const picture = engine?.picture ? PICTURES[engine.picture] : undefined;
   if (engine === null || picture === undefined) return null;
@@ -77,8 +86,19 @@ export function engineInNumber(decoded: VinDecodeSnapshot | null): NamedEngine |
 }
 
 /** "5,0 V8", as the car's name has it. */
-export const engineShort = (engine: NamedEngine): string =>
+const engineShort = (engine: Pick<NamedEngine, "litres" | "layout">): string =>
   `${decimal(engine.litres.toFixed(1))}${engine.layout === null ? "" : ` ${engine.layout}`}`;
+
+/** The model with its engine beside it: the one the person chose, else the one the car's number names (2026-12-27). */
+export function modelWithEngine(named: {
+  car: Car;
+  engine: Engine | null;
+  chosen: boolean;
+  decoded: VinDecodeSnapshot | null;
+}): string {
+  const engine = named.chosen && named.engine !== null ? named.engine : engineInNumber(named.decoded);
+  return engine === null ? named.car.model : `${named.car.model} ${engineShort(engine)}`;
+}
 
 export const fuelWord = (fuel: Engine["fuel"]): string => T(FUEL[fuel]);
 

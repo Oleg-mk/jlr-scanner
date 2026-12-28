@@ -1,0 +1,74 @@
+import type { Car } from "./cars";
+import type { GearboxOffer, MisfireOffer, ModuleSurveyEntry } from "./contracts.generated";
+import { enginesOf, type Engine } from "./engines";
+import { T } from "./words";
+
+/** What is wrong with a digital model, by the core's own numbers of it; every number between is a set of faults of its own. */
+export const HEALTHY = 0;
+export const LAST_FAULTS = 994;
+/** Its gearbox has still to learn, and is driven until it has; and one with a clutch past its limit. */
+export const YOUNG_GEARBOX = 995;
+export const WORN_GEARBOX = 996;
+export const MISFIRING = 997;
+export const SLOW_ENGINE = 998;
+export const SILENT_LINE = 999;
+export const isFaults = (scenario: number): boolean => scenario > HEALTHY && scenario <= LAST_FAULTS;
+
+/** Fewer blocks than three on a line are those blocks and not the line. */
+export const LINE_BLOCKS = 3;
+export const isEngineBlock = (block: ModuleSurveyEntry): boolean => block.ecuFamily === "PCM" || block.ecuFamily === "ECM";
+
+/** What this car can show of a car that is not well, beside its faults. */
+export interface Shows {
+  misfire: boolean;
+  gearbox: boolean;
+  slow: boolean;
+  silent: boolean;
+}
+
+/** The digital model: which car it stands for, and the hands a person has on it. */
+export interface Model {
+  car: Car;
+  /** A model has its engine from the start: its check does not stop to ask for one (2026-12-28). */
+  engine: Engine | null;
+  ignition: boolean;
+  scenario: number;
+  /** The last set of faults that was chosen, to go back to from another trouble. */
+  faults: number;
+  lowBattery: boolean;
+  /** Known once its blocks are: until then what it is asked to show, it is taken to. */
+  shows: Shows | null;
+}
+
+/** The first of its engines SDD has a word for: without one the engine's own block could not be read. */
+export function firstEngineOf(car: Car): Engine | null {
+  const engines = enginesOf(car);
+  return engines.find((engine) => engine.kind !== null) ?? engines[0] ?? null;
+}
+
+export function showsOf(asked: ModuleSurveyEntry[], misfire: MisfireOffer, gearbox: GearboxOffer): Shows {
+  const engine = asked.some(isEngineBlock);
+  return {
+    misfire: engine && misfire === "READY",
+    gearbox: gearbox === "READY",
+    slow: engine,
+    silent: asked.filter((block) => block.backendRoute === "ms-can").length >= LINE_BLOCKS,
+  };
+}
+
+export function canShow(scenario: number, shows: Shows | null): boolean {
+  if (shows === null || isFaults(scenario) || scenario === HEALTHY) return true;
+  if (scenario === YOUNG_GEARBOX || scenario === WORN_GEARBOX) return shows.gearbox;
+  return scenario === MISFIRING ? shows.misfire : scenario === SLOW_ENGINE ? shows.slow : shows.silent;
+}
+
+/** What is wrong with it, as its page, its plate and its report say it. */
+export function troubleOf({ scenario }: Model): string {
+  if (scenario === HEALTHY) return T("Справне авто");
+  if (scenario === MISFIRING) return T("Пропуски запалювання");
+  if (scenario === WORN_GEARBOX) return T("Зношений фрикціон коробки");
+  if (scenario === YOUNG_GEARBOX) return T("Коробка ще вчиться");
+  if (scenario === SLOW_ENGINE) return T("Двигун відповідає довго");
+  if (scenario === SILENT_LINE) return T("Мовчить лінія {line}", { line: "MS-CAN" });
+  return T("Несправності №{n}", { n: scenario });
+}

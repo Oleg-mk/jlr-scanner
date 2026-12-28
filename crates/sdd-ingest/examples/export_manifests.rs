@@ -14,7 +14,7 @@
 //!
 //! Usage: `cargo run -p sdd-ingest --example export_manifests --
 //! [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>]
-//! <out dir> <root>...`
+//! [--stop-start <folder>] [--gearbox <folder>] <out dir> <root>...`
 //!
 //! SDD's service procedures are told in reviewed words (`ADR-0051`), which
 //! are kept with the library and not in the tree. `--procedures` names the
@@ -31,23 +31,34 @@
 //! documents as SDD's screens. `--causes` names the folder of their reviewed
 //! words, `words.json`; what has none yet is written there into
 //! `rows-to-write.json`. Without it none is exported.
+//!
+//! SDD's check of the stop-start system (`ADR-0055`) is read from its two
+//! tables. `--stop-start` names the folder they are in, with the reviewed
+//! `words.json` beside them. Without it none is exported.
+//!
+//! What its check of the automatic gearbox goes by (`ADR-0057`) - the clutches,
+//! the limits, the lessons - is in no table of SDD's. `--gearbox` names the
+//! folder of the reviewed `check.json` that says it; which cars have the check
+//! is read from the menus. Without it none is exported.
 
 use knowledge::{
-    sha256_bytes, ContentFingerprint, DimensionConstraint, IngestionAdapter, IngestionBatch,
-    JsonManifestAdapter, KnowledgeError, KnowledgeStore, RedistributionStatus, SourceId,
-    SourceRecord, SourceType,
+    sha256_bytes, ContentFingerprint, DimensionConstraint, GearboxParts, IngestionAdapter,
+    IngestionBatch, JsonManifestAdapter, KnowledgeError, KnowledgeStore, RedistributionStatus,
+    SourceId, SourceRecord, SourceType,
 };
 use sdd_ingest::{
-    ccf_document_qualification, is_text_item_id, BatteryFormatting, CanLinkMonitorAdapter,
+    ccf_document_qualification, is_text_item_id, BatteryFormatting, CanLinkMonitorAdapter, CarList,
     CauseShelf, CauseWords, CcfAdapter, ComplaintListAdapter, ConfigurationMenuAdapter,
     ConverterCatalogue, DiagnosisLeftOut, DiagnosisWords, DiagnosisYear, DiagnosticAdviceAdapter,
-    DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter,
+    DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, GearboxShelf,
     IvsLineageAdapter, LeftOut, ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter,
     ModuleLayouts, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
     ProcedureWords, RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter,
-    TextLookup, VariantQualifiersAdapter, VinDecodeAdapter, CLUSTER_ODOMETER, DIAGNOSIS_PARSER_ID,
-    DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN, FAULT_CAUSES_PARSER_ID,
-    FAULT_CAUSES_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE, YEAR_BREAKPOINT_DIMENSION,
+    StopStartAdapter, StopStartWords, TextLookup, VariantQualifiersAdapter, VinDecodeAdapter,
+    CLUSTER_ODOMETER, DIAGNOSIS_PARSER_ID, DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN,
+    FAULT_CAUSES_PARSER_ID, FAULT_CAUSES_PARSER_VERSION, GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION,
+    PARAMETER_TEXT_NAMESPACE, STOP_START_PARSER_ID, STOP_START_PARSER_VERSION,
+    YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -1103,6 +1114,7 @@ fn export_fault_causes(
     out: &Path,
     corpus: &Corpus,
     timeline: &ModelYearTimeline,
+    cars: &CarList,
     store: &mut KnowledgeStore,
 ) -> Result<(String, usize, usize), Box<dyn std::error::Error>> {
     let words: CauseWords =
@@ -1113,7 +1125,7 @@ fn export_fault_causes(
         .iter()
         .map(|found| (name_of(found), found))
         .collect();
-    let mut shelf = CauseShelf::new(timeline.clone());
+    let mut shelf = CauseShelf::new(timeline.clone(), cars.clone());
     // The source is all of the documents: its fingerprint is that of theirs.
     let mut prints = String::new();
     for found in &corpus.dtc_help {
@@ -1149,6 +1161,90 @@ fn export_fault_causes(
     Ok(bundle.finish()?)
 }
 
+/// SDD's check of the stop-start system (`ADR-0055`): its two tables and the
+/// reviewed words, all three in `folder`.
+fn export_stop_start(
+    folder: &Path,
+    out: &Path,
+    store: &mut KnowledgeStore,
+) -> Result<(String, usize, usize), Box<dyn std::error::Error>> {
+    let read = |name: &str| std::fs::read_to_string(folder.join(name));
+    let parameters = read("SA_StopStartParameters.xml")?;
+    let cars = read("SA_StopStartVehicleConfiguration.xml")?;
+    let words: StopStartWords = serde_json::from_str(&read("words.json")?)?;
+    let prints = sha256_bytes(parameters.as_bytes()) + &sha256_bytes(cars.as_bytes());
+    let source = source_record(
+        "sdd-169-stop-start".into(),
+        "SDD check of the stop-start system".into(),
+        "its two tables".into(),
+        prints.as_bytes(),
+    )?;
+    let (batch, left_out) = StopStartAdapter::new(source)?.batch(&parameters, &cars, &words)?;
+    println!(
+        "  stop-start: named and not described: {:?}",
+        left_out.not_described
+    );
+    println!(
+        "  stop-start: with no reviewed words: {:?}",
+        left_out.no_words
+    );
+    println!("  stop-start: cars with no list: {:?}", left_out.no_list);
+    println!(
+        "  stop-start: cars answered for before: {:?}",
+        left_out.answered_before
+    );
+    let mut bundle = Bundle::create(out, "stop_start.json")?;
+    store.ingest_batch(
+        STOP_START_PARSER_ID,
+        STOP_START_PARSER_VERSION,
+        batch.clone(),
+    )?;
+    bundle.push(&batch)?;
+    Ok(bundle.finish()?)
+}
+
+/// SDD's check of what an automatic gearbox has learned (`ADR-0057`): the
+/// kinds of gearbox as `folder` describes them, and the cars whose menus have
+/// the check.
+fn export_gearbox<'a>(
+    folder: &Path,
+    out: &Path,
+    corpus: &Corpus,
+    folders: impl Iterator<Item = &'a Path>,
+    pairing: &Pairing,
+    timeline: &ModelYearTimeline,
+    store: &mut KnowledgeStore,
+) -> Result<(String, usize, usize), Box<dyn std::error::Error>> {
+    let kinds = std::fs::read_to_string(folder.join("check.json"))?;
+    let parts: GearboxParts = serde_json::from_str(&kinds)?;
+    let mut shelf = GearboxShelf::new(parts, timeline.clone())?;
+    // The source is the kinds and all of the menus: its fingerprint is theirs.
+    let mut prints = sha256_bytes(kinds.as_bytes());
+    for directory in folders {
+        let folder = directory.file_name().and_then(|value| value.to_str());
+        let (Some(menu), Some((program, marker))) = (
+            pairing.menu(directory, &corpus.menus),
+            pairing.car(folder.unwrap_or_default()),
+        ) else {
+            continue;
+        };
+        let menu = std::fs::read_to_string(menu)?;
+        prints += &sha256_bytes(menu.as_bytes());
+        shelf.insert(&menu, &program, &marker)?;
+    }
+    let source = source_record(
+        "sdd-169-gearbox".into(),
+        "SDD check of what the gearbox has learned".into(),
+        "its program and the menus that start it".into(),
+        prints.as_bytes(),
+    )?;
+    let batch = shelf.batch(&source)?;
+    let mut bundle = Bundle::create(out, "gearbox.json")?;
+    store.ingest_batch(GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION, batch.clone())?;
+    bundle.push(&batch)?;
+    Ok(bundle.finish()?)
+}
+
 /// A DID record's id without its source — `did.<keyed>.p<n>` — the part both
 /// language packs build identically (`ADR-0034`, amended 2026-10-03).
 fn record_tail(id: &str) -> Option<&str> {
@@ -1177,15 +1273,18 @@ fn read(found: &Found) -> std::io::Result<String> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str =
-        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] <out dir> <root>...";
+        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] <out dir> <root>...";
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut procedures, mut diagnosis, mut causes) = (None, None, None);
+    let (mut stop_start, mut gearbox) = (None, None);
     let mut args = &args[..];
     while let [option, folder, rest @ ..] = args {
         match option.as_str() {
             "--procedures" => procedures = Some(Path::new(folder)),
             "--diagnosis" => diagnosis = Some(Path::new(folder)),
             "--causes" => causes = Some(Path::new(folder)),
+            "--stop-start" => stop_start = Some(Path::new(folder)),
+            "--gearbox" => gearbox = Some(Path::new(folder)),
             _ => break,
         }
         args = rest;
@@ -1377,6 +1476,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|error| format!("the list of documents per car: {error}"))?,
         None => Pairing::default(),
     };
+    let cars = Arc::new(match &corpus.vehicle_manifest {
+        Some(found) => CarList::read(&read(found)?)?,
+        None => CarList::default(),
+    });
     let mut module_layouts = ModuleLayouts::new();
     let mut laid_out = 0usize;
     for found in &corpus.mdx {
@@ -1648,9 +1751,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     match causes {
         Some(folder) => summary.push(export_fault_causes(
-            folder, out, &corpus, &timeline, &mut store,
+            folder, out, &corpus, &timeline, &cars, &mut store,
         )?),
         None => println!("  no words of the causes given: they are not exported"),
+    }
+    match stop_start {
+        Some(folder) => summary.push(export_stop_start(folder, out, &mut store)?),
+        None => println!("  no tables of the stop-start check given: it is not exported"),
+    }
+    match gearbox {
+        Some(folder) => summary.push(export_gearbox(
+            folder,
+            out,
+            &corpus,
+            folders.keys().map(PathBuf::as_path),
+            &pairing,
+            &timeline,
+            &mut store,
+        )?),
+        None => println!("  no kinds of gearbox given: the check of one is not exported"),
     }
 
     let mut bundle = Bundle::create(out, "did_catalogue.json")?;
@@ -1739,7 +1858,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut bundle = Bundle::create(out, "dtc_help.json")?;
     for found in &corpus.dtc_help {
         let text = read(found)?;
-        let adapter = DtcHelpAdapter::new(source(found, &text)?)?.with_timeline(timeline.clone());
+        let adapter = DtcHelpAdapter::new(source(found, &text)?)?
+            .with_timeline(timeline.clone())
+            .with_cars(cars.clone());
         export(
             &mut store,
             &mut bundle,
@@ -1756,6 +1877,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let adapter =
             DtcHelpAdapter::new(source_in(found, &text, Some(DTC_HELP_LANGUAGE_RUSSIAN))?)?
                 .with_timeline(timeline.clone())
+                .with_cars(cars.clone())
                 .with_language(DTC_HELP_LANGUAGE_RUSSIAN)?;
         export(
             &mut store,

@@ -1,5 +1,6 @@
-import { isAsked, type SessionState } from "./session";
-import { ANSWERED, type Block, type FaultState, type View } from "./view";
+import { isEngineBlock } from "./model";
+import { isAsked, LISTEN_SECONDS, type SessionState } from "./session";
+import { ANSWERED, routeName, type Block, type FaultState, type View } from "./view";
 import { counts, decimal, T, unit, W } from "./words";
 
 /** Sentences and figures that more than one page says. */
@@ -20,6 +21,17 @@ export const remain = (count: number): string => counts(count, "лишився",
 /** The gateways in front of a line's blocks, by name. */
 export const gatewaysOf = (blocks: Block[]): string => [...new Set(blocks.map((block) => block.gateway))].join(", ");
 
+/** What the check is doing now, in a line. */
+export function checkWords({ doing }: SessionState, view: View): string {
+  if (doing === "listening") return T("Слухаю лінію {line}: {s} с", { line: view.quiet.map(routeName).join(", "), s: LISTEN_SECONDS });
+  if (doing === "mileage") return T("Читаю пробіг по блоках");
+  if (doing === "battery") return T("Читаю дані акумулятора");
+  return doing === "blocks" ? T("Перевіряю блоки: {i} з {n}", { i: view.asked, n: view.known }) : T("Читаю конфігурацію авто");
+}
+
+/** The engine's own block, where the car's is asked. */
+export const engineBlockOf = (state: SessionState) => state.order.find((block) => isEngineBlock(block) && isAsked(block));
+
 /** Where there are no codes, only what the check has established: what is known of codes is known of the blocks that answered. */
 export function noCodes(view: View, state: SessionState): string {
   if (state.stage === 2) return T("Перевірка триває.");
@@ -37,11 +49,6 @@ export const noCodesIn = (answered: number, known: number): string =>
     part: T("{a} з {n}", { a: answered, n: known }).replace(/ /g, "\u00a0"),
   });
 
-/** The model's scenarios that show more than faults, where the car has what they show. */
-export const SLOW_ENGINE = 998;
-export const SILENT_LINE = 999;
-const LINE_BLOCKS = 3;
-export const canBeSlow = (state: SessionState): boolean =>
-  state.order.some((block) => ["PCM", "ECM"].includes(block.ecuFamily) && isAsked(block));
-export const canBeSilent = (state: SessionState): boolean =>
-  state.order.filter((block) => isAsked(block) && block.backendRoute === "ms-can").length >= LINE_BLOCKS;
+/** «1, 2 і 6». */
+export const listed = (names: readonly string[]): string =>
+  names.length < 2 ? names.join("") : T("{list} і {last}", { list: names.slice(0, -1).join(", "), last: names[names.length - 1] });

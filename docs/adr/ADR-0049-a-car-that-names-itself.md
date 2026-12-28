@@ -413,3 +413,32 @@ asks it beside the mileage and the battery.
 
 SDD's service procedures of the car, whole and step by step, to be read: `ADR-0051`. The page's
 first list, what DX runs, is as it was.
+
+## Amendment, 2026-12-28: the digital model has a page of its own
+
+The owner, of the model's box at the foot of the side column: «зараз у нас цифрова модель займає забагато місця в наві
+панелі, якщо ми її оформимо в одному стилі з існуючими назвами сторінок, і по кліку розгортаємо робоче вікно з правої
+сторони, там робимо вибір сценарію». Drawn and shown to him the same day, and built on his «Так, будуємо».
+
+- **One line in the side column and a page behind it**, the thirteenth: the catalogue in the owner's pictures, eighteen
+  models, and beside it the years, the engine, what is wrong with the car and its ignition. The box had left room for eight
+  names of the twelve pages in a window of 1440 by 900; all of them are in sight now from 1050 by 700 up.
+- **The model has an engine from the start** (decision 6 had left it to be asked for, as of a car that does not say it): the
+  first of its years, with the others beside it to choose from. Nothing on the way stops to ask.
+- **What is wrong with it is chosen in words** and not by a number: a sound car, faults, misfires, a worn clutch of the
+  gearbox and a gearbox that is still learning (both the same day, with `ADR-0057`), an engine's module that takes its time,
+  a line on which nobody answers, a low battery. What this car, its engine or its gearbox cannot show is said to be not for
+  it, and cannot be chosen. A person sees a number only where there are sets of faults to go through: 994 of them, since the
+  gearbox took two.
+- **A press is taken whatever the core is doing.** The model that stands in the core is the car its session described last, and
+  while the blocks of a car are being looked up nothing about it can be changed. The window puts one thing on at a time, the
+  last one pressed, and keeps what was pressed in between until the core is free.
+- **A car on the cable is not left for a model without a word.** Where it is being checked or has been read the window asks
+  first; once the model is taken off, that car is checked again.
+- **Its plate stands over every page but its own** and has a key that leads there, with the way back to the page it was
+  pressed on.
+- **The steps to a closed page lead a person with no cable to it**, and the page that was asked for opens by itself once the
+  model's ignition is on and its blocks are checked. Of a model that the person's code does not open, the steps and the page
+  say which ones it does open.
+
+The page sends nothing to a car, and the model keeps nothing (`ADR-0020`), as before.

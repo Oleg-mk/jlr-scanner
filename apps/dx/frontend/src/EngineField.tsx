@@ -1,12 +1,12 @@
 import { useEffect, useRef } from "react";
-import { enginesOf, engineWords } from "./engines";
+import { engineRows, enginesOf, engineWords } from "./engines";
 import type { EngineChoice } from "./Overview";
 import type { Named } from "./session";
 import { T } from "./words";
 
 /** The engines the car had in its years, each a key: from the owner's table. */
 export const EngineRows = ({ named, choice }: { named: Named; choice: EngineChoice }) =>
-  enginesOf(named.car).map((engine) => (
+  engineRows(named.car).map(({ engine, words }) => (
     <button
       className="pickopt"
       type="button"
@@ -16,7 +16,7 @@ export const EngineRows = ({ named, choice }: { named: Named; choice: EngineChoi
       onFocus={() => choice.look(engine)}
       onClick={() => choice.choose(engine)}
     >
-      {engineWords(engine)}
+      {words}
     </button>
   ));
 

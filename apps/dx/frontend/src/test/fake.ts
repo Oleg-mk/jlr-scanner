@@ -2,32 +2,41 @@ import type {
   AcceptedOperationSummary,
   AdapterSnapshot,
   AdapterVoltageSnapshot,
-  BatteryReading,
   BatteryReadSnapshot,
-  CatalogueComparison,
-  CcfReading,
+  BatteryReading,
   CarIdentificationSnapshot,
+  CatalogueComparison,
   CauseAdvice,
   CauseList,
   CauseRequest,
   CcfReadSnapshot,
+  CcfReading,
   ComplaintChoice,
   ComplaintSummary,
   ConfigurationPresence,
+  CylinderReading,
   DtcClearSnapshot,
   DtcSummary,
-  FaultMoment,
   FaultCausesList,
   FaultCausesRequest,
+  FaultMoment,
   FaultRecords,
   FaultRecordsSnapshot,
-  LibrarySnapshot,
+  GearboxClutch,
+  GearboxOffer,
+  GearboxReading,
+  GearboxRequest,
+  GearboxSnapshot,
+  GearboxValue,
   LibraryPart,
+  LibrarySnapshot,
   LiveReadEntryRequest,
   LiveReadSnapshot,
   LiveReadState,
   LiveReadValue,
   MileageSurveySnapshot,
+  MisfireOffer,
+  MisfireSnapshot,
   ModulePassportSnapshot,
   ModuleReadSnapshot,
   ModuleSurveyEntry,
@@ -37,13 +46,18 @@ import type {
   ProcedureStepSummary,
   ProcedureWording,
   ReadableIdentifierSummary,
+  RouteSummary,
   RoutineRunPlan,
   RoutineRunRequest,
   RoutineRunSnapshot,
   ServiceProcedureList,
   ServiceProcedureSummary,
   SessionHistorySnapshot,
-  RouteSummary,
+  StopStartLine,
+  StopStartOffer,
+  StopStartReading,
+  StopStartRequest,
+  StopStartSnapshot,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
   VehicleContextInput,
@@ -585,6 +599,7 @@ export const advice = (kind: CauseAdvice["kind"], turn: CauseAdvice["turn"], mor
   codes: [],
   procedure: null,
   selfTest: null,
+  page: null,
   protected: false,
   ...more,
 });
@@ -598,12 +613,147 @@ export const causes = (list: CauseAdvice[], more: Partial<CauseList> = {}): Caus
   ...more,
 });
 
+/** A condition of the stop-start check, and a switch or a system that may ask for the engine to run. */
+export const condition = (id: string, name: ProcedureWording, value: number | null, unit: string, min: number, max: number, more: Partial<StopStartReading> = {}): StopStartReading => ({
+  id,
+  name,
+  value,
+  unit,
+  min,
+  max,
+  need: "WITHIN",
+  mark: "GOOD",
+  ...more,
+});
+export const lamp = (id: string, byDriver: boolean, name: ProcedureWording, says: ProcedureWording, more: Partial<StopStartLine> = {}): StopStartLine => ({
+  id,
+  byDriver,
+  name,
+  says: [says],
+  mark: "GOOD",
+  ...more,
+});
+export const FREE = line("не заважає", "not in the way", "не мешает");
+/** The check as it stands at one look: an automatic car stands with its engine running, and nothing is in the way. */
+export const trial = (more: Partial<StopStartSnapshot> = {}): StopStartSnapshot => ({
+  state: "RUNNING",
+  stage: "STANDING",
+  verdict: null,
+  automatic: true,
+  readings: [
+    condition("1", line("Надворі", "Outside", "Снаружи"), 21, "degC", 0, 40),
+    condition("4", line("Оберти", "Engine speed", "Обороты"), 640, "rpm", 550, 1900),
+    condition("6", line("Швидкість", "Road speed", "Скорость"), 0, "kph", 16, 80, { need: "ABOVE", mark: "WAITING" }),
+    condition("16", line("Заряд батареї", "Battery charge", "Заряд батареи"), 72, "pct", 59, 100),
+  ],
+  lines: [
+    lamp("button", true, line("Кнопка стоп-старт", "Stop-start button", "Кнопка стоп-старт"), line("увімкнено", "on", "включено")),
+    lamp("climate", true, line("Клімат-контроль", "Climate control", "Климат-контроль"), FREE),
+    lamp("supply", false, line("Живлення", "Power supply", "Питание"), FREE),
+  ],
+  hindrances: [],
+  inTheWay: 0,
+  speedNeeded: 16,
+  topSpeed: null,
+  standLimitMs: 10_000,
+  stoodMs: null,
+  stoppedAfterMs: null,
+  restedMs: null,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: false,
+  ...more,
+});
+
+/** One cylinder as its engine's block counts it, and the check for misfires at one look: an eight, its engine running, none of them misfiring. */
+export const cylinder = (number: number, count: number | null = 0, average: number | null = 0, more: Partial<CylinderReading> = {}): CylinderReading => ({
+  number,
+  mark: count === null ? "WAITING" : count >= 5 || (average ?? 0) > 0 ? "BAD" : "GOOD",
+  count,
+  average,
+  grown: 0,
+  ...more,
+});
+export const eight = (...odd: CylinderReading[]): CylinderReading[] =>
+  [1, 2, 3, 4, 5, 6, 7, 8].map((number) => odd.find((one) => one.number === number) ?? cylinder(number));
+export const misfires = (more: Partial<MisfireSnapshot> = {}): MisfireSnapshot => ({
+  state: "RUNNING",
+  verdict: null,
+  cylinders: eight(),
+  rows: [
+    [4, 8],
+    [3, 7],
+    [2, 6],
+    [1, 5],
+  ],
+  engineSpeed: 712,
+  coolant: 88,
+  roadSpeed: 0,
+  load: 24,
+  watchComplete: true,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: false,
+  ...more,
+});
+
+/** One correction the gearbox's block has made of a clutch: within these limits, past them, not learned often enough, or judged by none. */
+const correction = ([value, learned]: readonly [number, number], limits: readonly [number, number] | null): GearboxValue => ({
+  mark: limits === null ? "NOT_JUDGED" : learned < 3 ? "LEARNING" : value < limits[0] || value > limits[1] ? "BAD" : "GOOD",
+  value,
+  learned,
+});
+/** A clutch by its letter: its filling time and how often it was learned, its pressure and how often that was. */
+export const clutch = (
+  name: string,
+  time: readonly [number, number],
+  pressure: readonly [number, number],
+  hasPressureLimits = true,
+): GearboxClutch => {
+  const both = [correction(time, [-30, 100]), correction(pressure, hasPressureLimits ? [-400, 400] : null)] as const;
+  const mark = (["BAD", "LEARNING", "GOOD"] as const).find((of) => both.some((one) => one.mark === of)) ?? "NOT_JUDGED";
+  return { name, mark, time: both[0], pressure: both[1] };
+};
+/** The five of an eight-speed gearbox, all of them in order, with these in place of those of their letters. */
+export const five = (...odd: GearboxClutch[]): GearboxClutch[] =>
+  [clutch("A", [12, 9], [-60, 7]), clutch("B", [-4, 11], [35, 9]), clutch("C", [18, 8], [-120, 12]), clutch("D", [7, 10], [20, 8]), clutch("E", [61, 12], [145, 10])].map(
+    (one) => odd.find((other) => other.name === one.name) ?? one,
+  );
+/** A number of this moment that nothing is asked of, or that is to be within these. */
+export const now = (value: number | null, min: number | null = null, max: number | null = null): GearboxReading => ({
+  value,
+  min,
+  max,
+  fits: value === null || min === null || max === null ? null : value >= min && value <= max,
+});
+/** The check of the gearbox at one look: an eight-speed one, over, and in order. */
+export const gearboxCheck = (more: Partial<GearboxSnapshot> = {}): GearboxSnapshot => ({
+  state: "FINISHED",
+  verdict: "DONE",
+  finding: "GOOD",
+  clutches: five(),
+  learnedFrom: 3,
+  time: { unit: "ms", from: -50, to: 150, min: -30, max: 100 },
+  pressure: { unit: "mbar", from: -450, to: 700, min: -400, max: 400 },
+  moment: { gear: "P", gearFits: null, revs: now(712), oil: now(82), torque: now(18) },
+  lesson: null,
+  nearest: { clutch: "E", measure: "TIME", value: 61, limit: 100 },
+  outside: [],
+  carNumber: "SAME",
+  codes: 0,
+  leverAfter: false,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
+
 /** What the fake car is, and what was asked of it. */
 export interface Fake {
   core: Core;
   asked: string[];
   /** What the window asked the core to do to the car, with the link it named (2026-12-22). */
-  requests: { clears: Array<{ ecuFamily: string; link: number }>; routines: RoutineRunRequest[] };
+  requests: { clears: Array<{ ecuFamily: string; link: number }>; routines: RoutineRunRequest[]; trials: StopStartRequest[]; gearboxes: GearboxRequest[] };
   set: (more: Partial<Car>) => void;
 }
 
@@ -635,6 +785,15 @@ interface Car {
   causes: (request: CauseRequest) => CauseList | null;
   /** What may be wrong where it keeps these codes. */
   faultCauses: (request: FaultCausesRequest) => FaultCausesList;
+  /** Whether it has SDD's check of the engine's own stops and starts, and what the next look at that check shows. */
+  stopStartOffer: (request: StopStartRequest) => StopStartOffer;
+  stopStart: StopStartSnapshot;
+  /** The same of its check for misfires by cylinder. */
+  misfireOffer: (context: VehicleContextInput) => MisfireOffer;
+  misfire: MisfireSnapshot;
+  /** And of its check of the automatic gearbox. */
+  gearboxOffer: (request: GearboxRequest) => GearboxOffer;
+  gearbox: GearboxSnapshot;
   /** The car's sessions this computer kept. */
   history: SessionHistorySnapshot;
   /** Reading them fails, or writing the session's own copy does. */
@@ -680,10 +839,16 @@ export function fake(more: Partial<Car> = {}): Fake {
     complaints: () => ({ groups: [] }),
     causes: () => causes([]),
     faultCauses: ({ codes }) => ({ codes: codes.map(() => []) }),
+    stopStartOffer: () => "READY",
+    stopStart: trial(),
+    misfireOffer: () => "READY",
+    misfire: misfires(),
+    gearboxOffer: () => "READY",
+    gearbox: gearboxCheck(),
     ...more,
   };
   // What the window asked the core to do to the car, with the link it named.
-  const requests: Fake["requests"] = { clears: [], routines: [] };
+  const requests: Fake["requests"] = { clears: [], routines: [], trials: [], gearboxes: [] };
   // A routine runs for one look, then has run; its block is read again.
   let routine: RoutineRunSnapshot | null = null;
   const routineSnapshot = (request: RoutineRunRequest, state: RoutineRunSnapshot["state"]): RoutineRunSnapshot => ({
@@ -888,6 +1053,33 @@ export function fake(more: Partial<Car> = {}): Fake {
     records: () => did("records?", () => records("FINISHED")),
     startBattery: (_, blocks) => did(`battery ${blocks.join(" ")}`, () => car.battery),
     battery: () => did("battery?", () => car.battery),
+    // By the data alone: it is not among what was asked of the car.
+    stopStartOffer: (request) => Promise.resolve().then(() => car.stopStartOffer(request)),
+    startStopStart: (request) =>
+      did("stop-start", () => {
+        requests.trials.push(request);
+        return car.stopStart;
+      }),
+    stopStart: () => Promise.resolve().then(() => car.stopStart),
+    // As the core: one that is over keeps how it ended.
+    stopStopStart: () =>
+      did("stop-start stop", (): StopStartSnapshot =>
+        car.stopStart.state === "RUNNING" ? { ...car.stopStart, state: "FINISHED", verdict: "ENDED" } : car.stopStart,
+      ),
+    misfireOffer: (context) => Promise.resolve().then(() => car.misfireOffer(context)),
+    startMisfire: () => did("misfires", () => car.misfire),
+    misfire: () => Promise.resolve().then(() => car.misfire),
+    stopMisfire: () =>
+      did("misfires stop", (): MisfireSnapshot => (car.misfire.state === "RUNNING" ? { ...car.misfire, state: "FINISHED", verdict: "ENDED" } : car.misfire)),
+    gearboxOffer: (request) => Promise.resolve().then(() => car.gearboxOffer(request)),
+    startGearbox: (request) =>
+      did("gearbox", () => {
+        requests.gearboxes.push(request);
+        return car.gearbox;
+      }),
+    gearbox: () => Promise.resolve().then(() => car.gearbox),
+    stopGearbox: () =>
+      did("gearbox stop", (): GearboxSnapshot => (car.gearbox.state === "RUNNING" ? { ...car.gearbox, state: "FINISHED", verdict: "ENDED", lesson: null } : car.gearbox)),
     startPassports: (_, blocks) => did(`passports ${blocks.join(" ")}`, () => car.passports),
     passports: () => did("passports?", () => car.passports),
     startLive: (_, entries) =>

@@ -72,6 +72,9 @@ export function yearsOf(car: Car): string {
   return car.to === car.from ? String(car.from) : `${car.from}–${car.to}`;
 }
 
+/** The car as people call it: a Range Rover without its maker's name before it. */
+export const carName = ({ make, model }: Car): string => (model.startsWith("Range Rover") ? model : `${make} ${model}`);
+
 /** Every word typed must be found in the make, the model, the years or the code; a year is found inside a span. */
 export function carFits(car: Car, asked: string): boolean {
   const text = `${car.make} ${car.model} ${yearsOf(car)} ${car.programme} ${car.marker}`.toLowerCase();

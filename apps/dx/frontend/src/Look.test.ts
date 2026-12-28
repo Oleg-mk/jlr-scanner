@@ -18,7 +18,7 @@ describe("the page's own stylesheet", () => {
   it("asks for nothing the look does not have", () => {
     const given = new Set([...`${look}${page}`.matchAll(/(--[\w-]+)\s*:/g)].map((found) => found[1]));
     // Measured and set by the page while it stands.
-    for (const name of ["--under", "--headat", "--thh", "--endgap", "--dcol", "--dsz", "--lvfill", "--lvh", "--a"]) given.add(name);
+    for (const name of ["--under", "--headat", "--thh", "--endgap", "--dcol", "--dsz", "--lvfill", "--lvh", "--a", "--row", "--col"]) given.add(name);
     const asked = [...page.matchAll(/var\((--[\w-]+)/g)].map((found) => found[1]);
     expect([...new Set(asked)].filter((name) => !given.has(name))).toEqual([]);
   });
@@ -52,6 +52,20 @@ describe("the page's own stylesheet", () => {
   it("gives a live tile's caption the whole of its line: the look's plate would set the value beside it (2026-12-27)", () => {
     expect(look).toMatch(/\.stat \{[^}]*display: grid/);
     expect(page).toMatch(/\.stat\.lvtile\{[^}]*display:block/);
+  });
+
+  it("gives every list the room at its end by a rule of its own: Safari 15 knows no registered measure, and the menu lost its margin there (2026-12-28)", () => {
+    expect(page).not.toMatch(/@property/);
+    const rules = [...page.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, names, body]) => ({ names: names.split(",").map((one) => one.trim()), body }));
+    const given = new Set(rules.filter(({ body }) => body.trim() === "--endgap:0px").flatMap(({ names }) => names));
+    const asks = rules.filter(({ body }) => body.includes("var(--endgap)")).flatMap(({ names }) => names);
+    expect(asks.length).toBeGreaterThan(5);
+    expect(asks.filter((name) => !given.has(name))).toEqual([]);
+  });
+
+  it("gives the engine from above all the room its panel has: a panel's own parts take only what they need (2026-12-28)", () => {
+    expect(page).toMatch(/\.panel > \*\{flex:none/);
+    expect(page).toMatch(/\.mfpanel > \.mfplan\{flex:1 1 0/);
   });
 
   it("keeps a list's own head in sight, and not the one of a table inside a row of it (2026-12-27)", () => {

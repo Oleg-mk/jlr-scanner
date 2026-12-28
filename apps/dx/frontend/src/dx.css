@@ -30,15 +30,17 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 /* one thin scrollbar for the whole application (2026-12-08, the owner: the default one looked clumsy): look/look.css */
 @supports not selector(::-webkit-scrollbar){*{scrollbar-width:thin;scrollbar-color:var(--line-strong) transparent}}
 /* the side column: three zones that never cover one another (the owner, 2026-12-17: «три окремі зони в лівій колонці: картка
-   авто вгорі, меню або список вибору з власною прокруткою посередині, компактні керування моделлю внизу»). The car above, the
-   digital model and Pro at the foot, always (the owner, 2026-12-10: «прижми до низу, завжди і на великому і на малому екрані»);
-   the middle has what the two leave, and scrolls by itself, as the computer scrolls */
+   авто вгорі, меню або список вибору з власною прокруткою посередині, …»). The car above, the digital model's line and Pro at
+   the foot, always (the owner, 2026-12-10: «прижми до низу, завжди і на великому і на малому екрані»; 2026-12-28, of its box
+   there: «якщо ми її оформимо в одному стилі з існуючими назвами сторінок»); the middle has what the two leave, and scrolls by
+   itself, as the computer scrolls */
 .side{background:var(--side);border-right:1px solid var(--line);display:flex;flex-direction:column;position:sticky;top:0;align-self:start;height:100vh;overflow:hidden}
 .sidetop{flex:none;padding:0 16px}
 /* a list comes to rest with a whole row at its top, whatever moved it, and its end is a whole row too (2026-12-18, the owner:
    «щоб рядки під час скролу не були наполовину прикриті, тобто примагнітити їх до положення ячейки»). The room an end needs
-   for that stands on the list itself and never passes to a list inside it */
-@property --endgap{syntax:'<length>';inherits:false;initial-value:0px}
+   for that stands on the list itself and never passes to a list inside it: each has it from this rule, for the engine of macOS 12
+   knows no registered measure, and a margin counted with one that is not there is no margin at all (2026-12-28) */
+.sidemid,.picklist,.mcat > .mlist,.lvlist,.faultlist > .scroll,.panel > .tablewrap,.panel > .net,.panel > .strips,#lvmain{--endgap:0px}
 .sidemid{flex:1 1 0;min-height:0;padding:12px 10px calc(12px + var(--endgap)) 16px;overflow-y:auto;scrollbar-gutter:stable;overscroll-behavior:contain;scroll-snap-type:y mandatory}
 .sidebottom{flex:none;margin:0 16px;padding:10px 0 12px;border-top:1px solid var(--line);display:grid;gap:10px}
 .brand{display:flex;align-items:center;gap:10px;min-height:var(--toph);margin:0 0 27px;padding:0;border-bottom:1px solid var(--line)}
@@ -53,9 +55,11 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .brand small{display:block;font-size:12px;color:var(--gold);letter-spacing:1.4px;margin-top:5px;line-height:1.3}
 .eyebrow{font-size:12px;color:var(--ink-quiet);letter-spacing:1.5px;text-transform:uppercase}
 .navlabel{margin:0 12px 4px}
-/* the side panel's rows 34 px (36 until the battery's page came, 2026-12-15) and 2 px apart, so that the whole panel stands in a 1440×900 window (the owner, 2026-12-10: «можливо для того щоб в 1440×900 все влазло зменшити відступи між назвами сторінок») */
+/* the side panel's rows are 34 px and 2 px apart where all the pages' names stand under one another so (the owner, 2026-12-10:
+   «можливо для того щоб в 1440×900 все влазло зменшити відступи між назвами сторінок»), and in a lower window draw closer, down
+   to 28 px, so that every name is in sight (2026-12-28) */
 .nav{display:grid;gap:2px}
-.nav button{border:1px solid transparent;background:transparent;text-align:left;min-height:34px;padding:6px 12px;border-radius:var(--corner);color:var(--ink-quiet);display:flex;gap:12px;align-items:center}
+.nav button{border:1px solid transparent;background:transparent;text-align:left;min-height:clamp(28px,calc((100vh - 456px)/13),34px);padding:3px 12px;border-radius:var(--corner);color:var(--ink-quiet);display:flex;gap:12px;align-items:center}
 .nav button:hover{background:var(--row-hover)}
 .nav button.active{background:var(--row-on);border-color:var(--row-on-edge);color:var(--ink);border-left:2px solid var(--gold)}
 .ico{display:inline-flex;width:19px;flex:none;justify-content:center;color:var(--gold)}
@@ -68,29 +72,31 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .sidefoot{margin-top:auto;border-top:1px solid var(--line);padding:10px 8px 0;color:var(--ink-quiet);font-size:12px;line-height:1.6;display:grid;gap:8px}
 .sidefoot .primary{width:100%}
 .sidefoot .build{font-size:12px;font-variant-numeric:tabular-nums}
-/* a low window: the menu first (2026-12-17; a window of 1280 x 720 hid four of its nine pages). The line of words at the foot
-   goes first, then the model's controls fold into one row that opens them, then the rows draw closer: all nine pages are in
-   sight from a window 640 px high, and below that the middle zone scrolls */
-.mdl > .mdlfold{display:none}
-.mdlfold > span:last-child{transition:transform .15s}
-.mdl.open > .mdlfold > span:last-child{transform:rotate(180deg)}
-@media (min-width:701px) and (max-height:880px){.sidefoot > div{display:none}}
-@media (min-width:701px) and (max-height:835px){
-.mdl.on > .navlabel,.mdl.on:not(.open) > .modelbox{display:none}
-.mdl.on > .mdlfold{display:flex;min-height:30px;padding:3px 10px}
-.mdl.on.open > .modelbox{margin-top:2px}
-}
-@media (min-width:701px) and (max-height:735px){
+/* a low window: the menu first (2026-12-17; a window of 1280 x 720 hid four of its nine pages). The line of words at the foot goes
+   first, then what stands round the names draws closer: all of them are in sight from a window of 1366 by 696, what a laptop of
+   768 lines leaves to a window, and in a smaller one the middle zone scrolls */
+@media (min-width:701px) and (max-height:933px){.sidefoot > div{display:none}}
+@media (min-width:701px) and (max-height:803px){
+.nav button{min-height:clamp(28px,calc((100vh - 392px)/13),34px)}
 .brand{margin-bottom:12px}
 .sidemid{padding-top:6px;padding-bottom:calc(6px + var(--endgap))}.sidemenu > :first-child > .navlabel{scroll-margin-top:6px}
 .sidemenu{gap:6px}
 .navlabel{margin-bottom:2px}
-.nav button{min-height:28px;padding:3px 12px}
-.carcard{padding:4px 12px}
-.change{margin-top:0}
-.sidebottom{padding:8px 0;gap:8px}
+.sidetop .carcard{min-height:80px;padding:4px 12px}
+.sidetop .change{margin-top:0}
+.sidebottom{padding:6px 0 8px;gap:6px}
 .sidefoot{padding-top:8px;gap:4px;line-height:1.35}
 .sidefoot .primary{min-height:36px;padding:6px 20px}
+}
+@media (min-width:701px) and (max-height:735px){
+.nav{gap:0}
+.brand{margin-bottom:8px}
+.sidetop .carcard{min-height:76px;padding-top:2px;padding-bottom:2px}
+.sidemid{padding-top:4px;padding-bottom:calc(4px + var(--endgap))}
+.sidemenu{gap:4px}
+.sidebottom{padding:4px 0 6px;gap:4px}
+.sidefoot{padding-top:6px}
+.sidefoot .primary{min-height:32px;padding-top:4px;padding-bottom:4px}
 }
 .main{min-width:0;display:flex;flex-direction:column}
 .top{min-height:var(--toph);position:sticky;top:0;z-index:30;box-shadow:0 12px 0 var(--page);display:flex;align-items:center;justify-content:space-between;padding:0 12px;background:var(--bar);gap:16px}
@@ -105,6 +111,10 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .plates::after{content:"";position:absolute;left:0;right:0;top:100%;height:12px;background:var(--page)}
 .plate{margin:0;padding:10px 16px;border:1px solid var(--row-on-edge);border-radius:var(--corner-plate);background:var(--note);color:var(--ink-body);font-size:14px}
 .plate b{color:var(--gold)}
+.plate.keyed{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:0;padding-bottom:0}
+.plate.keyed > span{min-width:0;padding:10px 0}
+.plate.keyed > button{flex:none;min-height:44px;margin:-2px 0;padding:0 2px;border:0;background:transparent;color:var(--gold)}
+.plate.keyed > button:hover{color:var(--ink)}
 .battwarn{background:var(--note-low);border-color:var(--note-low-edge);color:var(--amber)}
 .top .sub{font-size:14px;color:var(--ink-quiet);margin-top:4px;display:flex;align-items:center;flex-wrap:wrap;gap:0 6px}
 /* the first field of the side panel: the model (2026-12-08, the owner) */
@@ -114,7 +124,8 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .sidemenu[hidden],.picker[hidden],.picker [hidden]{display:none}
 .pickbtn{width:100%;min-height:44px;display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 12px;border:1px solid var(--row-on-edge);border-radius:var(--corner);background:var(--note);color:var(--ink);text-align:left}
 .pickbtn:hover{background:var(--row-hover)}
-.carcard{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:10px;width:100%;min-height:44px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--corner-plate);background:radial-gradient(ellipse at 22% 60%,var(--row-on) 0,var(--note) 60%,var(--plate) 90%);color:inherit;text-align:left}
+.carcard{display:grid;grid-template-columns:88px minmax(0,1fr);align-items:center;gap:10px;width:100%;min-height:94px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--corner-plate);background:radial-gradient(ellipse at 22% 60%,var(--row-on) 0,var(--note) 60%,var(--plate) 90%);color:inherit;text-align:left}
+/* as high for a name of one line as for a name of two: another car moves no page's name under it (2026-12-28) */
 .carcard:hover{border-color:var(--row-on-edge)}
 .carcard img{display:block;width:88px;height:auto}
 .cname{display:block;font-size:14px;line-height:1.3;color:var(--ink)}
@@ -276,10 +287,10 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .faultpanel{display:flex;flex-direction:column}
 .faultlist{position:relative;flex:1;min-height:220px}
 /* a list's end is its own: what is left of a push does not run on into the page (2026-12-15) */
-html{overscroll-behavior-y:none}.picklist,.lvlist,.dialog,.faultlist > .scroll{overscroll-behavior:contain}
+html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .scroll{overscroll-behavior:contain}
 .faultlist > .scroll{position:absolute;inset:0;overflow-y:auto;padding-right:4px;padding-bottom:var(--endgap);scroll-snap-type:y mandatory}
 /* the rows the lists the computer scrolls rest on, each with the room above it that is its own (2026-12-18) */
-.sidemid :is(.navlabel,.nav button),.picklist :is(.pickmake > .eyebrow,.pickmodel,.pickopt,.picknone),.lvlist > *,.faultlist > .scroll > *{scroll-snap-align:start}
+.sidemid :is(.navlabel,.nav button),.picklist :is(.pickmake > .eyebrow,.pickmodel,.pickopt,.picknone),.mlist > .eyebrow,.mcar,.lvlist > *,.faultlist > .scroll > *{scroll-snap-align:start}
 .sidemenu > :first-child > .navlabel{scroll-margin-top:12px}.picklist .pickmake > .eyebrow{scroll-margin-top:14px}.picklist .pickmodel{scroll-margin-top:10px}.lvlist > .lvgroup{scroll-margin-top:12px}
 .panel{border:1px solid var(--line);border-radius:var(--corner-plate);background:var(--plate);padding:18px 20px;min-width:0}
 .panel + .panel{margin-top:12px}
@@ -542,6 +553,137 @@ html{overscroll-behavior-y:none}.picklist,.lvlist,.dialog,.faultlist > .scroll{o
 .rtpanel ol.steps,.dialog ol.steps{margin:4px 0 12px;padding-left:22px;font-size:14px;color:var(--ink-body)}
 .rtpanel ol.steps li,.dialog ol.steps li{margin:2px 0}
 .rtpanel .pronote{color:var(--ink-quiet);margin:4px 0 8px}
+/* «Стоп-старт» (2026-12-27, the owner: «Так, будуємо»): four steps as tiles, under them three equal lists of what has to be in
+   order, and on the quarter beside those what to do now. The car is driven meanwhile and is looked at in glances: no row, tile
+   or panel changes its place or its height from the first step to the last */
+.stat.now{border-color:var(--gold);background:var(--row-on)}
+.spthree{grid-column:span 3;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;min-width:0}
+.spthree > .panel{margin:0;min-width:0}
+.spthree .panelhead{min-height:44px;margin-bottom:8px}
+.spthree .empty{padding:6px 8px;line-height:1.5}
+.spdo .panelhead{flex-wrap:nowrap}
+.sptable,.sptable tbody{display:block;width:100%}
+.sptable tr{display:grid;grid-template-columns:22px minmax(0,1fr) auto;grid-template-areas:"mark name value" "mark note value";column-gap:12px;align-content:center;align-items:center;min-height:52px;padding:6px 8px;border-bottom:1px solid var(--line-soft)}
+.sptable tr:last-child{border-bottom:0}
+.sptable tr.bad{background:var(--row-on);box-shadow:inset 2px 0 0 var(--red)}
+.sptable td{display:block;min-width:0;padding:0;border:0;line-height:1.35}
+.sptable .mk{grid-area:mark}
+.sptable .nm{grid-area:name;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sptable .nm.wide{grid-column:2 / -1}
+.sptable .nt{grid-area:note;overflow:hidden;color:var(--ink-quiet);font-size:12px;line-height:1.4;white-space:nowrap;text-overflow:ellipsis}
+.sptable .num{grid-area:value;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.sptable tr.bad .nt{color:var(--ink)}
+.spmark{position:relative;display:grid;place-items:center;width:22px;height:22px;border:1px solid currentColor;border-radius:50%;color:var(--ink-quiet)}
+.spmark.good{color:var(--green)}
+.spmark.bad{border-color:var(--grade-bad-edge);background:var(--grade-bad);color:var(--grade-bad-ink)}
+.spmark.dots svg{stroke-width:3.2}
+.spmark.next{border-color:var(--gold);color:var(--gold)}
+.spmark svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.spbig{margin:4px 0 8px;color:var(--ink);font-size:28px;line-height:1.2;letter-spacing:-.5px}
+/* what to do at this very moment, while the car is driven: read at a glance, and it keeps its height whatever it says */
+.spnow{display:flex;align-items:center;gap:12px;min-height:78px;margin:12px 0;padding:8px 12px;border:1px solid var(--line-strong);border-radius:var(--corner);background:var(--row-hover)}
+.spnow.bad{border-color:var(--grade-bad-edge)}
+.spnow .spmark{flex:none}
+.spnow p{margin:0;min-width:0;color:var(--ink);line-height:1.35}
+.spnow b{display:block;font-size:16px;font-weight:600}
+.spnow small{display:block;color:var(--ink-quiet);font-size:12px}
+.sptodo h4{margin:0 0 4px;font-size:14px;font-weight:600}
+.sptodo p{margin:0 0 4px;color:var(--ink-body);line-height:1.45}
+.sptodo ol.steps{margin-bottom:0}
+.spkeys{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.sptodo + .sptodo,.sptodo + .mlmore{margin-top:12px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.mlsay + .sptodo{margin-top:8px}
+.sptodo .causelist{margin-bottom:0}
+/* «Пропуски запалювання» (2026-12-28, the owner: «Так, будуй»): the engine from above on three quarters, drawn as large as the page
+   allows, the front of the car at the bottom; beside each bore how often it has not fired. The one that misfires is told by its cross,
+   its weight and its ring, and not by the red alone. What came of it is on the quarter beside, as on the page before */
+.mfpanel{grid-column:span 3;display:flex;flex-direction:column;min-width:0}
+.mfpanel .panelhead{min-height:44px;margin-bottom:8px;flex-wrap:nowrap}
+.mfsay{margin:0;color:var(--ink-quiet);font-size:12px;text-align:right}
+.mfplan{flex:1 1 0;min-height:340px;display:grid;place-items:center;overflow:hidden}
+.mfvee{display:grid;grid-template-columns:minmax(150px,220px) auto minmax(150px,220px);column-gap:16px;align-items:start}
+.mfside{list-style:none;margin:0;padding:0;display:grid;grid-auto-rows:var(--row)}
+.mfside.up{grid-auto-flow:column;grid-auto-rows:auto;grid-auto-columns:var(--col)}
+.mfrow{display:grid;justify-items:center;row-gap:14px}
+.mffig{display:flex;align-items:center;gap:14px}
+.mffig.left{justify-content:flex-end;text-align:right}
+.mffig.right{flex-direction:row-reverse;justify-content:flex-end}
+.mffig.up{flex-direction:column-reverse;gap:8px;text-align:center}
+.mffig strong{display:block;color:var(--ink);font-size:28px;font-weight:400;line-height:1.15;font-variant-numeric:tabular-nums}
+.mffig small{display:block;color:var(--ink-quiet);font-size:12px;white-space:nowrap}
+.mffig .spmark{flex:none}
+.mffig.bad strong{color:var(--red);font-weight:600}
+.mffig.bad small{color:var(--ink)}
+.mfengine{display:block;overflow:visible}
+.mfhead{fill:var(--row-hover);stroke:var(--line-strong)}
+.mfbolt{fill:var(--line-strong)}
+.mfpipe{fill:none;stroke:var(--line-strong)}
+.mfcover{fill:none;stroke:var(--line-strong);stroke-linejoin:round}
+.mfpul{fill:var(--plate);stroke:var(--line-strong)}
+.mfbore circle{fill:var(--plate);stroke:var(--green);stroke-width:1.6}
+.mfbore circle.in{fill:none;stroke:var(--line);stroke-width:1}
+.mfbore text{fill:var(--ink);font-size:20px}
+.mfbore.wait circle{stroke:var(--line-strong)}
+.mfbore.bad circle{fill:var(--grade-bad);stroke:var(--red);stroke-width:2.4}
+.mfbore.bad circle.in{fill:none;stroke:var(--red-edge);stroke-width:1}
+.mfbore.bad text{fill:var(--grade-bad-ink);font-weight:600}
+.mffront text{fill:var(--gold);font-size:12px;letter-spacing:1.5px;text-transform:uppercase}
+.mffront path{fill:none;stroke:var(--gold);stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+/* «Коробка передач» (2026-12-28, the owner: «Так, будуємо»): a row for each clutch of the automatic gearbox, its plate with its
+   letter, how far the block has had to correct its time and its pressure, each on its own scale, and the word on it. The limits are
+   a zone on the scale; past them the row has a cross, heavier figures and a wider mark, and not the red alone; what has still to
+   learn is drawn hollow. While the car is driven the numbers change and nothing moves */
+.gbpanel h3{flex:none;white-space:nowrap}
+.gbtable{flex:1 0 auto;display:flex;flex-direction:column}
+.gbrows{flex:1 0 auto;display:grid;grid-auto-rows:minmax(58px,1fr);margin:0;padding:0;list-style:none}
+.gbrow{position:relative;display:grid;grid-template-columns:48px minmax(0,1fr) minmax(0,1fr) 24px;column-gap:28px;align-items:center;border-top:1px solid var(--line-soft)}
+.gbrow.gbhead{align-items:end;padding-bottom:6px;border-top:0;color:var(--ink-quiet);font-size:12px}
+.gbcell{display:grid;grid-template-columns:minmax(0,1fr) 104px;column-gap:18px;align-items:center;min-width:0}
+.gbhead .gbcell{align-items:end}
+.gbhead b{grid-column:1 / -1;margin-bottom:6px;color:var(--ink);font-size:14px;font-weight:600;white-space:nowrap}
+.gbhead small{font-size:12px;line-height:16px}
+.gbticks{position:relative;height:16px}
+.gbticks i{position:absolute;top:0;transform:translateX(-50%);font-style:normal;line-height:16px;font-variant-numeric:tabular-nums}
+.gbticks i.first{transform:none}
+.gbticks i.last{transform:translateX(-100%)}
+.gbbar{position:relative;height:12px;border:1px solid var(--line);border-radius:var(--corner);background:var(--row-hover)}
+.gbbar i{position:absolute;top:0;bottom:0}
+.gbbar .zone{border-left:1px solid var(--green);border-right:1px solid var(--green);background:var(--green-wash)}
+.gbbar .zero{top:-6px;bottom:-6px;width:1px;background:var(--edge)}
+.gbbar .fill{top:3px;bottom:3px;background:var(--green)}
+.gbbar .at{top:-7px;bottom:-7px;width:4px;border-radius:2px;background:var(--ink);transform:translateX(-50%)}
+.gbcell.bad .fill{background:var(--red)}
+.gbcell.bad .at{width:6px;background:var(--red)}
+.gbcell.young .fill{background:repeating-linear-gradient(115deg,var(--edge) 0 3px,transparent 3px 6px)}
+.gbcell.young .at{width:7px;border:1.5px solid var(--ink-quiet);background:var(--plate)}
+.gbnum strong{display:block;color:var(--ink);font-size:20px;font-weight:400;line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap}
+.gbnum small{display:block;color:var(--ink-quiet);font-size:12px;white-space:nowrap}
+.gbcell.bad strong{color:var(--red);font-weight:600}
+.gbcell.young strong{color:var(--ink-quiet)}
+.gbcell.young small{color:var(--ink)}
+.gbdisc{display:block;width:44px;height:44px}
+.gbdisc circle{fill:var(--plate);stroke:var(--green);stroke-width:1.6}
+.gbdisc g{stroke:var(--line-strong);stroke-width:1.2}
+.gbdisc circle.in{stroke:var(--line-strong);stroke-width:1}
+.gbdisc text{fill:var(--ink);font-size:16px}
+.gbdisc.bad circle{fill:var(--grade-bad);stroke:var(--red);stroke-width:2.4}
+.gbdisc.bad g{stroke:var(--red-edge)}
+.gbdisc.bad circle.in{stroke:var(--red-edge);stroke-width:1}
+.gbdisc.bad text{fill:var(--grade-bad-ink);font-weight:600}
+.gbdisc.young circle{stroke:var(--edge);stroke-dasharray:3 3}
+.gbdisc.young circle.in{stroke-dasharray:none}
+.gbfacts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;margin-top:2px;padding-top:12px;border-top:1px solid var(--line-soft)}
+.gbfacts > div{display:flex;align-items:center;gap:12px;min-height:40px}
+.gbfacts .spmark{flex:none}
+.gbfacts p{margin:0;color:var(--ink);line-height:1.35}
+.gbfacts small{display:block;color:var(--ink-quiet);font-size:12px}
+.gbkey{display:inline-block;width:22px;height:10px;margin-right:6px;border:1px solid var(--line);border-left-color:var(--green);border-right-color:var(--green);background:var(--green-wash);vertical-align:-1px}
+.gbsay{margin-left:18px}
+/* a number that is to be within bounds says so by a tick or a cross before its words */
+.stat .fit{margin-right:4px;color:var(--green);font-weight:600}
+.stat .fit.not{color:var(--red)}
+.stat.off{border-color:var(--red)}
+.stat.off strong{color:var(--red)}
 /* «Поточні дані» (2026-12-08, the owner): the table is the master view, the tiles and the chart are
    marks on its rows; the choice of parameters on the quarter beside them */
 .stats:empty{display:none}
@@ -570,7 +712,7 @@ html{overscroll-behavior-y:none}.picklist,.lvlist,.dialog,.faultlist > .scroll{o
 .lvtable .rm:hover{color:var(--ink)}
 .lvpick{display:flex;flex-direction:column}
 .lvlabel{display:block;margin:0 0 6px}
-.lvsel{width:100%;min-height:44px;padding:0 10px;border:1px solid var(--line-strong);border-radius:var(--corner);background:var(--well);color:var(--ink);font-size:14px}
+.lvsel{width:100%;min-height:44px;padding:0 34px 0 10px;border:1px solid var(--line-strong);border-radius:var(--corner);background-color:var(--well);color:var(--ink);font-size:14px;text-overflow:ellipsis}
 .lvq{margin:10px 0 6px}
 .lvlistwrap{position:relative;flex:1;min-height:220px;margin:0 -6px;overflow:hidden}
 .lvlist{position:absolute;inset:0;overflow-y:auto;padding:0 6px var(--endgap);scroll-snap-type:y mandatory}
@@ -669,27 +811,59 @@ html{overscroll-behavior-y:none}.picklist,.lvlist,.dialog,.faultlist > .scroll{o
 .xkey{grid-row:span 2;width:14px;height:2px;border-radius:1px;background:var(--trace)}
 .xrow strong{font-size:14px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums}
 .xrow span{grid-column:2;font-size:12px;color:var(--ink-quiet)}
-/* the digital model in the side panel (the owner, 2026-12-10: «розділ прототипу перенести в наві панель … з функціональностю материнського проулоне»): its field is as `Вибрати модель` is, its switches are the car's own hands */
-.modelbox{display:grid;gap:2px}
-.modelbox .pickbtn{min-height:28px;padding:2px 10px}
-/* the scenario: a number as ProwlOne's bench takes it, 0 to 999, stepped or typed */
-.modelbox .scenrow{padding:1px 4px 1px 10px;cursor:default}
-.modelbox .scenrow:hover{background:var(--note)}
+/* one of the model's sets of faults, stepped or typed */
 .scen{display:flex;align-items:center;gap:4px}
-.scen button{min-width:24px;min-height:24px;padding:0;border:1px solid var(--key-plain-edge);border-radius:var(--corner);background:var(--key-plain);box-shadow:var(--key-plain-lip);color:var(--key-plain-ink);font-size:14px;line-height:1}
+.scen button{min-width:28px;min-height:28px;padding:0;border:1px solid var(--key-plain-edge);border-radius:var(--corner);background:var(--key-plain);box-shadow:var(--key-plain-lip);color:var(--key-plain-ink);font-size:14px;line-height:1}
 .scen button:hover:not(:disabled){background:var(--key-plain-hover)}
 .scen button:active:not(:disabled){background:var(--key-plain-down);box-shadow:var(--key-lip-down)}
 .scen button:disabled{opacity:.4;cursor:default}
-.scen input{width:44px;min-height:24px;padding:0 4px;border:1px solid var(--line-strong);border-radius:var(--corner);background:var(--well);color:var(--ink);font-size:14px;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
+.scen input{width:44px;height:28px;padding:0 4px;border:1px solid var(--line-strong);border-radius:var(--corner);background:var(--well);color:var(--ink);font-size:14px;text-align:center;font-variant-numeric:tabular-nums;appearance:textfield;-moz-appearance:textfield}
 .scen input::-webkit-inner-spin-button,.scen input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
-
 .track{flex:none;position:relative;width:30px;height:16px;border-radius:var(--corner-round);border:1px solid var(--rim);background:var(--row-hover)}
 .track::after{content:"";position:absolute;top:2px;left:2px;width:10px;height:10px;border-radius:50%;background:var(--ink-quiet);transition:left .15s}
 [aria-pressed="true"] > .track{border-color:var(--amber);background:var(--note-low)}
 [aria-pressed="true"] > .track::after{left:16px;background:var(--amber)}
 [aria-pressed="true"] > .track.green{border-color:var(--green);background:var(--notice)}
 [aria-pressed="true"] > .track.green::after{background:var(--green)}
-.modelnote{margin:0 12px;color:var(--ink-quiet);font-size:12px;line-height:1.6}
+/* the digital model's page (the owner, 2026-12-28: «по кліку розгортаємо робоче вікно з правої сторони, там робимо вибір
+   сценарію»): the catalogue in his pictures, and beside it what the chosen one is. The pictures are as high as lets all of them
+   stand in the window, and the tiles keep that size whatever the search leaves of them */
+.split.mmain{--title:11px;grid-template-columns:minmax(0,1fr) max(300px,calc((100% - 36px)/4))}
+.mmain > .panel:first-child,.mmain > .panel:last-child{grid-column:auto}
+.mcat{--pic:clamp(48px,calc((100vh - 550px)/4),124px)}
+.mcat > .panelhead{flex-wrap:nowrap;min-height:44px;margin-bottom:12px}
+.mcat .mfind{flex:0 1 280px;min-width:0}
+.mlist > .eyebrow{margin:0 0 6px;color:var(--gold);font-weight:600}
+.mgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
+.mgrid + .eyebrow{margin-top:14px}
+.mcar{position:relative;display:grid;justify-items:center;gap:4px;min-width:0;padding:8px 8px 9px;border:1px solid var(--line);border-radius:var(--corner-plate);background:radial-gradient(ellipse at 50% 62%,var(--row-on) 0,var(--note) 62%,var(--plate) 96%);color:var(--ink-body);line-height:20px;text-align:center}
+.mcar:hover{border-color:var(--row-on-edge);color:var(--ink)}
+.mcar > img,.mcar > .nopic{display:block;width:100%;height:var(--pic);object-fit:contain}
+.mcar.on{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold);color:var(--ink)}
+.mcar > .ok{position:absolute;right:8px;top:8px;width:20px;height:20px;border-radius:50%;background:var(--gold);color:var(--on-gold);display:grid;place-items:center}
+.mcar > .ok svg{width:14px;height:14px;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+/* beside it one field under another; the step the page is for, and the way out, always stand at the foot */
+.mside{display:flex;flex-direction:column;position:sticky;top:var(--under);align-self:start}
+.mmain > .mside.panel:last-child > .panelhead{position:static;margin:0 0 12px;padding:0}
+.mside > p{margin:0 0 10px;color:var(--ink-body);line-height:1.6}
+.mside > p.muted{color:var(--ink-quiet)}
+.mfield{display:block;margin:0 0 10px}
+.mfield > .eyebrow{display:block;margin:0 0 4px}
+.mfield > .lvsel{height:40px;min-height:0}
+.mopts{display:grid;min-width:0;margin:0;padding:0;border:0}
+.mopts > legend{margin:4px 0;padding:0;font-weight:600}
+.mopt{display:flex;align-items:center;gap:10px;min-height:36px;padding:0 4px 0 10px;border:1px solid transparent;border-radius:var(--corner);color:var(--ink-body);line-height:1.3;cursor:pointer}
+.mopt:hover{background:var(--row-hover)}
+.mopt.on{background:var(--row-on);border-color:var(--row-on-edge);color:var(--ink)}
+.mopt > label{display:flex;flex:1;align-items:center;align-self:stretch;gap:10px;min-width:0;cursor:pointer}
+.mopt.off{background:none;color:var(--ink-faint);cursor:default}
+.mopt > small{margin-left:auto;padding-right:6px;font-size:12px;text-align:right}
+.mopt input[type="radio"]{appearance:none;-webkit-appearance:none;border:2px solid var(--edge);border-radius:50%;background:none;cursor:inherit}
+.mopt input[type="radio"]:checked{border-color:var(--gold);background:radial-gradient(circle,var(--gold) 0 4px,transparent 4.6px)}
+.mopt input[type="radio"]:disabled{border-color:var(--line-strong)}
+.mlow{margin:8px 0 12px;min-height:40px;padding:0 12px 0 10px}
+.mgo{display:grid;gap:10px;margin-top:auto}
+.mgo > p{min-height:52px;margin:0;color:var(--ink-quiet);font-size:12px;line-height:17px}
 /* over everything, the top bar (30) and the plates (29) too: under them a tall window lost its title (2026-12-15) */
 .overlay{position:fixed;inset:0;background:var(--veil);display:none;align-items:center;justify-content:center;padding:20px;z-index:60}
 .overlay.open{display:flex}
@@ -698,7 +872,7 @@ html{overscroll-behavior-y:none}.picklist,.lvlist,.dialog,.faultlist > .scroll{o
 .dialog p{color:var(--ink-body);line-height:1.6;margin:10px 0}
 .choice{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0}
 .choice input{width:18px;height:18px;accent-color:var(--gold)}
-.choice select{min-height:44px;background:var(--well);border:1px solid var(--line-strong);border-radius:var(--corner);color:var(--ink-body);padding:0 10px;max-width:100%}
+.choice select{min-height:44px;background-color:var(--well);border:1px solid var(--line-strong);border-radius:var(--corner);color:var(--ink-body);padding:0 34px 0 10px;max-width:100%}
 .dialogbtns{display:flex;gap:10px;justify-content:flex-end;margin-top:16px;flex-wrap:wrap}
 /* what is to be done before a page opens (2026-12-27): step under step. How each stands is said by its mark - a tick, its
    number in a gold ring, its number alone - and only the one that waits has words and keys */
@@ -758,7 +932,7 @@ label.blockpick{cursor:pointer}
 /* the gold, the height and the size of the buttons at the page's head, under the table's right edge (the owner, 2026-12-15) */
 .clearall{display:block;min-height:44px;margin:16px 0 0 auto;padding:10px 20px;border:1px solid var(--key-gold-edge);border-radius:var(--corner);background:var(--key-gold);box-shadow:var(--key-gold-lip);color:var(--key-gold-ink);font-weight:600}
 .blocklist{color:var(--ink)}
-@media(max-width:1050px){.app{grid-template-columns:244px 1fr}.brand .emblem{width:48px;height:36px}.brand strong{font-size:16px;letter-spacing:0}.brand small{letter-spacing:0}.workspace{padding:20px 12px}.top{padding:8px 12px;flex-wrap:wrap;row-gap:8px}.top>div:first-child{flex:1 1 220px;min-width:0}.split{grid-template-columns:1fr}.split > .panel:first-child,.split > .panel:last-child{grid-column:auto}.faultlist{min-height:0}.faultlist > .scroll{position:static;max-height:420px}.blockpanel{position:static}.split > .lvmain{grid-column:auto}.rtpanel{position:static}.pgpanel{position:static}.sspanel{position:static}.mlpanel{position:static}.lvlistwrap{min-height:0}.lvlist{position:static;max-height:420px}.status{gap:9px}.hero{min-height:160px}.stats{grid-template-columns:1fr 1fr}}
+@media(max-width:1050px){.app{grid-template-columns:244px 1fr}.sidetop{padding:0 10px}.sidemid{padding-left:10px;padding-right:4px}.sidebottom{margin:0 10px}.navlabel{margin-left:8px;margin-right:8px}.nav button{gap:8px;padding-left:8px;padding-right:8px}.carcard{grid-template-columns:56px minmax(0,1fr)}.carcard img{width:56px}.brand .emblem{width:48px;height:36px}.brand strong{font-size:16px;letter-spacing:0}.brand small{letter-spacing:0}.workspace{padding:20px 12px}.top{padding:8px 12px;flex-wrap:wrap;row-gap:8px}.top>div:first-child{flex:1 1 220px;min-width:0}.split{grid-template-columns:1fr}.split > .panel:first-child,.split > .panel:last-child{grid-column:auto}.faultlist{min-height:0}.faultlist > .scroll{position:static;max-height:420px}.blockpanel{position:static}.split > .lvmain{grid-column:auto}.rtpanel{position:static}.pgpanel{position:static}.sspanel{position:static}.mlpanel{position:static}.lvlistwrap{min-height:0}.lvlist{position:static;max-height:420px}.status{gap:9px}.hero{min-height:160px}.stats{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.app{display:block}.side{padding:12px;gap:8px;position:static;height:auto;overflow:visible}.sidetop,.sidemid{padding:0;overflow:visible;flex:none}.sidebottom{margin:0}.picker{height:auto;max-height:70vh}.brand{margin:0}.nav{display:flex;overflow-x:auto;padding:4px 2px}.nav button{white-space:nowrap}.navlabel,.sidefoot{display:none}.top{min-height:0;padding:12px;flex-wrap:wrap}.status{flex-wrap:wrap}.workspace{padding:14px 12px}.hero,.hero.three{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}}
 @media(max-width:600px){.nodes{grid-template-columns:repeat(auto-fill,minmax(126px,1fr))}.bus{padding-left:10px}.lane,.laxis{grid-template-columns:minmax(0,120px) 48px minmax(0,1fr);gap:0 8px}}
 /* the page stands and only its sections scroll, as the choice of parameters did already (the owner, 2026-12-16: «чи можемо
@@ -792,6 +966,11 @@ html,body{height:100%;overflow:hidden}
 .rtsplit > .panel:last-child > .panelhead,.netsplit > .panel:last-child > .panelhead{position:sticky;top:-18px;z-index:2;margin:-18px -20px 0;padding:18px 20px 15px;background:var(--plate)}
 .split > .panel:last-child > .panelhead:has(+ .bname){padding-bottom:7px}
 .split > .panel:last-child > .bname{margin-top:0}
+/* the digital model's two plates are as high as the window lets them be: the catalogue passes under its title, and what is
+   chosen beside it needs no scrolling */
+.screen > .mmain{flex:1 1 0}
+.mmain > .panel{align-self:stretch;position:static}
+.mcat > .mlist{flex:1 1 0;min-height:0;overflow-y:auto;scrollbar-gutter:stable;margin-right:-12px;padding-right:6px;padding-bottom:var(--endgap);scroll-snap-type:y mandatory}
 /* the overview's codes take the height the drawing beside them has */
 .faultlist{flex:1 1 220px;min-height:0}
 /* «Поточні дані»: the dials stand, the chart and the parameters pass under them, each with its title */
@@ -860,6 +1039,111 @@ html,body{height:100%;overflow:hidden}
 @media screen and (min-width:1280px) and (max-width:1340px) and (min-height:768px){.tablewrap .data td,.tablewrap .data th,.tablewrap .data tr.grp th{padding-left:8px;padding-right:8px}}
 /* a narrow window: the tiles give their captions the room to stay on one line */
 @media screen and (max-width:1400px){.screen > .stats > .stat{padding-left:12px;padding-right:12px;column-gap:8px}}
+/* «Стоп-старт», and «Пропуски запалювання» after it: where the page stands its lists reach down to its foot whatever step it is at, and past the longest list there
+   are no empty panels; in a window narrower than a full HD monitor a step's name has the whole of its line, and two lines are
+   kept for its words; a row draws closer before its words run out of it */
+@media screen and (min-width:1280px) and (min-height:768px){
+.screen > .spsplit{flex:1 1 0;align-items:stretch;max-height:760px}
+.spthree{min-height:0;grid-template-rows:minmax(0,1fr)}
+.spthree > .panel{display:flex;flex-direction:column;min-height:0}
+.spsplit > .spdo,.spsplit > .mfpanel{align-self:stretch}
+.mfpanel > .mfplan{flex:1 1 0}
+.gbpanel > .gbtable{flex:1 1 0;min-height:0}
+}
+/* five clutches and what is known of their block go into a laptop's window: the rows draw closer, and so does what is said beside */
+@media screen and (max-height:840px){
+.gbpanel + .spdo .spbig{margin:0 0 4px;font-size:20px;letter-spacing:0}
+.gbpanel + .spdo .mlsay + .sptodo{margin-top:4px}
+.gbpanel + .spdo .steps li{margin:0}
+.gbpanel + .spdo .spkeys{margin-top:8px;gap:6px}
+.gbrows{grid-auto-rows:minmax(46px,1fr)}
+.gbdisc{width:38px;height:38px}
+.gbpanel .panelhead{margin-bottom:0}
+.gbrow.gbhead{padding-bottom:2px}
+.gbhead b{margin-bottom:2px}
+.gbfacts{padding-top:8px}
+.gbfacts > div{min-height:34px}
+}
+@media screen and (max-height:940px){
+.sptable tr{min-height:44px;padding-top:3px;padding-bottom:3px}
+.spthree .panelhead{margin-bottom:2px}
+}
+@media screen and (min-width:1051px) and (max-width:1699px){
+.stats.steady > .stat > .eyebrow{grid-column:1 / -1}
+.stats.steady > .stat > small{min-height:34px}
+.stats.steady > .stat > strong{grid-row:2;margin-top:4px;line-height:34px}
+}
+@media screen and (max-width:1699px){.sptable tr{grid-template-areas:"mark name value" "mark note note"}}
+@media screen and (max-width:1400px){
+.sptable tr{column-gap:6px;padding-left:4px;padding-right:4px}
+.sptable .num{font-size:14px}
+.spthree > .panel > .tablewrap{margin-left:-4px;margin-right:-4px}
+}
+@media screen and (min-width:1280px) and (max-width:1400px) and (min-height:768px){.spthree > .panel > .tablewrap{margin-right:-12px;padding-right:2px}}
+@media screen and (min-width:1280px) and (max-width:1365px){
+.stats.steady > .stat > small{min-height:51px}
+.spdo > .panelhead .lvrunbtn{padding-left:8px;padding-right:8px}
+}
+@media screen and (min-width:1051px) and (max-width:1279px){
+.stats.steady > .stat{display:block}
+.stats.steady > .stat > strong{margin-top:2px;line-height:28px;text-align:left}
+}
+/* the engine's four values have words of one line, and their figures change while they are looked at: in a laptop's window the figure
+   has a line of its own under them */
+@media screen and (min-width:1051px) and (max-width:1699px){.stats.brief > .stat > small{min-height:0}}
+@media screen and (min-width:1051px) and (max-width:1365px){
+.stats.brief > .stat{display:block}
+.stats.brief > .stat > strong{margin-top:2px;line-height:30px;text-align:left}
+}
+/* a lower window scrolls as a whole, and what to do is as high as the lists beside it; in a narrower one it stands first, over the
+   whole width and always of one height, so that the lists under it stay. The warning goes with it, not to the page's end */
+@media screen and (min-width:1280px) and (max-height:767px){.spsplit > .spdo{align-self:stretch;height:0;min-height:100%}}
+@media screen and (max-width:1279px){
+.spthree,.split.spsplit > .mfpanel,.split.spsplit > .spdo{grid-column:1 / -1}
+.split.spsplit > .spdo{order:-1;position:static;height:320px;max-height:none;overscroll-behavior:contain}
+.spsplit > .spdo > .panelhead{position:sticky;top:-18px;z-index:2;margin:-18px -20px 0;padding:18px 20px 15px;background:var(--plate)}
+}
+@media screen and (max-width:1279px),screen and (max-height:940px){
+.spsplit + .notice{display:none}
+.spdo > .notice.in{display:block;margin:12px 0 4px}
+}
+/* the digital model in a laptop's window: the names step down a size before one of them breaks, and in a narrow one there are fewer
+   of them side by side; in a low window its fields and its rows draw closer, so that the keys at its foot stay in sight */
+@media screen and (max-width:1439px){.mcat{--pic:clamp(48px,calc((100vh - 534px)/4),124px)}.mcar{padding:6px 4px 7px;font-size:12px}}
+@media screen and (max-width:1365px){.mgrid{gap:8px}.mcar{padding-left:2px;padding-right:2px}}
+@media screen and (max-width:1279px){.mcat{--pic:58px}.mgrid{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media screen and (max-width:1199px){.mgrid{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media screen and (max-height:800px){
+.mfield{margin-bottom:6px}
+.mfield > .eyebrow{margin-bottom:2px}
+.mfield > .lvsel{height:34px}
+.mlow{min-height:34px}
+.mopts > legend{margin:2px 0}
+.mopt{min-height:30px}
+.mlow{margin:4px 0 6px}
+.mgo{gap:6px}
+.mgo > p{min-height:34px}
+}
+@media screen and (max-height:767px){
+.split.mmain{--title:7px}
+.mcat > .panelhead{min-height:36px}
+.mcat .mfind{height:36px;min-height:0}
+.mmain > .panel{padding-top:14px;padding-bottom:14px}
+.mmain > .mside.panel:last-child > .panelhead{margin-bottom:6px}
+.mfield{margin-bottom:4px}
+.mopts > legend{margin:0}
+.mgo > button{min-height:36px;padding:6px 20px}
+}
+/* the details beside a list keep the room for their bar as a list does: nothing in them shifts when another row, or another step,
+   makes them longer than the page. The bar itself is seen only then: its track is clear */
+@media screen and (min-width:1051px){
+.rtsplit > .panel:last-child,.netsplit > .panel:last-child{overflow-y:scroll;padding-right:14px}
+.rtsplit > .panel:last-child > .panelhead,.netsplit > .panel:last-child > .panelhead{margin-right:-14px;padding-right:14px}
+}
+@media screen and (max-width:1050px){
+.split.spsplit > .spdo{overflow-y:scroll;padding-right:14px}
+.spsplit > .spdo > .panelhead{margin-right:-14px;padding-right:14px}
+}
 /* on paper the report alone, as long as it is: the page under its window stays on the screen */
 @media print{
 body:has(.overlay.open) .app{display:none}

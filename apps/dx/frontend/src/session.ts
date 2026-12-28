@@ -11,12 +11,20 @@ import type {
   ComplaintChoice,
   DtcClearSnapshot,
   FaultRecords,
+  GearboxOffer,
+  GearboxRequest,
+  GearboxSnapshot,
   HeldFaultCode,
+  KeptGearbox,
+  KeptMisfire,
+  KeptStopStart,
   LibraryPart,
   LibrarySnapshot,
   LiveReadEntryRequest,
   LiveReadSnapshot,
   MileageSurveySnapshot,
+  MisfireOffer,
+  MisfireSnapshot,
   ModulePassportSnapshot,
   ModuleReadSnapshot,
   ModuleSurveyEntry,
@@ -26,6 +34,9 @@ import type {
   RoutineRunSnapshot,
   ServiceProcedureList,
   SessionHistorySnapshot,
+  StopStartOffer,
+  StopStartRequest,
+  StopStartSnapshot,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
   VehicleContextInput,
@@ -33,8 +44,10 @@ import type {
   VinDecodeSnapshot,
 } from "./contracts.generated";
 import type { Core } from "./core";
+import { Course, isGoing, keptGearbox, keptMisfire, keptStopStart, withoutItsCar } from "./course";
 import { engineByNumber, enginesOf, variantOf, type Engine } from "./engines";
 import { LINES } from "./lines";
+import { canShow, firstEngineOf, HEALTHY, isFaults, LINE_BLOCKS, showsOf, SILENT_LINE, type Model } from "./model";
 import { entriesOf, keyOf, MARKS, MOST, numberOf, opening, WINDOW, type Kept, type LiveState, type NameTables } from "./liveView";
 import type { Proc, ProcKind } from "./routinesView";
 import { FIRST_KEEPER, keepsBattery } from "./monitor";
@@ -52,14 +65,6 @@ export type Stage = 0 | 1 | 2 | 3;
 
 /** What of the check is going on; "engine": it waits for the person to choose the engine, and nothing is read before. */
 export type Doing = "engine" | "configuration" | "blocks" | "listening" | "mileage" | "battery" | "records";
-
-/** The digital model: which car it stands for, and the hands a person has on it. */
-export interface Model {
-  car: Car;
-  ignition: boolean;
-  scenario: number;
-  lowBattery: boolean;
-}
 
 /** The car of the session. */
 export interface Named {
@@ -88,7 +93,7 @@ export interface Causes {
 
 /** What may be wrong where the car keeps each of its codes (ADR-0054), by the block and the code: `PCM P0235-94`. */
 export type FaultCauses = ReadonlyMap<string, readonly ProcedureWording[]>;
-const nameOfCode = ({ ecuFamily, code }: HeldFaultCode): string => `${ecuFamily} ${code}`;
+export const nameOfCode = ({ ecuFamily, code }: HeldFaultCode): string => `${ecuFamily} ${code}`;
 
 export interface Cleared {
   result: DtcClearSnapshot;
@@ -182,6 +187,23 @@ export interface SessionState {
   /** The core's link to the car, as its last reading says (2026-12-22): a read made over another is no ground. */
   link: number | null;
   readAt: Date | null;
+  /**
+   * SDD's check of the engine's own stops and starts (ADR-0055): whether this car has one. Known soon after the car is,
+   * and once more when its configuration has been read, which may say what the data alone do not.
+   */
+  stopStartOffer: StopStartOffer | null;
+  /** That check as the core last told of it: made while its page is open, and kept to be looked at. */
+  stopStart: StopStartSnapshot | "failed" | null;
+  /** How the ones before it ended: one only broken off takes nothing from them (2026-12-28). The next check's the same. */
+  stopStartBefore: KeptStopStart | null;
+  /** SDD's check for misfires by cylinder (ADR-0056): whether it has one for this engine, and the check as last told of. */
+  misfireOffer: MisfireOffer | null;
+  misfire: MisfireSnapshot | "failed" | null;
+  misfireBefore: KeptMisfire | null;
+  /** SDD's check of what the automatic gearbox has learned (ADR-0057): the same three. */
+  gearboxOffer: GearboxOffer | null;
+  gearbox: GearboxSnapshot | "failed" | null;
+  gearboxBefore: KeptGearbox | null;
   /** «Поточні дані»: the set, its marks and what the reading has made of it, for this car. */
   live: LiveState | null;
   /** The car's sessions this computer kept: read when the history's page opens, once a check. */
@@ -204,6 +226,10 @@ export interface SessionState {
   general: ReadableIdentifierSummary[] | null;
   names: NameTables;
 }
+
+/** No check has been made with the car in hand, nor is it known which of them it has. */
+const UNMADE = { stopStart: null, stopStartBefore: null, misfire: null, misfireBefore: null, gearbox: null, gearboxBefore: null } as const;
+const UNTRIED = { ...UNMADE, stopStartOffer: null, misfireOffer: null, gearboxOffer: null } as const;
 
 const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
   stage: 0,
@@ -235,6 +261,7 @@ const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "
   clearing: null,
   refreshing: null,
   readAt: null,
+  ...UNTRIED,
   live: null,
   history: null,
   historyFailed: false,
@@ -294,9 +321,8 @@ export interface Pace {
  */
 export const PACE: Pace = { watch: 1_500, follow: 250, askAgain: 3_000, askFor: 120_000, volts: 5_000, restart: 400 };
 
-/** How long a silent line is listened to, seconds; fewer blocks than three on one are those blocks and not the line. */
+/** How long a silent line is listened to, seconds. */
 export const LISTEN_SECONDS = 3;
-const LINE_BLOCKS = 3;
 const ROUTES = ["hs-can", "ms-can"];
 
 /** Where the data are from: the file a person chose, or the code our server gives them for. One of the two is kept. */
@@ -400,6 +426,9 @@ function unsureAfter(unsure: ReadonlySet<string>, block: string, readAgain: bool
   return next;
 }
 
+/** Whether the core is making a check with the car in hand, by what was last heard of it. */
+const isTried = ({ stopStart, misfire, gearbox }: SessionState): boolean => isGoing(stopStart) || isGoing(misfire) || isGoing(gearbox);
+
 /** A check in which no block answered says nothing of a car at the other end of the cable (2026-12-22). */
 function anyAnswered(answers: ReadonlyMap<string, ModuleReadSnapshot>): boolean {
   return [...answers.values()].some((answer) => answer.state === "SUCCEEDED");
@@ -419,6 +448,9 @@ export class CarSession {
   /** Which asking for the complaints, and for their causes, was the last. */
   private complaintTurn = 0;
   private causeTurn = 0;
+  /** Which asking for the offers of the checks was the last; the gearboxes a person has told, by the car, for this window. */
+  private offerTurn = 0;
+  private readonly gearboxes = new Map<string, boolean>();
   private liveRun = 0;
   /** The blocks and identifiers the core is reading, as one text; empty while it reads nothing. */
   private liveReading = "";
@@ -432,6 +464,9 @@ export class CarSession {
   private lows = 0;
   /** The car is met as soon as the cable sees a battery. */
   private waitingForBattery = false;
+  /** What the core does to its digital model, one thing after another; and what its model was last put on with. */
+  private bench: Promise<unknown> = Promise.resolve();
+  private standing: Pick<Model, "scenario" | "lowBattery"> | null = null;
 
   constructor(
     private readonly core: Core,
@@ -465,6 +500,7 @@ export class CarSession {
     this.run += 1;
     this.liveOn = false;
     this.liveSync();
+    for (const check of Object.values(this.checks)) check.close();
   }
 
   private async readData(): Promise<void> {
@@ -630,11 +666,11 @@ export class CarSession {
     return over() ? null : { ...named, decoded, engine: named.chosen ? named.engine : engineByNumber(named.car, decoded) };
   }
 
-  /** The model's part did not come: asked for again, on the person's word. */
+  /** The model's part did not come, or a digital model was not put on: once more, on the person's word. */
   async bringAgain(): Promise<void> {
     const { part, model, connected } = this.state;
+    if (model !== null && !connected) return this.connectModel(model.car, model.engine, model.ignition);
     if (part === null || part.why === null) return;
-    if (model !== null && !connected) return this.connectModel(model.car);
     await this.check(++this.run, part.named);
   }
 
@@ -642,6 +678,8 @@ export class CarSession {
 
   private async watch(mine: number): Promise<void> {
     while (this.life === mine) {
+      // A model that was taken off leaves the core first: a look before that would find it in place of a cable.
+      await this.bench;
       if (this.state.model === null) {
         try {
           await this.look(mine);
@@ -680,6 +718,7 @@ export class CarSession {
     const read = this.state.stage === 3;
     this.set({ connected: false, supply: null, link: null, here: false, volts: [], ...this.brokenOff(), ...(read ? {} : EMPTY) });
     this.liveSync();
+    void this.endChecks();
   }
 
   /** The cable is in the computer and sees no car's battery. What was read stays; nothing is asked until a battery is seen. */
@@ -699,12 +738,21 @@ export class CarSession {
     this.set({ here: false, ...this.brokenOff(), ...(read ? {} : { ...EMPTY, stage: 1 }) });
     // The live values are of the car that was in hand: they stop with it (2026-12-22).
     this.liveSync();
+    void this.endChecks();
   }
 
   /** What was being read of a car that was read already: it is waited for no longer, and can be asked for again (2026-12-25). */
   private brokenOff(): Partial<SessionState> {
-    const { software } = this.state;
-    return { gateway: null, clearing: null, refreshing: null, software: software === "reading" ? "idle" : software };
+    const { software, stopStart, misfire, gearbox } = this.state;
+    return {
+      gateway: null,
+      clearing: null,
+      refreshing: null,
+      software: software === "reading" ? "idle" : software,
+      stopStart: withoutItsCar(stopStart),
+      misfire: withoutItsCar(misfire),
+      gearbox: withoutItsCar(gearbox),
+    };
   }
 
   /**
@@ -732,7 +780,9 @@ export class CarSession {
 
   private async watchVoltage(mine: number): Promise<void> {
     while (this.life === mine) {
-      if (this.state.connected) await this.readVoltage();
+      // While a check waits for the engine to be started, or to start by itself, the voltage is not read: the starter's dip
+      // looks like a cable out of the car, and the core ends its link to the car at one such reading (ADR-0055).
+      if (this.state.connected && !isTried(this.state)) await this.readVoltage();
       // While the cable waits for a car, the car is seen as soon as it is there.
       await wait(this.waitingForBattery ? this.pace.watch : this.pace.volts);
     }
@@ -903,6 +953,7 @@ export class CarSession {
       if (over()) return;
       const order = inOrder(survey.modules);
       this.set({ survey, order, doing: "configuration" });
+      void this.askOffers(named);
       await this.readConfiguration(context, over);
       if (over()) return;
       this.set({ doing: "blocks" });
@@ -920,6 +971,8 @@ export class CarSession {
       this.set({ doing: "records" });
       await records;
       if (over()) return;
+      await this.askOffers(named);
+      if (over()) return;
       // The car is in hand where a block answered: a check nobody answered says nothing of a car (2026-12-22).
       this.set({ stage: 3, here: anyAnswered(this.state.answers), doing: null, now: null, readAt: new Date() });
       await this.keep();
@@ -935,8 +988,10 @@ export class CarSession {
    * one of this model's: the same car named by hand as another model is asked about anew.
    */
   private engineTold(named: Named): Engine | null {
+    const { model } = this.state;
+    if (model !== null) return model.engine;
     const { vin, car } = named;
-    const before = vin !== null && named.engine === null && this.state.model === null ? enginesTold()[vin] : undefined;
+    const before = vin !== null && named.engine === null ? enginesTold()[vin] : undefined;
     const told = this.settled.get(nameOfEngines(named))?.id ?? before;
     return enginesOf(car).find((engine) => engine.id === told) ?? null;
   }
@@ -1364,6 +1419,91 @@ export class CarSession {
     this.set({ live: { ...live, t, kept, entries: seen.entries, roundMs: seen.roundMs } });
   }
 
+  // ---------------------------------------------------------------- the checks made with the car in hand
+
+  /** Each is made while its page is open. */
+  readonly checks = {
+    stopstart: new Course<StopStartSnapshot>({
+      ...this.handsOfChecks(),
+      start: (car) => {
+        this.set({ stopStartBefore: keptStopStart(this.state.stopStart, this.state.stopStartBefore) });
+        return this.inTurn(() => this.core.startStopStart(this.stopStartOf(car)));
+      },
+      look: () => this.core.stopStart(),
+      stop: () => this.inTurn(() => this.core.stopStopStart()),
+      seen: () => this.state.stopStart,
+      tell: (stopStart) => this.set({ stopStart }),
+    }),
+    misfire: new Course<MisfireSnapshot>({
+      ...this.handsOfChecks(),
+      start: (car) => {
+        this.set({ misfireBefore: keptMisfire(this.state.misfire, this.state.misfireBefore) });
+        return this.inTurn(() => this.core.startMisfire(this.contextOf(car)));
+      },
+      look: () => this.core.misfire(),
+      stop: () => this.inTurn(() => this.core.stopMisfire()),
+      seen: () => this.state.misfire,
+      tell: (misfire) => this.set({ misfire }),
+    }),
+    gearbox: new Course<GearboxSnapshot>({
+      ...this.handsOfChecks(),
+      start: (car) => {
+        this.set({ gearboxBefore: keptGearbox(this.state.gearbox, this.state.gearboxBefore) });
+        return this.inTurn(() => this.core.startGearbox(this.gearboxOf(car)));
+      },
+      look: () => this.core.gearbox(),
+      stop: () => this.inTurn(() => this.core.stopGearbox()),
+      seen: () => this.state.gearbox,
+      tell: (gearbox) => this.set({ gearbox }),
+    }),
+  };
+
+  private handsOfChecks() {
+    return {
+      car: () => {
+        const { named, stage, here, connected } = this.state;
+        return stage === 3 && here && connected ? named : null;
+      },
+      rest: () => wait(this.pace.follow),
+      keep: () => this.keep(),
+    };
+  }
+
+  private async endChecks(): Promise<void> {
+    await Promise.all(Object.values(this.checks).map((check) => check.end()));
+  }
+
+  /** What the core needs to know of the car for the check of its stops and starts (ADR-0055). */
+  private stopStartOf(named: Named): StopStartRequest {
+    return { context: this.contextOf(named), vin: named.vin, automatic: this.gearboxes.get(nameOfEngines(named)) ?? null };
+  }
+
+  /** The gearbox's block is to have the car's own number (ADR-0057). */
+  private gearboxOf(named: Named): GearboxRequest {
+    return { context: this.contextOf(named), vin: named.vin };
+  }
+
+  /** Which of the checks this car has: by its data and what was read of its configuration; the car is asked nothing. */
+  private async askOffers(named: Named): Promise<void> {
+    const mine = this.run;
+    const turn = ++this.offerTurn;
+    // Where it cannot be said, the check itself says why it does not begin.
+    const [stopStartOffer, misfireOffer, gearboxOffer] = await Promise.all([
+      this.core.stopStartOffer(this.stopStartOf(named)).catch(() => "READY" as const),
+      this.core.misfireOffer(this.contextOf(named)).catch(() => "READY" as const),
+      this.core.gearboxOffer(this.gearboxOf(named)).catch(() => "READY" as const),
+    ]);
+    if (mine === this.run && turn === this.offerTurn) this.set({ stopStartOffer, misfireOffer, gearboxOffer });
+  }
+
+  /** The gearbox, where nothing the car says of itself tells it: asked once a car, for this window. */
+  async chooseGearbox(automatic: boolean): Promise<void> {
+    const { named } = this.state;
+    if (named === null) return;
+    this.gearboxes.set(nameOfEngines(named), automatic);
+    await this.askOffers(named);
+  }
+
   /** Read the car again; on a cable, whichever car it is now. */
   async recheck(): Promise<void> {
     const { model, named, connected, supply } = this.state;
@@ -1381,24 +1521,37 @@ export class CarSession {
    * that is running begins anew.
    */
   async chooseEngine(engine: Engine): Promise<void> {
-    const { named, stage, doing } = this.state;
+    const { named, stage, doing, model } = this.state;
+    // Another engine is another digital model: it is put together with it, and read anew if it was being read.
+    if (model !== null) return this.connectModel(model.car, engine, model.ignition);
     if (named === null) return;
     const next = { ...named, engine, chosen: true };
     this.settled.set(nameOfEngines(named), engine);
-    // Asked once of a car; a digital model is another car each time.
-    if (named.vin !== null && this.state.model === null) rememberEngine(named.vin, engine.id);
+    // Asked once of a car.
+    if (named.vin !== null) rememberEngine(named.vin, engine.id);
     if (doing === "engine") return this.check(++this.run, next);
     // The engine of a car that is not in hand is taken for when it is: nothing is read without the car (2026-12-22).
     const away = !this.state.connected || this.state.supply === "none" || (stage === 3 && !this.state.here);
     if (JSON.stringify(this.contextOf(next)) === JSON.stringify(this.contextOf(named)) || away) {
-      return this.set({ named: next, procedures: null, complaints: null, causes: null });
+      this.set({ named: next, procedures: null, complaints: null, causes: null, ...UNTRIED });
+      return this.askOffers(next);
     }
     const mine = ++this.run;
     if (stage !== 3) return this.check(mine, next);
     const over = () => mine !== this.run;
     const context = this.contextOf(next);
     // The engine gives the engine block its list: the live page's set is made anew, as at a new check.
-    this.set({ named: next, stage: 2, doing: "blocks", gateway: null, live: null, procedures: null, complaints: null, causes: null });
+    this.set({
+      named: next,
+      stage: 2,
+      doing: "blocks",
+      gateway: null,
+      live: null,
+      procedures: null,
+      complaints: null,
+      causes: null,
+      ...UNTRIED,
+    });
     try {
       const survey = await this.core.survey(context);
       if (over()) return;
@@ -1429,6 +1582,8 @@ export class CarSession {
       if (over()) return;
       this.set({ doing: "records" });
       await records;
+      if (over()) return;
+      await this.askOffers(next);
       if (over()) return;
       this.set({ stage: 3, here: anyAnswered(this.state.answers), doing: null, now: null });
       await this.keep();
@@ -1631,76 +1786,133 @@ export class CarSession {
 
   // ---------------------------------------------------------------- the digital model
 
-  /** The model in place of a cable, its ignition off. */
-  async connectModel(car: Car): Promise<void> {
+  /**
+   * The model in place of a cable. It is the car that was pressed from the press on, and what was wrong with the one
+   * before it is wrong with this one; the core puts it together meanwhile.
+   */
+  async connectModel(car: Car, engine: Engine | null = firstEngineOf(car), ignition = false): Promise<void> {
     const mine = ++this.run;
-    const model: Model = { car, ignition: false, scenario: 1, lowBattery: false };
     this.lows = 0;
     this.waitingForBattery = false;
-    this.set({ ...EMPTY, model, supply: null, link: null, volts: [], connected: false });
+    const model: Model = { scenario: 1, faults: 1, lowBattery: false, ...this.state.model, car, engine, ignition, shows: null };
+    this.set({ ...EMPTY, model, supply: null, link: null, volts: [], connected: false, trouble: null });
+    const named = await this.withItsData(mine, asChosen(model));
+    if (named === null) return;
+    await this.inItsTurn(() => this.putTogether(mine, this.contextOf(named)));
+    // Its ignition was switched on while it was being put together.
+    if (mine === this.run && this.state.connected && this.state.model?.ignition) await this.meetModel();
+  }
+
+  /** One thing after another is done to the core's model: a press overtaken by another finds at its turn that there is nothing to do. */
+  private inItsTurn(work: () => Promise<void>): Promise<void> {
+    const next = this.bench.then(work);
+    this.bench = next.catch(() => undefined);
+    return next;
+  }
+
+  private want(more: Partial<Model>): void {
+    const { model } = this.state;
+    if (model !== null) this.set({ model: { ...model, ...more } });
+  }
+
+  private async putTogether(mine: number, context: VehicleContextInput): Promise<void> {
+    const over = () => mine !== this.run;
+    if (over()) return;
+    this.standing = null;
     await this.core.disconnect();
     await this.core.beginSession();
-    if (mine !== this.run) return;
-    const named = await this.withItsData(mine, this.asChosen(car));
-    if (named === null) return;
+    if (over()) return;
     // What stands on the bench is the car the session describes last.
-    await this.core.survey(this.contextOf(named));
-    await this.putModelOn(mine, model);
-    if (mine === this.run) this.set({ stage: 1 });
+    const { modules } = await this.core.survey(context);
+    if (over()) return;
+    const shows = showsOf(
+      modules.filter(isAsked),
+      await this.core.misfireOffer(context).catch(() => "NO_CHECK" as const),
+      await this.core.gearboxOffer({ context, vin: null }).catch(() => "NO_CHECK" as const),
+    );
+    const now = this.state.model;
+    if (over() || now === null) return;
+    // The trouble of the car before may be one that this car cannot show.
+    this.want({ shows, scenario: canShow(now.scenario, shows) ? now.scenario : now.faults });
+    await this.putModelOn();
+    if (!over()) this.set({ stage: 1 });
   }
 
-  private asChosen = (car: Car): Named => ({
-    car,
-    year: car.from,
-    vin: null,
-    decoded: null,
-    engine: engineByNumber(car, null),
-    chosen: false,
-  });
-
-  private async putModelOn(mine: number, model: Model): Promise<void> {
-    const seen = await this.core.connectModel(model.scenario, model.lowBattery);
-    if (mine !== this.run) return;
-    const connected = seen.state === "CONNECTED";
-    this.set({ model, connected, volts: [], trouble: connected ? null : (seen.error?.message ?? null) });
-    if (connected) await this.readVoltage();
-    if (connected && mine === this.run) await this.readVoltage();
-  }
-
-  /** The model's ignition: on, it is met as a car is; off, what was read of it goes. */
-  async switchIgnition(on: boolean): Promise<void> {
+  /** The core's model is brought to what is wanted of it now, and once more where another press has changed that meanwhile. */
+  private async putModelOn(): Promise<void> {
     const { model } = this.state;
-    if (model === null || !this.state.connected) return;
+    // None is wanted any more, or another car: that one is put together in its own turn.
+    if (model === null || model.shows === null) return;
+    const wanted = { scenario: model.scenario, lowBattery: model.lowBattery };
+    if (this.standing !== null && alike(this.standing, wanted)) return;
+    const seen = await this.core.connectModel(wanted.scenario, wanted.lowBattery);
+    // The core was looking up the blocks for the check that this press has ended: nothing was changed yet (2026-12-28).
+    if (seen.error?.code === "SESSION_BUSY") {
+      await wait(this.pace.follow);
+      return this.putModelOn();
+    }
+    const connected = seen.state === "CONNECTED";
+    this.standing = connected ? wanted : null;
+    const now = this.state.model;
+    if (now === null || now.shows === null) return;
+    if (connected && !alike(wanted, { scenario: now.scenario, lowBattery: now.lowBattery })) return this.putModelOn();
+    this.set({ connected, volts: [], trouble: connected ? null : (seen.error?.message ?? seen.state) });
+    if (!connected) return;
+    // A low battery is said after two readings.
+    await this.readVoltage();
+    await this.readVoltage();
+  }
+
+  /** The model's ignition: on, it is met as a car is; off, what was read of it goes. One still being put together takes the wish along. */
+  async switchIgnition(on: boolean): Promise<void> {
+    this.want({ ignition: on });
+    if (this.state.model !== null && this.state.connected) await this.meetModel();
+  }
+
+  /** The model as it is wanted now, from the start: what was read of it before goes, and with its ignition on it is read anew. */
+  private async meetModel(): Promise<void> {
+    const { model } = this.state;
+    if (model === null) return;
     const mine = ++this.run;
-    this.set({ ...EMPTY, stage: 1, model: { ...model, ignition: on } });
-    if (!on) return this.core.beginSession();
+    this.set({ ...EMPTY, stage: 1 });
+    await this.inItsTurn(() => this.putModelOn());
+    if (mine !== this.run) return;
     await this.core.beginSession();
     if (mine !== this.run) return;
-    await this.core.survey(this.contextOf(this.asChosen(model.car)));
+    // A new session knows of no car yet, and what stands on the bench is the one it knows.
+    await this.core.survey(this.contextOf(asChosen(model)));
+    if (mine !== this.run || !model.ignition) return;
     const seen = await this.search(mine);
     if (mine !== this.run) return;
     const named = seen === null ? null : this.nameOf(seen);
     // One of the oldest cars does not name itself; the model is the car that was chosen all the same.
-    await this.check(mine, named?.car.key === model.car.key ? named : this.asChosen(model.car));
+    await this.check(mine, named?.car.key === model.car.key ? named : asChosen(model));
   }
 
+  /** What is wrong with the model: a car whose ignition is on is read anew with it. */
   async setScenario(scenario: number): Promise<void> {
-    const { model } = this.state;
-    const next = Math.max(0, Math.min(999, scenario));
+    const { model, connected } = this.state;
+    const next = Math.max(HEALTHY, Math.min(SILENT_LINE, scenario));
     if (model === null || !Number.isInteger(scenario) || next === model.scenario) return;
-    const mine = ++this.run;
-    await this.putModelOn(mine, { ...model, scenario: next });
-    if (mine === this.run && model.ignition) await this.switchIgnition(true);
+    this.want({ scenario: next, faults: isFaults(next) ? next : model.faults });
+    if (!connected) return;
+    if (model.ignition) await this.meetModel();
+    else await this.inItsTurn(() => this.putModelOn());
   }
 
   /** The model's battery low or not; a car already read shows the battery it has now on the battery's page. */
   async setLowBattery(lowBattery: boolean): Promise<void> {
-    const { model } = this.state;
-    if (model === null) return;
+    if (this.state.model === null) return;
     const mine = this.run;
-    await this.putModelOn(mine, { ...model, lowBattery });
+    this.want({ lowBattery });
+    if (!this.state.connected) return;
+    // Another battery is another drive: what was seen with the last one goes.
+    await this.endChecks();
+    await this.inItsTurn(() => this.putModelOn());
     const { named, stage, connected } = this.state;
     if (mine !== this.run || named === null || stage !== 3 || !connected) return;
+    this.set(UNMADE);
+    for (const check of Object.values(this.checks)) check.again();
     try {
       await this.readBattery(this.contextOf(named), () => mine !== this.run);
     } catch {
@@ -1712,12 +1924,19 @@ export class CarSession {
     this.run += 1;
     this.lows = 0;
     this.waitingForBattery = false;
-    this.set({ ...EMPTY, connected: false, supply: null, link: null, volts: [], trouble: null });
-    await this.core.disconnect();
-    await this.core.beginSession();
-    this.set({ model: null });
+    this.set({ ...EMPTY, model: null, connected: false, supply: null, link: null, volts: [], trouble: null });
+    await this.inItsTurn(async () => {
+      // Another was chosen meanwhile: it takes this one's place by itself.
+      if (this.state.model !== null) return;
+      this.standing = null;
+      await this.core.disconnect();
+      await this.core.beginSession();
+    });
   }
 }
+
+/** The model's car as it was chosen, before it has said anything of itself. */
+const asChosen = ({ car, engine }: Model): Named => ({ car, year: car.from, vin: null, decoded: null, engine, chosen: engine !== null });
 
 /** Whether the block that keeps the configuration has given it, and so what is fitted can be said. */
 export const isConfigurationTold = (configuration: CcfReadSnapshot | null): boolean =>

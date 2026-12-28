@@ -13,8 +13,10 @@ use app_contracts::{
 use diagnostic_execution::{
     prepare_standard_obd_transaction, PreparedDiagnosticTransaction, StandardObdResponder,
 };
+use diagnostic_session::misfire::{counts_for, CountsFor};
 use diagnostic_session::{vehicle_context, KnowledgeLibrary, VehicleContext};
 use mongoose_jlr::{ExchangeTrace, MongooseJ1979ReadResult};
+use obd_j1979::monitor::{FIRST_CYLINDER_MONITOR, LAST_CYLINDER_MONITOR};
 use obd_j1979::{
     decode_response, negative_response_text, DtcKind, J1979Error, J1979Request, J1979Response,
     MonitorResult, ParameterValue, VehicleInformation,
@@ -27,6 +29,9 @@ static SESSION_COUNTER: AtomicU64 = AtomicU64::new(1);
 
 /// How long one legislated read may wait for its answer.
 pub const STANDARD_OBD_TIMEOUT: Duration = Duration::from_secs(2);
+
+const CYLINDER_MONITORS: std::ops::RangeInclusive<u8> =
+    FIRST_CYLINDER_MONITOR..=LAST_CYLINDER_MONITOR;
 
 /// A request the standard could prepare: the typed transaction plus what
 /// the interface shows about it before anything is sent.
@@ -293,6 +298,22 @@ fn fill(
                 .collect();
         }
         J1979Response::MonitorResults(results) => {
+            // Which cylinder's misfires a monitor counts is the engine's own
+            // matter, and SDD's list of cars has it (`ADR-0056`).
+            let mut car = None;
+            let mut name = |mid: u8, standard: String| {
+                let Some(library) = library.filter(|_| CYLINDER_MONITORS.contains(&mid)) else {
+                    return standard;
+                };
+                let car = car.get_or_insert_with(|| library.car_qualifiers(context, None));
+                match counts_for(car, mid) {
+                    CountsFor::AsTheStandardHasIt => standard,
+                    CountsFor::Cylinder(number) => format!("misfire monitor, cylinder {number}"),
+                    CountsFor::HangsOnTheEngine => {
+                        "misfire monitor, the cylinder depends on the engine".into()
+                    }
+                }
+            };
             for result in results {
                 match result {
                     MonitorResult::Supported { mids, .. } => {
@@ -315,7 +336,7 @@ fn fill(
                         passed,
                     } => snapshot.monitors.push(StandardObdMonitor {
                         mid: format!("{mid:#04X}"),
-                        monitor,
+                        monitor: name(mid, monitor),
                         tid: format!("{tid:#04X}"),
                         uas: format!("{uas:#04X}"),
                         unit: unit.to_string(),
@@ -437,7 +458,7 @@ fn codec_refusal(error: J1979Error) -> DiagnosticError {
     preparation_error(error.to_string())
 }
 
-fn preparation_error(details: String) -> DiagnosticError {
+pub(crate) fn preparation_error(details: String) -> DiagnosticError {
     DiagnosticError {
         category: DiagnosticErrorCategory::UnsupportedVehicleProfile,
         message: "The standard OBD-II request cannot be prepared".into(),

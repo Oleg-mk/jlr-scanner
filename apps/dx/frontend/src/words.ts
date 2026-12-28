@@ -48,6 +48,9 @@ export type Wording = readonly [uk: string, en: string, ru: string];
 
 export const said = (words: Wording): string => words[LANGUAGES.findIndex((one) => one.id === current)];
 
+/** Inside a line a name begins small, unless it is an abbreviation. */
+export const small = (text: string): string => (text.length > 1 && text[1] === text[1].toLowerCase() ? text[0].toLowerCase() + text.slice(1) : text);
+
 type Fill = Record<string, string | number>;
 
 const fillIn = (text: string, fill?: Fill): string =>

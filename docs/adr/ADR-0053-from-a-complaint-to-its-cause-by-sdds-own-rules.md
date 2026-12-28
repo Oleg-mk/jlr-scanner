@@ -2,6 +2,7 @@
 
 - Status: **Accepted, 2026-12-26**, on the owner's «Так, роби» to the drawn page «Пошук причини»,
   the second piece of work chosen from the map of SDD's functions (`CAPABILITY_MATRIX.md`).
+  **Amended 2026-12-28** (`ADR-0056`): an advice leads to the checks this product makes, decision 10.
 - Amends: `ADR-0049` (ProwlOne DX has one page more). Beside `ADR-0051`, whose procedures some of
   the advice opens and whose way of holding a condition against the car it shares.
 - Scope: what the library holds of SDD's complaints and rules, how the core answers them, and how
@@ -50,7 +51,11 @@ its advice a weight.
 10. **An advice leads to where it is seen or done in this product**: to the code among the faults,
     to the procedure step by step, to the module's own test. Leading there starts nothing, and a key
     with the name of this page leads back to it as it was left. That is so of every key inside a
-    page that leads to another one (2026-12-27, the owner).
+    page that leads to another one (2026-12-27, the owner). **Since 2026-12-28** it leads to the
+    checks of this product too: SDD's advice to find the misfiring cylinder opens «Пропуски
+    запалювання», its advice to check the stop-start system opens «Стоп-старт», and its advice to see
+    what the gearbox has learned opens «Коробка передач» (`ADR-0057`), on a car that has that check.
+    On any other car it stays among what is told in one line (decision 8).
 
 ## Where it differs from SDD, on purpose
 

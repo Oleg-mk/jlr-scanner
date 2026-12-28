@@ -42,6 +42,12 @@ pub struct SessionReportService {
     mileage_surveys: Vec<Record>,
     /// What the modules keep with their fault codes (`ADR-0052`).
     fault_records: Vec<Record>,
+    /// Checks of the stop-start system (`ADR-0055`).
+    stop_start_checks: Vec<Record>,
+    /// Checks for misfires by cylinder (`ADR-0056`).
+    misfire_checks: Vec<Record>,
+    /// Checks of what the automatic gearbox has learned (`ADR-0057`).
+    gearbox_checks: Vec<Record>,
     /// Module passports: what each module says it is (ADR-0027).
     module_passports: Vec<Record>,
     /// Configuration reads: the car's configuration as its modules hold it
@@ -99,6 +105,9 @@ impl SessionReportService {
             live_read_runs: Vec::new(),
             mileage_surveys: Vec::new(),
             fault_records: Vec::new(),
+            stop_start_checks: Vec::new(),
+            misfire_checks: Vec::new(),
+            gearbox_checks: Vec::new(),
             module_passports: Vec::new(),
             ccf_reads: Vec::new(),
             battery_reads: Vec::new(),
@@ -200,6 +209,9 @@ impl SessionReportService {
             + self.dtc_clears.len()
             + self.routine_runs.len()
             + self.sub_network_reads.len()
+            + self.stop_start_checks.len()
+            + self.misfire_checks.len()
+            + self.gearbox_checks.len()
             + self.car_identifications.len();
         SessionReportSnapshot {
             captures: self.captures.len() as u32,
@@ -252,6 +264,25 @@ impl SessionReportService {
     /// codes it is about are records of their own, so it is never alone.
     pub fn add_fault_records(&mut self, json: &str) -> Result<(), String> {
         self.fault_records.push(record(json)?);
+        Ok(())
+    }
+
+    /// One check of what the automatic gearbox has learned (`ADR-0057`).
+    pub fn add_gearbox_check(&mut self, json: &str) -> Result<(), String> {
+        self.gearbox_checks.push(record(json)?);
+        Ok(())
+    }
+
+    /// One check for misfires by cylinder (`ADR-0056`).
+    pub fn add_misfire_check(&mut self, json: &str) -> Result<(), String> {
+        self.misfire_checks.push(record(json)?);
+        Ok(())
+    }
+
+    /// One check of the stop-start system (`ADR-0055`): like the asking above
+    /// it follows the reading of the codes, and is never alone.
+    pub fn add_stop_start_check(&mut self, json: &str) -> Result<(), String> {
+        self.stop_start_checks.push(record(json)?);
         Ok(())
     }
 
@@ -377,6 +408,9 @@ impl SessionReportService {
                 ("live_read_runs", many(&self.live_read_runs)),
                 ("mileage_surveys", many(&self.mileage_surveys)),
                 ("fault_records", many(&self.fault_records)),
+                ("stop_start_checks", many(&self.stop_start_checks)),
+                ("misfire_checks", many(&self.misfire_checks)),
+                ("gearbox_checks", many(&self.gearbox_checks)),
                 ("module_passports", many(&self.module_passports)),
                 ("ccf_reads", many(&self.ccf_reads)),
                 ("battery_reads", many(&self.battery_reads)),
@@ -721,6 +755,9 @@ mod tests {
             SessionReportService::add_live_read_run,
             SessionReportService::add_mileage_survey,
             SessionReportService::add_fault_records,
+            SessionReportService::add_stop_start_check,
+            SessionReportService::add_misfire_check,
+            SessionReportService::add_gearbox_check,
             SessionReportService::add_module_passport,
             SessionReportService::add_ccf_read,
             SessionReportService::add_battery_read,
@@ -756,13 +793,16 @@ mod tests {
                 "ccf_reads",
                 "dtc_clears",
                 "fault_records",
+                "gearbox_checks",
                 "live_read_runs",
                 "mileage_surveys",
+                "misfire_checks",
                 "module_passports",
                 "module_reads",
                 "routine_runs",
                 "service_events",
                 "standard_obd_reads",
+                "stop_start_checks",
                 "sub_network_reads",
             ]
         );

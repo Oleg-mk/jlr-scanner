@@ -10,10 +10,12 @@ mod ccf_service;
 mod diagnostic_service;
 mod dtc_clear_service;
 mod fault_record_service;
+mod gearbox_service;
 mod identification_service;
 mod kline_read_service;
 mod live_read_service;
 mod mileage_service;
+mod misfire_service;
 mod module_read_service;
 mod passport_service;
 mod read_record;
@@ -23,6 +25,7 @@ mod session_history;
 mod session_report_service;
 mod session_service;
 mod standard_obd_service;
+mod stop_start_service;
 mod sub_network_service;
 
 use adapter_service::{
@@ -35,31 +38,38 @@ use app_contracts::{
     CauseRequest, CcfReadRequest, CcfReadSnapshot, CcfReadState, ComplaintChoice, DiagnosticError,
     DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest,
     DtcHelpSnapshot, FaultCausesList, FaultCausesRequest, FaultRecordsRequest,
-    FaultRecordsSnapshot, FaultRecordsState, LibraryPart, LibrarySnapshot, LiveReadRequest,
-    LiveReadSnapshot, LiveReadState, MileageSurveyRequest, MileageSurveySnapshot,
-    MileageSurveyState, ModulePassportRequest, ModulePassportSnapshot, ModulePassportState,
-    ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot, ModuleReadState,
-    ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState, ServiceProcedureList,
-    SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot, SubNetworkReadRequest,
-    SubNetworkReadSnapshot, SubNetworkReadState, VehicleCatalogueSnapshot, VehicleContextInput,
-    VehicleSurveySnapshot, VinDecodeSnapshot,
+    FaultRecordsSnapshot, FaultRecordsState, GearboxOffer, GearboxRequest, GearboxSnapshot,
+    GearboxState, GearboxVerdict, LibraryPart, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot,
+    LiveReadState, MileageSurveyRequest, MileageSurveySnapshot, MileageSurveyState, MisfireOffer,
+    MisfireSnapshot, MisfireState, MisfireVerdict, ModulePassportRequest, ModulePassportSnapshot,
+    ModulePassportState, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot,
+    ModuleReadState, ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState,
+    ServiceProcedureList, SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot,
+    StopStartOffer, StopStartRequest, StopStartSnapshot, StopStartState, StopStartVerdict,
+    SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState, VehicleCatalogueSnapshot,
+    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
-pub use bench_vehicle::BenchMood;
 use bench_vehicle::BenchVehicle;
+pub use bench_vehicle::{BenchGearbox, BenchMood};
 use capture_service::CaptureService;
 use ccf_service::{CcfService, CCF_READ_TIMEOUT};
 use diagnostic_service::DiagnosticService;
+use diagnostic_session::gearbox::GearboxOffer as CarGearboxOffer;
+use diagnostic_session::misfire::CylinderOffer;
 use diagnostic_session::server_copy::ServerCopy;
+use diagnostic_session::stop_start::CheckOffer;
 use diagnostic_session::{issue, parameter_text};
 use dtc_clear_service::{
     not_offered, ClearResult, DtcClearService, PreparedDtcClear, DTC_CLEAR_TIMEOUT,
 };
 use fault_record_service::{FaultRecordService, FaultRecordStep, FAULT_RECORDS_TIMEOUT};
+use gearbox_service::{GearboxService, GearboxStep, GEARBOX_TIMEOUT};
 use identification_service::{IdentificationService, CAR_NUMBER_TIMEOUT};
 use kline_read_service::{KlineReadService, PreparedKlineRead, KLINE_READ_TIMEOUT};
 use live_read_service::{LiveReadService, LIVE_READ_TIMEOUT};
 use mileage_service::{MileageService, MILEAGE_READ_TIMEOUT};
+use misfire_service::{MisfireService, MisfireStep, MISFIRE_TIMEOUT};
 use module_read_service::{
     adapter_unavailable, map_live_error, map_live_error_with_trace, ModuleReadService,
 };
@@ -82,6 +92,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use stop_start_service::{StopStartService, StopStartStep, STOP_START_TIMEOUT};
 use sub_network_service::{SubNetworkDue, SubNetworkService, SUB_NETWORK_STEP_TIMEOUT};
 use transport_api::{BenchBus, EmptyBench};
 use uds_execution::PreparedUdsTransaction;
@@ -115,6 +126,10 @@ type SharedLiveReadService = Mutex<LiveReadService>;
 type SharedMileageService = Mutex<MileageService>;
 
 type SharedFaultRecordService = Mutex<FaultRecordService>;
+
+type SharedStopStartService = Mutex<StopStartService>;
+type SharedMisfireService = Mutex<MisfireService>;
+type SharedGearboxService = Mutex<GearboxService>;
 
 type SharedPassportService = Mutex<PassportService>;
 
@@ -159,6 +174,24 @@ fn lock_mileage<'a>(state: &'a SharedMileageService) -> MutexGuard<'a, MileageSe
 fn lock_fault_records<'a>(
     state: &'a SharedFaultRecordService,
 ) -> MutexGuard<'a, FaultRecordService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_misfire<'a>(state: &'a SharedMisfireService) -> MutexGuard<'a, MisfireService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_gearbox<'a>(state: &'a SharedGearboxService) -> MutexGuard<'a, GearboxService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_stop_start<'a>(state: &'a SharedStopStartService) -> MutexGuard<'a, StopStartService> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2153,6 +2186,290 @@ fn fault_records_step_now(
     FaultRecordsState::Finished
 }
 
+/// A check that is over joins the session bundle once.
+fn record_stop_start(
+    check_state: &SharedStopStartService,
+    report_state: &SharedSessionReportService,
+) {
+    let report = { lock_stop_start(check_state).take_report_json() };
+    if let Some((json, bench)) = report {
+        let mut session_report = lock_session_report(report_state);
+        session_report.set_mode(if bench {
+            SESSION_MODE_BENCH
+        } else {
+            SESSION_MODE_REAL
+        });
+        let _ = session_report.add_stop_start_check(&json);
+    }
+}
+
+/// A check for misfires that is over joins the session bundle once.
+fn record_misfire(check_state: &SharedMisfireService, report_state: &SharedSessionReportService) {
+    let report = { lock_misfire(check_state).take_report_json() };
+    if let Some((json, bench)) = report {
+        let mut session_report = lock_session_report(report_state);
+        session_report.set_mode(if bench {
+            SESSION_MODE_BENCH
+        } else {
+            SESSION_MODE_REAL
+        });
+        let _ = session_report.add_misfire_check(&json);
+    }
+}
+
+/// A check of the gearbox that is over joins the session bundle once.
+fn record_gearbox(check_state: &SharedGearboxService, report_state: &SharedSessionReportService) {
+    let report = { lock_gearbox(check_state).take_report_json() };
+    if let Some((json, bench)) = report {
+        let mut session_report = lock_session_report(report_state);
+        session_report.set_mode(if bench {
+            SESSION_MODE_BENCH
+        } else {
+            SESSION_MODE_REAL
+        });
+        let _ = session_report.add_gearbox_check(&json);
+    }
+}
+
+/// The reads that repeat themselves: one of them at a time has the cable.
+struct Repeated<'a> {
+    live: &'a SharedLiveReadService,
+    stop_start: &'a SharedStopStartService,
+    misfire: &'a SharedMisfireService,
+    gearbox: &'a SharedGearboxService,
+    report: &'a SharedSessionReportService,
+}
+
+impl Repeated<'_> {
+    /// Whichever of them goes on ends and is kept before a check begins: a
+    /// check goes by the second.
+    fn give_way(&self, bench: bool) {
+        lock_stop_start(self.stop_start).finish(StopStartVerdict::Ended, Instant::now());
+        record_stop_start(self.stop_start, self.report);
+        lock_misfire(self.misfire).finish(MisfireVerdict::Ended);
+        record_misfire(self.misfire, self.report);
+        lock_gearbox(self.gearbox).finish(GearboxVerdict::Ended);
+        record_gearbox(self.gearbox, self.report);
+        if lock_live_read(self.live).is_running() {
+            lock_live_read(self.live).stop("a check of the car took its place");
+            record_live_run(self.live, self.report, bench);
+        }
+    }
+}
+
+fn start_misfire_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    repeated: &Repeated<'_>,
+    context: &VehicleContextInput,
+) -> MisfireSnapshot {
+    let (adapter, bench) = {
+        let service = lock_service(adapter_state);
+        (service.connected_adapter(), service.is_bench())
+    };
+    let Some(adapter) = adapter else {
+        return lock_misfire(repeated.misfire).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    let offer = lock_session(session_state).cylinders(context);
+    let mut check = lock_misfire(repeated.misfire);
+    let reason = match offer {
+        CylinderOffer::Ready(cylinders) => {
+            return check.start(Some(&adapter), context, cylinders, Instant::now())
+        }
+        CylinderOffer::NoCheck => "the loaded data has no such check for this engine",
+        CylinderOffer::NotInData => "the loaded data are older than the list of engines",
+        CylinderOffer::EngineNotStated => "which engine the car has is not stated",
+    };
+    check.refuse(misfire_service::not_offered(reason))
+}
+
+fn misfire_step_now(
+    adapter_state: &SharedAdapterService,
+    check_state: &SharedMisfireService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let step = { lock_misfire(check_state).next_step(Instant::now()) };
+    if let MisfireStep::Ask(due) = step {
+        let (result, trace, bench) = {
+            let mut service = lock_service(adapter_state);
+            let result = service.execute_j1979_read(&due.transaction, MISFIRE_TIMEOUT);
+            let trace = service.last_exchange_trace();
+            let result = result.map(|result| {
+                result.map_err(|error| map_live_error_with_trace(error, trace.as_ref()))
+            });
+            (result, trace, service.is_bench())
+        };
+        let is_connected = result.is_some();
+        let result = result.unwrap_or_else(|| Err(adapter_unavailable()));
+        let mut check = lock_misfire(check_state);
+        check.record(due.index, result, trace, bench, Instant::now());
+        if !is_connected {
+            check.finish(MisfireVerdict::NoAnswer);
+        }
+    }
+    let is_running = { lock_misfire(check_state).is_running() };
+    if !is_running {
+        record_misfire(check_state, report_state);
+    }
+    is_running
+}
+
+fn start_gearbox_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    repeated: &Repeated<'_>,
+    request: &GearboxRequest,
+) -> GearboxSnapshot {
+    let check_state = repeated.gearbox;
+    let (adapter, bench, link) = {
+        let service = lock_service(adapter_state);
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
+    };
+    let Some(adapter) = adapter else {
+        return lock_gearbox(check_state).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    let silent = {
+        let mut module_read = lock_module_read(module_read_state);
+        module_read.forget_a_silent_car(link);
+        module_read.silent_on(link)
+    };
+    let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
+    let offer = session.gearbox(request);
+    let mut check = lock_gearbox(check_state);
+    let reason = match offer {
+        CarGearboxOffer::Ready(its) if silent.contains(&its.ecu_family) => {
+            "the gearbox's module kept silent when it was asked before"
+        }
+        CarGearboxOffer::Ready(its) => {
+            let library = session.library();
+            return check.start(library, Some(&adapter), request, *its, Instant::now());
+        }
+        CarGearboxOffer::NoCheck => "the loaded data has no such check for this car",
+        CarGearboxOffer::NotInData => "the loaded data are older than the check",
+        CarGearboxOffer::EngineNotStated => "which engine the car has is not stated",
+    };
+    check.refuse(gearbox_service::not_offered(reason))
+}
+
+fn gearbox_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    check_state: &SharedGearboxService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let step = { lock_gearbox(check_state).next_step(Instant::now()) };
+    if let GearboxStep::Ask(due) = step {
+        let asked = ask_in_a_run(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.transaction,
+            GEARBOX_TIMEOUT,
+        );
+        let mut check = lock_gearbox(check_state);
+        let now = Instant::now();
+        check.record(due.index, asked.outcome, asked.trace, asked.bench, now);
+        if !asked.connected {
+            check.finish(GearboxVerdict::NoAnswer);
+        }
+    }
+    let is_running = { lock_gearbox(check_state).is_running() };
+    if !is_running {
+        record_gearbox(check_state, report_state);
+    }
+    is_running
+}
+
+fn start_stop_start_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    repeated: &Repeated<'_>,
+    request: StopStartRequest,
+) -> StopStartSnapshot {
+    let check_state = repeated.stop_start;
+    let (adapter, bench, link) = {
+        let service = lock_service(adapter_state);
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
+    };
+    let Some(adapter) = adapter else {
+        return lock_stop_start(check_state).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    lock_module_read(module_read_state).forget_a_silent_car(link);
+    let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
+    let offer = session.stop_start(&request);
+    let mut check = lock_stop_start(check_state);
+    match offer {
+        CheckOffer::Ready(plan) => check.start(
+            session.library(),
+            Some(&adapter),
+            &request.context,
+            *plan,
+            Instant::now(),
+        ),
+        CheckOffer::NoCheck => check.refuse(stop_start_service::not_offered(
+            "the loaded data has no such check for this car",
+        )),
+        CheckOffer::NotInData => check.refuse(stop_start_service::not_offered(
+            "the loaded data are older than the check",
+        )),
+        CheckOffer::EngineNotStated => check.refuse(stop_start_service::not_offered(
+            "which engine the car has is not stated",
+        )),
+        CheckOffer::GearboxNotStated => check.refuse(stop_start_service::not_offered(
+            "whether the gearbox is an automatic one is not stated",
+        )),
+    }
+}
+
+fn stop_start_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    check_state: &SharedStopStartService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let silent = silent_now(adapter_state, module_read_state);
+    let step = {
+        let mut check = lock_stop_start(check_state);
+        check.pass_over(&silent);
+        check.next_step(Instant::now())
+    };
+    if let StopStartStep::Ask(due) = step {
+        let asked = ask_in_a_run(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.transaction,
+            STOP_START_TIMEOUT,
+        );
+        let mut check = lock_stop_start(check_state);
+        let now = Instant::now();
+        check.record(due.index, asked.outcome, asked.trace, asked.bench, now);
+        if !asked.connected {
+            check.finish(StopStartVerdict::NoAnswer, now);
+        }
+    }
+    let is_running = { lock_stop_start(check_state).is_running() };
+    if !is_running {
+        record_stop_start(check_state, report_state);
+    }
+    is_running
+}
+
 /// A finished run joins the session bundle once.
 fn record_module_passport(
     passport_state: &SharedPassportService,
@@ -2612,6 +2929,9 @@ pub struct AppCore {
     live_read: SharedLiveReadService,
     mileage: SharedMileageService,
     fault_records: SharedFaultRecordService,
+    stop_start: SharedStopStartService,
+    misfire: SharedMisfireService,
+    gearbox: SharedGearboxService,
     passport: SharedPassportService,
     ccf: SharedCcfService,
     battery: SharedBatteryService,
@@ -2664,6 +2984,9 @@ impl AppCore {
             live_read: Mutex::new(LiveReadService::new()),
             mileage: Mutex::new(MileageService::new()),
             fault_records: Mutex::new(FaultRecordService::new()),
+            stop_start: Mutex::new(StopStartService::new()),
+            misfire: Mutex::new(MisfireService::new()),
+            gearbox: Mutex::new(GearboxService::new()),
             passport: Mutex::new(PassportService::new()),
             ccf: Mutex::new(CcfService::new()),
             battery: Mutex::new(BatteryService::new()),
@@ -3418,6 +3741,169 @@ impl AppCore {
         Ok(snapshot)
     }
     // ---------------------------------------------------------------------------
+    // SDD's check of the stop-start system (ADR-0055): what keeps the engine
+    // running, and a short drive that shows whether it stops by itself. Read
+    // only, one request at a time.
+    // ---------------------------------------------------------------------------
+    /// Whether SDD has the check for the car described, from the data alone.
+    pub fn stop_start_offer(&self, request: StopStartRequest) -> Result<StopStartOffer, String> {
+        Ok(match lock_session(&self.session).stop_start(&request) {
+            CheckOffer::Ready(_) => StopStartOffer::Ready,
+            CheckOffer::NoCheck => StopStartOffer::NoCheck,
+            CheckOffer::NotInData => StopStartOffer::NotInData,
+            CheckOffer::EngineNotStated => StopStartOffer::EngineNotStated,
+            CheckOffer::GearboxNotStated => StopStartOffer::GearboxNotStated,
+        })
+    }
+
+    pub fn get_stop_start_state(&self) -> Result<StopStartSnapshot, String> {
+        Ok(lock_stop_start(&self.stop_start).snapshot(Instant::now()))
+    }
+
+    pub fn start_stop_start(
+        self: &Arc<Self>,
+        request: StopStartRequest,
+    ) -> Result<StopStartSnapshot, String> {
+        let snapshot = start_stop_start_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.repeated(),
+            request,
+        );
+        if snapshot.state == StopStartState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::StopStart, LIVE_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    stop_start_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.stop_start,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    fn repeated(&self) -> Repeated<'_> {
+        Repeated {
+            live: &self.live_read,
+            stop_start: &self.stop_start,
+            misfire: &self.misfire,
+            gearbox: &self.gearbox,
+            report: &self.session_report,
+        }
+    }
+
+    // ---------------------------------------------------------------------------
+    // SDD's check for misfires by cylinder (ADR-0056): the engine's own module
+    // counts them, and this asks for the counts again and again. Read only.
+    // ---------------------------------------------------------------------------
+    /// Whether SDD has the check for the engine described, from the data alone.
+    pub fn misfire_offer(&self, context: VehicleContextInput) -> Result<MisfireOffer, String> {
+        Ok(match lock_session(&self.session).cylinders(&context) {
+            CylinderOffer::Ready(_) => MisfireOffer::Ready,
+            CylinderOffer::NoCheck => MisfireOffer::NoCheck,
+            CylinderOffer::NotInData => MisfireOffer::NotInData,
+            CylinderOffer::EngineNotStated => MisfireOffer::EngineNotStated,
+        })
+    }
+
+    pub fn get_misfire_state(&self) -> Result<MisfireSnapshot, String> {
+        Ok(lock_misfire(&self.misfire).snapshot())
+    }
+
+    pub fn start_misfire_check(
+        self: &Arc<Self>,
+        context: VehicleContextInput,
+    ) -> Result<MisfireSnapshot, String> {
+        let snapshot = start_misfire_now(&self.adapter, &self.session, &self.repeated(), &context);
+        if snapshot.state == MisfireState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::Misfire, LIVE_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    misfire_step_now(&core.adapter, &core.misfire, &core.session_report)
+                });
+        }
+        Ok(snapshot)
+    }
+
+    /// The person ends the check: what was counted stays, and joins the session.
+    pub fn stop_misfire_check(&self) -> Result<MisfireSnapshot, String> {
+        lock_misfire(&self.misfire).finish(MisfireVerdict::Ended);
+        record_misfire(&self.misfire, &self.session_report);
+        self.get_misfire_state()
+    }
+
+    // ---------------------------------------------------------------------------
+    // SDD's check of what the automatic gearbox has learned (ADR-0057), and the
+    // drive that teaches a clutch that has learned too few times. Read only, one
+    // request at a time.
+    // ---------------------------------------------------------------------------
+    /// Whether SDD has the check for the car described, and whether its gearbox
+    /// answers.
+    pub fn gearbox_offer(&self, request: GearboxRequest) -> Result<GearboxOffer, String> {
+        let silent = silent_now(&self.adapter, &self.module_read);
+        Ok(match lock_session(&self.session).gearbox(&request) {
+            CarGearboxOffer::Ready(its) if silent.contains(&its.ecu_family) => {
+                GearboxOffer::NoAnswer
+            }
+            CarGearboxOffer::Ready(_) => GearboxOffer::Ready,
+            CarGearboxOffer::NoCheck => GearboxOffer::NoCheck,
+            CarGearboxOffer::NotInData => GearboxOffer::NotInData,
+            CarGearboxOffer::EngineNotStated => GearboxOffer::EngineNotStated,
+        })
+    }
+
+    pub fn get_gearbox_state(&self) -> Result<GearboxSnapshot, String> {
+        Ok(lock_gearbox(&self.gearbox).snapshot())
+    }
+
+    pub fn start_gearbox_check(
+        self: &Arc<Self>,
+        request: GearboxRequest,
+    ) -> Result<GearboxSnapshot, String> {
+        let snapshot = start_gearbox_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.repeated(),
+            &request,
+        );
+        if snapshot.state == GearboxState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::Gearbox, LIVE_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    gearbox_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.gearbox,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    /// The person ends the check: what was read stays, and joins the session.
+    pub fn stop_gearbox_check(&self) -> Result<GearboxSnapshot, String> {
+        lock_gearbox(&self.gearbox).finish(GearboxVerdict::Ended);
+        record_gearbox(&self.gearbox, &self.session_report);
+        self.get_gearbox_state()
+    }
+
+    /// The person ends the check: what was read stays, and joins the session.
+    pub fn stop_stop_start(&self) -> Result<StopStartSnapshot, String> {
+        lock_stop_start(&self.stop_start).finish(StopStartVerdict::Ended, Instant::now());
+        record_stop_start(&self.stop_start, &self.session_report);
+        self.get_stop_start_state()
+    }
+
+    // ---------------------------------------------------------------------------
     // The module passport (ADR-0027): part numbers, serial, hardware and software
     // levels, over the identification identifiers SDD declares for each module.
     // One request per module and identifier, once; the text shown as it is.
@@ -3809,6 +4295,9 @@ impl AppCore {
         replace(&self.live_read, LiveReadService::new());
         replace(&self.mileage, MileageService::new());
         replace(&self.fault_records, FaultRecordService::new());
+        replace(&self.stop_start, StopStartService::new());
+        replace(&self.misfire, MisfireService::new());
+        replace(&self.gearbox, GearboxService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());
         // The battery read belongs to the car it was made of: the next car's

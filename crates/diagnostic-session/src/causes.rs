@@ -12,9 +12,9 @@ use crate::conditions::{offer_by, CarQualifiers, Offer, ENGINE_SUB_TYPE_QUALIFIE
 use crate::service_procedures::Gathered;
 use crate::{engine_suggestion, vin};
 use app_contracts::{
-    CauseAdvice, CauseKind, CauseList, CauseNotDone, CauseSelfTest, CauseTurn, ComplaintChoice,
-    ComplaintGroup, ComplaintSummary, HeldFaultCode, ProcedureStepSummary, ProcedureWording,
-    VinDecodeSnapshot,
+    CauseAdvice, CauseKind, CauseList, CauseNotDone, CauseSelfTest, CauseTurn, CheckPage,
+    ComplaintChoice, ComplaintGroup, ComplaintSummary, HeldFaultCode, ProcedureStepSummary,
+    ProcedureWording, VinDecodeSnapshot,
 };
 use knowledge::{
     AdviceKind, AdviceWay, ApplicabilityResolution, ClaimKey, Complaint, ComplaintList,
@@ -33,10 +33,25 @@ const NEXT_FROM: u8 = 51;
 
 /// How SDD numbers the self tests: `ODST_ABS_0202`.
 const SELF_TEST: &str = "ODST_";
+/// The checks of SDD's this product makes on pages of its own, by their
+/// numbers in the rules.
+const CHECK_PAGES: [(&str, CheckPage); 3] = [
+    ("74310", CheckPage::StopStart),
+    ("74280", CheckPage::Misfire),
+    ("73665", CheckPage::Gearbox),
+];
 
 /// What an advice of SDD's own programs is here, by the module's name in the
 /// rules and the routine: nothing where the car's list has no such self test.
 pub(crate) type FindSelfTest<'a> = dyn Fn(&str, &str) -> Option<CauseSelfTest> + 'a;
+
+/// What this product has of its own to open for an advice on this car.
+pub(crate) struct Own<'a> {
+    pub procedures: &'a Gathered,
+    pub self_test: &'a FindSelfTest<'a>,
+    /// Whether this car has that check.
+    pub has: &'a dyn Fn(CheckPage) -> bool,
+}
 
 // ----------------------------------------------------------------- the car
 
@@ -282,7 +297,7 @@ fn state_of(status: u8) -> &'static str {
 
 /// What the car's number says in the words the rules ask by, wherever its
 /// configuration and SDD's list of cars leave more than one answer or none.
-fn say_by_number(
+pub(crate) fn say_by_number(
     car: &mut CarQualifiers,
     context: &VehicleContext,
     decoded: Option<&VinDecodeSnapshot>,
@@ -676,12 +691,7 @@ struct Row {
 }
 
 /// What to look at because of the complaints chosen, the likeliest first.
-pub(crate) fn causes(
-    case: &Case,
-    chosen: &[String],
-    own: &Gathered,
-    self_test: &FindSelfTest,
-) -> CauseList {
+pub(crate) fn causes(case: &Case, chosen: &[String], own: &Own) -> CauseList {
     let mut list = CauseList::default();
     let Some(tree) = Tree::of(case.store) else {
         return list;
@@ -721,7 +731,7 @@ pub(crate) fn causes(
         }
         let place = places
             .entry(rule.advice)
-            .or_insert_with(|| place_of(&advice[rule.advice], own, self_test));
+            .or_insert_with(|| place_of(&advice[rule.advice], own));
         let (key, said) = match place {
             Place::Nowhere => continue,
             Place::Waits(key) => {
@@ -810,7 +820,12 @@ enum Place {
     Nowhere,
 }
 
-fn place_of(found: &DiagnosticAdvice, own: &Gathered, self_test: &FindSelfTest) -> Place {
+fn place_of(found: &DiagnosticAdvice, own: &Own) -> Place {
+    let Own {
+        procedures: own,
+        self_test,
+        has,
+    } = own;
     let document = |kind: CauseKind, number: Option<String>| {
         let title = wording(Some(&found.title));
         // Two rules may call one part by two names that are one in words.
@@ -851,6 +866,17 @@ fn place_of(found: &DiagnosticAdvice, own: &Gathered, self_test: &FindSelfTest) 
             }
             if own.waiting_items.contains(&found.number) {
                 return Place::Waits(found.number.clone());
+            }
+            let page = CHECK_PAGES
+                .iter()
+                .find(|(number, page)| *number == found.number && has(*page));
+            if let Some((number, page)) = page {
+                let said = CauseAdvice {
+                    title: Some(wording(Some(&found.title))),
+                    page: Some(*page),
+                    ..plain(CauseKind::Check)
+                };
+                return Place::Here(format!("{:?} {number}", said.kind), Box::new(said));
             }
             let number = found.number.strip_prefix(SELF_TEST);
             let test = number
@@ -912,6 +938,7 @@ fn plain(kind: CauseKind) -> CauseAdvice {
         codes: Vec::new(),
         procedure: None,
         self_test: None,
+        page: None,
         protected: false,
     }
 }

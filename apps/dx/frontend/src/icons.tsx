@@ -61,6 +61,41 @@ const SHAPES: Record<PageId, React.ReactNode> = {
       <path d="M21.5 10.5v3.5M5.5 12.25h4M7.5 10.25v4M12.5 12.25h4" />
     </>
   ),
+  // The lamp of the system on the instrument panel: an A in an arrow that goes round.
+  stopstart: (
+    <>
+      <path d="M19.2 9A7.8 7.8 0 1 0 19.8 13.4" />
+      <path d="M19.8 4.6V9h-4.4" />
+      <path d="M9.3 15.4 12 8.6l2.7 6.8M10.3 13.1h3.4" />
+    </>
+  ),
+  // A spark in a cylinder seen from above.
+  misfire: (
+    <>
+      <circle cx="12" cy="12" r="8.2" />
+      <path d="M13 6.9l-3.7 5.9h3.3l-1.5 4.4 4.3-6h-3.4z" />
+    </>
+  ),
+  // The gate a gear lever goes through.
+  gearbox: (
+    <>
+      <circle cx="5" cy="5" r="1.9" />
+      <circle cx="12" cy="5" r="1.9" />
+      <circle cx="19" cy="5" r="1.9" />
+      <circle cx="5" cy="19" r="1.9" />
+      <circle cx="12" cy="19" r="1.9" />
+      <path d="M5 6.9v10.2M12 6.9v10.2M5 12h12.6a1.4 1.4 0 0 0 1.4-1.4V6.9" />
+    </>
+  ),
+  // A car seen from its side.
+  model: (
+    <>
+      <path d="M5 15.6H3a.9.9 0 0 1-.9-.9v-1.6c0-.8.5-1.4 1.3-1.6l2.2-.5 2.3-3.3a1.6 1.6 0 0 1 1.3-.7h5a1.8 1.8 0 0 1 1.3.6l3.1 3.3 2.2.7c.7.2 1.1.8 1.1 1.5v1.6a.9.9 0 0 1-.9.9h-2M9.2 15.6h5.6" />
+      <circle cx="7.1" cy="15.7" r="2.1" />
+      <circle cx="16.9" cy="15.7" r="2.1" />
+      <path d="M5.8 11h12.2" />
+    </>
+  ),
 };
 
 export const PageIcon = ({ page }: { page: PageId }) => (

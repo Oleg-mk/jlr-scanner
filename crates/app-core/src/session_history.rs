@@ -17,10 +17,12 @@ use crate::module_read_service::{
 };
 use crate::session_report_service::autosave_folder;
 use app_contracts::{
-    DtcSummary, FaultRecords, KeptCode, KeptSession, MileageKind, MileageReading,
-    SessionHistorySnapshot, VehicleContextInput,
+    CylinderMark, DtcSummary, FaultRecords, GearboxFinding, KeptCode, KeptGearbox, KeptMisfire,
+    KeptSession, KeptStopStart, MileageKind, MileageReading, SessionHistorySnapshot,
+    StopStartVerdict, VehicleContextInput,
 };
 use diagnostic_session::KnowledgeLibrary;
+use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
@@ -47,6 +49,9 @@ struct Bundle {
     fault_records: Vec<FaultRecordsRecord>,
     sub_network_reads: Vec<GatewayRecord>,
     live_read_runs: Vec<serde::de::IgnoredAny>,
+    stop_start_checks: Vec<serde_json::Value>,
+    misfire_checks: Vec<serde_json::Value>,
+    gearbox_checks: Vec<serde_json::Value>,
 }
 
 #[derive(Default, Deserialize)]
@@ -599,6 +604,16 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             mileage,
             gateways: gateways.into_iter().collect(),
             live_read: !bundle.live_read_runs.is_empty(),
+            stop_start: last_end(&bundle.stop_start_checks, |one: &KeptStopStart| {
+                one.verdict != StopStartVerdict::Ended
+            }),
+            misfire: last_end(&bundle.misfire_checks, |one: &KeptMisfire| {
+                let is_any = |mark| one.cylinders.iter().any(|each| each.mark == mark);
+                is_any(CylinderMark::Bad) || !is_any(CylinderMark::Waiting)
+            }),
+            gearbox: last_end(&bundle.gearbox_checks, |one: &KeptGearbox| {
+                one.finding != GearboxFinding::NotTold
+            }),
             may_be_gateway,
             written_by: bundle.application_version.as_ref().map(|version| {
                 match &bundle.application {
@@ -610,6 +625,18 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
         reports,
         records,
     }
+}
+
+/// Of the checks of one kind the last that came to its end: one only broken
+/// off after it takes nothing from it (2026-12-28). One an older or a newer
+/// program wrote otherwise is not told.
+fn last_end<T: DeserializeOwned>(
+    checks: &[serde_json::Value],
+    has_end: impl Fn(&T) -> bool,
+) -> Option<T> {
+    let told = checks.iter().rev();
+    told.filter_map(|check| T::deserialize(check).ok())
+        .find(|one| has_end(one))
 }
 
 #[cfg(test)]
@@ -731,7 +758,36 @@ mod tests {
                   "fault_codes": [{ "code": "U0100", "failure_type": "00", "status": "08", "description": "Lost communication" }] },
                 { "ecu_family": "RSE", "gateway": "FCDIM", "outcome": "NOT_LISTED", "negative_response": null, "fault_codes": [] }
             ] }],
-            "live_read_runs": [{}]
+            "live_read_runs": [{}],
+            // Made twice, and begun once more and broken off: the second is the one the session is told by.
+            "stop_start_checks": [
+                { "verdict": "WORKS", "hindrances": [] },
+                { "verdict": "NOT_STOPPED", "top_speed_kph": 38.0, "hindrances": [{
+                    "names": [{ "eng": "Battery charge", "ukr": "Заряд батареї", "rus": "Заряд батареи" }],
+                    "reasons": [], "says": null, "steps": [], "page": "BATTERY"
+                }] },
+                { "verdict": "ENDED", "hindrances": [] }
+            ],
+            "misfire_checks": [
+                { "monitors": ["0xA2"], "cylinders": [
+                    { "number": 1, "mark": "BAD", "count": 214, "average": 96, "grown": 38 },
+                    { "number": 2, "mark": "SILENT", "count": null, "average": null, "grown": 0 }
+                ] },
+                { "cylinders": [
+                    { "number": 1, "mark": "WAITING", "count": null, "average": null, "grown": 0 },
+                    { "number": 2, "mark": "GOOD", "count": 0, "average": 0, "grown": 0 }
+                ] }
+            ],
+            // The second was broken off before it had said anything.
+            "gearbox_checks": [
+                { "finding": "OUTSIDE", "outside": [
+                    { "clutch": "E", "measure": "TIME", "value": 118, "limit": 100 }
+                ], "clutches": [{ "name": "E", "mark": "BAD",
+                    "time": { "mark": "BAD", "value": 118, "learned": 21 },
+                    "pressure": { "mark": "GOOD", "value": 310, "learned": 17 }
+                }] },
+                { "finding": null, "outside": [], "clutches": [] }
+            ]
         })
     }
 
@@ -746,7 +802,14 @@ mod tests {
         let write = |name: &str, body: &serde_json::Value| {
             std::fs::write(folder.join(name), body.to_string()).unwrap()
         };
-        write("prowlone-session-100.json", &session(VIN, 100, "real"));
+        // Its check ended with a word this program does not know.
+        let mut newer = session(VIN, 100, "real");
+        newer["stop_start_checks"] = json!([{ "verdict": "A_NEWER_WORD", "hindrances": [] }]);
+        newer["misfire_checks"] =
+            json!([{ "cylinders": [{ "number": 1, "mark": "A_NEWER_WORD" }] }]);
+        newer["gearbox_checks"] =
+            json!([{ "finding": "A_NEWER_WORD", "outside": [], "clutches": [] }]);
+        write("prowlone-session-100.json", &newer);
         write("prowlone-session-200.json", &session(VIN, 200, "real"));
         write(
             "prowlone-session-300.json",
@@ -822,6 +885,23 @@ mod tests {
         assert_eq!(one.mileage.len(), 1);
         assert_eq!(one.gateways, vec!["FCDIM"]);
         assert!(one.live_read);
+        // Of two stop-start checks the later is told, and one only broken off after it takes nothing from it (the
+        // misfires' too, 2026-12-28); one whose end is not understood is left untold, and its session is read all
+        // the same (2026-12-27).
+        let stop_start = one.stop_start.as_ref().unwrap();
+        assert_eq!(stop_start.verdict, StopStartVerdict::NotStopped);
+        assert_eq!(stop_start.hindrances[0].names[0].eng, "Battery charge");
+        assert_eq!(history.sessions[1].stop_start, None);
+        let told = |one: &app_contracts::CylinderReading| (one.number, one.count, one.average);
+        let misfire = &one.misfire.as_ref().unwrap().cylinders;
+        assert_eq!(told(&misfire[0]), (1, Some(214), Some(96)));
+        assert_eq!(told(&misfire[1]), (2, None, None));
+        assert_eq!(history.sessions[1].misfire, None);
+        let gearbox = one.gearbox.as_ref().unwrap();
+        assert_eq!(gearbox.finding, GearboxFinding::Outside);
+        assert_eq!(gearbox.outside[0].value, 118);
+        assert_eq!(gearbox.clutches[0].pressure.learned, Some(17));
+        assert_eq!(history.sessions[1].gearbox, None);
     }
 
     /// Finding 10 of the re-audit of 2026-12-22: a block read through its gateway whose part number was not told

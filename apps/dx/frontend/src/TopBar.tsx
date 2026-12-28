@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { changeLook, storedLook } from "../../../look/day";
-import { yearsOf } from "./cars";
+import { carName, yearsOf } from "./cars";
 import { CloudMark, Sun } from "./icons";
 import { internet, onInternet } from "./net";
-import { canBeSilent, canBeSlow, SILENT_LINE, SLOW_ENGINE, voltsText } from "./sayings";
+import { troubleOf, type Model } from "./model";
+import { voltsText } from "./sayings";
 import { LISTEN_SECONDS, type SessionState } from "./session";
 import { lowBattery, LOW_VOLTS, routeName, type View } from "./view";
-import { day, dayShort, decimal, language, LANGUAGES, T, type Language } from "./words";
+import { day, dayShort, decimal, language, LANGUAGES, small, T, type Language } from "./words";
 
 export function TopBar({ state, view, onLanguage }: { state: SessionState; view: View | null; onLanguage: (language: Language) => void }) {
   const { stage, named, model, connected } = state;
@@ -29,7 +30,7 @@ export function TopBar({ state, view, onLanguage }: { state: SessionState; view:
         <div className="sub">
           {car === null
             ? T("Авто ще не впізнано")
-            : `${car.make} ${car.model} · ${stage >= 2 && named?.decoded?.modelYear != null ? named.year : yearsOf(car)} · ${car.programme}${says}`}
+            : `${carName(car)} · ${stage >= 2 && named?.decoded?.modelYear != null ? named.year : yearsOf(car)} · ${car.programme}${says}`}
         </div>
       </div>
       <div className="status">
@@ -150,34 +151,31 @@ function LanguageSwitch({ onLanguage }: { onLanguage: (language: Language) => vo
   );
 }
 
-/** The model's scenario in words, as its plate and its report name it. */
-export function ModelPlate({ state }: { state: SessionState }) {
-  const { model } = state;
-  if (model === null) return null;
-  const more =
-    model.scenario === 0
-      ? T("справне авто")
-      : model.scenario === SILENT_LINE && canBeSilent(state)
-        ? T("мовчить {line}", { line: "MS-CAN" })
-        : model.scenario === SLOW_ENGINE && canBeSlow(state)
-          ? T("блок двигуна відповідає довго")
-          : null;
-  return (
-    <>
-      <b>{T("Цифрова модель")}</b> — {T("не ваше авто")} · {T("сценарій {n}", { n: model.scenario })}
-      {more === null ? "" : ` · ${more}`}
-    </>
-  );
-}
+/** Whose car this is not, and what is wrong with it: over every page, and in its report. */
+export const ModelPlate = ({ model }: { model: Model }) => (
+  <>
+    <b>{T("Цифрова модель")}</b> — {T("не ваше авто")} · {small(troubleOf(model))}
+  </>
+);
 
 /** What stands over every page: whose car this is not, a low battery, a line that is silent. */
-export function Plates({ state, view, onRecheck }: { state: SessionState; view: View | null; onRecheck?: () => void }) {
+export function Plates({
+  state,
+  view,
+  onRecheck,
+  onModel,
+}: {
+  state: SessionState;
+  view: View | null;
+  onRecheck?: () => void;
+  onModel: () => void;
+}) {
   const low = lowBattery(state.volts);
   const quiet = view !== null && state.stage === 3 ? state.quiet : [];
-  const model = state.model !== null && state.connected;
+  const model = state.connected ? state.model : null;
   // What was read is looked at while its car is not in hand: the cable out of it, or another car on it.
   const away = state.model === null && state.stage === 3 && !state.here;
-  if (!model && low === null && quiet.length === 0 && !away && !state.saveFailed) return null;
+  if (model === null && low === null && quiet.length === 0 && !away && !state.saveFailed) return null;
   return (
     <div className="plates" id="plates">
       {state.saveFailed ? (
@@ -201,9 +199,14 @@ export function Plates({ state, view, onRecheck }: { state: SessionState; view: 
           )}
         </div>
       ) : null}
-      {model ? (
-        <div className="plate" role="status">
-          <ModelPlate state={state} />
+      {model !== null ? (
+        <div className="plate keyed">
+          <span role="status">
+            <ModelPlate model={model} />
+          </span>
+          <button type="button" onClick={onModel}>
+            {T("Змінити")}
+          </button>
         </div>
       ) : null}
       {low !== null ? (

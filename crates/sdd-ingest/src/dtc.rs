@@ -1,6 +1,7 @@
+use crate::help_choice::{told_of_places, Told};
 use crate::{
     child_element, child_text, evidence_class_for, preferred_segment, qualified_applicability,
-    require_attribute, slugify, validation_state_for, ModelYearTimeline,
+    require_attribute, slugify, validation_state_for, CarList, ModelYearTimeline,
 };
 use knowledge::{
     names_a_text, Applicability, ClaimKey, DimensionConstraint, EntityKind, EvidenceId,
@@ -9,9 +10,10 @@ use knowledge::{
     KNOWLEDGE_SCHEMA_VERSION,
 };
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 pub const DTC_HELP_PARSER_ID: &str = "sdd-dtc-help";
-const DTC_HELP_PARSER_VERSION: &str = "1.1.0";
+const DTC_HELP_PARSER_VERSION: &str = "1.2.0";
 
 /// Custom applicability dimension holding an SDD model-year designation.
 ///
@@ -84,6 +86,8 @@ pub(crate) fn iso_code_for(language: &str) -> Option<&'static str> {
 pub struct DtcHelpAdapter {
     source: SourceRecord,
     timeline: Option<ModelYearTimeline>,
+    /// The engines of each model-year, which are given screens of their own.
+    cars: Arc<CarList>,
     /// `None` for the English pack, which carries the descriptions and the
     /// selections; a language code for a pack that carries only the text of
     /// the same screens (`ADR-0034`).
@@ -96,8 +100,16 @@ impl DtcHelpAdapter {
         Ok(Self {
             source,
             timeline: None,
+            cars: Arc::default(),
             language: None,
         })
+    }
+
+    /// SDD's list of cars. Without it nobody says which engines a model-year
+    /// has, and a screen given to one of them alone is given to none.
+    pub fn with_cars(mut self, cars: Arc<CarList>) -> Self {
+        self.cars = cars;
+        self
     }
 
     /// Read this pack as the same screens in another language: only the
@@ -276,121 +288,132 @@ impl IngestionAdapter for DtcHelpAdapter {
         //
         // Beside the descriptions, the document carries screens of help text:
         // possible causes, actions required, monitoring conditions, in SDD's
-        // own words. A screen is chosen by model, model year and fault type;
-        // it names mnemonics, and the document's own string table holds their
-        // text. Two thirds of the corpus's codes carry one.
+        // own words. A screen is chosen by model, model year, fault type and,
+        // where they differ by it, the engine (`help_choice`); it names
+        // mnemonics, and the document's own string table holds their text.
+        // Two thirds of the corpus's codes carry one.
         //
         // The chain is recorded as it stands — which screen a car is given,
         // and separately what each screen says — because one screen serves
         // dozens of model-and-year pairs and its text would otherwise be
         // written dozens of times.
         let mnemonics = mnemonic_texts(root);
-        let screens = help_screens(root);
-        // Screen name → (what it says, joined by newline; its items by name
-        // with each text flattened).
+        // Screen number → (its name, what it says, joined by newline; its
+        // items by name with each text flattened).
+        let screens: BTreeMap<String, (String, String, String)> = help_screens(root)
+            .into_iter()
+            .filter_map(|(id, (screen_name, items))| {
+                let named: Vec<(&String, &String)> = items
+                    .iter()
+                    .filter_map(|item| mnemonics.get(item).map(|text| (item, text)))
+                    .collect();
+                let text = named
+                    .iter()
+                    .map(|(_, text)| text.as_str())
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                // A screen with nothing in it is no help; SDD has many.
+                if text.trim().is_empty() {
+                    return None;
+                }
+                // The same screen by name: a mnemonic's text may hold a
+                // newline, and the name is the unit a translation is
+                // keyed by, so each item is one line here whatever its
+                // text does.
+                let item_lines = named
+                    .iter()
+                    .map(|(name, text)| {
+                        format!(
+                            "{name}{DTC_HELP_ITEM_SEPARATOR}{}",
+                            text.split_whitespace().collect::<Vec<_>>().join(" ")
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n");
+                Some((id, (screen_name, text, item_lines)))
+            })
+            .collect();
         let mut used_screens: BTreeMap<String, (String, String)> = BTreeMap::new();
 
-        for chosen in chosen_screens(root) {
-            let Some((screen_name, items)) = screens.get(&chosen.screen) else {
-                continue;
-            };
-            let named: Vec<(&String, &String)> = items
-                .iter()
-                .filter_map(|item| mnemonics.get(item).map(|text| (item, text)))
-                .collect();
-            let text = named
-                .iter()
-                .map(|(_, text)| text.as_str())
-                .collect::<Vec<_>>()
-                .join("\n");
-            // A screen with nothing in it is no help; SDD has many.
-            if text.trim().is_empty() {
-                continue;
-            }
-            // The same screen by name: a mnemonic's text may hold a
-            // newline, and the name is the unit a translation is
-            // keyed by, so each item is one line here whatever its
-            // text does.
-            let item_lines = named
-                .iter()
-                .map(|(name, text)| {
-                    format!(
-                        "{name}{DTC_HELP_ITEM_SEPARATOR}{}",
-                        text.split_whitespace().collect::<Vec<_>>().join(" ")
-                    )
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
+        let says = |screen: &str| screens.get(screen);
+        for place in told_of_places(root, &self.cars, says) {
+            for told in &place.told {
+                let Told {
+                    of,
+                    data_name,
+                    what: (screen_name, text, item_lines),
+                } = told;
+                used_screens.insert(screen_name.clone(), (text.clone(), item_lines.clone()));
+                if self.language.is_some() {
+                    continue;
+                }
 
-            used_screens.insert(screen_name.clone(), (text, item_lines));
-            if self.language.is_some() {
-                continue;
-            }
+                let mut applicability =
+                    applicability_from_qualifier(place.qualifier, self.timeline.as_ref())?;
+                if let Some(fault_type) = place.fault_type {
+                    applicability.other.insert(
+                        DTC_FAULT_TYPE_DIMENSION.to_string(),
+                        DimensionConstraint::one_of([fault_type.to_string()])?,
+                    );
+                }
+                of.narrow(&mut applicability)?;
+                applicability.validate()?;
 
-            let mut applicability =
-                applicability_from_qualifier(chosen.qualifier, self.timeline.as_ref())?;
-            if let Some(fault_type) = chosen.fault_type {
-                applicability.other.insert(
-                    DTC_FAULT_TYPE_DIMENSION.to_string(),
-                    DimensionConstraint::one_of([fault_type.to_string()])?,
+                let named = |name: &str| place.qualifier.attribute(name).unwrap_or("any");
+                let (module, model, year) = (named("module"), named("model"), named("year"));
+                let record_id = format!(
+                    "{}.dtc.{code_slug}.help.{}",
+                    self.source.id.0,
+                    slugify(
+                        &format!(
+                            "{module}-{model}-{year}-{}{}",
+                            place.fault_type.unwrap_or("any"),
+                            of.in_a_name()
+                        ),
+                        "help qualifier"
+                    )?
+                );
+                let evidence_id = format!(
+                    "{}.ev.{}.dtc.{code_slug}.helpdata.{}",
+                    self.source.id.0,
+                    self.source.id.0,
+                    slugify(data_name, "helpScreenDataNameId")?
+                );
+                evidence
+                    .entry(evidence_id.clone())
+                    .or_insert_with(|| EvidenceRecord {
+                        id: EvidenceId::new(evidence_id.clone()).expect("a validated id"),
+                        source_id: self.source.id.clone(),
+                        evidence_class: None,
+                        locator: SourceLocator {
+                            description: format!(
+                                "helpScreenQualification/helpScreenDataName[@id='{data_name}']"
+                            ),
+                            document_page: None,
+                            document_section: Some("helpScreenQualification".into()),
+                            record_key: Some(code.to_string()),
+                            capture_timestamp_us: None,
+                        },
+                        excerpt: Some(truncate(&format!("{code}: {screen_name}"))),
+                        notes: None,
+                    });
+                records.insert(
+                    record_id.clone(),
+                    KnowledgeRecord {
+                        id: record_id,
+                        entity: entity.clone(),
+                        key: ClaimKey::Custom {
+                            name: DTC_HELP_CLAIM.to_string(),
+                        },
+                        value: KnowledgeValue::Text {
+                            value: screen_name.clone(),
+                        },
+                        applicability,
+                        evidence_ids: vec![EvidenceId::new(evidence_id)?],
+                        validation_state: ValidationState::Unverified,
+                    },
                 );
             }
-            applicability.validate()?;
-
-            let of = |name: &str| chosen.qualifier.attribute(name).unwrap_or("any");
-            let (module, model, year) = (of("module"), of("model"), of("year"));
-            let record_id = format!(
-                "{}.dtc.{code_slug}.help.{}",
-                self.source.id.0,
-                slugify(
-                    &format!(
-                        "{module}-{model}-{year}-{}",
-                        chosen.fault_type.unwrap_or("any")
-                    ),
-                    "help qualifier"
-                )?
-            );
-            let evidence_id = format!(
-                "{}.ev.{}.dtc.{code_slug}.helpdata.{}",
-                self.source.id.0,
-                self.source.id.0,
-                slugify(chosen.data_name, "helpScreenDataNameId")?
-            );
-            evidence
-                .entry(evidence_id.clone())
-                .or_insert_with(|| EvidenceRecord {
-                    id: EvidenceId::new(evidence_id.clone()).expect("a validated id"),
-                    source_id: self.source.id.clone(),
-                    evidence_class: None,
-                    locator: SourceLocator {
-                        description: format!(
-                            "helpScreenQualification/helpScreenDataName[@id='{}']",
-                            chosen.data_name
-                        ),
-                        document_page: None,
-                        document_section: Some("helpScreenQualification".into()),
-                        record_key: Some(code.to_string()),
-                        capture_timestamp_us: None,
-                    },
-                    excerpt: Some(truncate(&format!("{code}: {screen_name}"))),
-                    notes: None,
-                });
-            records.insert(
-                record_id.clone(),
-                KnowledgeRecord {
-                    id: record_id,
-                    entity: entity.clone(),
-                    key: ClaimKey::Custom {
-                        name: DTC_HELP_CLAIM.to_string(),
-                    },
-                    value: KnowledgeValue::Text {
-                        value: screen_name.clone(),
-                    },
-                    applicability,
-                    evidence_ids: vec![EvidenceId::new(evidence_id)?],
-                    validation_state: ValidationState::Unverified,
-                },
-            );
         }
 
         // What each selected screen says, written once whatever selects it —
@@ -557,105 +580,6 @@ pub(crate) fn help_screens(
         screens.insert(id.to_string(), (name.to_string(), items));
     }
     screens
-}
-
-/// A car as the document names it, and the screen its code has there.
-pub(crate) struct ChosenScreen<'a> {
-    pub qualifier: roxmltree::Node<'a, 'a>,
-    pub fault_type: Option<&'a str>,
-    /// The number of the choice that led to it.
-    pub data_name: &'a str,
-    /// The screen's number, by which [`help_screens`] has it.
-    pub screen: String,
-}
-
-/// Every car of the document that is given a screen, in the document's order.
-pub(crate) fn chosen_screens<'a>(root: roxmltree::Node<'a, 'a>) -> Vec<ChosenScreen<'a>> {
-    let data_names = help_screen_selections(root);
-    let mut chosen = Vec::new();
-    for selection in child_element(root, "dtcDescriptionQualification")
-        .into_iter()
-        .flat_map(|qualification| qualification.children())
-        .filter(|node| node.has_tag_name("dtcDescriptionSelection"))
-    {
-        // The fault-type screen is the one that carries causes and actions;
-        // the general one stands in when there is none.
-        let Some(data_name) = selection
-            .attribute("faultTypeHelpScreenDataNameId")
-            .or_else(|| selection.attribute("helpScreenDataNameId"))
-        else {
-            continue;
-        };
-        let Some(choices) = data_names.get(data_name) else {
-            continue;
-        };
-        for qualifier in selection
-            .children()
-            .filter(|node| node.has_tag_name("dtcQualifier"))
-        {
-            let (Some(model), Some(year)) =
-                (qualifier.attribute("model"), qualifier.attribute("year"))
-            else {
-                continue;
-            };
-            let screen = choices.iter().find(|(_, pairs)| {
-                pairs
-                    .iter()
-                    .any(|(pair_model, pair_year)| pair_model == model && pair_year == year)
-            });
-            if let Some((screen, _)) = screen {
-                chosen.push(ChosenScreen {
-                    qualifier,
-                    fault_type: selection.attribute("faultType"),
-                    data_name,
-                    screen: screen.clone(),
-                });
-            }
-        }
-    }
-    chosen
-}
-
-/// Help-screen data name id to the screens it offers, each with the model and
-/// model-year pairs that choose it.
-#[allow(clippy::type_complexity)]
-fn help_screen_selections(
-    root: roxmltree::Node<'_, '_>,
-) -> BTreeMap<String, Vec<(String, Vec<(String, String)>)>> {
-    let mut data_names = BTreeMap::new();
-    let Some(qualification) = child_element(root, "helpScreenQualification") else {
-        return data_names;
-    };
-    for data_name in qualification
-        .children()
-        .filter(|node| node.is_element() && node.tag_name().name() == "helpScreenDataName")
-    {
-        let Some(id) = data_name.attribute("id") else {
-            continue;
-        };
-        let mut selections = Vec::new();
-        for selection in data_name
-            .children()
-            .filter(|node| node.is_element() && node.tag_name().name() == "helpScreenSelection")
-        {
-            let Some(screen_id) = selection.attribute("helpScreenId") else {
-                continue;
-            };
-            let pairs: Vec<(String, String)> = selection
-                .children()
-                .filter(|node| node.is_element() && node.tag_name().name() == "helpScreenQualifier")
-                .filter_map(|node| {
-                    Some((
-                        node.attribute("model")?.to_string(),
-                        node.attribute("year")?.to_string(),
-                    ))
-                })
-                .collect();
-            selections.push((screen_id.to_string(), pairs));
-        }
-        data_names.insert(id.to_string(), selections);
-    }
-    data_names
 }
 
 /// Map one `dtcQualifier` onto applicability.

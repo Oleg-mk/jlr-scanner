@@ -62,8 +62,12 @@ export function askOf(state: SessionState): Ask {
     return says(T("{model}: даних ще немає", { model: name }), why, { key: "bring" });
   }
   // The model of a car is put together of its data: the cable is not what is waited for.
-  if (stage === 0 && model !== null && trouble === null) return says(T("Під’єдную цифрову модель"), T("Зачекайте кілька секунд."));
-  if (stage === 0) {
+  if (stage === 0 && model !== null) {
+    return trouble === null
+      ? says(T("Під’єдную цифрову модель"), T("Зачекайте кілька секунд."))
+      : says(T("Цифрову модель не під’єднано"), T("Спробуйте ще раз або виберіть інше авто."), { key: "bring" });
+  }
+  if (stage === 0 || !state.connected) {
     return says(
       T("Під’єднайте кабель"),
       T("MongoosePro JLR — у діагностичний роз’єм під панеллю з боку водія. Далі все відбудеться само."),

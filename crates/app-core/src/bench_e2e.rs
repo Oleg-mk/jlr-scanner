@@ -169,6 +169,24 @@ fn library_described(
     ccf: &str,
     did_text: &str,
 ) -> KnowledgeLibrary {
+    library_from(&manifests(platform_text, profile, quals, ccf, did_text))
+}
+
+fn library_from(manifests: &[(String, String)]) -> KnowledgeLibrary {
+    KnowledgeLibrary::from_manifests(
+        manifests
+            .iter()
+            .map(|(name, text)| (name.as_str(), text.as_str())),
+    )
+}
+
+fn manifests(
+    platform_text: &str,
+    profile: &str,
+    quals: &str,
+    ccf: &str,
+    did_text: &str,
+) -> Vec<(String, String)> {
     let mut timeline = ModelYearTimeline::new();
     for marker in ["MY08", "MY10", "MY12"] {
         timeline.observe("SYNTHA", marker).unwrap();
@@ -246,7 +264,7 @@ fn library_described(
         .unwrap()
         .parse(ODST)
         .unwrap();
-    let manifests = [
+    vec![
         (
             "platform.json".to_string(),
             serde_json::to_string(&platform_batch).unwrap(),
@@ -270,12 +288,7 @@ fn library_described(
             SUB_NETWORK_ROUTE.to_string(),
         ),
         ("ds2_method.json".to_string(), DS2_METHOD.to_string()),
-    ];
-    KnowledgeLibrary::from_manifests(
-        manifests
-            .iter()
-            .map(|(name, text)| (name.as_str(), text.as_str())),
-    )
+    ]
 }
 
 /// Every diagnostic service the application put on the bus during one bench
@@ -4562,6 +4575,9 @@ fn a_module_that_is_still_working_is_waited_for() {
     assert!(began.elapsed() >= takes);
 }
 
+mod gearbox;
+mod misfire;
 /// The re-audit of 2026-12-22: what changes a car's state, against the link
 /// to the car, one another, and a new session.
 mod operations;
+mod stop_start;

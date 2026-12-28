@@ -1,15 +1,20 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KIND, outcomeOf, stepSentences, type Proc } from "./routinesView";
-import { engineInNumber, engineShort } from "./engines";
+import type { Car } from "./cars";
+import type { KeptGearbox } from "./contracts.generated";
+import { modelWithEngine } from "./engines";
 import type { EngineChoice } from "./Overview";
 import type { PageId } from "./pages";
 import { timesOf } from "./faultTimes";
 import { SaveFile } from "./parts";
+import { endOfGearbox, figuresOf } from "./gearboxView";
+import { endOfMisfire } from "./misfireView";
 import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
 import type { Basis, CarSession, NotDone, SessionState } from "./session";
 import { stepsTo } from "./steps";
 import { ModelPlate } from "./TopBar";
 import { currentSession, sessBlocks, sessVolts, type Sess } from "./sessionsView";
+import { endOfTrial } from "./stopStartView";
 import { ANSWERED, blockTitleOf, faultsOf, type Fault, type View } from "./view";
 import { First, type Hands } from "./Waits";
 import { codes, day, inBlocks, T, W, whole } from "./words";
@@ -24,6 +29,8 @@ export type Dialog =
   /** The document of a session as it stood when it was opened: another car put on the cable changes nothing in it (2026-12-25). */
   | { kind: "report"; state: SessionState; view: View; session?: Sess }
   | { kind: "routine"; proc: Proc; name: string; basis: Basis }
+  /** A digital model was pressed while the car on the cable is being checked, or was read (2026-12-28). */
+  | { kind: "model"; car: Car }
   | { kind: "pro" };
 
 interface Props {
@@ -92,9 +99,39 @@ export function DialogWindow(props: Props) {
           <Report {...props} state={dialog.state} view={dialog.view} chosen={dialog.session} goesOn={props.state.named === dialog.state.named} />
         ) : null}
         {dialog.kind === "routine" ? <Routine {...props} proc={dialog.proc} name={dialog.name} basis={dialog.basis} onBusy={setBusy} /> : null}
+        {dialog.kind === "model" ? <FromCar {...props} car={dialog.car} /> : null}
         {dialog.kind === "pro" ? <Pro onClose={onClose} /> : null}
       </div>
     </div>
+  );
+}
+
+/** From the car on the cable to a digital model: what becomes of the car's check, before it is ended. */
+function FromCar({ session, state, car, onClose }: Props & { car: Car }) {
+  return (
+    <>
+      <h3 id="dlgtitle">{T("Перейти на цифрову модель?")}</h3>
+      <p id="dlgdesc">
+        {state.stage === 2
+          ? T("Перевірка вашого авто зупиниться і почнеться спочатку, щойно ви від’єднаєте модель.")
+          : T("Прочитане з вашого авто закриється, а ця сесія лишиться в його історії. Щойно ви від’єднаєте модель, авто на кабелі перевіриться знову.")}
+      </p>
+      <div className="dialogbtns">
+        <button className="secondary" type="button" onClick={onClose}>
+          {T("Скасувати")}
+        </button>
+        <button
+          className="primary"
+          type="button"
+          onClick={() => {
+            onClose();
+            void session.connectModel(car);
+          }}
+        >
+          {T("Перейти")}
+        </button>
+      </div>
+    </>
   );
 }
 
@@ -431,6 +468,28 @@ const CodeTable = ({ faults }: { faults: Fault[] }) => (
   </table>
 );
 
+/** What the gearbox's block had learned of every clutch: the one who judges of the gearbox goes by these. */
+const GearboxTable = ({ kept }: { kept: KeptGearbox | null }) => (
+  <table className="data">
+    <thead>
+      <tr>
+        <th>{T("Фрикціон")}</th>
+        <th>{T("Час наповнення")}</th>
+        <th>{T("Тиск наповнення")}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {figuresOf(kept).map((row) => (
+        <tr key={row[0]}>
+          {row.map((words, at) => (
+            <td key={at}>{words}</td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+);
+
 /**
  * What a session's check came to: what was asked, what came back, and what was
  * done after it - this session's, or one the history holds. The codes are those
@@ -440,8 +499,7 @@ const CodeTable = ({ faults }: { faults: Fault[] }) => (
  */
 function Report({ session, state, view, onClose, chosen, goesOn }: Props & { chosen?: Sess; goesOn: boolean }) {
   if (view === null) return null;
-  const { car, year, vin, decoded } = view.named;
-  const engine = engineInNumber(decoded);
+  const { car, year, vin } = view.named;
   const x = chosen ?? currentSession(state, view);
   const { blocks } = view;
   const failed = x.current ? blocks.filter((block) => block.state === "fail").map((block) => block.id) : [];
@@ -470,9 +528,14 @@ function Report({ session, state, view, onClose, chosen, goesOn }: Props & { cho
   // What an earlier session did beyond the check, where nothing more of it is kept.
   const more = x.current
     ? x.did.filter((one) => one === T("поточні дані"))
-    : x.did.slice(1).filter((one) => x.cleared === null || !one.startsWith(T("стерто коди").slice(0, 6)));
+    : x.did
+        .slice(1)
+        .filter((one) => ![T("стоп-старт"), T("пропуски запалювання"), T("коробка передач")].includes(one) && (x.cleared === null || !one.startsWith(T("стерто коди").slice(0, 6))));
+  const trial = endOfTrial(x.stopStart);
+  const misfires = endOfMisfire(x.misfire);
+  const gearbox = endOfGearbox(x.gearbox);
   const runs = x.current ? state.done : [];
-  const done = x.cleared !== null || behind.length > 0 || more.length > 0 || runs.length > 0;
+  const done = x.cleared !== null || behind.length > 0 || more.length > 0 || runs.length > 0 || trial !== null || misfires !== null || gearbox !== null;
   return (
     <>
       <div className="report">
@@ -481,11 +544,11 @@ function Report({ session, state, view, onClose, chosen, goesOn }: Props & { cho
         </h3>
         {state.model ? (
           <p className="plate">
-            <ModelPlate state={state} />
+            <ModelPlate model={state.model} />
           </p>
         ) : null}
         <p id="dlgdesc">
-          {`${car.make} ${car.model}${engine ? ` ${engineShort(engine)}` : ""} · ${year} · ${car.programme}`}
+          {`${car.make} ${modelWithEngine(view.named)} · ${year} · ${car.programme}`}
           <br />
           VIN: {vin ?? "—"}
         </p>
@@ -561,6 +624,14 @@ function Report({ session, state, view, onClose, chosen, goesOn }: Props & { cho
         {more.map((one) => (
           <p key={one}>{`${one.charAt(0).toUpperCase()}${one.slice(1)}.`}</p>
         ))}
+        {trial === null ? null : <p>{`${T("Стоп-старт")}: ${trial}.`}</p>}
+        {misfires === null ? null : <p>{`${T("Пропуски запалювання")}: ${misfires}.`}</p>}
+        {gearbox === null ? null : (
+          <>
+            <p>{`${T("Коробка передач")}: ${gearbox}.`}</p>
+            <GearboxTable kept={x.gearbox} />
+          </>
+        )}
         {x.writtenBy !== null ? <p className="muted">{T("Версія програми: {n}.", { n: x.writtenBy })}</p> : null}
       </div>
       {state.model ? <p className="modelnote">{T("Звіт цифрової моделі не зберігається.")}</p> : null}

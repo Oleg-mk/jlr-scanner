@@ -1,6 +1,6 @@
 # Current State
 
-**As of 2026-12-27.** Where the product is, in one table. What happened and
+**As of 2026-12-28.** Where the product is, in one table. What happened and
 why, day by day, is in `docs/journal/`. What is ahead — the queue of work
 in the owner's order, and his standing decisions — is in `ROADMAP.md`. None
 may live only in a chat session.
@@ -34,27 +34,25 @@ may live only in a chat session.
   jump, data on macOS 12 too (2.2.2, the same day, with a new edition of the data on the server); no page
   opens empty and the engine comes first (2.2.3).
   The page at prowlone.com gives this version, and is made anew with every release.
-  The data library is never with it; it is issued to each tester by name, since
-  1.2.19 as one file read by the car (`ADR-0048`), and opens in its archive since
-  1.2.27: made anew for the owner and four testers on 2026-12-25. The version and
-  the copy go together: an older copy does not hold where the packed values stand,
-  and 1.2.28 does not show them from it. Builds 1.2.22 to 1.2.25 were published and
-  sent to nobody.
+  The data library is never with it: ProwlOne DX takes it from our server by a
+  personal code (`ADR-0050`), and ProwlOne opens a copy issued by name (`ADR-0048`),
+  the last made on 2026-12-25. From an older copy 1.2.28 and later do not show the
+  packed values: it does not hold where they stand.
 - **Stage 1, read-only:** every declared function is built (2026-09-17).
   **Stage 2** (`ADR-0036`): steps 1 and 2 are built, steps 3 and 4 are not
   started. **Stage 3:** declared direction only.
-- **ProwlOne DX** (`ADR-0049`) is an application since 2026-12-20, in `main`
-  since 2026-12-25, on the bench, its unsigned installer made since 2026-12-26: it meets the car, names it
-  by its VIN, checks it and shows the overview, the faults, the network, the live
-  data, the tests and service, the history of sessions, the mileage by block, the
-  battery and the configuration with the blocks' software: all nine pages (since
-  2026-12-22), and since 2.2.2 a tenth, the search for a cause. **Since 2026-12-26 it is the testers' application** (`ADR-0047`, amended), the third tester's first. It met a real cable on 2026-12-22, with no car at its other end; it has met
-  no car yet; the third tester was sent it with his code on 2026-12-26. Since the night of 2026-12-22 a confirmation acts only on the car in hand it was
-  given on, over reads made on the link the core holds; since 2026-12-25 it asks the car's number again
-  whenever that link has moved, and offers a clear only on codes read since the block's last clear or
-  procedure, and since 2026-12-26 it saves the session's file where the person chooses, for us
-  (`ADR-0049`, amended), and takes its data from our own server by a personal code, one
-  model at a time (`ADR-0050`): `FIXTURE_TESTED`. Since 2.2.3 no page of it opens before it has what to
+- **ProwlOne DX** (`ADR-0049`) is an application since 2026-12-20, in `main` since 2026-12-25, its unsigned
+  installer made since 2026-12-26. It meets the car, names it by its VIN, checks it and shows the overview, the
+  faults, the network, the live data, the tests and service, the history of sessions, the mileage by block, the
+  battery and the configuration with the blocks' software (nine pages since 2026-12-22), and since 2.2.2 a tenth,
+  the search for a cause. Three more, SDD's checks of the stop-start system, of the misfires by cylinder and of
+  what the gearbox has learned (`ADR-0055` to `ADR-0057`), are built and go out with 2.2.4, the third with new data.
+  **Since 2026-12-26 it is the testers' application** (`ADR-0047`, amended), the third tester's first: he was sent it
+  with his code that day. It met a real cable on 2026-12-22, with no car at its other end; it has met no car yet. A
+  confirmation acts only on the car in hand it was given on, the car's number is asked again whenever the link has
+  moved, a clear is offered only on codes read since the block's last clear or procedure, and the session's file is
+  saved where the person chooses, for us (`ADR-0049`, amended). It takes its data from our own server by a personal
+  code, one model at a time (`ADR-0050`): `FIXTURE_TESTED`. Since 2.2.3 no page of it opens before it has what to
   show, and nothing is read before the engine is known (`DX_LOOK.md`). Next, in the owner's order: a first real car.
 - **Cars so far: four.** Three are the first tester's, through a MongoosePro JLR
   on his SDD laptop: a Discovery 4 — L319, MY10, V8NA — in sessions since
@@ -114,7 +112,8 @@ left unanswered.
 | Fault codes of one module (UDS `19 02`, mask `0xAF`) and "Check all modules" | `VEHICLE_CONFIRMED` | 28 of 39 modules of the L319 MY10 on both buses; the codes agree with the tester's Autel code for code (2026-12-01, 2026-12-03). The eleven silent modules are the same in every session and all `optional` on SDD's fitment map. An X152 of MY14: 28 of the 32 asked answered, thirteen codes, no other tool beside them yet (2026-12-16); again on 1.2.26 in 13 s instead of 46, and an X760 of MY16, 23 of 38 in 35 s (2026-12-20). The same X152 on 1.2.27 in 12 s, the same four silent; one module answered "busy, repeat the request", the one such answer in 597, and was not asked again (2026-12-23). Since 2026-12-25 a read is asked again as SDD does it, for up to five seconds (`FIXTURE_TESTED`). A whole bus without an answer is said once and listened to (2026-12-15, `FIXTURE_TESTED`). Since 1.2.20 the detail of the car whose want leaves modules out is asked for above the check, and a check whose cable is gone stops (`FIXTURE_TESTED`). Since 1.2.21 the window and the core take a fifth of the time they took of it, and every read says where its time went (2026-12-17, on the bench). |
 | When a code was set: what its module wrote down the first time and the last, and its counters (UDS `19 04`, `19 06`, `ADR-0052`) | `FIXTURE_TESTED` | Built 2026-12-26, released in 2.2.2: ProwlOne DX asks it of every code the check read on a CAN bus, beside the mileage and the battery. The bytes are told by the definitions of the live data, the distance is set against the car's own, the date only where the module's clock was measured on that car. No session of a car holds an answer: neither request was ever sent before. Not asked behind a gateway. |
 | From a complaint to its cause: what is wrong with the car, chosen from SDD's list, against the codes the check read, and what SDD would look at first because of it (`ADR-0053`) | `FIXTURE_TESTED` | Built 2026-12-26, released in 2.2.2: ProwlOne DX, the page «Пошук причини»; since 2026-12-27 an advice that ends with a code has the code's possible causes under it. Nothing is asked of a car. The core's answers agree with a second writing of SDD's rules, made apart from it, over 158 programme-years. The names are the library's: the page says that there are none until an edition with them is on the server, which goes with the next version. Whether the first of the list is the cause on a car, no car has said. |
-| Fault-code wording and help (the library's text) | `FIXTURE_TESTED` | Shown for the codes the car reported; the text is the library's, not the car's. ProwlOne shows SDD's whole help screen; ProwlOne DX, since 2.2.2, its possible causes, in Ukrainian too (`ADR-0054`), for 3,480 codes: they are in SDD's data mostly up to the model-years of 2013. Since 1.2.20 the help is read when a person opens the code (`ADR-0048`, amended): the first tester's check had stood still over it. Since 1.2.21 the name of a text is not shown as a description, and 381 of the standard's codes have words of our own (`ADR-0034`, amended). Since 2026-12-19 they are looked for under both names SDD gives a module (`ADR-0037`, amended), and a bare number is worded for its own module only. |
+| Fault-code wording and help (the library's text) | `FIXTURE_TESTED` | Shown for the codes the car reported; the text is the library's, not the car's. ProwlOne shows SDD's whole help screen; ProwlOne DX, since 2.2.2, its possible causes, in Ukrainian too (`ADR-0054`), for 3,480 codes: they are in SDD's data mostly up to the model-years of 2013. Since 1.2.20 the help is read when a person opens the code (`ADR-0048`, amended): the first tester's check had stood still over it. Since 1.2.21 the name of a text is not shown as a description, and 381 of the standard's codes have words of our own (`ADR-0034`, amended). Since 2026-12-19 they are looked for under both names SDD gives a module (`ADR-0037`, amended), and a bare number is worded for its own module only. Since 2026-12-28 the screen and the causes are those SDD gives the car's own engine (`ADR-0054`, amended): until then one list in four, nearly all of the engine's module, was not for the car's engine. The data with it are on the server since that day. |
+| SDD's own checks that only read, made while their page is open: why the engine does not stop at the lights (`ADR-0055`), which cylinder misfires (`ADR-0056`), whether a clutch of the automatic gearbox is past its limit, with the drive that teaches one (`ADR-0057`) | `FIXTURE_TESTED` | Built 2026-12-27 and 2026-12-28 in ProwlOne DX. What is asked, the limits and the cylinders are SDD's own, one code for every car it has them for; from how many misfires on a cylinder is marked is ours, and so is what the driver is told at each moment of the gearbox's drive. No car has been asked: no session holds a result of the misfire monitors (service `06`) or what a gearbox has learned. |
 | The car that names itself: its VIN asked at the ten addresses SDD asks (`ADR-0049`) | `FIXTURE_TESTED`; `HARDWARE_CONFIRMED` on the adapter's side | Through a real adapter with no car (2026-12-22): the ten asks on both lines and in both formats, each taken without an error, 20 s a round. ProwlOne DX alone. 48 of the 54 cars of the list on the bench at once, each under its own programme and year, and one more when its engine is said; the five oldest Jaguars are chosen by hand. No car has been asked; the VIN stood in seven configuration answers of three models. |
 | Survey, network map, fitment, vehicle picker, VIN decoding | `FIXTURE_TESTED` | The map drew the tester's car as his SDD draws it (2026-11-30); the open last breakpoint worked in the second tester's hands (2026-11-28). Since 2.2.3 a block split by a sign of SDD's our description of a car has no word for is found where every value of the sign says the same; before, in every release, the Discovery 4 of 2014 on with the 3.0 diesel had its engine left out. |
 | Live reading of identifiers (`ADR-0022`, `ADR-0044`) | `VEHICLE_CONFIRMED` | The first tester looked for it on the page for three and a half minutes and did not find it (2026-12-20); since then a key over the map and a step lead to it. His next session, on 1.2.27, holds no live reading either (2026-12-23): the lines he was asked for stood far down a narrow list, and "Start" below the screen of a small laptop. Since 2026-12-25 "Start" stands over the list and stays in view, and an open module takes the page's width (`FIXTURE_TESTED`). A Discovery 4 of 2010: 1,435 rounds in 348 s, 242 ms a round, the supply voltage of two modules between 13.50 and 13.75 V; an identifier refused three times is dropped (2026-12-17, 2026-12-18). On the first car the PCM declined the two identifiers the dials had chosen (2026-11-14); the choice was corrected (2026-11-15). Since 2026-12-25 a value that shares its byte with others is read from its own bits: 5,830 of SDD's 15,281 parameters were read from the wrong place in every version before (`F11`, slice 3). `FIXTURE_TESTED`, and the answers in the testers' files, 124 values that can be set against SDD's data, are read as SDD reads them. It takes a library made since: with an older copy such a value is not shown, and says why. |
@@ -145,7 +144,7 @@ left unanswered.
 
 | Function | State | Where it was earned, and what was not |
 | --- | --- | --- |
-| The bench: a virtual vehicle behind a stand-in adapter (`ADR-0020`) | in use | Never evidence about a car. Its adapter is a model; the replay below is what checks the model. Since 2026-12-20 its car names itself, and may be an ordinary one: ProwlOne DX's digital model. |
+| The bench: a virtual vehicle behind a stand-in adapter (`ADR-0020`) | in use | Never evidence about a car. Its adapter is a model; the replay below is what checks the model. Since 2026-12-20 its car names itself, and may be an ordinary one: ProwlOne DX's digital model, with a page of its own from 2.2.4 on. |
 | The interface's contract types generated from the core (`ADR-0045`) | in use | 137 types written by `app-contracts`; a test fails while the committed file differs. The commands' names and arguments are still written on both sides. |
 | A captured session replayed (`fixtures/captured/`) | in use | The first tester's session of 2026-12-03, 42 exchanges, identity removed, with his consent. It holds the modules' answers and the adapter's counts, not the adapter's bytes. `scripts/session_to_fixture.py` makes the next one. |
 | Installers of ProwlOne and of ProwlOne DX, each for Windows x64, Windows x86 and macOS universal | built by CI, unsigned, both applications' since 2026-12-26; ProwlOne DX opened on a Mac for the first time on 2026-12-27, where 2.2.1 got no data and 2.2.2 works, by the owner's words (the next row but one) | The x86 build with a library cut to one model serves a 32-bit Windows 10 laptop (`ADR-0040`). Signing is not being sought (`G2`). |

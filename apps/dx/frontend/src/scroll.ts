@@ -32,12 +32,12 @@ const FADE = 24;
 
 const BIG = ".panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
 const PLAIN =
-  ".sidemid, .picklist, .lvlist, .dialog, .rtsplit > .panel:last-child, .netsplit > .panel:last-child, .faultlist > .scroll";
+  ".sidemid, .picklist, .mlist, .lvlist, .dialog, .rtsplit > .panel:last-child, .netsplit > .panel:last-child, .faultlist > .scroll";
 const LISTS =
-  ".sidemid, .picklist, .lvlist, .faultlist > .scroll, .panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
+  ".sidemid, .picklist, .mlist, .lvlist, .faultlist > .scroll, .panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
 const BODIES = ".panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain, .faultlist > .scroll";
 const SNAP_AT =
-  ".navlabel, .nav button, .pickmake > .eyebrow, .pickmodel, .pickopt, .picknone, .lvlist > *, .faultlist > .scroll > *";
+  ".navlabel, .nav button, .pickmake > .eyebrow, .pickmodel, .pickopt, .picknone, .mlist > .eyebrow, .mcar, .lvlist > *, .faultlist > .scroll > *";
 const CUT = ".screen.visible :is(.panel, .stat, .vehicle, .car, .tile, .cluster):not(.cluster *)";
 const BLOCKS = ".screen.visible :is(.hero, .stats, .cluster, .tiles, .panel, .notice):not(.panel *, .cluster *)";
 
@@ -495,10 +495,13 @@ export function startScroll(root: HTMLElement): Scroll {
 
   // ---------------------------------------------------------------- after each drawing
 
-  /** A row of tiles where a caption breaks for want of room steps down a size, the whole row alike. */
+  /**
+   * A row of tiles where a caption breaks for want of room steps down a size, the whole row alike; one whose words change
+   * while it is looked at (`steady`) has its room kept by the page, and never steps.
+   */
   const fitTiles = (keepFigures: boolean) => {
     const breaks = (row: HTMLElement, part: string) => all(`.stat > ${part}`, row).some((element) => element.offsetHeight > 20);
-    for (const row of all(".screen.visible .stats")) {
+    for (const row of all(".screen.visible .stats:not(.steady)")) {
       row.classList.remove("snug");
       const short = breaks(row, ".eyebrow");
       const height = row.offsetHeight;

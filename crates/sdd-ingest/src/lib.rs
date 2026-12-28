@@ -22,6 +22,8 @@ mod did;
 mod dtc;
 mod dtc_index;
 mod fault_causes;
+mod gearbox;
+mod help_choice;
 mod ivs;
 mod layouts;
 mod mdx;
@@ -32,6 +34,7 @@ mod platform;
 mod presence;
 mod procedure;
 mod routine_profile;
+mod stop_start;
 mod text;
 mod variant;
 mod vin;
@@ -64,6 +67,7 @@ pub use dtc_index::{
 pub use fault_causes::{
     CauseShelf, CauseWords, FAULT_CAUSES_PARSER_ID, FAULT_CAUSES_PARSER_VERSION,
 };
+pub use gearbox::{GearboxShelf, GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION};
 pub use ivs::{IvsLineageAdapter, IVS_ASSEMBLY_CLAIM, IVS_PARSER_ID};
 pub use layouts::{IdentifierLayout, ModuleLayouts};
 pub use mdx::{
@@ -102,13 +106,17 @@ pub use routine_profile::{
     qualifier_name, Engines, MenuCondition, OwnItem, ProcedureOffers, RoutineProfileAdapter,
     ENGINE_QUALIFIER, ENGINE_SUB_TYPE_QUALIFIER, ROUTINE_PROFILE_PARSER_ID, ROUTINE_RUN_NAMESPACE,
 };
+pub use stop_start::{
+    ConditionWords, ReasonWords, StopStartAdapter, StopStartLeftOut, StopStartWords,
+    STOP_START_PARSER_ID, STOP_START_PARSER_VERSION,
+};
 pub use text::{
     is_failure_type_id, is_module_description_id, is_text_item_id, ModuleTextAdapter,
     FAILURE_TYPE_NAME_CLAIM_PREFIX, LEGACY_MODULE_NAME_CLAIM_PREFIX, MODULE_NAME_CLAIM_PREFIX,
     MODULE_TEXT_PARSER_ID,
 };
 pub use variant::{
-    VariantQualifiersAdapter, VARIANT_QUALIFIERS_CLAIM, VARIANT_QUALIFIERS_PARSER_ID,
+    CarList, VariantQualifiersAdapter, VARIANT_QUALIFIERS_CLAIM, VARIANT_QUALIFIERS_PARSER_ID,
 };
 pub use vin::{VinDecodeAdapter, VIN_ATTRIBUTE_CLAIM_PREFIX, VIN_DECODE_PARSER_ID, VIN_RULE_CLAIM};
 pub(crate) use xml::{child_element, child_text, require_attribute};

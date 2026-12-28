@@ -7,6 +7,14 @@
 use crate::support::{decode_support_bitmap, is_support_item};
 use crate::J1979Error;
 
+/// The monitors of single cylinders' misfires begin here, and the two tests
+/// each of them has: the misfires of the last ten driving cycles on average,
+/// and those of the present one - of the last, where the engine is at rest.
+pub const FIRST_CYLINDER_MONITOR: u8 = 0xA2;
+pub const LAST_CYLINDER_MONITOR: u8 = 0xAD;
+pub const MISFIRES_ON_AVERAGE: u8 = 0x0B;
+pub const MISFIRES_NOW: u8 = 0x0C;
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum MonitorResult {
     /// Which monitors the module reports, from a support bitmap.

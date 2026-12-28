@@ -164,7 +164,7 @@ describe("the help a check left unread", () => {
     const several = library();
     const second = show(unread, "en", several.client);
     open(second.container);
-    const note = "describe the vehicle's model year to choose between them";
+    const note = "describe the vehicle's model year and engine to choose between them";
     await several.answer({ help: [], helpTexts: {}, helpNote: note });
     expect(screen.getByText(note)).toBeInTheDocument();
   });

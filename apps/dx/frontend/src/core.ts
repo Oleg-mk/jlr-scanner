@@ -13,11 +13,16 @@ import type {
   FaultCausesList,
   FaultCausesRequest,
   FaultRecordsSnapshot,
+  GearboxOffer,
+  GearboxRequest,
+  GearboxSnapshot,
   LibraryPart,
   LibrarySnapshot,
   LiveReadEntryRequest,
   LiveReadSnapshot,
   MileageSurveySnapshot,
+  MisfireOffer,
+  MisfireSnapshot,
   ModulePassportSnapshot,
   ModuleReadSnapshot,
   ReadableIdentifierSummary,
@@ -26,6 +31,9 @@ import type {
   ServiceProcedureList,
   SessionHistorySnapshot,
   SessionReportSnapshot,
+  StopStartOffer,
+  StopStartRequest,
+  StopStartSnapshot,
   SubNetworkReadSnapshot,
   VehicleCatalogueSnapshot,
   VehicleContextInput,
@@ -71,6 +79,24 @@ export interface Core {
   /** What these blocks' battery monitor keeps (ADR-0030). */
   startBattery(car: VehicleContextInput, blocks: string[]): Promise<BatteryReadSnapshot>;
   battery(): Promise<BatteryReadSnapshot>;
+  /** SDD's check of the engine's own stops and starts (ADR-0055): whether this car has one, by the data alone. */
+  stopStartOffer(request: StopStartRequest): Promise<StopStartOffer>;
+  /** The core repeats its reads and leads its steps until it is over or stopped, and the window looks. */
+  startStopStart(request: StopStartRequest): Promise<StopStartSnapshot>;
+  stopStart(): Promise<StopStartSnapshot>;
+  stopStopStart(): Promise<StopStartSnapshot>;
+  /** SDD's check for misfires by cylinder (ADR-0056): whether it has one for this engine, by the data alone. */
+  misfireOffer(car: VehicleContextInput): Promise<MisfireOffer>;
+  /** The core reads the engine's own counts again and again until it is stopped, and the window looks. */
+  startMisfire(car: VehicleContextInput): Promise<MisfireSnapshot>;
+  misfire(): Promise<MisfireSnapshot>;
+  stopMisfire(): Promise<MisfireSnapshot>;
+  /** SDD's check of what the automatic gearbox has learned (ADR-0057): whether it has one for this car, and whether its block answers. */
+  gearboxOffer(request: GearboxRequest): Promise<GearboxOffer>;
+  /** The core reads and judges; where a clutch has still to learn it leads the drive that teaches it, and the window looks. */
+  startGearbox(request: GearboxRequest): Promise<GearboxSnapshot>;
+  gearbox(): Promise<GearboxSnapshot>;
+  stopGearbox(): Promise<GearboxSnapshot>;
   /** What these blocks say they are, against JLR's catalogue (ADR-0027, ADR-0033). */
   startPassports(car: VehicleContextInput, blocks: string[]): Promise<ModulePassportSnapshot>;
   passports(): Promise<ModulePassportSnapshot>;
@@ -143,6 +169,18 @@ export const core: Core = {
   records: () => invoke("get_fault_records_state"),
   startBattery: (context, ecuFamilies) => invoke("start_battery_read", { request: { context, ecuFamilies } }),
   battery: () => invoke("get_battery_state"),
+  stopStartOffer: (request) => invoke("stop_start_offer", { request }),
+  startStopStart: (request) => invoke("start_stop_start", { request }),
+  stopStart: () => invoke("get_stop_start_state"),
+  stopStopStart: () => invoke("stop_stop_start"),
+  misfireOffer: (context) => invoke("misfire_offer", { context }),
+  startMisfire: (context) => invoke("start_misfire_check", { context }),
+  misfire: () => invoke("get_misfire_state"),
+  stopMisfire: () => invoke("stop_misfire_check"),
+  gearboxOffer: (request) => invoke("gearbox_offer", { request }),
+  startGearbox: (request) => invoke("start_gearbox_check", { request }),
+  gearbox: () => invoke("get_gearbox_state"),
+  stopGearbox: () => invoke("stop_gearbox_check"),
   startPassports: (context, ecuFamilies) => invoke("start_module_passport", { request: { context, ecuFamilies } }),
   passports: () => invoke("get_passport_state"),
   startLive: (context, entries) => invoke("start_live_read", { request: { entries, context } }),

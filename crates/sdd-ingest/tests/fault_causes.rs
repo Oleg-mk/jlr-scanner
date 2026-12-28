@@ -7,7 +7,9 @@ use knowledge::{
     KnowledgeValue, RedistributionStatus, SourceId, SourceRecord, SourceType, Wording,
     FAULT_CAUSES_CLAIM,
 };
-use sdd_ingest::{CauseShelf, CauseWords, ModelYearTimeline, MODEL_YEAR_DESIGNATION_DIMENSION};
+use sdd_ingest::{
+    CarList, CauseShelf, CauseWords, ModelYearTimeline, MODEL_YEAR_DESIGNATION_DIMENSION,
+};
 
 fn source() -> SourceRecord {
     SourceRecord {
@@ -88,7 +90,7 @@ fn told(record: &KnowledgeRecord) -> FaultCauses {
 
 /// The English of all the causes that one document gives its one car.
 fn causes_of(screen: &[&str], texts: &[(&str, &str)]) -> Vec<String> {
-    let mut shelf = CauseShelf::new(ModelYearTimeline::default());
+    let mut shelf = CauseShelf::new(ModelYearTimeline::default(), CarList::default());
     let text = document("P1A00", &[("17", &["AAA X000 MY01"], screen)], texts);
     shelf.insert(&text, None).unwrap();
     let (batch, _) = shelf.batch(&source(), &CauseWords::default()).unwrap();
@@ -156,14 +158,14 @@ fn a_module_of_a_model_year_says_each_cause_once_for_all_its_codes() {
         ("20", &both[..1], &["A_CAUSE_3"]),
         ("", &["BBB X000 MY01"], &["A_CAUSE_2"]),
     ];
-    let mut shelf = CauseShelf::new(ModelYearTimeline::default());
+    let mut shelf = CauseShelf::new(ModelYearTimeline::default(), CarList::default());
     shelf
         .insert(
             &document("P1A00", &chosen, &texts),
             Some(&document("P1A00", &chosen, &russian)),
         )
         .unwrap();
-    // The same question answered on two screens has the causes of both.
+    // Of two screens that answer the same question the first is taken.
     let again: [(&str, &[&str], &[&str]); 2] = [
         ("1", &both[..1], &["A_CAUSE_2"]),
         ("1", &both[..1], &["A_CAUSE_1"]),
@@ -235,7 +237,7 @@ fn a_module_of_a_model_year_says_each_cause_once_for_all_its_codes() {
     };
     assert_eq!(spoken(148, "P1A00"), ["Обрив дроту"]);
     assert_eq!(first.of("P1A00", Some(148))[0].rus, "");
-    assert_eq!(spoken(1, "P1A01"), ["Обрив дроту", "Лампа розбита"]);
+    assert_eq!(spoken(1, "P1A01"), ["Обрив дроту"]);
     assert!(spoken(20, "P1A00").is_empty());
     assert_eq!(of("AAA", "MY02").said, [lamp, wire]);
     // One the screens tie to no failure type is of the code itself.
@@ -248,7 +250,7 @@ fn a_module_of_a_model_year_says_each_cause_once_for_all_its_codes() {
 #[test]
 fn a_row_nobody_has_written_is_told_and_kept_in_sdds_own_words() {
     let texts = [("A_CAUSE_1", "Lamp broken")];
-    let mut shelf = CauseShelf::new(ModelYearTimeline::default());
+    let mut shelf = CauseShelf::new(ModelYearTimeline::default(), CarList::default());
     let chosen: [(&str, &[&str], &[&str]); 1] = [("17", &["AAA X000 MY01"], &["A_CAUSE_1"])];
     let russian = document("P1A00", &chosen, &[("A_CAUSE_1", "Лампа разбита")]);
     shelf
@@ -262,7 +264,7 @@ fn a_row_nobody_has_written_is_told_and_kept_in_sdds_own_words() {
 #[test]
 fn a_row_that_ends_as_a_heading_does_is_said_without_its_colon() {
     let texts = [("A_CAUSE_1", "Ignition switch failed:")];
-    let mut shelf = CauseShelf::new(ModelYearTimeline::default());
+    let mut shelf = CauseShelf::new(ModelYearTimeline::default(), CarList::default());
     let chosen: [(&str, &[&str], &[&str]); 1] = [("17", &["AAA X000 MY01"], &["A_CAUSE_1"])];
     let russian = document("P1A00", &chosen, &[("A_CAUSE_1", "Замок неисправен;")]);
     shelf

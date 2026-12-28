@@ -1,7 +1,11 @@
 import codeWords from "./codes.json";
-import type { KeptSession, MileageReading } from "./contracts.generated";
+import type { KeptGearbox, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
+import { keptGearbox, keptMisfire, keptStopStart } from "./course";
+import { endOfGearbox } from "./gearboxView";
+import { endOfMisfire } from "./misfireView";
 import { gatewaysOf, voltsText } from "./sayings";
 import type { SessionState } from "./session";
+import { endOfTrial } from "./stopStartView";
 import { PROGRAM } from "./version";
 import { ANSWERED, faultsOf, routeName, SILENT, type Block, type Fault, type FaultState, type View } from "./view";
 import { blocks as blocksWord, counts, said, T, W, type Wording } from "./words";
@@ -47,6 +51,12 @@ export interface Sess {
   unreadAfterClear: string[];
   /** The blocks read through a gateway that did not tell them from itself: their codes may be its own (2026-12-22). */
   mayBeGateway: string[];
+  /** The check of the engine's own stops and starts, and how it ended (ADR-0055). */
+  stopStart: KeptStopStart | null;
+  /** The check for misfires, and what was counted in each cylinder (ADR-0056). */
+  misfire: KeptMisfire | null;
+  /** The check of what the gearbox has learned, and the numbers it goes by (ADR-0057). */
+  gearbox: KeptGearbox | null;
   /** The program and the version that read the car; none for the digital model's own past (2026-12-26). */
   writtenBy: string | null;
 }
@@ -73,6 +83,12 @@ export function currentSession(state: SessionState, view: View): Sess {
     if (!did.includes(word)) did.push(word);
   }
   if ((state.live?.t ?? 0) > 0) did.push(T("поточні дані"));
+  const stopStart = keptStopStart(state.stopStart, state.stopStartBefore);
+  if (endOfTrial(stopStart) !== null) did.push(T("стоп-старт"));
+  const misfire = keptMisfire(state.misfire, state.misfireBefore);
+  if (endOfMisfire(misfire) !== null) did.push(T("пропуски запалювання"));
+  const gearbox = keptGearbox(state.gearbox, state.gearboxBefore);
+  if (endOfGearbox(gearbox) !== null) did.push(T("коробка передач"));
   return {
     key: "now",
     current: true,
@@ -100,6 +116,9 @@ export function currentSession(state: SessionState, view: View): Sess {
     refused: ids((one) => one === "mute"),
     unreadAfterClear: [...state.cleared].filter(([, one]) => one.result.codesAfter === null).map(([block]) => block),
     mayBeGateway: blocks.filter((block) => block.mayBeGateway).map((block) => block.id),
+    stopStart,
+    misfire,
+    gearbox,
     writtenBy: PROGRAM,
   };
 }
@@ -127,6 +146,9 @@ export function keptSession(kept: KeptSession): Sess {
   if (kept.cleared.length) did.push(T("стерто коди ({blocks})", { blocks: blocksWord(kept.cleared.length) }));
   for (const gateway of kept.gateways) did.push(T("блоки за {gateway}", { gateway }));
   if (kept.liveRead) did.push(T("поточні дані"));
+  if (endOfTrial(kept.stopStart) !== null) did.push(T("стоп-старт"));
+  if (endOfMisfire(kept.misfire) !== null) did.push(T("пропуски запалювання"));
+  if (endOfGearbox(kept.gearbox) !== null) did.push(T("коробка передач"));
   const mileage = mileageOf(kept.mileage);
   return {
     key: `k${kept.startedUnixMs}`,
@@ -154,6 +176,9 @@ export function keptSession(kept: KeptSession): Sess {
     refused: kept.untold,
     unreadAfterClear: [],
     mayBeGateway: kept.mayBeGateway,
+    stopStart: kept.stopStart,
+    misfire: kept.misfire,
+    gearbox: kept.gearbox,
     writtenBy: kept.writtenBy,
   };
 }
@@ -228,6 +253,9 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       refused: [],
       unreadAfterClear: [],
       mayBeGateway: [],
+      stopStart: null,
+      misfire: null,
+      gearbox: null,
       writtenBy: null,
     });
   }

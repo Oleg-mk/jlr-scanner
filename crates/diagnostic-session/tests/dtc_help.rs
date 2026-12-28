@@ -15,7 +15,7 @@ use knowledge::{
     SourceRecord, SourceType, VehicleContext,
 };
 use sdd_ingest::{
-    DtcDescriptionAdapter, DtcHelpAdapter, ModelYearTimeline, DTC_HELP_LANGUAGE_RUSSIAN,
+    CarList, DtcDescriptionAdapter, DtcHelpAdapter, ModelYearTimeline, DTC_HELP_LANGUAGE_RUSSIAN,
 };
 
 const FIXTURE: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_dtc_help.xml");
@@ -284,6 +284,64 @@ fn a_car_described_too_loosely_is_told_so_rather_than_given_the_wrong_screen() {
         "{:?}",
         vague.help_note
     );
+}
+
+/// Until 2026-12-28 the first screen of a model-year was every engine's.
+#[test]
+fn an_engine_is_given_its_own_screen_and_one_with_none_is_given_none() {
+    let engine = |name: &str| format!(r#"<qual type="TYPE" value="{name}"/>"#);
+    let row = |name: &str| {
+        let engine = engine(name);
+        format!(r#"<helpScreenQualifier model="SYNTHA" year="MY06">{engine}</helpScreenQualifier>"#)
+    };
+    // Both screens of the failure type are of one model-year now.
+    let (before, screens) = FIXTURE
+        .split_once(r#"<helpScreenDataName id="9002""#)
+        .unwrap();
+    let screens = screens
+        .replacen(
+            r#"<helpScreenQualifier model="SYNTHA" year="MY06"/>"#,
+            &row("V6DIESEL"),
+            1,
+        )
+        .replacen(
+            r#"<helpScreenQualifier model="SYNTHA" year="MY07"/>"#,
+            &row("V8SC"),
+            1,
+        );
+    let text = format!(r#"{before}<helpScreenDataName id="9002"{screens}"#);
+    let listed: String = ["V6DIESEL", "V8SC", "GTDI"]
+        .map(|name| {
+            let engine = engine(name);
+            format!(
+                r#"<variant><qualifier model="SYNTHA" year="MY06">{engine}</qualifier></variant>"#
+            )
+        })
+        .concat();
+    let cars = CarList::read(&format!("<vehicle_master>{listed}</vehicle_master>")).unwrap();
+    let batch = DtcHelpAdapter::new(source("dtc-help-engines", "a document of the test", &text))
+        .unwrap()
+        .with_timeline(timeline())
+        .with_cars(cars.into())
+        .parse(&text)
+        .unwrap();
+    let library = diagnostic_session::KnowledgeLibrary::from_manifests([(
+        "dtc_help.json",
+        serde_json::to_string(&batch).unwrap().as_str(),
+    )]);
+    let help_of = |engine: Option<&str>| {
+        let car = VehicleContext {
+            powertrain: engine.map(str::to_string),
+            ..car(Some(2006))
+        };
+        library
+            .describe_dtc_with_help("0x0000", 17, "SYNTHMOD", &car)
+            .help
+    };
+    assert!(help_of(Some("V6DIESEL"))[1].contains("circuit open"));
+    assert!(help_of(Some("V8SC"))[1].contains("short to ground"));
+    assert!(help_of(Some("GTDI")).is_empty());
+    assert!(help_of(None).is_empty());
 }
 
 #[test]

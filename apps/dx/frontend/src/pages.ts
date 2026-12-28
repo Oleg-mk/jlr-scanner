@@ -1,6 +1,6 @@
 import { W } from "./words";
 
-export type PageId = "overview" | "faults" | "cause" | "network" | "live" | "tests" | "configuration" | "sessions" | "mileage" | "battery";
+export type PageId = "overview" | "faults" | "cause" | "network" | "live" | "tests" | "configuration" | "sessions" | "mileage" | "battery" | "stopstart" | "misfire" | "gearbox" | "model";
 
 export interface PageName {
   id: PageId;
@@ -28,5 +28,30 @@ export const WORKSPACE: readonly PageName[] = [
 export const CHECKS: readonly PageName[] = [
   { id: "mileage", label: W("Пробіг по блоках"), over: W("09 / Перевірки"), title: W("Пробіг по блоках"), back: W("Повернутися до пробігу"), ready: true },
   { id: "battery", label: W("Акумулятор"), over: W("10 / Перевірки"), title: W("Акумулятор"), back: W("Повернутися до акумулятора"), ready: true },
+  { id: "stopstart", label: W("Стоп-старт"), over: W("11 / Перевірки"), title: W("Стоп-старт"), back: W("Повернутися до стоп-старту"), ready: true },
+  {
+    id: "misfire",
+    label: W("Пропуски запалювання"),
+    over: W("12 / Перевірки"),
+    title: W("Пропуски запалювання"),
+    back: W("Повернутися до пропусків запалювання"),
+    ready: true,
+  },
+  { id: "gearbox", label: W("Коробка передач"), over: W("13 / Перевірки"), title: W("Коробка передач"), back: W("Повернутися до коробки передач"), ready: true },
 ];
-export const PAGES: readonly PageName[] = [...WORKSPACE, ...CHECKS];
+/** What is looked at of a car, in the menu's order: a page's keys turn to the ones beside it. */
+export const CAR_PAGES: readonly PageName[] = [...WORKSPACE, ...CHECKS];
+/** The digital model in place of a car (the owner, 2026-12-28): a line of its own at the menu's foot, beside no page of a car's. */
+export const MODEL: PageName = {
+  id: "model",
+  label: W("Цифрова модель"),
+  over: W("14 / Без авто"),
+  title: W("Цифрова модель"),
+  back: W("Повернутися до цифрової моделі"),
+  ready: true,
+};
+export const PAGES: readonly PageName[] = [...CAR_PAGES, MODEL];
+
+/** The checks made with the car in hand while their page is open, one car having them and another not (ADR-0055, ADR-0056, ADR-0057). */
+export type TrialPage = "stopstart" | "misfire" | "gearbox";
+export const isTrialPage = (page: PageId): page is TrialPage => page === "stopstart" || page === "misfire" || page === "gearbox";

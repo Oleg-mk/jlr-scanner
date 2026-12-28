@@ -72,75 +72,18 @@ impl IngestionAdapter for VariantQualifiersAdapter {
     }
 
     fn parse(&self, input: &str) -> Result<IngestionBatch, KnowledgeError> {
-        let document = roxmltree::Document::parse(input)
-            .map_err(|error| KnowledgeError::Parse(error.to_string()))?;
-        let root = document.root_element();
-        if root.tag_name().name() != "vehicle_master" {
-            return Err(KnowledgeError::Parse(format!(
-                "expected a <vehicle_master> root, found <{}>",
-                root.tag_name().name()
-            )));
-        }
+        let document = parsed(input)?;
         let mut evidence = BTreeMap::new();
         let mut records = BTreeMap::new();
-        for variant in root
-            .descendants()
-            .filter(|node| node.is_element() && node.tag_name().name() == "variant")
-        {
-            let child = |name: &str| {
-                variant
-                    .children()
-                    .find(|node| node.is_element() && node.tag_name().name() == name)
-            };
-            let Some(qualifier) = child("qualifier") else {
-                continue;
-            };
-            let attribute = |name: &str| {
-                qualifier
-                    .attribute(name)
-                    .map(str::trim)
-                    .filter(|text| !text.is_empty())
-            };
-            let (Some(program), Some(marker)) = (attribute("model"), attribute("year")) else {
-                continue;
-            };
-            let mut maps: Vec<(String, String)> = variant
-                .children()
-                .filter(|node| node.is_element() && node.tag_name().name() == "qualifier_map")
-                .filter_map(|map| {
-                    let id = map.attribute("id")?.trim();
-                    let value = map.attribute("id_value")?.trim();
-                    (!id.is_empty() && !value.is_empty())
-                        .then(|| (id.to_string(), value.to_string()))
-                })
-                .collect();
-            let said = |kind: &str| {
-                qualifier
-                    .children()
-                    .filter(|node| node.is_element() && node.tag_name().name() == "qual")
-                    .find(|qual| {
-                        qual.attribute("type")
-                            .is_some_and(|written| written.trim().eq_ignore_ascii_case(kind))
-                    })
-                    .and_then(|qual| qual.attribute("value"))
-                    .map(str::trim)
-                    .filter(|text| !text.is_empty())
-            };
-            let engine = said("type");
-            let capacity = said("subtype");
-            maps.extend(engine.map(|engine| (ENGINE_QUALIFIER.to_string(), engine.to_string())));
-            maps.extend(
-                capacity
-                    .map(|capacity| (ENGINE_SUB_TYPE_QUALIFIER.to_string(), capacity.to_string())),
-            );
-            maps.sort();
-            maps.dedup();
-            // A variant that states nothing, its engine neither, says
-            // nothing of a car.
-            if maps.is_empty() {
-                continue;
-            }
-
+        for car in listed_cars(&document) {
+            let ListedCar {
+                name,
+                program,
+                marker,
+                engine,
+                capacity,
+                states: maps,
+            } = car;
             let mut applicability = qualified_applicability();
             applicability.vehicle_program = DimensionConstraint::one_of([program.to_string()])?;
             applicability.other.insert(
@@ -160,7 +103,6 @@ impl IngestionAdapter for VariantQualifiersAdapter {
             }
             applicability.validate()?;
 
-            let name = variant.attribute("id").map(str::trim).unwrap_or_default();
             let value = maps
                 .iter()
                 .map(|(id, value)| format!("{}={}", escape(id), escape(value)))
@@ -240,6 +182,117 @@ impl IngestionAdapter for VariantQualifiersAdapter {
                 .collect(),
         })
     }
+}
+
+/// One car of the list, as its document writes it.
+struct ListedCar<'a> {
+    name: &'a str,
+    program: &'a str,
+    marker: &'a str,
+    engine: Option<&'a str>,
+    capacity: Option<&'a str>,
+    /// Every value it states, its engine's and the capacity's among them.
+    states: Vec<(String, String)>,
+}
+
+fn parsed(input: &str) -> Result<roxmltree::Document<'_>, KnowledgeError> {
+    let document = roxmltree::Document::parse(input)
+        .map_err(|error| KnowledgeError::Parse(error.to_string()))?;
+    match document.root_element().tag_name().name() {
+        "vehicle_master" => Ok(document),
+        other => Err(KnowledgeError::Parse(format!(
+            "expected a <vehicle_master> root, found <{other}>"
+        ))),
+    }
+}
+
+/// The cars of the list in its order. One that states nothing, its engine
+/// neither, says nothing of a car and is left out.
+fn listed_cars<'a>(document: &'a roxmltree::Document<'a>) -> impl Iterator<Item = ListedCar<'a>> {
+    let written = |text: Option<&'a str>| text.map(str::trim).filter(|text| !text.is_empty());
+    document
+        .root_element()
+        .descendants()
+        .filter(|node| node.has_tag_name("variant"))
+        .filter_map(move |variant| {
+            let qualifier = variant
+                .children()
+                .find(|node| node.has_tag_name("qualifier"))?;
+            let said = |kind: &str| {
+                let of_kind = qualifier.children().find(|node| {
+                    node.has_tag_name("qual")
+                        && node
+                            .attribute("type")
+                            .is_some_and(|written| written.trim().eq_ignore_ascii_case(kind))
+                })?;
+                written(of_kind.attribute("value"))
+            };
+            let (engine, capacity) = (said("type"), said("subtype"));
+            let mut states: Vec<(String, String)> = variant
+                .children()
+                .filter(|node| node.has_tag_name("qualifier_map"))
+                .filter_map(|map| {
+                    Some((
+                        written(map.attribute("id"))?,
+                        written(map.attribute("id_value"))?,
+                    ))
+                })
+                .chain(engine.map(|engine| (ENGINE_QUALIFIER, engine)))
+                .chain(capacity.map(|capacity| (ENGINE_SUB_TYPE_QUALIFIER, capacity)))
+                .map(|(name, value)| (name.to_string(), value.to_string()))
+                .collect();
+            states.sort();
+            states.dedup();
+            (!states.is_empty()).then_some(ListedCar {
+                name: written(variant.attribute("id")).unwrap_or_default(),
+                program: written(qualifier.attribute("model"))?,
+                marker: written(qualifier.attribute("year"))?,
+                engine,
+                capacity,
+                states,
+            })
+        })
+}
+
+/// SDD's list of cars by model-year: what it states of each car, name to
+/// value, the engine and its capacity among it. The names are in capitals and
+/// the values as they are written.
+#[derive(Clone, Debug, Default)]
+pub struct CarList {
+    cars: BTreeMap<(String, String), Vec<BTreeMap<String, String>>>,
+}
+
+impl CarList {
+    pub fn read(input: &str) -> Result<Self, KnowledgeError> {
+        let document = parsed(input)?;
+        let mut list = Self::default();
+        for car in listed_cars(&document) {
+            let states = car.states.into_iter();
+            list.cars
+                .entry(place(car.program, car.marker))
+                .or_default()
+                .push(
+                    states
+                        .map(|(name, value)| (name.to_ascii_uppercase(), value))
+                        .collect(),
+                );
+        }
+        Ok(list)
+    }
+
+    /// The cars of a model-year; none where the list has not got it.
+    pub fn of(&self, program: &str, marker: &str) -> &[BTreeMap<String, String>] {
+        self.cars
+            .get(&place(program, marker))
+            .map_or(&[], Vec::as_slice)
+    }
+}
+
+fn place(program: &str, marker: &str) -> (String, String) {
+    (
+        program.trim().to_ascii_uppercase(),
+        marker.trim().to_ascii_uppercase(),
+    )
 }
 
 /// The separators of this encoding, escaped inside a part.

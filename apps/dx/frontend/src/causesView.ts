@@ -1,7 +1,9 @@
-import type { CauseAdvice, CauseKind, CauseTurn, HeldFaultCode } from "./contracts.generated";
+import type { CauseAdvice, CauseKind, CauseTurn, CheckPage, HeldFaultCode } from "./contracts.generated";
 import everyday from "./everyday.json";
 import { lastTime } from "./faultTimes";
 import { wording } from "./proceduresView";
+import type { PageId } from "./pages";
+import { listed } from "./sayings";
 import type { Causes, Complaints } from "./session";
 import { ANSWERED, isExplained, nameOfBlock, type Fault, type View } from "./view";
 import { T, W, type Language } from "./words";
@@ -130,8 +132,11 @@ const TURNS: ReadonlyArray<readonly [CauseTurn, string]> = [
   ["GENERAL", W("Загальні перевірки")],
 ];
 
-/** Where a row leads: to the code among the faults, to the procedure step by step, to the block's own test. */
-export type Lead = { to: "fault"; fault: Fault } | { to: "procedure"; id: string } | { to: "test"; key: string };
+/** The pages that make a check of SDD's own. */
+const PAGE_OF: Record<CheckPage, PageId> = { STOP_START: "stopstart", MISFIRE: "misfire", GEARBOX: "gearbox" };
+
+/** Where a row leads: to the code among the faults, to the check itself, to the procedure step by step, to the block's own test. */
+export type Lead = { to: "fault"; fault: Fault } | { to: "page"; page: PageId } | { to: "procedure"; id: string } | { to: "test"; key: string };
 
 export interface Row {
   no: number;
@@ -163,9 +168,6 @@ export interface Answer {
 const lowered = (name: string): string => (/^[А-ЯҐЄІЇЁ][а-яґєіїё’]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name);
 const raised = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);
 
-const listed = (names: readonly string[]): string =>
-  names.length < 2 ? names.join("") : T("{list} і {last}", { list: names.slice(0, -1).join(", "), last: names[names.length - 1] });
-
 export function answerOf({ codes, list }: Causes, view: View, tongue: Language): Answer {
   const faultAt = (place: number) => view.faults.find((one) => one.block === codes[place].ecuFamily && one.code === codes[place].code);
   /** Which block a code is of, and how long ago it was there. */
@@ -188,7 +190,8 @@ export function answerOf({ codes, list }: Causes, view: View, tongue: Language):
     let lead: Lead | null = null;
     const itself = kind === "CODE" ? faultAt(one.codes[0]) : undefined;
     if (kind === "CODE") name = itself?.text ?? T("Опису цього коду поки немає");
-    if (kind === "CODE" || kind === "CHECK") {
+    if (one.page !== null) lead = { to: "page", page: PAGE_OF[one.page] };
+    else if (kind === "CODE" || kind === "CHECK") {
       // The code is opened where there is more to read of it than its line.
       const fault = one.codes.map(faultAt).find((fault) => fault !== undefined && isExplained(fault));
       if (fault !== undefined) lead = { to: "fault", fault };
