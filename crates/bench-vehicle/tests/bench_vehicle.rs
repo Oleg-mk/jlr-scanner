@@ -751,27 +751,33 @@ fn nobody_answers_on_a_line_that_is_silent() {
     assert_eq!(answers(silent), [0, 1]);
 }
 
+/// The first half gives the engine an hour and the second a millisecond: with
+/// one time for both, a computer that stood still for a moment between two
+/// lines of the test had it fail (GitHub's, on 2026-12-28).
 #[test]
 fn a_slow_engine_says_that_it_is_working_until_it_answers() {
     // SYNTHMOD by the name an engine's module has.
     let library = library_of(&PLATFORM.replace("SYNTHMOD", "PCM"));
-    let takes = std::time::Duration::from_millis(60);
-    let mut bench = BenchVehicle::in_a_mood(
-        &library,
-        &vehicle(),
-        None,
-        0,
-        BenchMood {
+    let slow_by = |takes| {
+        let mood = BenchMood {
             slow_engine: Some(takes),
             ..BenchMood::default()
-        },
-    );
+        };
+        BenchVehicle::in_a_mood(&library, &vehicle(), None, 0, mood)
+    };
     let route = BenchRoute::HsCan;
-    let first = bench.on_frame(route, &request(route, 0x7E0, &[0x03, 0x19, 0x02, 0xFF]));
+    let faults = request(route, 0x7E0, &[0x03, 0x19, 0x02, 0xFF]);
+
+    let mut bench = slow_by(std::time::Duration::from_secs(3_600));
+    let first = bench.on_frame(route, &faults);
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].data[..4], [0x03, 0x7F, 0x19, 0x78]);
     assert!(bench.tick(route).is_empty(), "nothing new to say yet");
     assert!(bench.tick(BenchRoute::MsCan).is_empty());
+
+    let takes = std::time::Duration::from_millis(1);
+    let mut bench = slow_by(takes);
+    assert_eq!(bench.on_frame(route, &faults)[0].data[3], 0x78);
     std::thread::sleep(takes);
     let answer = bench.tick(route);
     assert_eq!(answer.len(), 1);

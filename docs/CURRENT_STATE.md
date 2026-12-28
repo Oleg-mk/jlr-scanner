@@ -27,12 +27,11 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 2.2.3 (2026-12-27), a pre-release on the Releases page —
+- **Released:** 2.2.4 (2026-12-28), a pre-release on the Releases page —
   unsigned installers of both applications for Windows x64, Windows x86 and macOS
-  (universal). ProwlOne DX: from a complaint to its cause, the possible causes under a
-  code and when it was set, SDD's service procedures to be read, a way back after a
-  jump, data on macOS 12 too (2.2.2, the same day, with a new edition of the data on the server); no page
-  opens empty and the engine comes first (2.2.3).
+  (universal). New in ProwlOne DX: three of SDD's checks that only read,
+  the stop-start system, the misfires and the gearbox, and the digital model's own page; a
+  new edition of the data on the server with it.
   The page at prowlone.com gives this version, and is made anew with every release.
   The data library is never with it: ProwlOne DX takes it from our server by a
   personal code (`ADR-0050`), and ProwlOne opens a copy issued by name (`ADR-0048`),
@@ -45,10 +44,10 @@ may live only in a chat session.
   installer made since 2026-12-26. It meets the car, names it by its VIN, checks it and shows the overview, the
   faults, the network, the live data, the tests and service, the history of sessions, the mileage by block, the
   battery and the configuration with the blocks' software (nine pages since 2026-12-22), and since 2.2.2 a tenth,
-  the search for a cause. Three more, SDD's checks of the stop-start system, of the misfires by cylinder and of
-  what the gearbox has learned (`ADR-0055` to `ADR-0057`), are built and go out with 2.2.4, the third with new data.
-  **Since 2026-12-26 it is the testers' application** (`ADR-0047`, amended), the third tester's first: he was sent it
-  with his code that day. It met a real cable on 2026-12-22, with no car at its other end; it has met no car yet. A
+  the search for a cause. Since 2.2.4 there are fourteen: SDD's checks of the stop-start system, of the misfires by
+  cylinder and of what the gearbox has learned (`ADR-0055` to `ADR-0057`), and the digital model's own.
+  **Since 2026-12-26 it is the testers' application** (`ADR-0047`, amended), the third tester's first: it was sent
+  with a personal code that day. It met a real cable on 2026-12-22, with no car at its other end; it has met no car yet. A
   confirmation acts only on the car in hand it was given on, the car's number is asked again whenever the link has
   moved, a clear is offered only on codes read since the block's last clear or procedure, and the session's file is
   saved where the person chooses, for us (`ADR-0049`, amended). It takes its data from our own server by a personal
