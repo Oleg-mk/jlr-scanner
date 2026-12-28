@@ -37,8 +37,9 @@ hand, listening to a bus, standard OBD-II. The two stand side by side on one com
    none, it makes no difference. The code is asked for once.
 2. The language is at the top right, English, Ukrainian or Russian. The sun beside it turns
    the day look on, for bright light.
-3. No car at hand? **Connect the model** at the bottom left plays the car you choose. The
-   window says all the time that it is a model, and nothing of it is saved.
+3. No car at hand? **Digital model**, the last line of the menu, plays any car your code opens:
+   choose it, its years and engine and what is wrong with it, and press **Switch the ignition
+   on**. The window says all the time that it is a model, and nothing of it is saved.
 
 The data are yours for a month, and ProwlOne DX renews them by itself at a start with the
 internet. Take the computer to a car without the internet for longer than that, and it will
@@ -69,6 +70,16 @@ later opens as it came.
    see what to check first because of it and of the codes; nothing is sent to the car.
    **Live data** reads as soon as you open it; **Configuration** also reads the part and
    software numbers of the modules, about half a minute.
+5. The menu's last pages are checks of one thing each. They begin when you open them, end when
+   you leave them, and change nothing in the car. The engine has to run.
+   - **Stop-start**: why the engine does not stop at the lights.
+   - **Misfires**: which cylinder of a petrol engine misfires.
+   - **Gearbox**: whether a clutch of an automatic gearbox with eight or nine speeds is past
+     its limit, and how to teach one that has still to learn.
+
+   Where one of them needs a drive, the page says what to do at every moment. Go with two
+   people: the passenger holds the computer. A car for which there is no such check has the
+   lock there, and a press on it says so.
 
 If you switched the ignition on only after the check, press **Check again**: modules that kept
 silent are not asked a second time by themselves.

@@ -9,7 +9,7 @@ What a person gets from SDD at its fullest, and what of it is here. Written 2026
 - **A row is a function, never a car.** What differs between cars is in SDD's data, and one code reads it for all of them. Which way has answered on a car stands in `CURRENT_STATE.md`, by way; it neither adds to a count here nor takes from it.
 - A piece of work that changes what the product does changes its row in the same commit.
 - The numbers are counted from the rows by `node scripts/capability-map.mjs --write`, never typed; `scripts/check-architecture.mjs` fails when they disagree.
-- Before a version goes out every row is gone through, and the version is named here: **gone through for 2.2.3**. The same check fails when the version has moved on and this line has not.
+- Before a version goes out every row is gone through, and the version is named here: **gone through for 2.2.4**. The same check fails when the version has moved on and this line has not.
 - There are two applications over one core. A row says which of them shows a thing where it is only one.
 
 | word | meaning |
@@ -182,7 +182,7 @@ Counted on 2026-12-26 over the 55 menus of SDD: of their 12,050 items that do so
 | --- | ---: | ---: | --- |
 | a whole procedure, no step of it behind security | 1,306 | 79 | `shown` |
 | a whole procedure with a step behind security | 1,860 | 166 | `shown` |
-| a program of SDD's own that only reads | 285 | 11 | `no` |
+| a program of SDD's own that only reads | 285 | 11 | three of the names `built`: stop-start, the misfires, the gearbox's check |
 | a program that runs or drives something, no security in it | 370 | 25 | `no` |
 | a program that reads and clears codes round a page of advice | 33 | 17 | `no` |
 | a program that writes to a module or restarts it | 22 | 6 | `no` |

@@ -28,6 +28,9 @@ They stand side by side on one computer.
   side by side, with the difference from the highest. It draws no
   conclusions — modules can differ for honest reasons — but it is a quick
   cross-check before buying a used car.
+- Checks one thing at a time as SDD's own programs do, reading only (ProwlOne DX): why the
+  engine does not stop at the lights, which cylinder misfires, and whether a clutch of the
+  automatic gearbox is past its limit.
 - Listens to a bus without sending anything, and saves the traffic (ProwlOne).
 - Saves the whole session as one report, readable on screen, printable or
   saved as PDF.
