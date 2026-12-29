@@ -1,6 +1,6 @@
 # ProwlOne DX: the tester's guide
 
-`TESTER_GUIDE_DX.uk.md` is the same text in Ukrainian. Keep the two in step.
+The same text is in Ukrainian in `TESTER_GUIDE_DX.uk.md` and in Russian in `TESTER_GUIDE_DX.ru.md`. Keep the three in step.
 
 ProwlOne DX is the application our testers use since version 2.2.1. It finds the
 cable, asks the car who it is and checks the whole of it by itself. ProwlOne, which has
@@ -71,11 +71,14 @@ later opens as it came.
    **Live data** reads as soon as you open it; **Configuration** also reads the part and
    software numbers of the modules, about half a minute.
 5. The menu's last pages are checks of one thing each. They begin when you open them, end when
-   you leave them, and change nothing in the car. The engine has to run.
+   you leave them, and change nothing in the car. Have the engine running for them.
    - **Stop-start**: why the engine does not stop at the lights.
-   - **Misfires**: which cylinder of a petrol engine misfires.
+   - **Misfires**: which cylinder of a petrol engine misfires. An old engine may not count
+     them by cylinder; the page says so then.
    - **Gearbox**: whether a clutch of an automatic gearbox with eight or nine speeds is past
-     its limit, and how to teach one that has still to learn.
+     its limit; whether a bush inside the older one with six speeds is worn; and how to teach a
+     gearbox that has still to learn.
+   - **Fuel mixture**: whether a petrol engine sucks in air or is short of fuel.
 
    Where one of them needs a drive, the page says what to do at every moment. Go with two
    people: the passenger holds the computer. A car for which there is no such check has the
