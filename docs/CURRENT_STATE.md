@@ -27,12 +27,11 @@ may live only in a chat session.
 
 ## Where the product stands
 
-- **Released:** 2.2.4 (2026-12-28), a pre-release on the Releases page —
+- **Released:** 2.2.5 (2026-12-29), a pre-release on the Releases page —
   unsigned installers of both applications for Windows x64, Windows x86 and macOS
-  (universal). New in ProwlOne DX: three of SDD's checks that only read,
-  the stop-start system, the misfires and the gearbox, and the digital model's own page; a
-  new edition of the data on the server with it.
-  The page at prowlone.com gives this version, and is made anew with every release.
+  (universal). New in ProwlOne DX: SDD's check of the mixture, the wear of the older gearbox, and the misfires of
+  the petrol engines of before 2010; a new edition of the data on the server with it.
+  The page at prowlone.com gives this version in three languages, and is made anew with every release.
   The data library is never with it: ProwlOne DX takes it from our server by a
   personal code (`ADR-0050`), and ProwlOne opens a copy issued by name (`ADR-0048`),
   the last made on 2026-12-25. From an older copy 1.2.28 and later do not show the
@@ -45,8 +44,8 @@ may live only in a chat session.
   faults, the network, the live data, the tests and service, the history of sessions, the mileage by block, the
   battery and the configuration with the blocks' software (nine pages since 2026-12-22), and since 2.2.2 a tenth,
   the search for a cause. Since 2.2.4 there are fourteen: SDD's checks of the stop-start system, of the misfires by
-  cylinder and of what the gearbox has learned (`ADR-0055` to `ADR-0057`), and the digital model's own. The fifteenth,
-  the mixture (`ADR-0058`), is built since 2026-12-29 and in no version yet.
+  cylinder and of what the gearbox has learned (`ADR-0055` to `ADR-0057`), and the digital model's own; since 2.2.5
+  fifteen, with the mixture (`ADR-0058`).
   **Since 2026-12-26 it is the testers' application** (`ADR-0047`, amended), the third tester's first: it was sent
   with a personal code that day. It met a real cable on 2026-12-22, with no car at its other end; it has met no car yet. A
   confirmation acts only on the car in hand it was given on, the car's number is asked again whenever the link has
