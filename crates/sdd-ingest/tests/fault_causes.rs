@@ -275,3 +275,56 @@ fn a_row_that_ends_as_a_heading_does_is_said_without_its_colon() {
     assert_eq!(said.eng, "Ignition switch failed");
     assert_eq!(said.rus, "Замок неисправен");
 }
+
+/// SDD writes the causes of a misfire once, under the code of a misfire
+/// anywhere, and sends the reader there from the code of each cylinder.
+#[test]
+fn a_code_that_sends_to_another_ones_causes_has_them() {
+    let mut shelf = CauseShelf::new(ModelYearTimeline::default(), CarList::default());
+    let mut insert = |code: &str, cars: &[&str], texts: &[(&str, &str)]| {
+        let screen: Vec<&str> = texts.iter().map(|(name, _)| *name).collect();
+        let text = document(code, &[("00", cars, &screen)], texts);
+        shelf.insert(&text, None).unwrap();
+    };
+    let near = ["AAA X000 MY01"];
+    insert(
+        "P1A00",
+        &near,
+        &[("A_CAUSE_1", "Lamp broken"), ("A_CAUSE_2", "Wire cut")],
+    );
+    let there = ("A_CAUSE_1", "Refer to P1A0000 possible sources");
+    insert("P1A01", &near, &[there]);
+    insert(
+        "P1A02",
+        &near,
+        &[
+            ("A_CAUSE_0", "Wire cut"),
+            ("A_CAUSE_1", "Refer to P1A00-00 possible sources"),
+        ],
+    );
+    // Another module, which says nothing of that code.
+    insert("P1A01", &["BBB X000 MY01"], &[there]);
+    // Two that send to each other come to no cause.
+    insert(
+        "P1A03",
+        &near,
+        &[("A_CAUSE_1", "Refer to P1A0400 possible sources")],
+    );
+    insert(
+        "P1A04",
+        &near,
+        &[("A_CAUSE_1", "Refer to P1A0300 possible sources")],
+    );
+    let (batch, _) = shelf.batch(&source(), &CauseWords::default()).unwrap();
+    let causes = |record: usize, code: &str| -> Vec<String> {
+        let said = told(&batch.records[record]);
+        let lists = &said.codes[code];
+        assert_eq!(lists.len(), 1, "{code}");
+        let named = |at: &u32| said.said[*at as usize].eng.clone();
+        lists[0].causes.iter().map(named).collect()
+    };
+    assert_eq!(causes(0, "P1A01"), ["Lamp broken", "Wire cut"]);
+    assert_eq!(causes(0, "P1A02"), ["Wire cut", "Lamp broken"]);
+    assert_eq!(causes(1, "P1A01"), ["Refer to P1A0000 possible sources"]);
+    assert_eq!(causes(0, "P1A03"), ["Refer to P1A0400 possible sources"]);
+}

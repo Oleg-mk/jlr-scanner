@@ -1,8 +1,6 @@
 import { useMemo } from "react";
 import { timesOf } from "./faultTimes";
 import { FaultPill, Head, Stat, type Go } from "./parts";
-import { endOfGearbox } from "./gearboxView";
-import { endOfMisfire } from "./misfireView";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
 import {
@@ -13,10 +11,10 @@ import {
   sessionsOf,
   sessResult,
   sessVolts,
+  TRIED,
   type CompareRow,
   type Sess,
 } from "./sessionsView";
-import { endOfTrial } from "./stopStartView";
 import type { View } from "./view";
 import { day, T, W, whole } from "./words";
 
@@ -105,9 +103,10 @@ function Details({ list, chosen, onChoose, onCompare, onReport }: { list: Sess[]
       </>
     );
   }
-  const trial = endOfTrial(x.stopStart);
-  const misfires = endOfMisfire(x.misfire);
-  const gearbox = endOfGearbox(x.gearbox);
+  const tried = TRIED.flatMap(({ name, end }) => {
+    const value = end(x);
+    return value === null ? [] : [{ name, value }];
+  });
   return (
     <>
       <div className="panelhead">
@@ -123,9 +122,9 @@ function Details({ list, chosen, onChoose, onCompare, onReport }: { list: Sess[]
         <Fact label="Результат" value={sessResult(x)} />
         <Fact label="Пробіг" value={kmText(x.km, x.kmUnit)} />
         <Fact label="АКБ" value={sessVolts(x)} />
-        {trial === null ? null : <Fact label="Стоп-старт" value={trial} />}
-        {misfires === null ? null : <Fact label="Пропуски запалювання" value={misfires} />}
-        {gearbox === null ? null : <Fact label="Коробка передач" value={gearbox} />}
+        {tried.map(({ name, value }) => (
+          <Fact label={name} value={value} key={name} />
+        ))}
       </dl>
       {x.faults !== null && x.faults.length > 0 ? (
         <>

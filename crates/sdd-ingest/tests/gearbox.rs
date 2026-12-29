@@ -149,4 +149,9 @@ fn what_cannot_be_is_not_kept() {
     assert!(spoilt(&|one| one["time"]["limits"]["max"] = json!(21.0)));
     assert!(spoilt(&|one| one["readings"][3]["role"] = json!("GEAR")));
     assert!(!spoilt(&|_| {}));
+    // An application from before the check for wear reads these records whole
+    // or not at all: what it has no word for is not put among them.
+    assert!(spoilt(&|one| one["time"] = Value::Null));
+    assert!(spoilt(&|one| one["lessons"][0]["revs"] = Value::Null));
+    assert!(spoilt(&|one| one["lessons"][0]["way"] = json!("BRAKE")));
 }

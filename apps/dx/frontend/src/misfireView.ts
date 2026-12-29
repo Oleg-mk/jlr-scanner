@@ -2,7 +2,7 @@ import type { CylinderReading, HeldFaultCode, KeptMisfire, MisfireSnapshot } fro
 import { isWhole } from "./course";
 import { engineBlockOf, listed } from "./sayings";
 import type { SessionState } from "./session";
-import { figureOf, howOften, NONE, NOTHING, type Order, type Todo } from "./trialView";
+import { figureOf, howOften, NONE, NOTHING, type Order, type Tile, type Todo } from "./trialView";
 import type { View } from "./view";
 import { T, whole } from "./words";
 
@@ -11,15 +11,10 @@ import { T, whole } from "./words";
  * 2026-12-28): which cylinder it is, how often, and what may be behind it. The core reads the engine's own counts and says
  * which of them are too many; here is how that is said.
  */
-export interface Tile {
-  title: string;
-  words: string;
-  figure: string;
-}
 
 export function tilesOf(seen: MisfireSnapshot | null): Tile[] {
   const { engineSpeed, coolant, roadSpeed, load } = seen ?? { engineSpeed: null, coolant: null, roadSpeed: null, load: null };
-  const unknown = seen === null || seen.state === "RUNNING" ? T("зчитую…") : T("не відповідає");
+  const unknown = seen === null || seen.state === "RUNNING" ? T("зчитую…") : seen.verdict === "NO_ANSWER" ? T("не відповідає") : T("не зчитано");
   return [
     {
       title: T("Оберти"),
@@ -44,6 +39,11 @@ export const averageOf = ({ mark, average }: CylinderReading): string =>
 const isBad = ({ mark }: CylinderReading): boolean => mark === "BAD";
 const isTold = ({ count }: CylinderReading): boolean => count !== null;
 const most = (of: "count" | "average", among: readonly CylinderReading[]): number => Math.max(0, ...among.map((one) => one[of] ?? 0));
+
+/** How often, as a share of the most any cylinder has of it: the longer the bar, the worse the cylinder. */
+const FEW = 20;
+export const shareOf = (of: "count" | "average", one: CylinderReading, among: readonly CylinderReading[]): number =>
+  ((one[of] ?? 0) / Math.max(FEW, most(of, among))) * 100;
 
 // ------------------------------------------------------------------ the codes of it
 
@@ -141,6 +141,14 @@ export function orderOf(check: SessionState["misfire"], { held, causes, isKept }
   const isRunning = check.state === "RUNNING";
   if (told.length === 0 || (!isWhole(check.cylinders) && (isRunning || bad.length === 0))) {
     if (isRunning) return reading;
+    // An engine that was to say itself which cylinders it counts may have no such counts at all.
+    if (check.verdict === "NO_ANSWER" && check.cylinders.length === 0) {
+      return result({
+        big: T("Двигун не відповів"),
+        text: `${again} ${T("Якщо з ними все гаразд, цей двигун не показує пропусків за циліндрами.")}`,
+        todo: [{ title: null, text: null, steps: [], page: "faults" }],
+      });
+    }
     if (check.verdict === "NO_ANSWER") return result({ big: T("Авто не відповідає"), text: again });
     return result({ big: T("Перевірку зупинено"), text: T("Натисніть «Повторити», щоб почати її знову.") });
   }

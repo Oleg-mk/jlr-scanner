@@ -2,10 +2,11 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
 import type { GearboxHint, GearboxLesson, GearboxSnapshot, KeptSession } from "./contracts.generated";
-import { axisOf, endOfGearbox, factsOf, orderOf, rowsOf, tilesOf } from "./gearboxView";
+import { keptGearbox } from "./course";
+import { axisOf, endOfGearbox, factsOf, figuresOf, orderOf, rowsOf, tilesOf } from "./gearboxView";
 import { PAGES, type PageId } from "./pages";
 import { CarSession, type Pace } from "./session";
-import { advice, causes, clutch, complaint, fake, five, gearboxCheck, line, now, type Fake } from "./test/fake";
+import { advice, causes, clutch, complaint, fake, five, gearboxCheck, line, now, wearCheck, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
 
 /** «Коробка передач» (ADR-0057; the owner's «Так, будуємо» of 2026-12-28): what the gearbox's own block has had to correct. */
@@ -42,6 +43,7 @@ const lesson = (more: Partial<GearboxLesson> = {}): GearboxLesson => ({
   way: "HOLD",
   gear: 7,
   downTo: null,
+  ends: "GOES_ON",
   slowIn: null,
   speedFrom: null,
   speedTo: null,
@@ -74,7 +76,7 @@ beforeEach(() => {
 
 describe("what the gearbox has learned (ADR-0057)", () => {
   it.each([
-    ["NO_CHECK", "Для цієї коробки такої перевірки немає", /лише для восьми- і дев’ятиступеневих автоматів/],
+    ["NO_CHECK", "Для цієї коробки такої перевірки немає", /лише для автоматичних коробок, і то не для всіх/],
     ["NOT_IN_DATA", "Перевірки коробки передач у даних ще немає", /старші за програму/],
     ["NO_ANSWER", "Блок коробки не відповідає", /Механічна коробка такого блока не має/],
   ] as const)("is closed where there is nothing to show, and says why: %s", async (offer, head, words) => {
@@ -131,6 +133,7 @@ describe("what the gearbox has learned (ADR-0057)", () => {
     expect(tiles()).toEqual(["Передача | ✓як треба | 7", "Оберти | ✗до 1 800 | 2 740 об/хв", "Олива коробки | ✓прогріта | 71 °C", "Момент | ✓як треба | 96 Н·м"]);
     expect(rows().map((one) => one.split(" | ").at(-1))).toEqual(["у нормі", "ще вчиться", "у нормі", "у нормі", "ще вчиться"]);
     expect(rows()[1]).toContain("+9 навчено 1 з 3");
+    expect(document.querySelector(".spbig")).toHaveClass("held");
     car.set({ gearbox: young({ moment: { gear: "7", gearFits: true, revs: now(1500, 1000, 1800), oil: now(71, 50, 100), torque: now(96, 50, 120) } }, { hint: "GOES_WELL" }) });
     await waitFor(() => expect(said()).toContain("Так тримати"));
     fireEvent.click(key("Зупинити"));
@@ -138,6 +141,7 @@ describe("what the gearbox has learned (ADR-0057)", () => {
     expect(said()).toContain("Фрикціони B і E ще вчаться");
     expect(said()).toContain("Щоб навчити, натисніть «Повторити» і їдьте вдвох.");
     expect(document.querySelector(".spnow")).toBeNull();
+    expect(document.querySelector(".spbig")).not.toHaveClass("held");
     expect(tiles()[1]).toBe("Оберти | під час перевірки | 1 500 об/хв");
   });
 
@@ -158,7 +162,8 @@ describe("what the gearbox has learned (ADR-0057)", () => {
       liveRead: false,
       stopStart: null,
       misfire: null,
-      gearbox: { finding: "LEARNING", clutches: young().clutches, outside: [] },
+      gearbox: { finding: "LEARNING", clutches: young().clutches, outside: [], wear: null },
+      fuelTrim: null,
       mayBeGateway: [],
       writtenBy: null,
     };
@@ -215,7 +220,7 @@ describe("what is said of the clutches", () => {
     expect(told(young({ finding: null, lesson: null, clutches: unread }))).toBe("Зчитую, чого навчився кожен фрикціон.");
     // The last of them has just learned: every number is read again before the word on it.
     expect(told(young({ finding: null, lesson: null }))).toBe("Навчено. Зчитую числа ще раз.");
-    expect([null, { finding: "NOT_TOLD" as const, clutches: five(), outside: [] }].map(endOfGearbox)).toEqual([null, null]);
+    expect([null, { finding: "NOT_TOLD" as const, clutches: five(), outside: [], wear: null }].map(endOfGearbox)).toEqual([null, null]);
   });
 
   it("judges a nine-speed gearbox by the time alone, shows its pressure without a norm, and asks for the lever once it has learned", () => {
@@ -248,6 +253,7 @@ describe("what is said of the clutches", () => {
     expect(at("TRY_ANOTHER")).toBe("[NEXT] Змініть передачу: і поверніться на сьому");
     expect(at("GO_UP")).toBe("[NEXT] Розганяйтеся: плавно, доки не ввімкне сьому");
     expect(at("LET_IT_ROLL", { downTo: 5 })).toBe("[NEXT] Відпустіть газ: без гальма, доки не ввімкне п’яту");
+    expect(at("START_AGAIN")).toBe("[NEXT] Зупиніться: і почніть знову");
     expect(at("MORE_REVS")).toBe("[BAD] Додайте обертів: треба від 1 000 до 1 800");
     expect(at("FEWER_REVS")).toBe("[BAD] Зменшіть оберти: треба від 1 000 до 1 800");
     expect(at("MORE_GAS")).toBe("[BAD] Додайте газу: треба від 50 до 120 Н·м");
@@ -272,7 +278,9 @@ describe("what is said of the clutches", () => {
     expect(drive({ ...shifts, clutches: ["E", "B"], downTo: 5 })).toBe(
       "Навчіть їх у дорозі | У режимі D плавно розженіться, доки коробка не ввімкне сьому. | Відпустіть газ і котіться без гальма, доки не ввімкне п’яту. І так знову.",
     );
-    expect(drive({ ...shifts, clutches: ["E"], gear: 2 })).toContain("доки коробка не ввімкне другу. | Зупиніться й почніть знову.");
+    expect(drive({ ...shifts, clutches: ["E"], gear: 2, ends: "AT_REST" })).toContain("доки коробка не ввімкне другу. | Зупиніться й почніть знову.");
+    // A shift from a lower gear than it rolls to teaches as well: the round begins from rest.
+    expect(drive({ ...shifts, clutches: ["E", "B"], downTo: 5, ends: "AT_REST" })).toMatch(/Відпустіть газ і котіться, доки не ввімкне п’яту\. \| Зупиніться й почніть знову\.$/);
     expect(told(young({ clutches: five().map((one) => clutch(one.name, [9, 1], [35, 9])) }, { clutches: ["E", "B"] }))).toMatch(
       /^Усі фрикціони ще вчаться .*Спершу навчіть B і E: /,
     );
@@ -282,6 +290,8 @@ describe("what is said of the clutches", () => {
     const waits = gearboxCheck({ state: "RUNNING", verdict: null, finding: null, carNumber: "WAITING", codes: null, moment: { gear: null, gearFits: null, revs: now(null), oil: now(null), torque: now(null) } });
     expect(tilesOf(waits).map((one) => `${one.words} ${one.figure}`)).toEqual(Array(4).fill("зчитую… —"));
     expect(factsOf(waits).map((one) => `${one.words}: ${one.note}`)).toEqual(["Номер авто в блоці коробки: зчитую…", "Коди в блоці коробки: зчитую…"]);
+    const notes = (["UNTOLD", "NOT_COMPARED"] as const).map((carNumber) => factsOf(gearboxCheck({ carNumber }))[0].note);
+    expect(notes).toEqual(["цей блок його не каже", "порівняти не вдалося"]);
     expect(factsOf(gearboxCheck({ carNumber: "NOT_COMPARED", codes: 2 })).map((one) => `${one.mark} ${one.words}`)).toEqual(["WAITING Номер авто в блоці коробки", "BAD Кодів у блоці коробки: 2"]);
   });
 
@@ -297,10 +307,10 @@ describe("what is said of the clutches", () => {
 
   it("puts into one line, for the history and the report, what is past its limits and by how much", () => {
     const line = (...outside: Array<readonly [clutch: string, measure: "TIME" | "PRESSURE", value: number, limit: number]>) =>
-      plain(endOfGearbox({ finding: "OUTSIDE", clutches: five(), outside: outside.map(([name, measure, value, limit]) => ({ clutch: name, measure, value, limit })) }));
+      plain(endOfGearbox({ finding: "OUTSIDE", clutches: five(), outside: outside.map(([name, measure, value, limit]) => ({ clutch: name, measure, value, limit })), wear: null }));
     expect(line(["E", "TIME", 118, 100], ["E", "PRESSURE", 460, 400])).toBe("за межею фрикціон E (+118 мс, норма до +100; +460 мбар, норма до +400)");
     expect(line(["A", "TIME", 140, 100], ["C", "PRESSURE", -430, -400])).toBe("за межею фрикціони A (+140 мс, норма до +100) і C (−430 мбар, норма до −400)");
-    expect(plain(endOfGearbox({ finding: "LEARNING", clutches: five(clutch("D", [7, 1], [20, 8])), outside: [] }))).toBe("ще вчиться фрикціон D");
+    expect(plain(endOfGearbox({ finding: "LEARNING", clutches: five(clutch("D", [7, 1], [20, 8])), outside: [], wear: null }))).toBe("ще вчиться фрикціон D");
   });
 
   it("is said in one language at a time", () => {
@@ -310,5 +320,94 @@ describe("what is said of the clutches", () => {
     act(() => setLanguage("ru"));
     expect(told(young())).toContain("Фрикционы B и E ещё учатся | Верить числам рано: каждый должен обучиться хотя бы 3 раза. | [BAD] Снизьте обороты: нужно от 1 000 до 1 800");
     expect(told(young())).toContain("Включите режим S и держите седьмую передачу.");
+  });
+});
+
+/** The older six-speed gearbox on the same page («Так, будуємо», 2026-12-29): one clutch is judged, by its pressure alone. */
+describe("the wear of an older gearbox (ADR-0057)", () => {
+  const WORN_ONE = [[40, 96], [85, 164], [-60, 231], [30, 88], [520, 187]] as const;
+  const YOUNG_ONES = [[-20, 1], [45, 4], [-70, 5], [15, 1], [60, 2]] as const;
+  /** On the road, in this gear. */
+  const driven = (hint: GearboxHint, gear: string, of: Partial<GearboxLesson> = {}) =>
+    wearCheck(YOUNG_ONES, {
+      state: "RUNNING",
+      verdict: null,
+      moment: { gear, gearFits: null, revs: now(1980), oil: now(74, 50, 100), torque: now(124, 102, 150) },
+      lesson: lesson({ measure: "PRESSURE", clutches: ["E", "A", "D"], way: "UP_AND_DOWN", gear: 5, downTo: 4, ends: "BRAKE_HELD", hint, ...of }),
+    });
+
+  it("shows one scale, the norm of the one clutch that has it, and when each takes hold", async () => {
+    await checked({ gearbox: wearCheck() });
+    fireEvent.click(menu("gearbox"));
+    await waitFor(() => expect(rows()).toHaveLength(5));
+    expect([...document.querySelectorAll(".gbhead b")].map((one) => one.textContent)).toEqual(["Тиск наповнення, мбар", "Коли вмикається"]);
+    expect([...document.querySelectorAll(".gbticks i")].map((one) => one.textContent)).toEqual(["0", "+450"]);
+    expect(document.querySelector(".gbhead small")?.textContent).toBe("норма лише для E");
+    expect([...document.querySelectorAll(".gbwhen")].map((one) => one.textContent)).toEqual(["5 → 4", "2 → 3", "1 → 2", "перед зупинкою", "3 → 4"]);
+    expect([...document.querySelectorAll(".gbrows > li")].map((one) => one.querySelectorAll(".zone").length)).toEqual([0, 0, 0, 0, 1]);
+    // Of the clutches nobody judges nothing is said.
+    expect(rows()[3]).toBe("Фрикціон D | Тиск наповнення, мбар: +25 навчено 97 разів | ");
+    expect(rows()[4]).toBe("Фрикціон E | Тиск наповнення, мбар: +145 навчено 176 разів | у нормі");
+    expect(tiles()[1]).toBe("Оберти | під час перевірки | 0 об/хв");
+    expect(plain(document.querySelector(".gbfacts")?.textContent)).toBe("Номер авто в блоці коробкицей блок його не кажеКодів несправностей у блоці коробки немає");
+    expect(said()).toContain(
+      "Коробка в норміФрикціон E: +145 мбар, норма до +450. Ознак зносу немає.Чому саме фрикціон EОлива до нього йде через втулку, яка в таких коробках зношується. Тиск падає, і блок додає його дедалі більше.Коробка все одно смикає?",
+    );
+  });
+
+  it("says what a pressure past the limit comes of and what not to do, and gives the specialist the numbers", async () => {
+    await checked({ gearbox: wearCheck(WORN_ONE, { codes: 2, wearCodes: ["P0734", "P2704"] }) });
+    fireEvent.click(menu("gearbox"));
+    await waitFor(() => expect(said()).toContain("Фрикціон E за межею"));
+    expect(said()).toContain("Тиск наповнення +520 мбар, норма до +450. Так буває, коли зносилася втулка, через яку до нього йде олива.");
+    expect(said()).toContain("Навчених значень не скидайте: число зникне, а знос лишиться.");
+    expect(plain(document.querySelector(".gbfacts")?.textContent)).toContain("Кодів у блоці коробки: 2P0734 і P2704 бувають від цього ж зносу");
+    expect([...document.querySelectorAll(".spkeys button")].map((one) => one.textContent)).toEqual(["Звіт перевірки", "Несправності"]);
+    fireEvent.click(key("Звіт перевірки"));
+    const report = screen.getByRole("dialog");
+    expect(plain(report.textContent)).toContain("Коробка передач: за межею фрикціон E (+520 мбар, норма до +450).");
+    const table = [...report.querySelectorAll("table")].at(-1);
+    expect([...(table?.querySelectorAll("tr") ?? [])].map((one) => plain([...one.children].map((cell) => cell.textContent).join(" | "))).filter((_, at) => at === 0 || at === 5)).toEqual([
+      "Фрикціон | Тиск наповнення",
+      "E | +520 мбар · навчено 187 разів",
+    ]);
+  });
+
+  it("leads the driver from gear to gear, down with the pedal let go, and to a stop with the brake held", () => {
+    const at = (hint: GearboxHint, gear: string, of: Partial<GearboxLesson> = {}) => {
+      const check = driven(hint, gear, of);
+      const { mark, words } = tilesOf(check)[0];
+      return `${told(check).split(" | ")[2]} | ${mark === "BAD" ? "✗" : ""}${words}`;
+    };
+    expect(at("GO_UP", "3")).toBe("[NEXT] Розганяйтеся: плавно, доки не ввімкне четверту | ✗потрібна 4");
+    expect(at("GO_UP", "P")).toBe("[NEXT] Розганяйтеся: плавно, доки не ввімкне п’яту | зараз");
+    expect(at("LET_IT_ROLL", "5")).toBe("[NEXT] Відпустіть газ: без гальма, доки не ввімкне четверту | ✗потрібна 4");
+    expect(at("BRAKE", "3")).toBe("[NEXT] Гальмуйте: до зупинки й тримайте гальмо 10 секунд | зараз");
+    expect(at("LESS_GAS", "3")).toBe("[BAD] Менше газу: треба від 102 до 150 Н·м | зараз");
+    const steps = (of: Partial<GearboxLesson> = {}) => orderOf(driven("GO_UP", "3", of), false).todo[0].steps.slice(2);
+    expect(steps()).toEqual(["Відпустіть газ і котіться, доки не ввімкне четверту.", "Загальмуйте до зупинки й тримайте гальмо 10 секунд. І так знову."]);
+    expect(steps({ downTo: null })).toEqual(["Загальмуйте до зупинки й тримайте гальмо 10 секунд. І так знову."]);
+    expect(told(driven("GO_UP", "3"))).toMatch(/^Фрикціони A, D і E ще вчаться \| .* \| Навчіть їх у дорозі: /);
+    // Those that have learned are told from those that have not, though nobody judges them.
+    expect(rowsOf(driven("GO_UP", "3")).map((one) => one.mark)).toEqual(["LEARNING", "LEARNED", "LEARNED", "LEARNING", "LEARNING"]);
+  });
+
+  it("does not send onto the road where there is no drive for the gearbox, and says why a block may tell nothing", () => {
+    expect(told(wearCheck(YOUNG_ONES))).toMatch(/Коробка вчиться сама, у звичайній їзді\. Поїздіть і повторіть перевірку\.$/);
+    expect(told(wearCheck(YOUNG_ONES, { verdict: "ENDED" }))).toMatch(/Щоб навчити, натисніть «Повторити» і їдьте вдвох\.$/);
+    expect(told(wearCheck(undefined, { finding: "NOT_TOLD" }))).toBe(
+      "Блок сказав не все | Без чисел про фрикціон E підсумку не буде. Так буває, коли програма в блоці стара: її оновлюють на сервісі.",
+    );
+  });
+
+  it("is told of in the history and in the report by the pressure alone", () => {
+    const kept = (check: GearboxSnapshot) => keptGearbox(check, null);
+    expect(endOfGearbox(kept(wearCheck()))).toBe("ознак зносу немає");
+    expect(endOfGearbox(kept(wearCheck(YOUNG_ONES)))).toBe("ще вчаться фрикціони A, D і E");
+    expect(figuresOf(kept(wearCheck())).head).toEqual(["Фрикціон", "Тиск наповнення"]);
+    expect(figuresOf(kept(gearboxCheck())).head).toEqual(["Фрикціон", "Час наповнення", "Тиск наповнення"]);
+    act(() => setLanguage("en"));
+    expect(told(wearCheck(WORN_ONE))).toContain("Clutch E is past its limit | The filling pressure is +520 mbar, up to +450 is allowed. It happens when the bush its oil comes through is worn.");
+    expect(told(wearCheck())).toContain("Clutch E: +145 mbar, up to +450 is allowed. There are no signs of wear.");
   });
 });

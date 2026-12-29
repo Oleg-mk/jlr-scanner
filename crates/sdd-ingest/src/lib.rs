@@ -16,13 +16,16 @@
 
 mod addressing;
 mod ccf;
+mod check_menu;
 mod converters;
 mod diagnosis;
 mod did;
 mod dtc;
 mod dtc_index;
 mod fault_causes;
+mod fuel_trim;
 mod gearbox;
+mod gearbox_wear;
 mod help_choice;
 mod ivs;
 mod layouts;
@@ -67,7 +70,9 @@ pub use dtc_index::{
 pub use fault_causes::{
     CauseShelf, CauseWords, FAULT_CAUSES_PARSER_ID, FAULT_CAUSES_PARSER_VERSION,
 };
+pub use fuel_trim::{FuelTrimMemory, FuelTrimShelf, FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION};
 pub use gearbox::{GearboxShelf, GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION};
+pub use gearbox_wear::{GearboxWearShelf, GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION};
 pub use ivs::{IvsLineageAdapter, IVS_ASSEMBLY_CLAIM, IVS_PARSER_ID};
 pub use layouts::{IdentifierLayout, ModuleLayouts};
 pub use mdx::{

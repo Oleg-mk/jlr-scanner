@@ -7,6 +7,10 @@
 //! and then gives too little gas, and from there does what the check says, so
 //! that all of it is seen in about a minute. The drive goes by its own clock,
 //! from the first time the module is asked how often it has learned.
+//!
+//! An older gearbox, which SDD checks for the wear of a bush, is checked with
+//! the engine at rest. Its worn one has the pressure of that clutch past the
+//! limit and the codes the maker names beside it.
 
 use crate::BenchGearbox;
 use app_contracts::VehicleContextInput;
@@ -34,9 +38,34 @@ const LEARNED: [[i32; 4]; 5] = [
 /// The same of a clutch that is worn.
 const WORN: [i32; 4] = [118, 21, 310, 17];
 
+/// And of the older gearbox, which keeps the pressure alone: a sound one, and
+/// one that has still to learn.
+const LEARNED_BEFORE: [[i32; 4]; 5] = [
+    [0, 0, -35, 148],
+    [0, 0, 60, 212],
+    [0, 0, -110, 305],
+    [0, 0, 25, 97],
+    [0, 0, 145, 176],
+];
+const YOUNG_BEFORE: [[i32; 4]; 5] = [
+    [0, 0, -20, 1],
+    [0, 0, 45, 4],
+    [0, 0, -70, 5],
+    [0, 0, 15, 1],
+    [0, 0, 60, 2],
+];
+const WORN_BEFORE: [i32; 4] = [0, 0, 520, 187];
+/// P0734 and P2704: the fourth gear's ratio, and the time the clutch takes.
+const CODES_OF_THE_WEAR: [[u8; 3]; 2] = [[0x07, 0x34, 0x00], [0x27, 0x04, 0x00]];
+
 const IDLE_REVS: f64 = 706.0;
 const IDLE_TORQUE: f64 = 17.0;
 const OIL: f64 = 81.0;
+const COLD_OIL: f64 = 31.0;
+/// So long the car stands with the brake held before the clutch has learned,
+/// and so long after it: a little more than is asked for.
+const HELD_TO_LEARN: f64 = 8.0;
+const HELD_AFTER: f64 = 3.5;
 const DRIVING_REVS: f64 = 1_500.0;
 const DRIVING_TORQUE: f64 = 90.0;
 /// So many times the lever goes to and fro.
@@ -59,7 +88,11 @@ struct Trip {
 
 pub(crate) struct Gearbox {
     ecu_family: String,
+    /// The engine's module, where the revs are asked from it.
+    other_family: Option<String>,
     kind: GearboxKind,
+    oil: f64,
+    codes: &'static [[u8; 3]],
     /// By the clutch's name, in the order of [`LEARNED`].
     learned: BTreeMap<String, [i32; 4]>,
     legs: Vec<Leg>,
@@ -79,37 +112,61 @@ impl Gearbox {
             return None;
         };
         let kind = its.kind;
+        let is_older = kind.wear.is_some();
+        let numbers = match (is_older, state) {
+            (false, _) => LEARNED,
+            (true, BenchGearbox::Learning) => YOUNG_BEFORE,
+            (true, _) => LEARNED_BEFORE,
+        };
         let clutches = kind.clutches.iter();
         let mut learned: BTreeMap<String, [i32; 4]> = clutches
             .map(|one| {
-                let place = usize::from(one.at / 2) % LEARNED.len();
-                (one.name.clone(), LEARNED[place])
+                let place = usize::from(one.at / 2) % numbers.len();
+                (one.name.clone(), numbers[place])
             })
             .collect();
+        let mut codes: &[[u8; 3]] = &[];
         if state == BenchGearbox::Worn {
             if let Some(last) = learned.values_mut().last() {
-                *last = WORN;
+                *last = if is_older { WORN_BEFORE } else { WORN };
             }
+            codes = if is_older { &CODES_OF_THE_WEAR } else { &[] };
         }
         let mut road = Road::new(&kind);
         if state == BenchGearbox::Learning {
-            forget(&kind, &mut learned);
+            if !is_older {
+                forget(&kind, &mut learned);
+            }
             road.drive(learned.clone());
         }
-        let legs = road.stand();
+        // An older one is checked with the engine at rest, and cold.
+        let is_at_rest = is_older && state != BenchGearbox::Learning;
+        let legs = road.stand(!is_at_rest);
         Some(Self {
             ecu_family: its.ecu_family,
+            other_family: its.other_family,
             kind,
+            oil: if is_at_rest { COLD_OIL } else { OIL },
+            codes,
             learned,
             legs,
             trip: None,
         })
     }
 
+    /// The codes its module keeps because of what is wrong with it.
+    pub fn codes_of(&self, family: &str) -> &'static [[u8; 3]] {
+        match family == self.ecu_family {
+            true => self.codes,
+            false => &[],
+        }
+    }
+
     /// What the module gives for this identifier; nothing where it is none of
     /// the check's.
     pub fn answer(&mut self, family: &str, identifier: u16, now: Instant) -> Option<Vec<u8>> {
-        if family != self.ecu_family {
+        let is_its_own = family == self.ecu_family;
+        if !is_its_own && self.other_family.as_deref() != Some(family) {
             return None;
         }
         let kind = &self.kind;
@@ -117,7 +174,9 @@ impl Gearbox {
             .trip
             .take()
             .filter(|trip| now.duration_since(trip.asked) < OVER_AFTER);
-        self.trip = match [kind.time.learned, kind.pressure.learned].contains(&identifier) {
+        let time = kind.time.as_ref();
+        let counts = [time.map(|one| one.learned), Some(kind.pressure.learned)];
+        self.trip = match is_its_own && counts.contains(&Some(identifier)) {
             true => Some(Trip {
                 began: trip.map_or(now, |trip| trip.began),
                 asked: now,
@@ -126,25 +185,31 @@ impl Gearbox {
         };
         let since = self.trip.as_ref();
         let since = since.map_or(0.0, |trip| now.duration_since(trip.began).as_secs_f64());
+        // Another's module is this gearbox's to speak for while it is checked.
+        if !is_its_own && self.trip.is_none() {
+            return None;
+        }
         let columns = [
-            kind.time.identifier,
-            kind.time.learned,
-            kind.pressure.identifier,
-            kind.pressure.learned,
+            time.map(|one| one.identifier),
+            time.map(|one| one.learned),
+            Some(kind.pressure.identifier),
+            Some(kind.pressure.learned),
         ];
-        if let Some(column) = columns.iter().position(|one| *one == identifier) {
+        let column = columns.iter().position(|one| *one == Some(identifier));
+        if let Some(column) = column.filter(|_| is_its_own) {
             return Some(self.table(column, since));
         }
         let reading = kind
             .readings
             .iter()
-            .find(|one| one.identifier == identifier)?;
+            .find(|one| one.identifier == identifier && one.module.is_none() == is_its_own)?;
         let leg = self.legs.iter().find(|leg| since < leg.until)?;
         let value = match reading.role {
             GearboxRole::Gear => f64::from(leg.place),
-            GearboxRole::EngineSpeed => leg.revs + 14.0 * (since * 2.1).sin(),
-            GearboxRole::Torque => leg.torque + 2.0 * (since * 1.3).sin(),
-            GearboxRole::Oil => OIL,
+            GearboxRole::EngineSpeed if leg.revs > 0.0 => leg.revs + 14.0 * (since * 2.1).sin(),
+            GearboxRole::Torque if leg.revs > 0.0 => leg.torque + 2.0 * (since * 1.3).sin(),
+            GearboxRole::EngineSpeed | GearboxRole::Torque => 0.0,
+            GearboxRole::Oil => self.oil,
         };
         let counts = ((value - reading.offset) / reading.scale).round() as i64;
         let length = usize::from(reading.length).clamp(1, 8);
@@ -254,10 +319,15 @@ impl<'a> Road<'a> {
         place.map_or(0, |place| place.code)
     }
 
-    /// From here on it stands, its engine running.
-    fn stand(mut self) -> Vec<Leg> {
+    /// From here on it stands, its engine running or not.
+    fn stand(mut self, runs: bool) -> Vec<Leg> {
         let place = self.lever("P");
-        self.go(f64::INFINITY, place, IDLE_REVS, IDLE_TORQUE);
+        let [revs, torque] = if runs {
+            [IDLE_REVS, IDLE_TORQUE]
+        } else {
+            [0.0; 2]
+        };
+        self.go(f64::INFINITY, place, revs, torque);
         self.legs
     }
 
@@ -291,7 +361,7 @@ impl<'a> Road<'a> {
                     self.hold(&lessons, is_first, &mut learned);
                     is_first = false;
                 }
-                GearboxWay::ShiftUp | GearboxWay::RollDown => {
+                GearboxWay::ShiftUp | GearboxWay::RollDown | GearboxWay::Brake => {
                     self.up_and_down(&lessons, &mut learned);
                 }
             }
@@ -318,12 +388,14 @@ impl<'a> Road<'a> {
     ) {
         let first = lessons[0];
         self.climb_to(first.gear);
-        let revs = DRIVING_REVS.clamp(first.revs.min, first.revs.max);
+        let limits = first.revs;
+        let revs = limits.map_or(DRIVING_REVS, |one| DRIVING_REVS.clamp(one.min, one.max));
+        let highest = limits.map_or(DRIVING_REVS, |one| one.max);
         let torque = first.torque.map_or(DRIVING_TORQUE, |one| {
             DRIVING_TORQUE.clamp(one.min + 5.0, one.max - 5.0)
         });
         if is_first {
-            self.go(3.5, first.gear, first.revs.max + 420.0, torque);
+            self.go(3.5, first.gear, highest + 420.0, torque);
             self.go(
                 2.5,
                 first.gear,
@@ -341,7 +413,8 @@ impl<'a> Road<'a> {
         }
     }
 
-    /// From rest up through the gears, and down again rolling.
+    /// From rest up through the gears, down again rolling, and to rest with the
+    /// brake where that teaches.
     fn up_and_down(
         &mut self,
         lessons: &[&GearboxLesson],
@@ -352,6 +425,11 @@ impl<'a> Road<'a> {
             its.find(|one| one.way == way && one.gear == gear).copied()
         };
         let top = lessons.iter().map(|one| one.gear).max().unwrap_or_default() + 1;
+        let top = self.kind.top.map_or(top, |highest| top.min(highest));
+        while self.gear > 1 {
+            self.go(0.6, self.gear, 900.0, -14.0);
+            self.gear -= 1;
+        }
         self.go(2.5, 1, IDLE_REVS, IDLE_TORQUE);
         for gear in 1..top {
             let lesson = of(GearboxWay::ShiftUp, gear);
@@ -364,16 +442,29 @@ impl<'a> Road<'a> {
         }
         self.gear = top;
         let rolled = |one: &&&GearboxLesson| one.way == GearboxWay::RollDown;
-        let Some(down_to) = lessons.iter().filter(rolled).map(|one| one.gear - 1).min() else {
-            return;
-        };
-        while self.gear > down_to {
-            self.go(1.5, self.gear, 1_150.0, -8.0);
-            if let Some(lesson) = of(GearboxWay::RollDown, self.gear) {
+        if let Some(down_to) = lessons.iter().filter(rolled).map(|one| one.gear - 1).min() {
+            while self.gear > down_to {
+                self.go(1.5, self.gear, 1_150.0, -8.0);
+                if let Some(lesson) = of(GearboxWay::RollDown, self.gear) {
+                    self.teach(lesson, learned);
+                }
+                self.gear -= 1;
+            }
+            self.go(1.0, self.gear, 1_050.0, 20.0);
+        }
+        let braked = |one: &&&GearboxLesson| one.way == GearboxWay::Brake;
+        let mut braked: Vec<_> = lessons.iter().filter(braked).collect();
+        // The last of them learns while it stands, another on the way there.
+        let Some(at_rest) = braked.pop() else { return };
+        while self.gear > 1 {
+            self.go(0.8, self.gear, 900.0, -14.0);
+            if let Some(lesson) = braked.pop() {
                 self.teach(lesson, learned);
             }
             self.gear -= 1;
         }
-        self.go(1.0, self.gear, 1_050.0, 20.0);
+        self.go(HELD_TO_LEARN, 1, IDLE_REVS, IDLE_TORQUE);
+        self.teach(at_rest, learned);
+        self.go(HELD_AFTER, 1, IDLE_REVS, IDLE_TORQUE);
     }
 }

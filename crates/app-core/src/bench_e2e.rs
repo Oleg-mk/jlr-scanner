@@ -4575,6 +4575,7 @@ fn a_module_that_is_still_working_is_waited_for() {
     assert!(began.elapsed() >= takes);
 }
 
+mod fuel_trim;
 mod gearbox;
 mod misfire;
 /// The re-audit of 2026-12-22: what changes a car's state, against the link

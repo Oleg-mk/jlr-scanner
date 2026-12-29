@@ -62,6 +62,43 @@ fn the_standard_plan_is_the_standards_own_numbers() {
     );
 }
 
+/// The standard has 29-bit identifiers too, and a block of a car that goes by
+/// them is asked at its own address: 0x10 is the engine's on the Land Rovers
+/// of before 2010.
+#[test]
+fn a_block_at_the_standards_long_addresses_is_asked_there() {
+    let request = J1979Request::monitor_results(&[0xA0]).unwrap();
+    let engine = StandardObdResponder::at(0x18DA_10F1, 0x18DA_F110).unwrap();
+    let transaction = prepare_standard_obd_transaction(request, engine).unwrap();
+    let long = |value| CanId::extended(value).unwrap();
+    assert_eq!(transaction.physical_request_id(), long(0x18DA_10F1));
+    assert_eq!(transaction.expected_response_id(), long(0x18DA_F110));
+    assert_eq!(transaction.functional_request_id(), Some(long(0x18DB_33F1)));
+    assert_eq!(transaction.addressing_mode(), "normal_fixed");
+    assert_eq!(transaction.physical_pins(), [6, 14]);
+    assert_eq!(transaction.encoded_payload(), [0x06, 0xA0]);
+    let addressing = transaction
+        .provenance()
+        .traces_for(ProvenanceField::PhysicalRequest);
+    let said = format!("{:?}", addressing[0].locator);
+    assert!(said.contains("29-bit"), "{said}");
+
+    // The eight short ones are known by their two numbers, and nothing else
+    // is the standard's: not the engine of the oldest Jaguars, not a module
+    // of the car's own, not a block that is answered for by its neighbour.
+    let first = StandardObdResponder::at(0x7E0, 0x7E8);
+    assert_eq!(first, StandardObdResponder::new(0).ok());
+    for (request, response) in [
+        (0x7E8, 0x7F0),
+        (0x720, 0x728),
+        (0x7E0, 0x7E9),
+        (0x18DA_10F1, 0x18DA_F111),
+        (0x18DA_10F0, 0x18DA_F010),
+    ] {
+        assert_eq!(StandardObdResponder::at(request, response), None);
+    }
+}
+
 #[test]
 fn the_plan_cites_the_standard_not_a_vehicle() {
     let transaction = prepare_standard_obd_transaction(

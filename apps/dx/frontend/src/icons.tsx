@@ -87,6 +87,13 @@ const SHAPES: Record<PageId, React.ReactNode> = {
       <path d="M5 6.9v10.2M12 6.9v10.2M5 12h12.6a1.4 1.4 0 0 0 1.4-1.4V6.9" />
     </>
   ),
+  // A drop of fuel, and what is added to it.
+  fueltrim: (
+    <>
+      <path d="M12 3.2c3.9 4.6 6.2 7.7 6.2 11a6.2 6.2 0 0 1-12.4 0c0-3.3 2.3-6.4 6.2-11z" />
+      <path d="M12 11.4v5.6M9.2 14.2h5.6" />
+    </>
+  ),
   // A car seen from its side.
   model: (
     <>

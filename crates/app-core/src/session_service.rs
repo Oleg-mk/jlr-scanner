@@ -3,12 +3,14 @@
 //! Thin by design. Everything it does lives in `diagnostic-session`, which is
 //! tested without Tauri; this file only holds the state between commands.
 
+use crate::misfire_service::responder_of;
 use app_contracts::{
     CauseList, CauseRequest, ComplaintChoice, ConfiguredModuleRoutines, ConfiguredRoutines,
     FaultCausesList, FaultCausesRequest, GearboxRequest, LibrarySnapshot, ServiceProcedureList,
     StopStartRequest, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
     VinDecodeSnapshot,
 };
+use diagnostic_session::fuel_trim::FuelTrimOffer;
 use diagnostic_session::gearbox::GearboxOffer;
 use diagnostic_session::misfire::CylinderOffer;
 use diagnostic_session::stop_start::CheckOffer;
@@ -207,10 +209,16 @@ impl SessionService {
         self.library.fault_causes(request)
     }
 
-    /// How the cylinders of the car described stand (ADR-0056).
+    /// How the cylinders of the car described stand (ADR-0056). An engine is
+    /// asked for them only where it hears the standard's request.
     pub fn cylinders(&mut self, context: &VehicleContextInput) -> CylinderOffer {
         self.library.ensure_programme(&context.vehicle_program);
-        self.library.cylinders(context)
+        match self.library.cylinders(context) {
+            CylinderOffer::AskTheEngine(its) if responder_of(&its).is_none() => {
+                CylinderOffer::NoCheck
+            }
+            offer => offer,
+        }
     }
 
     /// SDD's check of the stop-start system for the car described (ADR-0055).
@@ -219,6 +227,12 @@ impl SessionService {
             .ensure_programme(&request.context.vehicle_program);
         self.library
             .stop_start(request, self.configuration_of(&request.context))
+    }
+
+    /// SDD's check of the mixture the engine described burns (ADR-0058).
+    pub fn fuel_trim(&mut self, context: &VehicleContextInput) -> FuelTrimOffer {
+        self.library.ensure_programme(&context.vehicle_program);
+        self.library.fuel_trim(context)
     }
 
     /// What SDD checks of the automatic gearbox of the car described

@@ -99,7 +99,7 @@ The heart of SDD, whose own name is *Symptom Driven Diagnostics*. What it does h
 | Freeze frame, legislated OBD (mode 02) | **not found in the data** | **built** — ProwlOne | **—** | **built** | obd-j1979 modes |
 | Legislated OBD codes (modes 03, 07, 0A) | **not found in the data** | **built** — ProwlOne; 04 and 08 deliberately absent | **—** | **built** | obd-j1979 |
 | OBD readiness monitors (mode 01) | **yes** — a program of its own | **built** — ProwlOne | **—** | **built** | obd-j1979 current_data; SA_OBDII_Readiness_Monitor |
-| **Which cylinder misfires**: the engine's own counts for each cylinder | **yes** — a program of its own in 36 of the 55 service menus, for petrol engines: now and on average, beside the speeds, the warmth and the load, on a picture of the engine; no limit and no advice | **built** — ProwlOne DX: the same counts on the engine drawn from above, by the cylinders SDD's own list of cars gives it; which one misfires, how many came during the check, what may be wrong and the code; in the report and in the history. A car SDD has no such check for is told so | **—** | **built** | SA_Misfire; ADR-0056 |
+| **Which cylinder misfires**: the engine's own counts for each cylinder | **yes** — a program of its own in 36 of the 55 service menus, for petrol engines: now and on average, beside the speeds, the warmth and the load, on a picture of the engine; no limit and no advice | **built** — ProwlOne DX: the same counts on the engine drawn from above, by the cylinders SDD's own list of cars gives it; which one misfires, how many came during the check, what may be wrong and the code; in the report and in the history. Beyond SDD: a petrol engine of before 2010, for which it has no such check, is asked itself which cylinders it counts, and they stand by their numbers where nothing tells their places. A car with neither is told so | **—** | **built** | SA_Misfire; ADR-0056 |
 | Monitor test results (mode 06), the whole list of them | **not found in the data** — its misfire program asks for the cylinders' own and nothing else | **built** — ProwlOne; the cylinders under the numbers the car's own engine gives them | **—** | **built** | obd-j1979; ADR-0056 |
 | Clearing codes (UDS 0x14, mode 04) | **yes** — one module, or the whole car | **built** — stage 2 step 1 (2026-09-18): in the service mode, after one confirmation, over UDS and K-line; the report keeps what was cleared and what came back | **—** | **built** | ADR-0036; ROADMAP F23 |
 | What changed between two readings: new, unchanged and gone codes, modules that fell silent or answer again, values that moved | **yes** — a report of its own | **built** — ProwlOne DX, against the last session and after a clear: codes, mileage, charge; of the silent modules only their number | **—** | **built** | SDD's own screens; ADR-0049 |
@@ -145,7 +145,7 @@ SDD builds this part in two ways: a procedure written out in its data, step by s
 | Particulate filter: replacement, sensors, stored values, regeneration | **yes** | **shown** — where the menu has it as a procedure; SDD's own regeneration program: no | **stage 2** | **possible** | SA_DieselRegeneration, SA_DieselReplaceDPF, SF_DPFRESET, SA_DieselCounterReset; ADR-0051 |
 | Learned values cleared: fuel, air, gearbox | **yes** | **partly** — run: the clears of the reviewed table, in the service mode, where SDD's menu has an item of their own for them and opens no security: the gearbox's (`0x4013`, 91 of 183 rows and 45 more once the configuration is read), the fuel mass observer's (`0x402C`, 29 of 37). Told: the rest. SDD's own adaption programs: no | **stage 2** | **possible** | SA_FuelAdapt*, ZF_TCM_ADAPTION_LEARN, SA_GM5ECUResetAdaptions; ADR-0036; ADR-0051 |
 | An engine part replaced: throttle, exhaust recirculation, turbocharger, pumps, injectors, air mass, lambda | **yes** | **shown** — fourteen procedures; the turbocharger's dynamic test, the camshaft's and the cam chain's measurements are programs of its own: no | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
-| Gearbox: the adaptation drive, bite point, valve block, bush wear | **yes** — for the most part a program of its own, no security | **partly** — built, in ProwlOne DX: the drive that teaches the clutches of the eight- and the nine-speed gearbox. Told: the bite point. The drive of the older gearboxes, the valve block and the bush wear: no | **stage 2** | **possible** | ZF_TCM_ADAPTION_LEARN, SA_TcmAdapt*; ADR-0051; ADR-0057 |
+| Gearbox: the adaptation drive, bite point, valve block, bush wear | **yes** — for the most part a program of its own, no security | **partly** — built, in ProwlOne DX: the drive that teaches the clutches of the eight- and the nine-speed gearbox, and of the older six-speed one in the nine menus that have the check of its wear beside it; that check, in all 11. Told: the bite point. The older one's drive in the four menus without the check, and the valve block: no | **stage 2** | **possible** | ZF_TCM_ADAPTION_LEARN, SA_TcmAdapt*; ADR-0051; ADR-0057 |
 | Transfer case, all-wheel drive, rear differential: calibration, bleeding, venting, flushing, oil | **yes** | **shown** — eleven procedures; a sensor, a motor, a solenoid replaced: no | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
 | Air suspension, damping, ride height | **yes** | **shown** — inflation, deflation, the geometry and transport modes, the damping module's learning; the calibration of the heights is a program of its own that opens security: no | **stage 2** | **possible** | SA_AirCal, AIR_SETUP, SA_L405_AirCal, SA_SuspCalib; ADR-0051 |
 | Steering angle and stability sensors | **yes** | **shown** — angle, yaw, roll, sideways, lengthways, brake pressure and pedal; the older cars' own programs: no | **stage 2** | **possible** | SA_SteerColCalib, SA_ABSSASSENSORCALIB, SA_DSCYawSensorCalib; ADR-0051 |
@@ -154,13 +154,13 @@ SDD builds this part in two ways: a procedure written out in its data, step by s
 | Driver assistance: speed control radar, cameras, side radars, parking aid, head-up display | **yes** | **shown** — the calibration of the image module's cameras is a program of its own: no | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
 | TPMS sensor learn | **yes** — programs of its own, one of the five without security | **no** — told: the numbers of the sensors | **stage 2** | **possible** | CFG_TPMS, SA_TpmWheelSensorTest, SA_TyrePressureConfirmation; ADR-0051 |
 | Climate and auxiliary heater: actuators, compressor, sensors, fuel priming | **yes** | **shown** — twenty-one procedures | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
-| Battery replaced; a second battery; the quiet drain | **yes** | **partly** — run: the reset of the battery monitor's data (`0x201A`), in the service mode, on the two programme-years where SDD's menu runs it without security. Told: five procedures. On sixteen more programme-years SDD's item runs another routine, `0x040E` of the gateway, which the reviewed table has no line for | **stage 2** | **possible** | BATTERYCHECK; ADR-0036; ADR-0051 |
+| Battery replaced; a second battery; the quiet drain | **yes** | **partly** — run: the reset of the battery monitor's data (`0x201A`), in the service mode, on the two programme-years where SDD's menu runs it without security. Told: five procedures. On sixteen more programme-years SDD's item runs another routine, `0x040E` of the gateway, which the reviewed table has no line for. SDD's power supply mode, by its limits a test of the alternator, the battery and what drains it at rest, has the car's module run `0x2027`: no | **stage 2** | **possible** | BATTERYCHECK; ADR-0036; ADR-0051 |
 | Restraints and crash state: belts, passenger switch, crash and pedestrian reset | **yes** — each behind security | **shown** | **stage 2** | **possible** — behind the decision on security | CONFIG_MENU_*.xml; ADR-0051 |
 | Entertainment and telematics: resets, timers, the telematics unit's states and checks | **yes** | **shown** — updates and activations are software: no | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
 | Hybrids and high voltage: modes, the coolant pump, taking the car out of use, insulation | **yes** | **shown** — in part: the modes and the pump; SDD's own high-voltage programs: no | **stage 2** | **possible** | SA_AVL_SAFETYAPP; ADR-0051 |
 | Tow bar, side steps, running boards | **yes** — each behind security | **shown** | **stage 2** | **possible** — behind the decision on security | CONFIG_MENU_*.xml; ADR-0051 |
 | Modes of the whole car: transport, build, stop-start off, speed limits, a reset of the car | **yes** | **shown** | **stage 2** | **possible** | CONFIG_MENU_*.xml; ADR-0051 |
-| **Read-outs of SDD's own programs**: stop-start health, fuel trims, exhaust fluid, catalyst monitoring, camshaft, the gearbox's check and bush wear, the power supply mode | **yes** — ten programs that only read; the misfire check has a row of its own, and the diesel's air path runs calibrations and is not a read | **partly** — two of them, in ProwlOne DX: stop-start, with its conditions, the drive and what kept the engine running; the gearbox's check, with how far each clutch was corrected, SDD's limits and what to do past them. The others: no | **—** | **possible** — reads, no security | SA_StopStartDiagnostic, SA_TcmAdaptDispScr_01, SA_SCRMonitor, SA_FuelAdapt*; ADR-0055; ADR-0057 |
+| **Read-outs of SDD's own programs**: stop-start health, fuel trims, exhaust fluid, catalyst monitoring, camshaft, the gearbox's check, the bush wear of the older gearbox, the nine-speed's verification | **yes** — nine checks that only read, the misfires with a row of their own among them; the diesel's air path runs calibrations and the power supply mode a routine of the car's module, so neither is a read | **partly** — four of them, in ProwlOne DX: stop-start, with its conditions, the drive and what kept the engine running; the gearbox's check, with how far each clutch was corrected, SDD's limits and what to do past them; on the same page the bush wear of the older six-speed gearbox, for all 11 menus that have it; the fuel trims, for all 41 menus that have them, with SDD's limits, which row of cylinders is off and where, and what may be the cause. The others: no | **—** | **possible** — reads, no security | SA_StopStartDiagnostic, SA_TcmAdaptDispScr_01, SA_ZFLeadFreeBushWear, SA_SCRMonitor, SA_FuelAdapt*; ADR-0055; ADR-0057; ADR-0058 |
 | **What a module remembers of an event**: the crash and the pedestrian recorder, alarm triggers, the steering lock | **yes** — four programs: the two recorders ask without security, the alarm's is built to open it, the steering lock's is not read yet | **no** | **—** | **possible** — the recorders without security | SA_EventDataRecorder, SA_Alarm_Trigger |
 | Flight recorder: read, capture, clear | **yes** | **partly** — event reads with mileage in F16; told: the erasing | **stage 2** — capture and clear | **possible** | SA_FlightRec*, CFG_FLIGHTREC; ADR-0051 |
 | Idle speed, purge valve, fuel-pump inhibit tests | **yes** | **shown** — in part: the fuel pump's supply; idle speed and purge valve are programs of its own that open security: no | **stage 2** | **possible** | CFG_IDLESPEED, CFG_PURGEVALVE, CFG_FUELPUMPINHIBIT; ADR-0051 |
@@ -174,7 +174,7 @@ SDD builds this part in two ways: a procedure written out in its data, step by s
 ### SDD's service menu, counted
 
 <!-- service:begin -->
-Counted on 2026-12-26 over the 55 menus of SDD: of their 12,050 items that do something 5,350 are keys, software and new modules, and 6,700 are the service menu. An item stands in as many places as menus have it. A program is put where the strictest thing it is able to ask of a car puts it; that it asks it of every car is not said. The block is written by a script and never by hand.
+Counted on 2026-12-26 over the 55 menus of SDD, and again on 2026-12-29 with four more of its programs read through: of their 12,050 items that do something 5,350 are keys, software and new modules, and 6,700 are the service menu. An item stands in as many places as menus have it. A program is put where the strictest thing it is able to ask of a car puts it; that it asks it of every car is not said. The block is written by a script and never by hand.
 
 **2,820 of the 6,700 places, 42%, stand behind a module's security**, 1,860 as a step of a whole procedure and 960 in a program of SDD's own.
 
@@ -182,13 +182,13 @@ Counted on 2026-12-26 over the 55 menus of SDD: of their 12,050 items that do so
 | --- | ---: | ---: | --- |
 | a whole procedure, no step of it behind security | 1,306 | 79 | `shown` |
 | a whole procedure with a step behind security | 1,860 | 166 | `shown` |
-| a program of SDD's own that only reads | 285 | 11 | three of the names `built`: stop-start, the misfires, the gearbox's check |
-| a program that runs or drives something, no security in it | 370 | 25 | `no` |
+| a program of SDD's own that only reads | 288 | 11 | nine checks under eleven names; five of the nine `built`: stop-start, the misfires, the gearbox's check, the bush wear of the older gearbox, the fuel trims |
+| a program that runs or drives something, no security in it | 447 | 26 | `no` |
 | a program that reads and clears codes round a page of advice | 33 | 17 | `no` |
 | a program that writes to a module or restarts it | 22 | 6 | `no` |
 | a program built to open a module's security | 960 | 83 | `no` |
 | a program for SDD's own measuring unit | 799 | 29 | `other hardware` |
-| a program whose requests are not read yet: `UNKNOWN` | 432 | 31 | `no` |
+| a program whose requests are not read yet: `UNKNOWN` | 352 | 30 | `no` |
 | software or configuration | 622 | 79 | `stage 3` |
 | words alone | 11 | 5 | `no` |
 
@@ -198,7 +198,7 @@ Of the 245 names of whole procedures 240 are told; the five that are not unlock 
 
 | heading | places | told: no security | told: security | programs: no security | programs: security | programs: other hardware or not read | software |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| powertrain | 2,037 | 14 | 41 | 18 | 19 | 10 | 4 |
+| powertrain | 2,037 | 14 | 41 | 19 | 19 | 9 | 4 |
 | special applications | 1,080 | 7 | 7 | 4 | 2 | 31 | 10 |
 | powertrain set-up | 497 | 13 | 5 | 3 | 10 | 5 | 1 |
 | add/remove accessories | 337 | 0 | 4 | 0 | 1 | 1 | 29 |
@@ -211,7 +211,7 @@ Of the 245 names of whole procedures 240 are told; the five that are not unlock 
 | heating and ventilation | 144 | 5 | 10 | 0 | 0 | 0 | 0 |
 | suspension system | 133 | 0 | 6 | 0 | 16 | 0 | 0 |
 | tire pressure monitor system | 125 | 1 | 0 | 1 | 4 | 0 | 0 |
-| battery | 118 | 0 | 5 | 1 | 1 | 1 | 0 |
+| battery | 118 | 0 | 5 | 1 | 1 | 0 | 0 |
 | brake system | 117 | 6 | 4 | 5 | 6 | 0 | 0 |
 | car configuration management | 106 | 0 | 0 | 0 | 0 | 0 | 3 |
 | auxiliary heater | 86 | 0 | 6 | 0 | 2 | 1 | 0 |

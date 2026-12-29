@@ -13,6 +13,8 @@ import type {
   FaultCausesList,
   FaultCausesRequest,
   FaultRecordsSnapshot,
+  FuelTrimOffer,
+  FuelTrimSnapshot,
   GearboxOffer,
   GearboxRequest,
   GearboxSnapshot,
@@ -97,6 +99,12 @@ export interface Core {
   startGearbox(request: GearboxRequest): Promise<GearboxSnapshot>;
   gearbox(): Promise<GearboxSnapshot>;
   stopGearbox(): Promise<GearboxSnapshot>;
+  /** SDD's check of the mixture the engine burns (ADR-0058): whether it has one for this engine, by the data alone. */
+  fuelTrimOffer(car: VehicleContextInput): Promise<FuelTrimOffer>;
+  /** The core reads what the engine has learned, or measures it at idle and then at speed, and the window looks. */
+  startFuelTrim(car: VehicleContextInput): Promise<FuelTrimSnapshot>;
+  fuelTrim(): Promise<FuelTrimSnapshot>;
+  stopFuelTrim(): Promise<FuelTrimSnapshot>;
   /** What these blocks say they are, against JLR's catalogue (ADR-0027, ADR-0033). */
   startPassports(car: VehicleContextInput, blocks: string[]): Promise<ModulePassportSnapshot>;
   passports(): Promise<ModulePassportSnapshot>;
@@ -181,6 +189,10 @@ export const core: Core = {
   startGearbox: (request) => invoke("start_gearbox_check", { request }),
   gearbox: () => invoke("get_gearbox_state"),
   stopGearbox: () => invoke("stop_gearbox_check"),
+  fuelTrimOffer: (context) => invoke("fuel_trim_offer", { context }),
+  startFuelTrim: (context) => invoke("start_fuel_trim_check", { context }),
+  fuelTrim: () => invoke("get_fuel_trim_state"),
+  stopFuelTrim: () => invoke("stop_fuel_trim_check"),
   startPassports: (context, ecuFamilies) => invoke("start_module_passport", { request: { context, ecuFamilies } }),
   passports: () => invoke("get_passport_state"),
   startLive: (context, entries) => invoke("start_live_read", { request: { entries, context } }),

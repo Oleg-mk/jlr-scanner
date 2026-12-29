@@ -68,6 +68,10 @@ describe("the page's own stylesheet", () => {
     expect(page).toMatch(/\.mfpanel > \.mfplan\{flex:1 1 0/);
   });
 
+  it("keeps two lines for the names of the clutches that learn, so that what to do now stays where it is (2026-12-29)", () => {
+    expect(page).toMatch(/\(min-width:1280px\)\{\.gbpanel \+ \.spdo \.spbig\.held\{display:grid;align-content:end;min-height:2\.4em\}\}/);
+  });
+
   it("keeps a list's own head in sight, and not the one of a table inside a row of it (2026-12-27)", () => {
     const stuck = [...page.matchAll(/([^{}]+)\{[^}]*position:sticky/g)].flatMap((found) => found[1].split(",")).map((one) => one.trim());
     expect(stuck.filter((one) => one.includes("thead"))).toEqual([".tablewrap .data > thead th"]);

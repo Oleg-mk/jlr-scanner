@@ -1,7 +1,7 @@
 # ADR-0057: What the gearbox has learned: SDD's check of its clutches, and the drive that teaches them
 
 - Status: **Accepted, 2026-12-28**, on the owner's «Так, будуємо» to the drawing of the page
-  «Коробка передач» in ProwlOne DX.
+  «Коробка передач» in ProwlOne DX. Amended 2026-12-29: the older six-speed gearbox.
 - Refines: `ADR-0022`, whose rules for reading on the move and for the pace of repeated reads hold
   here; `ADR-0055`, whose run and whose way of being recorded this check shares. Amends `ADR-0053`
   (an advice of SDD's leads here too) and `ADR-0049` (the digital model has two more troubles).
@@ -63,8 +63,61 @@ each clutch.
 - The check needs an edition of the data made since: with an older one the page is closed and says
   that the data are older than the program.
 - The older six-speed gearboxes have no such check in SDD. Their learned values can be reset
-  (`ADR-0036`) and are not shown.
+  (`ADR-0036`) and are not shown. **2026-12-29**: SDD has a check of their own for them, and it is
+  here since: the amendment below.
 - ProwlOne has the check in its core and does not show it.
 - No car has been asked yet: no session of the testers holds these identifiers. The digital model
   has two scenarios for it: a clutch past its limit (996), and a gearbox that is still learning and
   is driven until it has (995).
+
+## Amendment, 2026-12-29: the older six-speed gearbox, and the wear of one of its bushes
+
+The owner, to the proposal of it: «мені здається це повинна бути не окрема сторінка а логічний
+розвиток існуючої»; and to the drawing: «Так, будуємо».
+
+SDD has one more check of an automatic gearbox that only reads, in 11 more of its 55 service menus,
+those of the older six-speed gearbox. The oil of its clutch E comes through a bush, and the bush
+wears: the pressure falls, and the gearbox's module corrects it more and more. SDD reads that
+correction. Under 450 it calls the gearbox satisfactory; from 450 on it says to replace it. Before
+the module has learned anything it asks for a drive, which is another item of the menu; and where
+the module does not give the numbers, for its software to be updated.
+
+10. **It stands on the same page.** The page is about the gearbox of the car in hand and shows what
+    SDD has for that gearbox. One run, one record and one place in the history serve all three
+    kinds. The newer two are asked, judged and drawn as before.
+11. **What is asked** is the corrections of the pressure and how many times each was learned, the
+    fault codes and the number of the car; while a clutch is taught, the gear, the torque and the
+    oil too. This gearbox's module has no correction of the time, and it does not tell the engine's
+    speed: that one number is asked of the engine's module, in the same turn and by the same rules.
+    Where the library cannot ask it, or it keeps silent, the check goes on without it.
+12. **One clutch is judged, by SDD's one limit.** The others have none in SDD: they stand beside it
+    with their numbers and without a mark. A pressure past the limit is said at once, whatever the
+    others have still to learn, for nothing they learn takes the wear away. That a gearbox is in
+    order is said only when all five have learned.
+13. **Three learnings are asked for, where SDD is content with one.** Its own drive for this gearbox
+    ends at three, and a number learned once may be a chance. Ours.
+14. **The drive is SDD's**: the shifts up from first to fourth, the pedal let go from fifth to
+    fourth, and a stop with the brake held for ten seconds, each at SDD's oil temperature and, where
+    it differs by the engine, SDD's torque. Two of the eleven menus, both of Jaguars before 2010,
+    have the check and not the drive: there the page says that the gearbox learns by itself on the
+    road and is to be asked again. Four more menus have the drive and not the check: there the page
+    stays closed, for it has nothing to judge by.
+15. **What the wear means is the maker's word.** That the gearbox is then replaced whole, and which
+    fault codes come of the same wear, P0729 to P0735, P0783 and P2702 to P2704, stand in the
+    maker's bulletins of April 2015 (LTB00514NAS1, JTB00305NAS1). A code of these in the module is
+    named beside the result. Not to reset the learned values is our advice: the number goes, and
+    the wear stays.
+16. **An engine of another gearbox is left out.** One of the eleven menus serves a diesel with the
+    eight-speed gearbox as well. SDD offers the check for it all the same; its drive for that engine
+    is the eight-speed one's, and the page stays closed.
+17. **A round of the drive that would teach nothing more is ended.** This is of every gearbox taught
+    by its shifts, the eight-speed one too. After the roll the page sent the driver up again from the
+    gear the car had rolled to, and a clutch that a lower shift teaches never got its turn: who did
+    only what the page said went round without an end. The page now says to stop and begin again as
+    long as a lower shift has still to teach. The fault is in 2.2.4. By a test that failed before.
+18. **The data keep it apart from the newer two**, in records of its own, so that the programs that
+    are out already read the next edition as they read this one. SDD's advice to look at this wear,
+    met on the way from a complaint, opens the page (`ADR-0053`). The two troubles of the digital
+    model, a worn clutch and a gearbox that is still learning, are there for this gearbox too.
+
+It needs an edition of the data made since, as the check itself did. No car has been asked.

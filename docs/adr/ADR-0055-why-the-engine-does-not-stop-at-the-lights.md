@@ -69,3 +69,6 @@ stands, and then a short drive that shows whether the engine stops and starts by
   is built. **It was, 2026-12-28** (`ADR-0056`): the two share how a run is begun, followed and
   ended, and nothing of SDD's tables. The count was of the menus' items and not of the programs read
   through: the misfire check was missing in it, and the diesel's air path runs calibrations.
+  **2026-12-29**: nor is the power supply mode a read, it has the car's module run a routine; two of
+  the names are one program, and a third is the camshaft's under a wrong name. Read through, the
+  checks that only read are nine, and four of them are here.

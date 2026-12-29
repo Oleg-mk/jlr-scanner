@@ -10,6 +10,8 @@ mod ccf_service;
 mod diagnostic_service;
 mod dtc_clear_service;
 mod fault_record_service;
+mod fuel_trim_finding;
+mod fuel_trim_service;
 mod gearbox_service;
 mod identification_service;
 mod kline_read_service;
@@ -38,10 +40,11 @@ use app_contracts::{
     CauseRequest, CcfReadRequest, CcfReadSnapshot, CcfReadState, ComplaintChoice, DiagnosticError,
     DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest,
     DtcHelpSnapshot, FaultCausesList, FaultCausesRequest, FaultRecordsRequest,
-    FaultRecordsSnapshot, FaultRecordsState, GearboxOffer, GearboxRequest, GearboxSnapshot,
-    GearboxState, GearboxVerdict, LibraryPart, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot,
-    LiveReadState, MileageSurveyRequest, MileageSurveySnapshot, MileageSurveyState, MisfireOffer,
-    MisfireSnapshot, MisfireState, MisfireVerdict, ModulePassportRequest, ModulePassportSnapshot,
+    FaultRecordsSnapshot, FaultRecordsState, FuelTrimOffer, FuelTrimSnapshot, FuelTrimState,
+    FuelTrimVerdict, GearboxOffer, GearboxRequest, GearboxSnapshot, GearboxState, GearboxVerdict,
+    LibraryPart, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, LiveReadState,
+    MileageSurveyRequest, MileageSurveySnapshot, MileageSurveyState, MisfireOffer, MisfireSnapshot,
+    MisfireState, MisfireVerdict, ModulePassportRequest, ModulePassportSnapshot,
     ModulePassportState, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot,
     ModuleReadState, ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState,
     ServiceProcedureList, SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot,
@@ -51,10 +54,11 @@ use app_contracts::{
 };
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
 use bench_vehicle::BenchVehicle;
-pub use bench_vehicle::{BenchGearbox, BenchMood};
+pub use bench_vehicle::{BenchGearbox, BenchMixture, BenchMood};
 use capture_service::CaptureService;
 use ccf_service::{CcfService, CCF_READ_TIMEOUT};
 use diagnostic_service::DiagnosticService;
+use diagnostic_session::fuel_trim::FuelTrimOffer as CarFuelTrimOffer;
 use diagnostic_session::gearbox::GearboxOffer as CarGearboxOffer;
 use diagnostic_session::misfire::CylinderOffer;
 use diagnostic_session::server_copy::ServerCopy;
@@ -64,6 +68,7 @@ use dtc_clear_service::{
     not_offered, ClearResult, DtcClearService, PreparedDtcClear, DTC_CLEAR_TIMEOUT,
 };
 use fault_record_service::{FaultRecordService, FaultRecordStep, FAULT_RECORDS_TIMEOUT};
+use fuel_trim_service::{FuelTrimService, FuelTrimStep, FUEL_TRIM_TIMEOUT};
 use gearbox_service::{GearboxService, GearboxStep, GEARBOX_TIMEOUT};
 use identification_service::{IdentificationService, CAR_NUMBER_TIMEOUT};
 use kline_read_service::{KlineReadService, PreparedKlineRead, KLINE_READ_TIMEOUT};
@@ -130,6 +135,7 @@ type SharedFaultRecordService = Mutex<FaultRecordService>;
 type SharedStopStartService = Mutex<StopStartService>;
 type SharedMisfireService = Mutex<MisfireService>;
 type SharedGearboxService = Mutex<GearboxService>;
+type SharedFuelTrimService = Mutex<FuelTrimService>;
 
 type SharedPassportService = Mutex<PassportService>;
 
@@ -186,6 +192,12 @@ fn lock_misfire<'a>(state: &'a SharedMisfireService) -> MutexGuard<'a, MisfireSe
 }
 
 fn lock_gearbox<'a>(state: &'a SharedGearboxService) -> MutexGuard<'a, GearboxService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_fuel_trim<'a>(state: &'a SharedFuelTrimService) -> MutexGuard<'a, FuelTrimService> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2186,49 +2198,64 @@ fn fault_records_step_now(
     FaultRecordsState::Finished
 }
 
-/// A check that is over joins the session bundle once.
+/// A check that is over joins the session bundle once: its report, and whether
+/// the bench answered it.
+fn record_check(
+    report: Option<(String, bool)>,
+    report_state: &SharedSessionReportService,
+    add: fn(&mut SessionReportService, &str) -> Result<(), String>,
+) {
+    if let Some((json, bench)) = report {
+        let mut session_report = lock_session_report(report_state);
+        session_report.set_mode(if bench {
+            SESSION_MODE_BENCH
+        } else {
+            SESSION_MODE_REAL
+        });
+        let _ = add(&mut session_report, &json);
+    }
+}
+
 fn record_stop_start(
     check_state: &SharedStopStartService,
     report_state: &SharedSessionReportService,
 ) {
     let report = { lock_stop_start(check_state).take_report_json() };
-    if let Some((json, bench)) = report {
-        let mut session_report = lock_session_report(report_state);
-        session_report.set_mode(if bench {
-            SESSION_MODE_BENCH
-        } else {
-            SESSION_MODE_REAL
-        });
-        let _ = session_report.add_stop_start_check(&json);
-    }
+    record_check(
+        report,
+        report_state,
+        SessionReportService::add_stop_start_check,
+    );
 }
 
-/// A check for misfires that is over joins the session bundle once.
 fn record_misfire(check_state: &SharedMisfireService, report_state: &SharedSessionReportService) {
     let report = { lock_misfire(check_state).take_report_json() };
-    if let Some((json, bench)) = report {
-        let mut session_report = lock_session_report(report_state);
-        session_report.set_mode(if bench {
-            SESSION_MODE_BENCH
-        } else {
-            SESSION_MODE_REAL
-        });
-        let _ = session_report.add_misfire_check(&json);
-    }
+    record_check(
+        report,
+        report_state,
+        SessionReportService::add_misfire_check,
+    );
 }
 
-/// A check of the gearbox that is over joins the session bundle once.
 fn record_gearbox(check_state: &SharedGearboxService, report_state: &SharedSessionReportService) {
     let report = { lock_gearbox(check_state).take_report_json() };
-    if let Some((json, bench)) = report {
-        let mut session_report = lock_session_report(report_state);
-        session_report.set_mode(if bench {
-            SESSION_MODE_BENCH
-        } else {
-            SESSION_MODE_REAL
-        });
-        let _ = session_report.add_gearbox_check(&json);
-    }
+    record_check(
+        report,
+        report_state,
+        SessionReportService::add_gearbox_check,
+    );
+}
+
+fn record_fuel_trim(
+    check_state: &SharedFuelTrimService,
+    report_state: &SharedSessionReportService,
+) {
+    let report = { lock_fuel_trim(check_state).take_report_json() };
+    record_check(
+        report,
+        report_state,
+        SessionReportService::add_fuel_trim_check,
+    );
 }
 
 /// The reads that repeat themselves: one of them at a time has the cable.
@@ -2237,6 +2264,7 @@ struct Repeated<'a> {
     stop_start: &'a SharedStopStartService,
     misfire: &'a SharedMisfireService,
     gearbox: &'a SharedGearboxService,
+    fuel_trim: &'a SharedFuelTrimService,
     report: &'a SharedSessionReportService,
 }
 
@@ -2250,6 +2278,8 @@ impl Repeated<'_> {
         record_misfire(self.misfire, self.report);
         lock_gearbox(self.gearbox).finish(GearboxVerdict::Ended);
         record_gearbox(self.gearbox, self.report);
+        lock_fuel_trim(self.fuel_trim).finish(FuelTrimVerdict::Ended);
+        record_fuel_trim(self.fuel_trim, self.report);
         if lock_live_read(self.live).is_running() {
             lock_live_read(self.live).stop("a check of the car took its place");
             record_live_run(self.live, self.report, bench);
@@ -2271,17 +2301,8 @@ fn start_misfire_now(
         return lock_misfire(repeated.misfire).refuse(adapter_unavailable());
     };
     repeated.give_way(bench);
-    let offer = lock_session(session_state).cylinders(context);
-    let mut check = lock_misfire(repeated.misfire);
-    let reason = match offer {
-        CylinderOffer::Ready(cylinders) => {
-            return check.start(Some(&adapter), context, cylinders, Instant::now())
-        }
-        CylinderOffer::NoCheck => "the loaded data has no such check for this engine",
-        CylinderOffer::NotInData => "the loaded data are older than the list of engines",
-        CylinderOffer::EngineNotStated => "which engine the car has is not stated",
-    };
-    check.refuse(misfire_service::not_offered(reason))
+    let engine = lock_session(session_state).cylinders(context);
+    lock_misfire(repeated.misfire).start(Some(&adapter), context, engine, Instant::now())
 }
 
 fn misfire_step_now(
@@ -2384,6 +2405,70 @@ fn gearbox_step_now(
     let is_running = { lock_gearbox(check_state).is_running() };
     if !is_running {
         record_gearbox(check_state, report_state);
+    }
+    is_running
+}
+
+fn start_fuel_trim_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    repeated: &Repeated<'_>,
+    context: &VehicleContextInput,
+) -> FuelTrimSnapshot {
+    let check_state = repeated.fuel_trim;
+    let (adapter, bench) = {
+        let service = lock_service(adapter_state);
+        (service.connected_adapter(), service.is_bench())
+    };
+    let Some(adapter) = adapter else {
+        return lock_fuel_trim(check_state).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    let mut session = lock_session(session_state);
+    let offer = session.fuel_trim(context);
+    let mut check = lock_fuel_trim(check_state);
+    let reason = match offer {
+        CarFuelTrimOffer::Ready(car) => {
+            let cylinders = match session.cylinders(context) {
+                CylinderOffer::Ready(cylinders) => Some(cylinders),
+                _ => None,
+            };
+            let library = session.library();
+            let now = Instant::now();
+            return check.start(library, Some(&adapter), context, *car, cylinders, now);
+        }
+        CarFuelTrimOffer::NoCheck => "the loaded data has no such check for this engine",
+        CarFuelTrimOffer::NotInData => "the loaded data are older than the check",
+        CarFuelTrimOffer::EngineNotStated => "which engine the car has is not stated",
+    };
+    check.refuse(fuel_trim_service::not_offered(reason))
+}
+
+fn fuel_trim_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    check_state: &SharedFuelTrimService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let step = { lock_fuel_trim(check_state).next_step(Instant::now()) };
+    if let FuelTrimStep::Ask(due) = step {
+        let asked = ask_in_a_run(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.transaction,
+            FUEL_TRIM_TIMEOUT,
+        );
+        let mut check = lock_fuel_trim(check_state);
+        let now = Instant::now();
+        check.record(due.index, asked.outcome, asked.trace, asked.bench, now);
+        if !asked.connected {
+            check.finish(FuelTrimVerdict::NoAnswer);
+        }
+    }
+    let is_running = { lock_fuel_trim(check_state).is_running() };
+    if !is_running {
+        record_fuel_trim(check_state, report_state);
     }
     is_running
 }
@@ -2932,6 +3017,7 @@ pub struct AppCore {
     stop_start: SharedStopStartService,
     misfire: SharedMisfireService,
     gearbox: SharedGearboxService,
+    fuel_trim: SharedFuelTrimService,
     passport: SharedPassportService,
     ccf: SharedCcfService,
     battery: SharedBatteryService,
@@ -2987,6 +3073,7 @@ impl AppCore {
             stop_start: Mutex::new(StopStartService::new()),
             misfire: Mutex::new(MisfireService::new()),
             gearbox: Mutex::new(GearboxService::new()),
+            fuel_trim: Mutex::new(FuelTrimService::new()),
             passport: Mutex::new(PassportService::new()),
             ccf: Mutex::new(CcfService::new()),
             battery: Mutex::new(BatteryService::new()),
@@ -3793,6 +3880,7 @@ impl AppCore {
             stop_start: &self.stop_start,
             misfire: &self.misfire,
             gearbox: &self.gearbox,
+            fuel_trim: &self.fuel_trim,
             report: &self.session_report,
         }
     }
@@ -3801,10 +3889,11 @@ impl AppCore {
     // SDD's check for misfires by cylinder (ADR-0056): the engine's own module
     // counts them, and this asks for the counts again and again. Read only.
     // ---------------------------------------------------------------------------
-    /// Whether SDD has the check for the engine described, from the data alone.
+    /// Whether the engine described has the check, SDD's or by its own word,
+    /// from the data alone.
     pub fn misfire_offer(&self, context: VehicleContextInput) -> Result<MisfireOffer, String> {
         Ok(match lock_session(&self.session).cylinders(&context) {
-            CylinderOffer::Ready(_) => MisfireOffer::Ready,
+            CylinderOffer::Ready(_) | CylinderOffer::AskTheEngine(_) => MisfireOffer::Ready,
             CylinderOffer::NoCheck => MisfireOffer::NoCheck,
             CylinderOffer::NotInData => MisfireOffer::NotInData,
             CylinderOffer::EngineNotStated => MisfireOffer::EngineNotStated,
@@ -3894,6 +3983,55 @@ impl AppCore {
         lock_gearbox(&self.gearbox).finish(GearboxVerdict::Ended);
         record_gearbox(&self.gearbox, &self.session_report);
         self.get_gearbox_state()
+    }
+
+    // ---------------------------------------------------------------------------
+    // SDD's check of the mixture an engine burns (ADR-0058): what its module adds
+    // to the fuel or takes away, out of its memory or while it runs. Read only,
+    // one request at a time.
+    // ---------------------------------------------------------------------------
+    /// Whether SDD has the check for the engine described, from the data alone.
+    pub fn fuel_trim_offer(&self, context: VehicleContextInput) -> Result<FuelTrimOffer, String> {
+        Ok(match lock_session(&self.session).fuel_trim(&context) {
+            CarFuelTrimOffer::Ready(_) => FuelTrimOffer::Ready,
+            CarFuelTrimOffer::NoCheck => FuelTrimOffer::NoCheck,
+            CarFuelTrimOffer::NotInData => FuelTrimOffer::NotInData,
+            CarFuelTrimOffer::EngineNotStated => FuelTrimOffer::EngineNotStated,
+        })
+    }
+
+    pub fn get_fuel_trim_state(&self) -> Result<FuelTrimSnapshot, String> {
+        Ok(lock_fuel_trim(&self.fuel_trim).snapshot())
+    }
+
+    pub fn start_fuel_trim_check(
+        self: &Arc<Self>,
+        context: VehicleContextInput,
+    ) -> Result<FuelTrimSnapshot, String> {
+        let snapshot =
+            start_fuel_trim_now(&self.adapter, &self.session, &self.repeated(), &context);
+        if snapshot.state == FuelTrimState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::FuelTrim, LIVE_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    fuel_trim_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.fuel_trim,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    /// The person ends the check: what was measured stays, and joins the
+    /// session.
+    pub fn stop_fuel_trim_check(&self) -> Result<FuelTrimSnapshot, String> {
+        lock_fuel_trim(&self.fuel_trim).finish(FuelTrimVerdict::Ended);
+        record_fuel_trim(&self.fuel_trim, &self.session_report);
+        self.get_fuel_trim_state()
     }
 
     /// The person ends the check: what was read stays, and joins the session.
@@ -4298,6 +4436,7 @@ impl AppCore {
         replace(&self.stop_start, StopStartService::new());
         replace(&self.misfire, MisfireService::new());
         replace(&self.gearbox, GearboxService::new());
+        replace(&self.fuel_trim, FuelTrimService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());
         // The battery read belongs to the car it was made of: the next car's

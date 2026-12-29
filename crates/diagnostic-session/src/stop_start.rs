@@ -6,6 +6,7 @@
 //! same for every car of that line.
 
 use crate::causes::{say_by_number, stated, wording};
+use crate::check_records::parts;
 use crate::conditions::{parse_ways, CarQualifiers, Offer};
 use app_contracts::{ProcedureWording, VinDecodeSnapshot};
 use diagnostic_environment::{
@@ -86,7 +87,8 @@ pub(crate) fn of_car(
     number: Option<&VinDecodeSnapshot>,
     gearbox: Option<bool>,
 ) -> CheckOffer {
-    let Some(parts) = parts(store) else {
+    let parts: Option<StopStartParts> = parts(store, STOP_START_PARTS_ID, STOP_START_PARTS_CLAIM);
+    let Some(parts) = parts else {
         return CheckOffer::NotInData;
     };
     let number = number.filter(|decoded| decoded.valid);
@@ -163,15 +165,6 @@ fn checks(store: &KnowledgeStore, context: &VehicleContext, years: &[u16]) -> Ve
         })
         .filter_map(|record| stated(record, STOP_START_CLAIM))
         .collect()
-}
-
-fn parts(store: &KnowledgeStore) -> Option<StopStartParts> {
-    let every_car = KnowledgeEntity {
-        kind: EntityKind::DiagnosticCapability,
-        id: STOP_START_PARTS_ID.into(),
-    };
-    let mut records = store.records_about(&every_car);
-    records.find_map(|record| stated(record, STOP_START_PARTS_CLAIM))
 }
 
 /// The parts of this check, each with the module of this car that answers for

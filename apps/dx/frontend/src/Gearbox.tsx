@@ -1,10 +1,10 @@
 import type { GearboxSnapshot } from "./contracts.generated";
 import { isGoing } from "./course";
-import { axisOf, factsOf, orderOf, rowsOf, tilesOf, type Axis, type Cell, type Row } from "./gearboxView";
-import { Head, Stat, type Go } from "./parts";
+import { axesOf, factsOf, orderOf, rowsOf, tilesOf, type Axis, type Cell, type Row } from "./gearboxView";
+import { Head, type Go } from "./parts";
 import type { SessionState } from "./session";
-import { Mark, Quarter } from "./Trial";
-import type { MarkId } from "./trialView";
+import { Facts, Mark, Quarter, Tiles } from "./Trial";
+import { NONE, type MarkId } from "./trialView";
 import { T, W } from "./words";
 
 export interface GearboxProps {
@@ -18,7 +18,8 @@ export interface GearboxProps {
 /**
  * «Коробка передач» (ADR-0057, the owner's «Так, будуємо» of 2026-12-28): how far the gearbox's own block has had to correct
  * each of its clutches, on SDD's scales with SDD's limits. Where a clutch has still to learn the page leads the drive that
- * teaches it: what to do now stands in one box, and nothing else on the page moves.
+ * teaches it: what to do now stands in one box, and nothing else on the page moves. An older gearbox is checked for the wear of
+ * one of them («Так, будуємо», 2026-12-29), and beside its one scale stands when each takes hold.
  */
 export function Gearbox({ state, go, onBegin, onStop, onReport }: GearboxProps) {
   const { gearbox, model, saveFailed } = state;
@@ -27,11 +28,7 @@ export function Gearbox({ state, go, onBegin, onStop, onReport }: GearboxProps) 
   return (
     <>
       <Head page="gearbox" go={go} />
-      <div className="stats steady brief">
-        {tilesOf(seen).map((tile) => (
-          <Stat key={tile.title} label={tile.title} value={tile.figure} words={[tile.words]} fits={tile.mark === null ? null : tile.mark === "GOOD"} />
-        ))}
-      </div>
+      <Tiles tiles={tilesOf(seen)} />
       <div className="split rtsplit spsplit">
         <div className="panel mfpanel gbpanel">
           <div className="panelhead">
@@ -62,50 +59,48 @@ export function Gearbox({ state, go, onBegin, onStop, onReport }: GearboxProps) 
   );
 }
 
-const MARK_WORDS: Record<MarkId, string | null> = {
+const MARK_WORDS: Record<MarkId | "LEARNED", string | null> = {
   GOOD: W("у нормі"),
+  LEARNED: W("вже навчився"),
   BAD: W("за межею"),
   LEARNING: W("ще вчиться"),
+  WARN: null,
   NEXT: null,
   WAITING: null,
   SILENT: null,
 };
 /** What the mark says to one who does not see it. */
-const markWords = (mark: MarkId): string | null => {
+const markWords = (mark: MarkId | "LEARNED"): string | null => {
   const words = MARK_WORDS[mark];
   return words === null ? null : T(words);
 };
 
 function Clutches({ check }: { check: GearboxSnapshot }) {
-  const axes = [axisOf("TIME", check.time), axisOf("PRESSURE", check.pressure)] as const;
+  const axes = axesOf(check);
   const rows = rowsOf(check);
+  const isOlder = check.wear !== null;
   return (
     <>
-      <div className="gbtable">
+      <div className={isOlder ? "gbtable gbone" : "gbtable"}>
         <div className="gbrow gbhead">
           <span />
           {axes.map((axis) => (
             <Heading axis={axis} key={axis.name} />
           ))}
+          {isOlder ? (
+            <div className="gbcell gbwhenhead">
+              <b>{T("Коли вмикається")}</b>
+            </div>
+          ) : null}
           <span />
         </div>
         <ul className="gbrows">
           {rows.map((row) => (
-            <Clutch row={row} axes={axes} key={row.name} />
+            <Clutch row={row} axes={axes} isOlder={isOlder} key={row.name} />
           ))}
         </ul>
       </div>
-      <div className="gbfacts">
-        {factsOf(check).map((fact) => (
-          <div key={fact.words}>
-            <Mark mark={fact.mark} words={null} />
-            <p>
-              {fact.words}
-              {fact.note === null ? null : <small>{fact.note}</small>}
-            </p>
-          </div>
-        ))}
-      </div>
+      <Facts facts={factsOf(check)} />
     </>
   );
 }
@@ -124,12 +119,12 @@ function Heading({ axis }: { axis: Axis }) {
           </i>
         ))}
       </div>
-      <small>{axis.hasLimits ? null : T("норми немає")}</small>
+      <small>{axis.note}</small>
     </div>
   );
 }
 
-function Clutch({ row, axes }: { row: Row; axes: readonly [Axis, Axis] }) {
+function Clutch({ row, axes, isOlder }: { row: Row; axes: readonly Axis[]; isOlder: boolean }) {
   const tone = row.mark === "BAD" ? " bad" : row.mark === "LEARNING" ? " young" : "";
   return (
     <li className={`gbrow${tone}`}>
@@ -138,7 +133,8 @@ function Clutch({ row, axes }: { row: Row; axes: readonly [Axis, Axis] }) {
       {row.cells.map((cell, at) => (
         <Scale cell={cell} axis={axes[at]} key={axes[at].name} />
       ))}
-      <Mark mark={row.mark} words={markWords(row.mark)} />
+      {isOlder ? <div className="gbwhen">{row.engages ?? NONE}</div> : null}
+      {row.mark === null ? <span /> : <Mark mark={row.mark === "LEARNED" ? "GOOD" : row.mark} words={markWords(row.mark)} />}
     </li>
   );
 }
@@ -165,7 +161,7 @@ function Scale({ cell, axis }: { cell: Cell; axis: Axis }) {
   return (
     <div className={`gbcell ${cell.tone}`.trim()}>
       <div className="gbbar" aria-hidden="true">
-        {axis.hasLimits ? <i className="zone" style={{ left: percent(from), right: percent(100 - to) }} /> : null}
+        {axis.hasLimits && cell.isJudged ? <i className="zone" style={{ left: percent(from), right: percent(100 - to) }} /> : null}
         {cell.at === null ? null : <i className="fill" style={{ left: percent(Math.min(axis.zero, cell.at)), width: percent(Math.abs(cell.at - axis.zero)) }} />}
         <i className="zero" style={{ left: percent(axis.zero) }} />
         {cell.at === null ? null : <i className="at" style={{ left: percent(cell.at) }} />}

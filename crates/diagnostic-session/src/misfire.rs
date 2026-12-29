@@ -7,40 +7,64 @@
 //! (SAE J1979, service 06) is whose. On most engines the monitors go in the
 //! cylinders' order; on some of the 2.0-litre petrol ones they do not, and
 //! whoever takes them in order there looks at the neighbour.
+//!
+//! The petrol engines of before 2010 have no check in SDD. Their modules
+//! speak the standard too, and one that counts misfires says itself of how
+//! many cylinders (amended 2026-12-29).
 
-use crate::conditions::CarQualifiers;
+use crate::conditions::{CarQualifiers, NotSettled, ENGINE_QUALIFIER, ENGINE_SUB_TYPE_QUALIFIER};
 
 const NUMBER: &str = "NUM_CYLINDERS";
 const FORMATION: &str = "CYL_FORMATION";
 const DIRECTION: &str = "CYL_DIRECTION";
 const NUMBERING: &str = "CYL_NUMBERING";
 const MONITORS: &str = "CYLINDER_TO_MONITOR_ID_MAPPING";
+const FUEL: &str = "CM_QUAL_FUEL";
+const SYSTEM: &str = "CM_QUAL_POWERTRAIN_SYSTEM";
+/// The engine the list has no name for: it may be any.
+const UNNAMED: &str = "BASE";
+
+/// The names the engine's module has among SDD's.
+pub const ENGINE_FAMILIES: [&str; 2] = ["PCM", "ECM"];
 
 /// The monitors the standard has for the misfires of single cylinders.
 const FIRST_MONITOR: u8 = 0xA2;
 const LAST_MONITOR: u8 = 0xAD;
 
 /// The cylinders of one engine.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Cylinders {
     /// The monitor of each cylinder, the first cylinder's first.
     pub monitors: Vec<u8>,
     /// Their numbers as they stand seen from above, the front of the car at
     /// the bottom: two to a row where the engine has two banks, one where it
-    /// lies along the car, all in one row where it lies across.
+    /// lies along the car, all in one row where it lies across. Empty where
+    /// nothing says it.
     pub rows: Vec<Vec<u8>>,
+}
+
+/// A petrol engine SDD has no such check for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EngineToAsk {
+    /// The request and the response its module is diagnosed by.
+    pub identifiers: (u32, u32),
+    /// The same engine in another year of the model, where the list has it
+    /// with its cylinders.
+    pub elsewhere: Option<Cylinders>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum CylinderOffer {
     /// SDD has no such check for this engine, or its list of cars leaves this
-    /// year of the model out.
+    /// year of the model out; and there is no petrol engine to be asked.
     NoCheck,
     /// The library knows nothing of any engine of this car: it is older than
     /// SDD's list of cars in it.
     NotInData,
     /// Which of the engines the car has decides it, and is not said.
     EngineNotStated,
+    /// The engine says itself which cylinders it counts.
+    AskTheEngine(EngineToAsk),
     Ready(Cylinders),
 }
 
@@ -56,6 +80,67 @@ pub fn of_car(car: &CarQualifiers) -> CylinderOffer {
     let [number, formation, direction, numbering, monitors] = said.map(|one| one.ok().flatten());
     put_together(number, formation, direction, numbering, monitors)
         .map_or(CylinderOffer::NoCheck, CylinderOffer::Ready)
+}
+
+/// Whether this is a petrol engine, by SDD's list of cars: it names the fuel
+/// of every diesel and sets every hybrid apart.
+pub fn is_petrol(car: &CarQualifiers) -> Result<bool, NotSettled> {
+    let is_named = car
+        .settled(ENGINE_QUALIFIER)?
+        .is_some_and(|its| its != UNNAMED);
+    let is_diesel = car.settled(FUEL)? == Some("VAL_DIESEL");
+    let is_hybrid = car.settled(SYSTEM)? == Some("VAL_HYBRID_SYSTEM");
+    Ok(is_named && !is_diesel && !is_hybrid)
+}
+
+/// The cylinders of this same engine in the years of the model the list has
+/// them for: the same by its name and by its capacity, both stated. A name
+/// alone does not tell: the list gives no capacity to the supercharged V8 of
+/// an XK, neither the 4.2 litres of 2007 nor the 5 of 2010. Nothing where two
+/// years differ.
+pub fn elsewhere(car: &CarQualifiers, variants: &[Vec<(String, String)>]) -> Option<Cylinders> {
+    let mut found = None;
+    for variant in variants {
+        let mut one = CarQualifiers::default();
+        for (qualifier, value) in variant {
+            one.hold_of_a_variant(qualifier, value);
+        }
+        let is_said_alike = |word: &str| {
+            let both = (car.settled(word), one.settled(word));
+            matches!(both, (Ok(Some(ours)), Ok(Some(its))) if ours == its)
+        };
+        let is_the_same =
+            is_said_alike(ENGINE_QUALIFIER) && is_said_alike(ENGINE_SUB_TYPE_QUALIFIER);
+        let CylinderOffer::Ready(its) = of_car(&one) else {
+            continue;
+        };
+        if !is_the_same || found.as_ref() == Some(&its) {
+            continue;
+        }
+        if found.is_some() {
+            return None;
+        }
+        found = Some(its);
+    }
+    found
+}
+
+/// The cylinders of an engine whose module says which monitors it has: as
+/// many as the last of them is, by the standard's order. The same engine of
+/// another year says more of them, where it is counted by the same monitors.
+pub fn by_its_own_word(supported: &[u8], elsewhere: Option<Cylinders>) -> Option<Cylinders> {
+    let of_a_cylinder = |one: &&u8| (FIRST_MONITOR..=LAST_MONITOR).contains(*one);
+    let last = *supported.iter().filter(of_a_cylinder).max()?;
+    let monitors: Vec<u8> = (FIRST_MONITOR..=last).collect();
+    let is_counted_alike = |its: &Cylinders| {
+        let mut theirs = its.monitors.clone();
+        theirs.sort_unstable();
+        theirs == monitors
+    };
+    Some(elsewhere.filter(is_counted_alike).unwrap_or(Cylinders {
+        monitors,
+        rows: Vec::new(),
+    }))
 }
 
 /// Whose misfires a monitor of single cylinders counts.
@@ -139,8 +224,13 @@ mod tests {
     use super::*;
 
     fn engine(said: &[(&str, &str)]) -> CarQualifiers {
+        let mut car = engine_of(said);
+        car.hold_none_of_a_variant(ENGINE_SUB_TYPE_QUALIFIER);
+        car
+    }
+
+    fn engine_of(said: &[(&str, &str)]) -> CarQualifiers {
         let mut car = CarQualifiers::default();
-        car.hold_none_of_a_variant("CM_ENGINE_SUB_TYPE");
         for (qualifier, value) in said {
             car.hold_of_a_variant(qualifier, value);
         }
@@ -185,6 +275,91 @@ mod tests {
         out_of_order.hold_none_of_a_variant(MONITORS);
         let either = counts_for(&out_of_order, 0xA3);
         assert_eq!(either, CountsFor::HangsOnTheEngine);
+    }
+
+    /// SDD's list names the fuel of every diesel and sets a hybrid apart; an
+    /// engine that is neither is a petrol one. One the list has no name for
+    /// is not taken for it.
+    #[test]
+    fn a_petrol_engine_is_told_from_the_others() {
+        let is = |said: &[(&str, &str)]| is_petrol(&engine(said));
+        let named = |more: (&'static str, &'static str)| is(&[(ENGINE_QUALIFIER, "V8NA"), more]);
+        assert_eq!(is(&[(ENGINE_QUALIFIER, "V8NA")]), Ok(true));
+        assert_eq!(named((SYSTEM, "VAL_STAND_SYSTEM")), Ok(true));
+        assert_eq!(named((SYSTEM, "VAL_HYBRID_SYSTEM")), Ok(false));
+        assert_eq!(named((FUEL, "VAL_DIESEL")), Ok(false));
+        assert_eq!(is(&[(ENGINE_QUALIFIER, UNNAMED)]), Ok(false));
+        // A diesel and a petrol engine of one model-year.
+        let mut either = engine(&[(ENGINE_QUALIFIER, "V8NA"), (FUEL, "VAL_DIESEL")]);
+        either.hold_none_of_a_variant(FUEL);
+        assert_eq!(is_petrol(&either), Err(NotSettled));
+    }
+
+    /// The same engine is the same name and the same capacity, and both are
+    /// stated: an XK of 2007 has the supercharged V8 of 4.2 litres and three
+    /// years on the one of 5, and the list says neither capacity.
+    #[test]
+    fn the_same_engine_of_another_year_is_known_by_its_name_and_capacity() {
+        let listed = |name: &str, capacity: &str, cylinders: &str| {
+            let said = [
+                (ENGINE_QUALIFIER, name),
+                (ENGINE_SUB_TYPE_QUALIFIER, capacity),
+                (NUMBER, cylinders),
+                (FORMATION, "V"),
+                (DIRECTION, "L"),
+                (NUMBERING, "I"),
+            ];
+            let stated = said.into_iter().filter(|(_, value)| !value.is_empty());
+            stated
+                .map(|(word, value)| (word.into(), value.into()))
+                .collect::<Vec<(String, String)>>()
+        };
+        let list = [
+            listed("V8NA", "4.2L", "8"),
+            listed("V8NA", "5L", "8"),
+            listed("V8SC", "", "8"),
+            listed("V6SC", "3L", "6"),
+        ];
+        let rows = |said: &[(&str, &str)]| elsewhere(&engine_of(said), &list).map(|its| its.rows);
+        let eight = [[7, 8], [5, 6], [3, 4], [1, 2]].map(Vec::from).to_vec();
+        let of = |name: &'static str, capacity: &'static str| {
+            [
+                (ENGINE_QUALIFIER, name),
+                (ENGINE_SUB_TYPE_QUALIFIER, capacity),
+            ]
+        };
+        assert_eq!(rows(&of("V8NA", "4.2L")), Some(eight));
+        assert_eq!(rows(&of("V8NA", "3.5L")), None);
+        assert_eq!(rows(&of("V8SC", "4.2L")), None);
+        assert_eq!(rows(&[(ENGINE_QUALIFIER, "V8SC")]), None);
+        assert_eq!(rows(&of("I6PETROL", "3.2L")), None);
+        // Two years that have it differently.
+        let other = [list[3].clone(), listed("V6SC", "3L", "8")];
+        assert_eq!(elsewhere(&engine_of(&of("V6SC", "3L")), &other), None);
+    }
+
+    /// The last of its monitors is its last cylinder's, by the standard's
+    /// order; the engine's own summary, before the first, is none.
+    #[test]
+    fn an_engines_own_word_says_how_many_cylinders_it_counts() {
+        let told = |supported: &[u8]| by_its_own_word(supported, None).map(|its| its.monitors);
+        assert_eq!(
+            told(&[0xA1, 0xA2, 0xA3, 0xA4]),
+            Some(vec![0xA2, 0xA3, 0xA4])
+        );
+        assert_eq!(
+            told(&[0xA2, 0xA5, 0xC0]),
+            Some(vec![0xA2, 0xA3, 0xA4, 0xA5])
+        );
+        assert_eq!(told(&[0x01, 0xA1, 0xAE]), None);
+        // The other year's engine is this one only where as many are counted.
+        let CylinderOffer::Ready(four) = of_car(&of("4", "V", "L", "I")) else {
+            panic!("four in two banks");
+        };
+        let by_four = by_its_own_word(&[0xA2, 0xA3, 0xA4, 0xA5], Some(four.clone()));
+        assert_eq!(by_four, Some(four.clone()));
+        let by_six = by_its_own_word(&[0xA2, 0xA7], Some(four)).unwrap();
+        assert_eq!((by_six.monitors.len(), by_six.rows.len()), (6, 0));
     }
 
     #[test]

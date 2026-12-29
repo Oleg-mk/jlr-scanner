@@ -442,3 +442,8 @@ The owner, of the model's box at the foot of the side column: «зараз у н
   say which ones it does open.
 
 The page sends nothing to a car, and the model keeps nothing (`ADR-0020`), as before.
+
+**2026-12-29** (`ADR-0058`): the model has two more troubles, for the page «Паливна суміш»: an engine that sucks in air
+and one short of fuel under load. They can be chosen where SDD has the check for the car and its engine. The sets of
+faults to go through are 992 now. The gearbox's two are there for the older six-speed one as well since the same day
+(`ADR-0057`, amended).

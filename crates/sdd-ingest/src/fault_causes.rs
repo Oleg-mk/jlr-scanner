@@ -28,7 +28,7 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 pub const FAULT_CAUSES_PARSER_ID: &str = "sdd-fault-causes";
-pub const FAULT_CAUSES_PARSER_VERSION: &str = "2";
+pub const FAULT_CAUSES_PARSER_VERSION: &str = "3";
 
 /// What SDD's name for a text says of one that is no cause.
 const OTHER_KINDS: [&str; 6] = ["NOTE", "ACTION", "TITLE", "DESC", "SYMPTOM", "WARN"];
@@ -217,6 +217,32 @@ fn a_line_of_a_list(written: &str) -> String {
         .to_string()
 }
 
+/// Where a row says no cause and names the code whose causes these are:
+/// `Refer to P0300-00 possible sources`.
+fn sent_to(row: &str) -> Option<(&str, u8)> {
+    let named = row.strip_prefix("Refer to ")?;
+    let named = named.strip_suffix(" possible sources")?;
+    let (code, kind) = (named.get(..5)?, named.get(5..)?);
+    let kind = kind.strip_prefix('-').unwrap_or(kind);
+    Some((code, u8::from_str_radix(kind, 16).ok()?))
+}
+
+/// The causes a row sends to, or the row itself. SDD writes those of a
+/// misfire once and sends there from the code of each cylinder; nobody can
+/// look them up under a code their car does not have.
+fn in_its_place<'a>(codes: &'a Codes, row: &'a Row) -> Vec<&'a Row> {
+    let there = sent_to(&row.0).and_then(|(code, kind)| codes.get(code)?.get(&Some(kind)));
+    let causes: Vec<&Row> = there
+        .into_iter()
+        .flatten()
+        .filter(|one| sent_to(&one.0).is_none())
+        .collect();
+    match causes.is_empty() {
+        true => vec![row],
+        false => causes,
+    }
+}
+
 /// Every cause said once, and the lists by their places among them.
 fn folded(
     codes: &Codes,
@@ -229,7 +255,7 @@ fn folded(
         let mut told: Vec<CausesOfType> = Vec::new();
         for (kind, rows) in lists {
             let mut list: Vec<u32> = Vec::new();
-            for row in rows {
+            for row in rows.iter().flat_map(|row| in_its_place(codes, row)) {
                 let written = words.rows.get(&row.0);
                 if written.is_none() {
                     unwritten.insert(row.0.clone(), row.1.clone());

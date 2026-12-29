@@ -1,7 +1,8 @@
 # ADR-0056: Which cylinder misfires: SDD's check, by the engine's own counts
 
 - Status: **Accepted, 2026-12-28**, on the owner's «Так, будуй» to the drawing of the page
-  «Пропуски запалювання» in ProwlOne DX.
+  «Пропуски запалювання» in ProwlOne DX. **Amended 2026-12-29**, on his «Так, додаємо»: the petrol
+  engines SDD has no such check for are asked themselves (at the end).
 - Refines: `ADR-0022`, whose rules for reading on the move and for the pace of repeated reads hold
   here; `ADR-0055`, whose page and whose run this check shares. Amends `ADR-0054` (decision 3: the
   causes of a code are those of the car's own engine), `ADR-0034` (so is its help screen) and
@@ -33,8 +34,8 @@ and SDD's list of cars says so.
    two, along the car or across it, how they are numbered and which monitor counts which of them is
    read from SDD's list of cars, by the car and its engine; 120 of its 292 entries have it. The
    library has had that list since the service procedures (`ADR-0051`): no new edition is needed.
-   An engine without it - every diesel, and some of the petrol ones - has no such check, and the
-   page is closed and says so. Data older than the list are told apart from that, and so is a year
+   An engine without it has no such check in SDD: every diesel, whose page is closed and says so,
+   and the petrol ones of before 2010, of which the amendment below speaks. Data older than the list are told apart from that, and so is a year
    that the list leaves out while it has others of the same model: there is no such check for it.
 3. **The engine is drawn from above**, the front of the car at the bottom, with each cylinder where
    a person with the bonnet open will find it.
@@ -83,3 +84,39 @@ car's own cylinder now, and where the engine is not known it says that the cylin
 - What the two read-outs share is settled: how a run is begun, followed and ended, the marks and
   the quarter that says what to do. A common form for SDD's tables is not made: this check has no
   table.
+
+## Amended 2026-12-29: the petrol engines SDD has no check for
+
+SDD has the check for no engine of before 2010: not for the V8 of 4.2 litres in an XF of 2008 and
+2009, which it checks in the same car a year later. The owner asked why the page is closed there, and
+said «Так, додаємо» to what follows. The numbers are the standard's, and a module that counts
+misfires by cylinder can say so itself.
+
+1. **Such an engine is asked first which cylinders it counts**: for the standard's list of its
+   monitors (service `06`, item `A0`), once. The last monitor of a single cylinder is the last
+   cylinder's, and from there on everything is as above. One that refuses the list, or answers other
+   requests and is twice silent to this one, has no such counts, and the page says so. One that has
+   not answered anything is told as it is: the cable and the ignition first, and if those are in
+   order, there are no such counts here.
+2. **That it is a petrol engine is SDD's own word.** Its list of cars names the fuel of every diesel
+   and sets the hybrids apart. An engine it has no name for is not taken for a petrol one.
+3. **How the cylinders stand is said only where it is known**: where the list has the same engine in
+   another year of the same model, by its name and its capacity, both stated, and the engine counts as
+   many. A name alone does not tell: the supercharged V8 of an XK is one of 4.2 litres in 2007 and one
+   of 5 in 2010, and the list gives neither a capacity. Otherwise they are listed by their numbers, a row for each, with nothing in it that could be taken
+   for a bank, and the page says that it is not known where each of them stands.
+4. **The module is asked at its own address, where that is one of the standard's.** The Land Rovers of
+   before 2010 go by its 29-bit identifiers: the engine is asked at `0x18DA10F1` and answers at
+   `0x18DAF110`. A standard request is prepared for either kind now, and the adapter's side holds the
+   kind against the addressing the plan names; what may be asked has not changed. An engine at any other
+   address is not asked: those of the oldest Jaguars, whose page stays closed.
+
+Of SDD's 55 service menus the page serves 44 so, where SDD's own check has an engine to run on in
+34. No new edition of the data is needed: the list was in it already. What may be wrong is told in full
+only from one made since: until then the Land Rovers' own list sends to another code (`ADR-0054`,
+decision 5, amended). The digital model answers for
+such an engine too, at either address. ProwlOne's list of monitor results asks the eight 11-bit
+addresses alone, as before, and does not reach these Land Rovers.
+
+No car has been asked. That the maker had these counters in cars of before 2010 is likely for those
+sold in the USA, where the rules asked for them by then, and for no other is it known.

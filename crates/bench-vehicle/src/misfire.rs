@@ -9,7 +9,9 @@ use app_contracts::VehicleContextInput;
 use diagnostic_session::misfire::CylinderOffer;
 use diagnostic_session::KnowledgeLibrary;
 use obd_j1979::bench::{monitor_result_response, negative_response, support_response};
-use obd_j1979::monitor::{MISFIRES_NOW, MISFIRES_ON_AVERAGE};
+use obd_j1979::monitor::{
+    FIRST_CYLINDER_MONITOR, LAST_CYLINDER_MONITOR, MISFIRES_NOW, MISFIRES_ON_AVERAGE,
+};
 use obd_j1979::support::is_support_item;
 use std::time::Instant;
 
@@ -39,17 +41,27 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    /// The engine as SDD's list of cars has it; none where it says nothing of
-    /// its cylinders.
+    /// The engine as SDD's list of cars has it. One the list has no cylinders
+    /// for counts as many as the same engine of another year has, or as its
+    /// name says: `V8NA`. None where the car's is not a petrol engine.
     pub fn of(
         library: &KnowledgeLibrary,
         input: &VehicleContextInput,
         misfires: bool,
     ) -> Option<Self> {
-        let CylinderOffer::Ready(cylinders) = library.cylinders(input) else {
-            return None;
+        let monitors = match library.cylinders(input) {
+            CylinderOffer::Ready(cylinders) => cylinders.monitors,
+            CylinderOffer::AskTheEngine(its) => its.elsewhere.map_or_else(
+                || {
+                    let mut name = input.powertrain.iter().flat_map(|name| name.chars());
+                    let cylinders = name.find_map(|one| one.to_digit(10)).unwrap_or(8);
+                    let every = FIRST_CYLINDER_MONITOR..=LAST_CYLINDER_MONITOR;
+                    every.take(cylinders as usize).collect()
+                },
+                |cylinders| cylinders.monitors,
+            ),
+            _ => return None,
         };
-        let monitors = cylinders.monitors;
         let misfiring = MISFIRING.into_iter().find(|one| *one <= monitors.len());
         Some(Self {
             misfiring: misfiring.filter(|_| misfires),

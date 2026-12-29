@@ -1,13 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
 import type { CylinderReading, HeldFaultCode, MisfireSnapshot } from "./contracts.generated";
 import { isGoing } from "./course";
-import { averageOf, codeOf, countOf, heldOf, orderOf, tilesOf } from "./misfireView";
+import { averageOf, codeOf, countOf, heldOf, orderOf, shareOf, tilesOf } from "./misfireView";
 import { Head, Stat, type Go } from "./parts";
 import { wording } from "./proceduresView";
 import { nameOfCode, type SessionState } from "./session";
 import { Mark, Quarter } from "./Trial";
+import { NONE } from "./trialView";
 import type { View } from "./view";
-import { language, T } from "./words";
+import { language, T, whole } from "./words";
 
 export interface MisfireProps {
   state: SessionState;
@@ -21,7 +22,9 @@ export interface MisfireProps {
 
 /**
  * «Пропуски запалювання» (ADR-0056, the owner's «Так, будуй» of 2026-12-28): SDD's own check of which cylinder misfires. The
- * engine is seen from above, each cylinder where it stands in the car, with the counts its block keeps of it.
+ * engine is seen from above, each cylinder where it stands in the car, with the counts its block keeps of it. An engine of before
+ * 2010 says itself which it counts, and where nothing says how they stand they are listed by their numbers («Так, додаємо»,
+ * 2026-12-29).
  */
 export function Misfire({ state, view, go, onBegin, onStop, onCauses }: MisfireProps) {
   const { misfire, model, saveFailed, faultCauses } = state;
@@ -35,6 +38,8 @@ export function Misfire({ state, view, go, onBegin, onStop, onCauses }: MisfireP
   const causes = code === null ? [] : (faultCauses.get(nameOfCode(code)) ?? []).map((one) => wording(one, language()));
   const order = orderOf(misfire, { held: heldOf(state, view), causes, isKept: model === null && !saveFailed });
   const isOn = misfire === null || isGoing(misfire);
+  const isKnown = seen !== null && seen.cylinders.length > 0;
+  const isListed = isKnown && seen.rows.length === 0;
   return (
     <>
       <Head page="misfire" go={go} />
@@ -46,11 +51,17 @@ export function Misfire({ state, view, go, onBegin, onStop, onCauses }: MisfireP
       <div className="split rtsplit spsplit">
         <div className="panel mfpanel">
           <div className="panelhead">
-            <h3>{T("Двигун згори")}</h3>
-            <p className="mfsay">{T("Велике число: від запуску двигуна. Мале: у середньому за десять запусків.")}</p>
+            <h3>{!isKnown ? T("Циліндри") : isListed ? T("Циліндри за номерами") : T("Двигун згори")}</h3>
+            {isKnown ? (
+              <p className="mfsay">
+                {isListed ? T("Де стоїть кожен циліндр, для цього двигуна невідомо.") : T("Велике число: від запуску двигуна. Мале: у середньому за десять запусків.")}
+              </p>
+            ) : null}
           </div>
-          {seen === null || seen.rows.length === 0 ? (
+          {!isKnown ? (
             <div className="empty">{isOn ? T("Зчитую…") : T("Лічильників не зчитано.")}</div>
+          ) : isListed ? (
+            <ByNumber cylinders={seen.cylinders} />
           ) : (
             <Above check={seen} />
           )}
@@ -194,6 +205,7 @@ function Across({ bores, column, room }: { bores: CylinderReading[]; column: num
 }
 
 const TONE: Record<CylinderReading["mark"], string> = { GOOD: "", BAD: " bad", WAITING: " wait", SILENT: " wait" };
+const markWords = ({ mark }: CylinderReading): string | null => (mark === "BAD" ? T("пропускає") : mark === "GOOD" ? T("не пропускає") : null);
 
 function Bore({ one, x, y, r }: { one: CylinderReading; x: number; y: number; r: number }) {
   return (
@@ -229,9 +241,58 @@ function Figures({ side, of }: { side: "left" | "right" | "up"; of: CylinderRead
             </strong>
             <small>{averageOf(one)}</small>
           </div>
-          <Mark mark={one.mark} words={one.mark === "BAD" ? T("пропускає") : one.mark === "GOOD" ? T("не пропускає") : null} />
+          <Mark mark={one.mark} words={markWords(one)} />
         </li>
       ))}
     </ul>
+  );
+}
+
+// ------------------------------------------------------------------ the cylinders by their numbers alone
+
+/** A row for each, as the gearbox has for its clutches: nothing in it may be taken for a bank of the engine. */
+function ByNumber({ cylinders }: { cylinders: readonly CylinderReading[] }) {
+  const sides = [
+    { of: "count", name: T("Від запуску двигуна") },
+    { of: "average", name: T("У середньому за десять запусків") },
+  ] as const;
+  return (
+    <div className="gbtable mflist">
+      <div className="gbrow gbhead">
+        <span />
+        {sides.map(({ of, name }) => (
+          <div className="gbcell" key={of}>
+            <b>{name}</b>
+          </div>
+        ))}
+        <span />
+      </div>
+      <ul className="gbrows">
+        {cylinders.map((one) => (
+          <li className="gbrow" key={one.number}>
+            <svg className="mfone" viewBox="0 0 48 48" aria-hidden="true">
+              <Bore one={one} x={24} y={24} r={22} />
+            </svg>
+            <span className="sr">{T("Циліндр {n}", { n: one.number })}</span>
+            {sides.map(({ of, name }) => {
+              const times = one[of];
+              return (
+                <div className={one.mark === "BAD" && times !== null && times > 0 ? "gbcell bad" : "gbcell"} key={of}>
+                  <div className="gbbar" aria-hidden="true">
+                    <i className="fill" style={{ left: 0, width: `${shareOf(of, one, cylinders)}%` }} />
+                  </div>
+                  <div className="gbnum">
+                    <span className="sr">{`${name}: `}</span>
+                    <strong>{times === null ? NONE : whole(times)}</strong>
+                    {one.mark === "SILENT" ? <small>{T("блок не рахує")}</small> : null}
+                  </div>
+                </div>
+              );
+            })}
+            <Mark mark={one.mark} words={markWords(one)} />
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }

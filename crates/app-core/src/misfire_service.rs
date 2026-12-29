@@ -12,6 +12,10 @@
 //! here the check begins, shows what there is, and says that the count is not
 //! whole yet.
 //!
+//! A petrol engine SDD has no such check for is asked first which cylinders it
+//! counts: by the standard its module says which monitors it has. One that
+//! says nothing of them has no counts to show (amended 2026-12-29).
+//!
 //! One read at a time, no closer together than the live read allows itself
 //! (`ADR-0022`). This owns the plan and the counts; the core's loop asks for
 //! one step at a time.
@@ -27,7 +31,7 @@ use app_contracts::{
 use diagnostic_execution::{
     prepare_standard_obd_transaction, PreparedDiagnosticTransaction, StandardObdResponder,
 };
-use diagnostic_session::misfire::Cylinders;
+use diagnostic_session::misfire::{by_its_own_word, CylinderOffer, Cylinders, EngineToAsk};
 use mongoose_jlr::{ExchangeTrace, MongooseJ1979ReadResult};
 use obd_j1979::monitor::{MISFIRES_NOW, MISFIRES_ON_AVERAGE};
 use obd_j1979::{
@@ -50,6 +54,9 @@ const LOAD: u8 = 0x04;
 const COOLANT: u8 = 0x05;
 const ENGINE_SPEED: u8 = 0x0C;
 const ROAD_SPEED: u8 = 0x0D;
+/// The standard's list of the monitors from A1 to C0 a module has: those of
+/// single cylinders are among them.
+const LIST_OF_MONITORS: u8 = 0xA0;
 
 /// From so many on since the engine's start a cylinder misfires.
 const MISFIRES_FROM: u32 = 5;
@@ -85,6 +92,8 @@ enum Asks {
     /// Whether the module's own watch for misfires is complete.
     Watch,
     Engine,
+    /// Which cylinders the engine counts.
+    Monitors,
     /// A cylinder, by its place.
     Cylinder(usize),
 }
@@ -98,6 +107,27 @@ struct Entry {
     is_dropped: bool,
     /// The last exchange as it was, for the record.
     record: Option<Value>,
+}
+
+impl Entry {
+    fn new(
+        asks: Asks,
+        request: Result<J1979Request, J1979Error>,
+        responder: StandardObdResponder,
+    ) -> Result<Self, DiagnosticError> {
+        let request = request.map_err(|error| preparation_error(error.to_string()))?;
+        let transaction = prepare_standard_obd_transaction(request, responder)
+            .map_err(|error| preparation_error(error.to_string()))?;
+        Ok(Self {
+            asks,
+            request,
+            transaction,
+            is_answered: false,
+            failures: 0,
+            is_dropped: false,
+            record: None,
+        })
+    }
 }
 
 #[derive(Clone, Default)]
@@ -117,7 +147,11 @@ struct Run {
     started_unix_ms: u64,
     context: VehicleContextInput,
     adapter: Option<AdapterInfo>,
+    responder: StandardObdResponder,
+    /// None until the engine has said which it counts, where it is asked.
     cylinders: Cylinders,
+    /// The same engine in another year of the model.
+    elsewhere: Option<Cylinders>,
     entries: Vec<Entry>,
     counts: Vec<Count>,
     engine: BTreeMap<u8, f64>,
@@ -127,7 +161,7 @@ struct Run {
     asked: u64,
     last_request: Option<Instant>,
     /// When the module last answered anything at all.
-    heard: Instant,
+    heard: Option<Instant>,
     changes: Vec<Value>,
     synthetic: bool,
 }
@@ -172,10 +206,10 @@ impl MisfireService {
         &mut self,
         adapter: Option<&AdapterInfo>,
         context: &VehicleContextInput,
-        cylinders: Cylinders,
+        engine: CylinderOffer,
         now: Instant,
     ) -> MisfireSnapshot {
-        match Run::plan(adapter, context, cylinders, now) {
+        match Run::plan(adapter, context, engine, now) {
             Ok(run) => {
                 self.refusal = None;
                 self.last_report = None;
@@ -230,9 +264,9 @@ impl MisfireService {
         };
         run.synthetic |= synthetic;
         run.record(index, &result, trace.as_ref(), now);
-        if now.duration_since(run.heard) >= SILENT_AFTER {
+        if now.duration_since(run.heard.unwrap_or(run.started)) >= SILENT_AFTER {
             self.finish(MisfireVerdict::NoAnswer);
-        } else if (0..run.counts.len()).all(|at| run.mark(at) == CylinderMark::Silent) {
+        } else if run.heard.is_some() && run.has_no_counts() {
             self.finish(MisfireVerdict::NotCounted);
         }
     }
@@ -265,35 +299,41 @@ impl Run {
     fn plan(
         adapter: Option<&AdapterInfo>,
         context: &VehicleContextInput,
-        cylinders: Cylinders,
+        engine: CylinderOffer,
         now: Instant,
     ) -> Result<Self, DiagnosticError> {
-        let responder = StandardObdResponder::new(ENGINE_RESPONDER)
-            .map_err(|error| preparation_error(error.to_string()))?;
-        let entry = |asks: Asks, request: Result<J1979Request, J1979Error>| {
-            let request = request.map_err(|error| preparation_error(error.to_string()))?;
-            let transaction = prepare_standard_obd_transaction(request, responder)
-                .map_err(|error| preparation_error(error.to_string()))?;
-            Ok(Entry {
-                asks,
-                request,
-                transaction,
-                is_answered: false,
-                failures: 0,
-                is_dropped: false,
-                record: None,
-            })
+        let first = StandardObdResponder::new(ENGINE_RESPONDER);
+        let (responder, listed, elsewhere) = match engine {
+            CylinderOffer::Ready(cylinders) => (first.ok(), Some(cylinders), None),
+            CylinderOffer::AskTheEngine(its) => (responder_of(&its), None, its.elsewhere),
+            CylinderOffer::NoCheck => {
+                return Err(not_offered(
+                    "the loaded data has no such check for this engine",
+                ))
+            }
+            CylinderOffer::NotInData => {
+                return Err(not_offered(
+                    "the loaded data are older than the list of engines",
+                ))
+            }
+            CylinderOffer::EngineNotStated => {
+                return Err(not_offered("which engine the car has is not stated"))
+            }
         };
+        let responder = responder.ok_or_else(|| {
+            not_offered("the engine's module is at none of the standard's addresses")
+        })?;
+        let entry = |asks, request| Entry::new(asks, request, responder);
         let of_the_engine = [ENGINE_SPEED, COOLANT, ROAD_SPEED, LOAD];
         let mut entries = vec![
             entry(Asks::Watch, J1979Request::current_data(&[WATCH_STATUS]))?,
             entry(Asks::Engine, J1979Request::current_data(&of_the_engine))?,
         ];
-        for (place, monitor) in cylinders.monitors.iter().enumerate() {
-            let request = J1979Request::monitor_results(&[*monitor]);
-            entries.push(entry(Asks::Cylinder(place), request)?);
+        if listed.is_none() {
+            let request = J1979Request::monitor_results(&[LIST_OF_MONITORS]);
+            entries.push(entry(Asks::Monitors, request)?);
         }
-        Ok(Self {
+        let mut run = Self {
             id: RUN_COUNTER.fetch_add(1, Ordering::Relaxed),
             state: MisfireState::Running,
             verdict: None,
@@ -303,18 +343,50 @@ impl Run {
                 .map_or(0, |elapsed| elapsed.as_millis() as u64),
             context: context.clone(),
             adapter: adapter.cloned(),
-            counts: vec![Count::default(); cylinders.monitors.len()],
-            cylinders,
+            responder,
+            counts: Vec::new(),
+            cylinders: Cylinders::default(),
+            elsewhere,
             entries,
             engine: BTreeMap::new(),
             watch_complete: None,
             cursor: 0,
             asked: 0,
             last_request: None,
-            heard: now,
+            heard: None,
             changes: Vec::new(),
             synthetic: false,
-        })
+        };
+        if let Some(cylinders) = listed {
+            run.count_in(cylinders)?;
+        }
+        Ok(run)
+    }
+
+    /// The cylinders are these: from now on each of them is asked for.
+    fn count_in(&mut self, cylinders: Cylinders) -> Result<(), DiagnosticError> {
+        for (place, monitor) in cylinders.monitors.iter().enumerate() {
+            let request = J1979Request::monitor_results(&[*monitor]);
+            let entry = Entry::new(Asks::Cylinder(place), request, self.responder)?;
+            self.entries.push(entry);
+        }
+        self.counts = vec![Count::default(); cylinders.monitors.len()];
+        self.cylinders = cylinders;
+        Ok(())
+    }
+
+    /// Whether SDD's list leaves it to the engine to say which it counts.
+    fn asks_which(&self) -> Option<&Entry> {
+        self.entries.iter().find(|one| one.asks == Asks::Monitors)
+    }
+
+    /// The module gives no count for any cylinder, or never says which it
+    /// counts.
+    fn has_no_counts(&self) -> bool {
+        match self.counts.len() {
+            0 => self.asks_which().is_some_and(|one| one.is_dropped),
+            many => (0..many).all(|at| self.mark(at) == CylinderMark::Silent),
+        }
     }
 
     /// The module's own watch at first, and once more after every round until
@@ -335,6 +407,7 @@ impl Run {
             let has_a_turn = match entry.asks {
                 Asks::Watch => self.watch_complete != Some(true),
                 Asks::Engine => false,
+                Asks::Monitors => !entry.is_answered,
                 Asks::Cylinder(_) => true,
             };
             if has_a_turn && !entry.is_dropped {
@@ -355,7 +428,7 @@ impl Run {
         self.entries[index].record =
             Some(exchange(&self.entries[index].transaction, result, trace));
         let brought = result.as_ref().ok().map(|raw| {
-            self.heard = now;
+            self.heard = Some(now);
             decode_response(request, &raw.raw_diagnostic_response)
         });
         let is_told = match &brought {
@@ -391,6 +464,15 @@ impl Run {
                     }
                 }
                 true
+            }
+            (Asks::Monitors, J1979Response::MonitorResults(results)) => {
+                let supported = results.iter().find_map(|one| match one {
+                    MonitorResult::Supported { mids, .. } => Some(mids),
+                    MonitorResult::Result { .. } => None,
+                });
+                supported
+                    .and_then(|its| by_its_own_word(its, self.elsewhere.take()))
+                    .is_some_and(|cylinders| self.count_in(cylinders).is_ok())
             }
             (Asks::Cylinder(place), J1979Response::MonitorResults(results)) => {
                 self.count(place, results, now)
@@ -509,13 +591,17 @@ impl Run {
             "safety_class": MISFIRE_SAFETY_CLASS,
             "standard": "SAE J1979 / ISO 15765-4, services 01 and 06, read-only",
             "route_validation": self.route_validation(),
-            "validation": "the module's own counts as it gave them; which monitor is whose is SDD's own list; from how many on a cylinder is marked is this product's",
+            "validation": "the module's own counts as it gave them; which monitor is whose is SDD's own list, or the standard's order where the engine says itself how many it counts; from how many on a cylinder is marked is this product's",
             "started_unix_ms": self.started_unix_ms,
             "lasted_ms": self.last_request.map_or(0, |last| last.duration_since(self.started).as_millis() as u64),
             "vehicle_context": self.context,
             "adapter": self.adapter,
             "verdict": self.verdict,
             "watch_complete": self.watch_complete,
+            "cylinders_told_by": match self.asks_which() {
+                Some(_) => "THE_ENGINE",
+                None => "SDD",
+            },
             "cylinders": self.readings(),
             "monitors": monitors.iter().map(|one| format!("0x{one:02X}")).collect::<Vec<_>>(),
             "engine_at_the_end": {
@@ -546,7 +632,13 @@ fn exchange(
     })
 }
 
-/// SDD has no check for this engine, or it is not known which it is.
+/// Who hears the standard's request at the engine's own address.
+pub fn responder_of(engine: &EngineToAsk) -> Option<StandardObdResponder> {
+    let (request, response) = engine.identifiers;
+    StandardObdResponder::at(request, response)
+}
+
+/// There is no check for this engine, or it is not known which it is.
 pub fn not_offered(reason: &str) -> DiagnosticError {
     DiagnosticError {
         category: DiagnosticErrorCategory::UnsupportedVehicleProfile,

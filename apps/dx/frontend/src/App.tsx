@@ -7,6 +7,7 @@ import type { HeldFaultCode } from "./contracts.generated";
 import { DialogWindow, type Dialog } from "./Dialogs";
 import type { Engine } from "./engines";
 import { Faults, type FaultsBy } from "./Faults";
+import { FuelTrim } from "./FuelTrim";
 import { Gearbox } from "./Gearbox";
 import { History } from "./History";
 import { InWork } from "./InWork";
@@ -539,6 +540,15 @@ export function App({ session }: { session: CarSession }) {
                   go={go}
                   onBegin={() => void session.checks.gearbox.begin()}
                   onStop={() => void session.checks.gearbox.end()}
+                  onReport={report}
+                />
+              ) : page === "fueltrim" ? (
+                <FuelTrim
+                  state={state}
+                  view={view}
+                  go={go}
+                  onBegin={() => void session.checks.fueltrim.begin()}
+                  onStop={() => void session.checks.fueltrim.end()}
                   onReport={report}
                 />
               ) : page === "tests" ? (

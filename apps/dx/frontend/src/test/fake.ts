@@ -22,9 +22,15 @@ import type {
   FaultMoment,
   FaultRecords,
   FaultRecordsSnapshot,
+  FuelTrimLimits,
+  FuelTrimMark,
+  FuelTrimOffer,
+  FuelTrimRow,
+  FuelTrimSnapshot,
+  FuelTrimValue,
   GearboxClutch,
   GearboxOffer,
-  GearboxReading,
+  CheckReading,
   GearboxRequest,
   GearboxSnapshot,
   GearboxValue,
@@ -712,7 +718,7 @@ export const clutch = (
 ): GearboxClutch => {
   const both = [correction(time, [-30, 100]), correction(pressure, hasPressureLimits ? [-400, 400] : null)] as const;
   const mark = (["BAD", "LEARNING", "GOOD"] as const).find((of) => both.some((one) => one.mark === of)) ?? "NOT_JUDGED";
-  return { name, mark, time: both[0], pressure: both[1] };
+  return { name, mark, time: both[0], pressure: both[1], engages: null };
 };
 /** The five of an eight-speed gearbox, all of them in order, with these in place of those of their letters. */
 export const five = (...odd: GearboxClutch[]): GearboxClutch[] =>
@@ -720,7 +726,7 @@ export const five = (...odd: GearboxClutch[]): GearboxClutch[] =>
     (one) => odd.find((other) => other.name === one.name) ?? one,
   );
 /** A number of this moment that nothing is asked of, or that is to be within these. */
-export const now = (value: number | null, min: number | null = null, max: number | null = null): GearboxReading => ({
+export const now = (value: number | null, min: number | null = null, max: number | null = null): CheckReading => ({
   value,
   min,
   max,
@@ -737,16 +743,98 @@ export const gearboxCheck = (more: Partial<GearboxSnapshot> = {}): GearboxSnapsh
   pressure: { unit: "mbar", from: -450, to: 700, min: -400, max: 400 },
   moment: { gear: "P", gearFits: null, revs: now(712), oil: now(82), torque: now(18) },
   lesson: null,
+  wear: null,
   nearest: { clutch: "E", measure: "TIME", value: 61, limit: 100 },
   outside: [],
   carNumber: "SAME",
   codes: 0,
+  wearCodes: [],
   leverAfter: false,
   routeValidation: "SOURCE_BACKED",
   error: null,
   reportAvailable: true,
   ...more,
 });
+/** The five of an older gearbox: the pressure of each and how often it was learned, in the order of their letters. E is judged. */
+type Pressures = ReadonlyArray<readonly [value: number, times: number]>;
+const olderFive = (pressures: Pressures): GearboxClutch[] =>
+  (["A", "B", "C", "D", "E"] as const).map((name, at) => {
+    const [value, learned] = pressures[at];
+    const mark = learned < 3 ? "LEARNING" : name !== "E" ? "NOT_JUDGED" : value < 450 ? "GOOD" : "BAD";
+    const from = [5, 2, 1, 5, 3][at];
+    return { name, mark, time: null, pressure: { mark, value, learned }, engages: { from, to: [4, 3, 2, null, 4][at] } };
+  });
+/** The check of an older gearbox for the wear of its clutch E (ADR-0057), over; without one word more there is none. */
+export const wearCheck = (
+  pressures: Pressures = [[-35, 148], [60, 212], [-110, 305], [25, 97], [145, 176]],
+  more: Partial<GearboxSnapshot> = {},
+): GearboxSnapshot => {
+  const clutches = olderFive(pressures);
+  const [value] = pressures[4];
+  const point = { clutch: "E", measure: "PRESSURE", value, limit: 450 } as const;
+  const finding = clutches[4].mark === "BAD" ? "OUTSIDE" : clutches.some((one) => one.mark === "LEARNING") ? "LEARNING" : "GOOD";
+  return gearboxCheck({
+    clutches,
+    finding,
+    time: null,
+    pressure: { unit: "mbar", from: -450, to: 700, min: null, max: null },
+    wear: { clutch: "E", from: 450 },
+    moment: { gear: "P", gearFits: null, revs: now(0), oil: now(31), torque: now(0) },
+    nearest: finding === "GOOD" ? point : null,
+    outside: finding === "OUTSIDE" ? [point] : [],
+    carNumber: "UNTOLD",
+    ...more,
+  });
+};
+
+/** What an engine measured while it runs may have learned, and what its memory may hold (ADR-0058). */
+const MEASURED: FuelTrimLimits = { min: -13, max: 9, repair: null };
+const KEPT: FuelTrimLimits = { min: -8.5, max: 8.5, repair: 15 };
+/** One number of the mixture: learned, and what is done beside it now; nothing where it is not known yet. */
+export const learned = (value: number | null, beside: number | null = null, mark?: FuelTrimMark): FuelTrimValue => {
+  const { min, max, repair } = beside === null ? KEPT : MEASURED;
+  const isIn = value === null || (value >= min && value <= max);
+  return { mark: mark ?? (value === null ? "WAITING" : isIn ? "GOOD" : repair === null || Math.abs(value) >= repair ? "BAD" : "ATTENTION"), learned: value, now: beside };
+};
+/** Every row of cylinders, by its numbers. */
+export const rowsOfCylinders = (...rows: FuelTrimValue[][]): FuelTrimRow[] => rows.map((values) => ({ cylinders: [], values }));
+/** The check of an engine measured at idle and at speed, at one look: two rows of cylinders, over, and in order. */
+export const mixture = (more: Partial<FuelTrimSnapshot> = {}): FuelTrimSnapshot => ({
+  state: "FINISHED",
+  verdict: "DONE",
+  finding: "GOOD",
+  isKept: false,
+  loads: 1,
+  speeds: [{ from: 300, to: 1100 }, { from: 1750, to: 2250 }],
+  rows: rowsOfCylinders([learned(3.1, 0.8), learned(2.3, -0.8)], [learned(4.7, 1.6), learned(3.9, 0.4)]),
+  inLine: null,
+  limits: MEASURED,
+  counts: false,
+  off: null,
+  apart: { mark: "GOOD", value: 1.6, usual: 3, row: null },
+  after: null,
+  causes: [],
+  moment: { revs: now(704), coolant: now(92, 75), fuel: now(46, 5), inHand: true },
+  lead: null,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
+/** The same out of the memory of an engine that keeps it by five loads. */
+export const memory = (more: Partial<FuelTrimSnapshot> = {}): FuelTrimSnapshot =>
+  mixture({
+    isKept: true,
+    loads: 5,
+    speeds: [],
+    rows: rowsOfCylinders([1.6, 0.8, 1.2, 2.0, 2.7].map((one) => learned(one)), [2.3, 3.1, 2.4, 2.5, 3.4].map((one) => learned(one))),
+    limits: KEPT,
+    counts: true,
+    apart: { mark: "GOOD", value: 2.3, usual: 3, row: null },
+    after: { mark: "GOOD", value: 0.2, usual: 1, row: 1 },
+    moment: { revs: now(0), coolant: now(24), fuel: now(null), inHand: null },
+    ...more,
+  });
 
 /** What the fake car is, and what was asked of it. */
 export interface Fake {
@@ -794,6 +882,9 @@ interface Car {
   /** And of its check of the automatic gearbox. */
   gearboxOffer: (request: GearboxRequest) => GearboxOffer;
   gearbox: GearboxSnapshot;
+  /** And of its check of the mixture. */
+  fuelTrimOffer: (context: VehicleContextInput) => FuelTrimOffer;
+  fuelTrim: FuelTrimSnapshot;
   /** The car's sessions this computer kept. */
   history: SessionHistorySnapshot;
   /** Reading them fails, or writing the session's own copy does. */
@@ -845,6 +936,8 @@ export function fake(more: Partial<Car> = {}): Fake {
     misfire: misfires(),
     gearboxOffer: () => "READY",
     gearbox: gearboxCheck(),
+    fuelTrimOffer: () => "READY",
+    fuelTrim: mixture(),
     ...more,
   };
   // What the window asked the core to do to the car, with the link it named.
@@ -1080,6 +1173,11 @@ export function fake(more: Partial<Car> = {}): Fake {
     gearbox: () => Promise.resolve().then(() => car.gearbox),
     stopGearbox: () =>
       did("gearbox stop", (): GearboxSnapshot => (car.gearbox.state === "RUNNING" ? { ...car.gearbox, state: "FINISHED", verdict: "ENDED", lesson: null } : car.gearbox)),
+    fuelTrimOffer: (context) => Promise.resolve().then(() => car.fuelTrimOffer(context)),
+    startFuelTrim: () => did("mixture", () => car.fuelTrim),
+    fuelTrim: () => Promise.resolve().then(() => car.fuelTrim),
+    stopFuelTrim: () =>
+      did("mixture stop", (): FuelTrimSnapshot => (car.fuelTrim.state === "RUNNING" ? { ...car.fuelTrim, state: "FINISHED", verdict: "ENDED", lead: null } : car.fuelTrim)),
     startPassports: (_, blocks) => did(`passports ${blocks.join(" ")}`, () => car.passports),
     passports: () => did("passports?", () => car.passports),
     startLive: (_, entries) =>

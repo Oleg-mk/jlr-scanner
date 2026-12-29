@@ -1,11 +1,15 @@
 import type { Car } from "./cars";
-import type { GearboxOffer, MisfireOffer, ModuleSurveyEntry } from "./contracts.generated";
+import type { ModuleSurveyEntry } from "./contracts.generated";
+import type { Offers } from "./course";
 import { enginesOf, type Engine } from "./engines";
 import { T } from "./words";
 
 /** What is wrong with a digital model, by the core's own numbers of it; every number between is a set of faults of its own. */
 export const HEALTHY = 0;
-export const LAST_FAULTS = 994;
+export const LAST_FAULTS = 992;
+/** Air gets into its engine past the meter, and shows at idle; and one short of fuel, which shows where it burns the most. */
+export const SUCKS_AIR = 993;
+export const SHORT_OF_FUEL = 994;
 /** Its gearbox has still to learn, and is driven until it has; and one with a clutch past its limit. */
 export const YOUNG_GEARBOX = 995;
 export const WORN_GEARBOX = 996;
@@ -22,6 +26,7 @@ export const isEngineBlock = (block: ModuleSurveyEntry): boolean => block.ecuFam
 export interface Shows {
   misfire: boolean;
   gearbox: boolean;
+  mixture: boolean;
   slow: boolean;
   silent: boolean;
 }
@@ -46,11 +51,12 @@ export function firstEngineOf(car: Car): Engine | null {
   return engines.find((engine) => engine.kind !== null) ?? engines[0] ?? null;
 }
 
-export function showsOf(asked: ModuleSurveyEntry[], misfire: MisfireOffer, gearbox: GearboxOffer): Shows {
+export function showsOf(asked: ModuleSurveyEntry[], offers: Offers): Shows {
   const engine = asked.some(isEngineBlock);
   return {
-    misfire: engine && misfire === "READY",
-    gearbox: gearbox === "READY",
+    misfire: engine && offers.misfireOffer === "READY",
+    gearbox: offers.gearboxOffer === "READY",
+    mixture: engine && offers.fuelTrimOffer === "READY",
     slow: engine,
     silent: asked.filter((block) => block.backendRoute === "ms-can").length >= LINE_BLOCKS,
   };
@@ -59,6 +65,7 @@ export function showsOf(asked: ModuleSurveyEntry[], misfire: MisfireOffer, gearb
 export function canShow(scenario: number, shows: Shows | null): boolean {
   if (shows === null || isFaults(scenario) || scenario === HEALTHY) return true;
   if (scenario === YOUNG_GEARBOX || scenario === WORN_GEARBOX) return shows.gearbox;
+  if (scenario === SUCKS_AIR || scenario === SHORT_OF_FUEL) return shows.mixture;
   return scenario === MISFIRING ? shows.misfire : scenario === SLOW_ENGINE ? shows.slow : shows.silent;
 }
 
@@ -66,6 +73,8 @@ export function canShow(scenario: number, shows: Shows | null): boolean {
 export function troubleOf({ scenario }: Model): string {
   if (scenario === HEALTHY) return T("Справне авто");
   if (scenario === MISFIRING) return T("Пропуски запалювання");
+  if (scenario === SUCKS_AIR) return T("Підсмоктується повітря");
+  if (scenario === SHORT_OF_FUEL) return T("Бракує палива");
   if (scenario === WORN_GEARBOX) return T("Зношений фрикціон коробки");
   if (scenario === YOUNG_GEARBOX) return T("Коробка ще вчиться");
   if (scenario === SLOW_ENGINE) return T("Двигун відповідає довго");

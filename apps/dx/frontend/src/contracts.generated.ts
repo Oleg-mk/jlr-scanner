@@ -671,7 +671,7 @@ export type CauseSelfTest = { ecuFamily: string, testId: string, };
 /**
  * One of SDD's own checks this product makes on a page of its own.
  */
-export type CheckPage = "STOP_START" | "MISFIRE" | "GEARBOX";
+export type CheckPage = "STOP_START" | "MISFIRE" | "GEARBOX" | "FUEL_TRIM";
 
 /**
  * One thing to look at.
@@ -2102,7 +2102,8 @@ routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean
 export type KeptStopStart = { verdict: StopStartVerdict, hindrances: Array<StopStartHindrance>, };
 
 /**
- * Whether SDD has the check for the engine of this car.
+ * Whether SDD has the check for the engine of this car, or the engine can be
+ * asked itself which cylinders it counts.
  */
 export type MisfireOffer = "READY" | "NO_CHECK" | "NOT_IN_DATA" | "ENGINE_NOT_STATED";
 
@@ -2129,12 +2130,13 @@ grown: number, };
 
 export type MisfireSnapshot = { state: MisfireState, verdict: MisfireVerdict | null, 
 /**
- * The cylinders in the order of their numbers.
+ * The cylinders in the order of their numbers. None until the engine has
+ * said which it counts, where SDD's list has none of it.
  */
 cylinders: Array<CylinderReading>, 
 /**
  * Their numbers as they stand seen from above, the front of the car at
- * the bottom.
+ * the bottom; empty where that is not known.
  */
 rows: Array<Array<number>>, 
 /**
@@ -2192,10 +2194,30 @@ export type GearboxValue = { mark: GearboxMark,
  */
 value: number | null, learned: number | null, };
 
+export type GearboxShift = { from: number, 
+/**
+ * None where it is as the car is braked to rest.
+ */
+to: number | null, };
+
 /**
  * One clutch, by its letter.
  */
-export type GearboxClutch = { name: string, mark: GearboxMark, time: GearboxValue, pressure: GearboxValue, };
+export type GearboxClutch = { name: string, mark: GearboxMark, 
+/**
+ * None where the module keeps no time.
+ */
+time: GearboxValue | null, pressure: GearboxValue, 
+/**
+ * The shift it takes hold on, where SDD says it.
+ */
+engages: GearboxShift | null, };
+
+/**
+ * An older gearbox is checked for one thing, the wear of the bush the oil
+ * goes to this clutch by: from this pressure on, and not under it, it is worn.
+ */
+export type GearboxWear = { clutch: string, from: number, };
 
 /**
  * What a correction is shown against.
@@ -2212,10 +2234,10 @@ min: number | null, max: number | null, };
 export type GearboxPoint = { clutch: string, measure: GearboxMeasured, value: number, limit: number, };
 
 /**
- * A number of this moment. While a clutch is taught it is to be within
- * `min` and `max`, and `fits` says whether it is.
+ * A number of this moment, on a page of any check. Where it is to be within
+ * `min` and `max` for the check to go on, `fits` says whether it is.
  */
-export type GearboxReading = { value: number | null, min: number | null, max: number | null, fits: boolean | null, };
+export type CheckReading = { value: number | null, min: number | null, max: number | null, fits: boolean | null, };
 
 export type GearboxMoment = { 
 /**
@@ -2225,18 +2247,21 @@ gear: string | null, gearFits: boolean | null,
 /**
  * In rpm, °C and Nm.
  */
-revs: GearboxReading, oil: GearboxReading, torque: GearboxReading, };
+revs: CheckReading, oil: CheckReading, torque: CheckReading, };
 
 /**
  * How the clutches are taught on the road.
  */
 export type GearboxWay = "HOLD" | "HOLD_AND_LEAVE" | "UP_AND_DOWN";
 
+export type GearboxHint = "START_THE_ENGINE" | "WARM_THE_OIL" | "LET_IT_COOL" | "MOVE_THE_LEVER" | "TAKE_THE_GEAR" | "LEAVE_THE_GEAR" | "GO_UP" | "LET_IT_ROLL" | "BRAKE" | "START_AGAIN" | "MORE_REVS" | "FEWER_REVS" | "MORE_GAS" | "LESS_GAS" | "TRY_ANOTHER" | "GOES_WELL";
+
 /**
  * What the driver is to do at this very moment, the first thing that is
  * wrong; `GOES_WELL` where nothing is.
+ * What a round of the drive by the shifts ends with, before the next begins.
  */
-export type GearboxHint = "START_THE_ENGINE" | "WARM_THE_OIL" | "LET_IT_COOL" | "MOVE_THE_LEVER" | "TAKE_THE_GEAR" | "LEAVE_THE_GEAR" | "GO_UP" | "LET_IT_ROLL" | "MORE_REVS" | "FEWER_REVS" | "MORE_GAS" | "LESS_GAS" | "TRY_ANOTHER" | "GOES_WELL";
+export type GearboxEnd = "GOES_ON" | "AT_REST" | "BRAKE_HELD";
 
 /**
  * The drive that teaches: which clutches, and how.
@@ -2247,9 +2272,9 @@ export type GearboxLesson = { measure: GearboxMeasured, clutches: Array<string>,
  */
 gear: number, 
 /**
- * The gear it comes down to.
+ * The gear it comes down to with no brake.
  */
-downTo: number | null, 
+downTo: number | null, ends: GearboxEnd, 
 /**
  * The gear it was slow to learn in, where another teaches it instead.
  */
@@ -2262,13 +2287,17 @@ speedFrom: number | null, speedTo: number | null, hint: GearboxHint, };
 /**
  * Whether the module holds this car's number.
  */
-export type GearboxCarNumber = "WAITING" | "SAME" | "ANOTHER" | "NOT_COMPARED";
+export type GearboxCarNumber = "WAITING" | "SAME" | "ANOTHER" | "UNTOLD" | "NOT_COMPARED";
 
 export type GearboxSnapshot = { state: GearboxState, verdict: GearboxVerdict | null, finding: GearboxFinding | null, clutches: Array<GearboxClutch>, 
 /**
  * So many times a clutch must have learned.
  */
-learnedFrom: number, time: GearboxScale | null, pressure: GearboxScale | null, moment: GearboxMoment, 
+learnedFrom: number, time: GearboxScale | null, pressure: GearboxScale | null, 
+/**
+ * Of an older gearbox, which is checked for wear and for nothing else.
+ */
+wear: GearboxWear | null, moment: GearboxMoment, 
 /**
  * None where nothing has to be taught.
  */
@@ -2281,6 +2310,10 @@ nearest: GearboxPoint | null, outside: Array<GearboxPoint>, carNumber: GearboxCa
  * How many fault codes the module holds; none where it has not said.
  */
 codes: number | null, 
+/**
+ * Those of them this wear brings, of a gearbox that is checked for it.
+ */
+wearCodes: Array<string>, 
 /**
  * A clutch was taught while the check went on, and this gearbox wants the
  * lever moved to and fro once more after it.
@@ -2295,7 +2328,194 @@ routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean
  * The check of a session kept on this computer: what it found, and the
  * numbers it goes by, for one who is to judge of the gearbox.
  */
-export type KeptGearbox = { finding: GearboxFinding, clutches: Array<GearboxClutch>, outside: Array<GearboxPoint>, };
+export type KeptGearbox = { finding: GearboxFinding, clutches: Array<GearboxClutch>, outside: Array<GearboxPoint>, 
+/**
+ * Of an older gearbox, which is checked for wear and for nothing else.
+ */
+wear: GearboxWear | null, };
+
+/**
+ * Whether SDD has the check for the engine of this car.
+ */
+export type FuelTrimOffer = "READY" | "NO_CHECK" | "NOT_IN_DATA" | "ENGINE_NOT_STATED";
+
+export type FuelTrimState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * How the check ended.
+ */
+export type FuelTrimVerdict = "DONE" | "ENDED" | "NO_ANSWER";
+
+/**
+ * What the numbers say, the first of these that is so.
+ */
+export type FuelTrimFinding = "LEAN" | "RICH" | "LEAN_AND_RICH" | "LEARNING" | "ROWS_APART" | "AFTER_CATALYST" | "GOOD" | "NOT_TOLD";
+
+export type FuelTrimMark = "WAITING" | "SILENT" | "NOT_LEARNED" | "LEARNING" | "GOOD" | "ATTENTION" | "BAD";
+
+/**
+ * What is done to the fuel under one load, or at one load and speed: in per
+ * cent of it, added above nought and taken away below.
+ */
+export type FuelTrimValue = { mark: FuelTrimMark, 
+/**
+ * What the engine has learned to do every time.
+ */
+learned: number | null, 
+/**
+ * What it does beside that at this moment; none out of its memory.
+ */
+now: number | null, };
+
+/**
+ * One row of cylinders.
+ */
+export type FuelTrimRow = { 
+/**
+ * Their numbers; none where the data do not say which they are.
+ */
+cylinders: Array<number>, 
+/**
+ * By the load, the least first; those of one load by the speed, the
+ * lowest first.
+ */
+values: Array<FuelTrimValue>, };
+
+/**
+ * From how many revs to how many one of the speeds is: the first may have no
+ * beginning, and the last has no end.
+ */
+export type FuelTrimSpeeds = { from: number | null, to: number | null, };
+
+/**
+ * What a learned number is held against.
+ */
+export type FuelTrimLimits = { min: number, max: number, 
+/**
+ * As far from nought as this it is to be mended; none where anything
+ * beyond the usual is.
+ */
+repair: number | null, };
+
+/**
+ * Where a mixture is off.
+ */
+export type FuelTrimPlace = "IDLE" | "LOAD" | "EVERYWHERE" | "PART";
+
+/**
+ * A mixture that is off: how, where, and how far.
+ */
+export type FuelTrimOff = { 
+/**
+ * `ATTENTION` or `BAD`.
+ */
+mark: FuelTrimMark, 
+/**
+ * The rows of cylinders, counted from one.
+ */
+rows: Array<number>, place: FuelTrimPlace, 
+/**
+ * At the other end of the engine's work it was measured and is as it
+ * should be.
+ */
+isGoodElsewhere: boolean, 
+/**
+ * The number farthest beyond what is usual, and the limit on its side.
+ */
+value: number, limit: number, 
+/**
+ * It is what the engine does at this moment and not what it has learned.
+ */
+isOfNow: boolean, };
+
+/**
+ * A number that is one for the whole engine, with what is usual for it.
+ */
+export type FuelTrimFigure = { mark: FuelTrimMark, value: number | null, usual: number, 
+/**
+ * The row of cylinders it is of, counted from one; of two that are far
+ * apart the one farther from nought.
+ */
+row: number | null, };
+
+export type FuelTrimMoment = { 
+/**
+ * In rpm, °C and per cent of the tank.
+ */
+revs: CheckReading, coolant: CheckReading, fuel: CheckReading, 
+/**
+ * Whether the mixture is corrected by the oxygen sensors.
+ */
+inHand: boolean | null, };
+
+/**
+ * What the person is to do now, the first thing that is wrong; `HOLD` where
+ * nothing is.
+ */
+export type FuelTrimHint = "START_THE_ENGINE" | "ADD_FUEL" | "WARM_UP" | "LET_IT_IDLE" | "MORE_REVS" | "FEWER_REVS" | "WAIT_FOR_THE_SENSORS" | "MEND_THE_SENSORS" | "HOLD";
+
+/**
+ * How far the measuring has got.
+ */
+export type FuelTrimLead = { hint: FuelTrimHint, 
+/**
+ * Which of the two it is: at idle, or at speed.
+ */
+atSpeed: boolean, secondsLeft: number, };
+
+export type FuelTrimSnapshot = { state: FuelTrimState, verdict: FuelTrimVerdict | null, finding: FuelTrimFinding | null, 
+/**
+ * Out of the engine's memory. Otherwise it is measured while the engine
+ * runs: at idle, and then at speed.
+ */
+isKept: boolean, 
+/**
+ * By how many loads it is parted; one where the engine runs.
+ */
+loads: number, 
+/**
+ * The speeds of each load; none where it is parted by the load alone.
+ */
+speeds: Array<FuelTrimSpeeds>, rows: Array<FuelTrimRow>, 
+/**
+ * The cylinders stand in one line: what is called a row is so many of
+ * them.
+ */
+inLine: number | null, limits: FuelTrimLimits | null, 
+/**
+ * Whether the engine says how many times it has learned a number.
+ */
+counts: boolean, off: FuelTrimOff | null, 
+/**
+ * How far two rows are from each other where they are the farthest.
+ */
+apart: FuelTrimFigure | null, 
+/**
+ * The fine correction after the catalyst, the farthest from nought.
+ */
+after: FuelTrimFigure | null, 
+/**
+ * What may be wrong, the likeliest first.
+ */
+causes: Array<ProcedureWording>, moment: FuelTrimMoment, 
+/**
+ * None out of the memory, and once all is measured.
+ */
+lead: FuelTrimLead | null, 
+/**
+ * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * The check of a session kept on this computer: what it found, and the
+ * numbers it goes by.
+ */
+export type KeptFuelTrim = { verdict: FuelTrimVerdict, finding: FuelTrimFinding, 
+/**
+ * As the check itself has them.
+ */
+loads: number, speeds: Array<FuelTrimSpeeds>, rows: Array<FuelTrimRow>, off: FuelTrimOff | null, apart: FuelTrimFigure | null, after: FuelTrimFigure | null, };
 
 /**
  * One code of a session kept on this computer: the block that held it, the
@@ -2373,6 +2593,10 @@ misfire: KeptMisfire | null,
  * The last check of what the gearbox has learned (`ADR-0057`).
  */
 gearbox: KeptGearbox | null, 
+/**
+ * The last check of the mixture the engine burns (`ADR-0058`).
+ */
+fuelTrim: KeptFuelTrim | null, 
 /**
  * The blocks read through their gateway whose part number was not told
  * from the gateway's: their codes may be the gateway's own (the re-audit

@@ -17,9 +17,9 @@ use crate::module_read_service::{
 };
 use crate::session_report_service::autosave_folder;
 use app_contracts::{
-    CylinderMark, DtcSummary, FaultRecords, GearboxFinding, KeptCode, KeptGearbox, KeptMisfire,
-    KeptSession, KeptStopStart, MileageKind, MileageReading, SessionHistorySnapshot,
-    StopStartVerdict, VehicleContextInput,
+    CylinderMark, DtcSummary, FaultRecords, FuelTrimFinding, FuelTrimVerdict, GearboxFinding,
+    KeptCode, KeptFuelTrim, KeptGearbox, KeptMisfire, KeptSession, KeptStopStart, MileageKind,
+    MileageReading, SessionHistorySnapshot, StopStartVerdict, VehicleContextInput,
 };
 use diagnostic_session::KnowledgeLibrary;
 use serde::de::DeserializeOwned;
@@ -52,6 +52,7 @@ struct Bundle {
     stop_start_checks: Vec<serde_json::Value>,
     misfire_checks: Vec<serde_json::Value>,
     gearbox_checks: Vec<serde_json::Value>,
+    fuel_trim_checks: Vec<serde_json::Value>,
 }
 
 #[derive(Default, Deserialize)]
@@ -607,12 +608,21 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             stop_start: last_end(&bundle.stop_start_checks, |one: &KeptStopStart| {
                 one.verdict != StopStartVerdict::Ended
             }),
+            // An engine that never said which cylinders it counts has told
+            // nothing of them.
             misfire: last_end(&bundle.misfire_checks, |one: &KeptMisfire| {
                 let is_any = |mark| one.cylinders.iter().any(|each| each.mark == mark);
-                is_any(CylinderMark::Bad) || !is_any(CylinderMark::Waiting)
+                let is_told = !one.cylinders.is_empty();
+                is_any(CylinderMark::Bad) || is_told && !is_any(CylinderMark::Waiting)
             }),
             gearbox: last_end(&bundle.gearbox_checks, |one: &KeptGearbox| {
                 one.finding != GearboxFinding::NotTold
+            }),
+            // Broken off, it still knows a mixture that is off; that nothing is
+            // off it knows only at its end.
+            fuel_trim: last_end(&bundle.fuel_trim_checks, |one: &KeptFuelTrim| {
+                let is_whole = one.verdict == FuelTrimVerdict::Done;
+                one.off.is_some() || is_whole && one.finding != FuelTrimFinding::NotTold
             }),
             may_be_gateway,
             written_by: bundle.application_version.as_ref().map(|version| {
@@ -776,7 +786,9 @@ mod tests {
                 { "cylinders": [
                     { "number": 1, "mark": "WAITING", "count": null, "average": null, "grown": 0 },
                     { "number": 2, "mark": "GOOD", "count": 0, "average": 0, "grown": 0 }
-                ] }
+                ] },
+                // An engine asked itself which it counts, before it had said so.
+                { "cylinders": [] }
             ],
             // The second was broken off before it had said anything.
             "gearbox_checks": [
@@ -787,6 +799,14 @@ mod tests {
                     "pressure": { "mark": "GOOD", "value": 310, "learned": 17 }
                 }] },
                 { "finding": null, "outside": [], "clutches": [] }
+            ],
+            // The second was broken off half way: that nothing was off so far says nothing of the rest.
+            "fuel_trim_checks": [
+                { "verdict": "DONE", "finding": "LEAN", "after": null, "apart": null, "loads": 5, "speeds": [], "rows": [], "off": {
+                    "mark": "BAD", "rows": [2], "place": "LOAD", "isGoodElsewhere": true,
+                    "value": 17.4, "limit": 8.5, "isOfNow": false
+                } },
+                { "verdict": "ENDED", "finding": "GOOD", "after": null, "apart": null, "loads": 1, "speeds": [], "rows": [], "off": null }
             ]
         })
     }
@@ -809,6 +829,7 @@ mod tests {
             json!([{ "cylinders": [{ "number": 1, "mark": "A_NEWER_WORD" }] }]);
         newer["gearbox_checks"] =
             json!([{ "finding": "A_NEWER_WORD", "outside": [], "clutches": [] }]);
+        newer["fuel_trim_checks"] = json!([{ "verdict": "DONE", "finding": "A_NEWER_WORD", "loads": 1, "speeds": [], "rows": [] }]);
         write("prowlone-session-100.json", &newer);
         write("prowlone-session-200.json", &session(VIN, 200, "real"));
         write(
@@ -902,6 +923,10 @@ mod tests {
         assert_eq!(gearbox.outside[0].value, 118);
         assert_eq!(gearbox.clutches[0].pressure.learned, Some(17));
         assert_eq!(history.sessions[1].gearbox, None);
+        let mixture = one.fuel_trim.as_ref().unwrap();
+        assert_eq!(mixture.finding, FuelTrimFinding::Lean);
+        assert_eq!(mixture.off.as_ref().unwrap().rows, [2]);
+        assert_eq!(history.sessions[1].fuel_trim, None);
     }
 
     /// Finding 10 of the re-audit of 2026-12-22: a block read through its gateway whose part number was not told

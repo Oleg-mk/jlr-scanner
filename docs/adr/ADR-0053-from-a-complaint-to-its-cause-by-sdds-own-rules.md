@@ -55,6 +55,8 @@ its advice a weight.
     checks of this product too: SDD's advice to find the misfiring cylinder opens «Пропуски
     запалювання», its advice to check the stop-start system opens «Стоп-старт», and its advice to see
     what the gearbox has learned opens «Коробка передач» (`ADR-0057`), on a car that has that check.
+    Since 2026-12-29 its advice to look at the fuel trims opens «Паливна суміш» so (`ADR-0058`), and
+    its advice on the wear of the older six-speed gearbox opens «Коробка передач» (`ADR-0057`, amended).
     On any other car it stays among what is told in one line (decision 8).
 
 ## Where it differs from SDD, on purpose

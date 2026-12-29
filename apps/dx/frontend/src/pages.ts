@@ -1,6 +1,6 @@
 import { W } from "./words";
 
-export type PageId = "overview" | "faults" | "cause" | "network" | "live" | "tests" | "configuration" | "sessions" | "mileage" | "battery" | "stopstart" | "misfire" | "gearbox" | "model";
+export type PageId = "overview" | "faults" | "cause" | "network" | "live" | "tests" | "configuration" | "sessions" | "mileage" | "battery" | "stopstart" | "misfire" | "gearbox" | "fueltrim" | "model";
 
 export interface PageName {
   id: PageId;
@@ -38,6 +38,7 @@ export const CHECKS: readonly PageName[] = [
     ready: true,
   },
   { id: "gearbox", label: W("Коробка передач"), over: W("13 / Перевірки"), title: W("Коробка передач"), back: W("Повернутися до коробки передач"), ready: true },
+  { id: "fueltrim", label: W("Паливна суміш"), over: W("14 / Перевірки"), title: W("Паливна суміш"), back: W("Повернутися до паливної суміші"), ready: true },
 ];
 /** What is looked at of a car, in the menu's order: a page's keys turn to the ones beside it. */
 export const CAR_PAGES: readonly PageName[] = [...WORKSPACE, ...CHECKS];
@@ -45,13 +46,14 @@ export const CAR_PAGES: readonly PageName[] = [...WORKSPACE, ...CHECKS];
 export const MODEL: PageName = {
   id: "model",
   label: W("Цифрова модель"),
-  over: W("14 / Без авто"),
+  over: W("15 / Без авто"),
   title: W("Цифрова модель"),
   back: W("Повернутися до цифрової моделі"),
   ready: true,
 };
 export const PAGES: readonly PageName[] = [...CAR_PAGES, MODEL];
 
-/** The checks made with the car in hand while their page is open, one car having them and another not (ADR-0055, ADR-0056, ADR-0057). */
-export type TrialPage = "stopstart" | "misfire" | "gearbox";
-export const isTrialPage = (page: PageId): page is TrialPage => page === "stopstart" || page === "misfire" || page === "gearbox";
+/** The checks made with the car in hand while their page is open, one car having them and another not (ADR-0055 to ADR-0058). */
+const TRIALS = ["stopstart", "misfire", "gearbox", "fueltrim"] as const;
+export type TrialPage = (typeof TRIALS)[number];
+export const isTrialPage = (page: PageId): page is TrialPage => (TRIALS as readonly PageId[]).includes(page);

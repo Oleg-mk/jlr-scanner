@@ -6,29 +6,22 @@
 //! as the library is to keep them. Which cars have the check, of which kind
 //! and under what conditions, SDD's menus say.
 
-use crate::menu_item::attribute;
-use crate::routine_profile::{widest, written, Above, MenuCondition};
-use crate::{
-    evidence_class_for, qualified_applicability, slugify, validation_state_for, ModelYearTimeline,
-    YEAR_BREAKPOINT_DIMENSION,
-};
+use crate::check_menu::{batch_of, json, started, OfCars, Stated};
+use crate::routine_profile::{widest, written, MenuCondition};
+use crate::ModelYearTimeline;
 use knowledge::{
-    Applicability, ClaimKey, DimensionConstraint, EntityKind, EvidenceId, EvidenceRecord,
-    GearboxCheck, GearboxKind, GearboxMeasure, GearboxParts, GearboxRange, GearboxRole,
-    IngestionBatch, KnowledgeEntity, KnowledgeError, KnowledgeRecord, KnowledgeValue,
-    SourceLocator, SourceRecord, YearConstraint, GEARBOX_CLAIM, GEARBOX_PARTS_CLAIM,
-    GEARBOX_PARTS_ID, KNOWLEDGE_SCHEMA_VERSION,
+    GearboxCheck, GearboxKind, GearboxLesson, GearboxMeasure, GearboxParts, GearboxRange,
+    GearboxRole, GearboxWay, IngestionBatch, KnowledgeError, SourceRecord, GEARBOX_CLAIM,
+    GEARBOX_PARTS_CLAIM, GEARBOX_PARTS_ID,
 };
-use roxmltree::{Document, Node};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const GEARBOX_PARSER_ID: &str = "sdd-gearbox";
 pub const GEARBOX_PARSER_VERSION: &str = "1";
 
-/// The program a menu's item starts, and what of that job says which kind of
-/// gearbox it is for.
+/// The program a menu's item starts: what the item hands it over with says
+/// which kind of gearbox it is for.
 const PROGRAM: &str = "SA_TcmAdaptDispScr";
-const KIND: &str = "operation_type";
 
 /// A gear higher than this no gearbox of SDD's cars has.
 const HIGHEST_GEAR: u8 = 9;
@@ -44,6 +37,12 @@ pub struct GearboxShelf {
 impl GearboxShelf {
     pub fn new(parts: GearboxParts, timeline: ModelYearTimeline) -> Result<Self, KnowledgeError> {
         parts.kinds.iter().try_for_each(makes_sense)?;
+        if let Some(kind) = parts.kinds.iter().find(|one| !is_read_by_all(one)) {
+            return Err(KnowledgeError::Parse(format!(
+                "the gearbox of the kind {:?} belongs with those checked for wear",
+                kind.id
+            )));
+        }
         Ok(Self {
             parts,
             timeline,
@@ -58,30 +57,8 @@ impl GearboxShelf {
         program: &str,
         marker: &str,
     ) -> Result<(), KnowledgeError> {
-        let document = Document::parse(menu.trim_start_matches('\u{feff}'))
-            .map_err(|error| KnowledgeError::Parse(error.to_string()))?;
-        let items: Vec<Node<'_, '_>> = document
-            .descendants()
-            .filter(|node| node.has_tag_name("menuitem"))
-            .collect();
-        let mut by_id: BTreeMap<&str, Vec<Node<'_, '_>>> = BTreeMap::new();
-        for item in &items {
-            by_id.entry(attribute(*item, "id")).or_default().push(*item);
-        }
-        let mut above = Above::new(&by_id);
-        for item in &items {
-            let started = item
-                .descendants()
-                .filter(|node| node.has_tag_name("job"))
-                .find(|job| attribute(*job, "type").starts_with(PROGRAM));
-            let Some(kind) = started.map(|job| attribute(job, KIND)) else {
-                continue;
-            };
-            let ways = above.ways_of(*item);
-            // An item no car can meet is on no screen.
-            if ways.is_empty() {
-                continue;
-            }
+        for item in started(menu, &[PROGRAM])? {
+            let kind = item.operation;
             if !self.parts.kinds.iter().any(|one| one.id == kind) {
                 return Err(KnowledgeError::Parse(format!(
                     "the menu of {program} {marker} checks a gearbox of the kind {kind:?}, \
@@ -89,106 +66,49 @@ impl GearboxShelf {
                 )));
             }
             self.cars
-                .entry((program.into(), marker.into(), kind.into()))
+                .entry((program.into(), marker.into(), kind))
                 .or_default()
-                .extend(ways);
+                .extend(item.ways);
         }
         Ok(())
     }
 
     /// The kinds once, and a record for every model-year that has the check.
     pub fn batch(&self, source: &SourceRecord) -> Result<IngestionBatch, KnowledgeError> {
-        source.validate()?;
-        let named = &source.id.0;
-        let evidence_id = EvidenceId::new(format!("{named}.ev.menus"))?;
-        let state = validation_state_for(source.source_type);
-        let mut records = vec![KnowledgeRecord {
-            id: format!("{named}.parts"),
-            entity: KnowledgeEntity {
-                // Of the kinds a record may be of, those an application
-                // already with a tester can read.
-                kind: EntityKind::DiagnosticCapability,
-                id: GEARBOX_PARTS_ID.into(),
-            },
-            key: ClaimKey::Custom {
-                name: GEARBOX_PARTS_CLAIM.into(),
-            },
-            value: json(&self.parts)?,
-            applicability: Applicability {
-                model_year: YearConstraint::Any,
-                ..qualified_applicability()
-            },
-            evidence_ids: vec![evidence_id.clone()],
-            validation_state: state,
-        }];
-        for ((program, marker, kind), ways) in &self.cars {
-            let place = format!("{program}-{marker}-{kind}");
-            records.push(KnowledgeRecord {
-                id: format!("{named}.{}", slugify(&place, "the check's car")?),
-                entity: KnowledgeEntity {
-                    kind: EntityKind::VehicleProgram,
-                    id: program.clone(),
-                },
-                key: ClaimKey::Custom {
-                    name: GEARBOX_CLAIM.into(),
-                },
+        let stated = Stated {
+            parts_id: GEARBOX_PARTS_ID,
+            parts_claim: GEARBOX_PARTS_CLAIM,
+            claim: GEARBOX_CLAIM,
+            described: format!(
+                "check of what the gearbox has learned: {} kinds, {} model-years",
+                self.parts.kinds.len(),
+                self.cars.len()
+            ),
+        };
+        let cars = self.cars.iter().map(|((program, marker, kind), ways)| {
+            Ok(OfCars {
+                program,
+                marker,
+                kind,
                 value: json(&GearboxCheck {
                     kind: kind.clone(),
                     when: written(&widest(ways.clone())),
                 })?,
-                applicability: self.of_a_car(program, marker)?,
-                evidence_ids: vec![evidence_id.clone()],
-                validation_state: state,
-            });
-        }
-        Ok(IngestionBatch {
-            schema_version: KNOWLEDGE_SCHEMA_VERSION,
-            source: source.clone(),
-            evidence: vec![EvidenceRecord {
-                id: evidence_id,
-                source_id: source.id.clone(),
-                evidence_class: Some(evidence_class_for(source.source_type)),
-                locator: SourceLocator {
-                    description: format!(
-                        "check of what the gearbox has learned: {} kinds, {} model-years",
-                        self.parts.kinds.len(),
-                        self.cars.len()
-                    ),
-                    document_page: None,
-                    document_section: Some("configmenu".into()),
-                    record_key: None,
-                    capture_timestamp_us: None,
-                },
-                excerpt: None,
-                notes: None,
-            }],
-            records,
-        })
-    }
-
-    fn of_a_car(&self, program: &str, marker: &str) -> Result<Applicability, KnowledgeError> {
-        let mut applicability = qualified_applicability();
-        applicability.vehicle_program = DimensionConstraint::one_of([program.to_string()])?;
-        applicability.other.insert(
-            YEAR_BREAKPOINT_DIMENSION.to_string(),
-            DimensionConstraint::one_of([marker.to_string()])?,
-        );
-        if let Some(range) = self.timeline.range_for(program, marker)? {
-            applicability.model_year = range;
-        }
-        applicability.validate()?;
-        Ok(applicability)
+            })
+        });
+        batch_of(source, &self.timeline, stated, json(&self.parts)?, cars)
     }
 }
 
-fn json(value: &impl serde::Serialize) -> Result<KnowledgeValue, KnowledgeError> {
-    serde_json::to_string(value)
-        .map(|value| KnowledgeValue::Text { value })
-        .map_err(|error| KnowledgeError::Parse(error.to_string()))
+/// An application from before the check for wear reads the record of the kinds
+/// whole or not at all: what it has no word for stands in the other's records.
+fn is_read_by_all(kind: &GearboxKind) -> bool {
+    let is_new = |one: &GearboxLesson| one.revs.is_none() || one.way == GearboxWay::Brake;
+    kind.time.is_some() && !kind.lessons.iter().any(is_new)
 }
 
 /// Written down by hand, so held against itself before it is kept.
-fn makes_sense(kind: &GearboxKind) -> Result<(), KnowledgeError> {
+pub(crate) fn makes_sense(kind: &GearboxKind) -> Result<(), KnowledgeError> {
     let wrong = |what: String| {
         Err(KnowledgeError::Parse(format!(
             "the gearbox of the kind {:?}: {what}",
@@ -199,7 +119,14 @@ fn makes_sense(kind: &GearboxKind) -> Result<(), KnowledgeError> {
     if kind.clutches.is_empty() || kind.module.is_empty() || kind.learned_from == 0 {
         return wrong("no clutch, no module or no count to go by".into());
     }
-    for measure in [&kind.time, &kind.pressure] {
+    let is_worn_somewhere = kind.wear.as_ref().map_or(true, |wear| {
+        let is_its = kind.clutches.iter().any(|one| one.name == wear.clutch);
+        is_its && kind.pressure.scale.has(wear.from.into())
+    });
+    if !is_worn_somewhere {
+        return wrong("the wear is of no clutch, or off the scale".into());
+    }
+    for measure in kind.time.iter().chain([&kind.pressure]) {
         let GearboxMeasure { limits, scale, .. } = measure;
         let is_on_the_scale = limits.as_ref().map_or(true, |limits| {
             is_range(limits) && scale.min <= limits.min && limits.max <= scale.max
@@ -221,7 +148,7 @@ fn makes_sense(kind: &GearboxKind) -> Result<(), KnowledgeError> {
     }
     for lesson in &kind.lessons {
         let ranges = [
-            Some(&lesson.revs),
+            lesson.revs.as_ref(),
             lesson.torque.as_ref(),
             lesson.speed.as_ref(),
         ];

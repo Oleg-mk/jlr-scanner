@@ -1,20 +1,16 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KIND, outcomeOf, stepSentences, type Proc } from "./routinesView";
 import type { Car } from "./cars";
-import type { KeptGearbox } from "./contracts.generated";
 import { modelWithEngine } from "./engines";
 import type { EngineChoice } from "./Overview";
 import type { PageId } from "./pages";
 import { timesOf } from "./faultTimes";
 import { SaveFile } from "./parts";
-import { endOfGearbox, figuresOf } from "./gearboxView";
-import { endOfMisfire } from "./misfireView";
 import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
 import type { Basis, CarSession, NotDone, SessionState } from "./session";
 import { stepsTo } from "./steps";
 import { ModelPlate } from "./TopBar";
-import { currentSession, sessBlocks, sessVolts, type Sess } from "./sessionsView";
-import { endOfTrial } from "./stopStartView";
+import { currentSession, sessBlocks, sessVolts, TRIED, type Figures, type Sess } from "./sessionsView";
 import { ANSWERED, blockTitleOf, faultsOf, type Fault, type View } from "./view";
 import { First, type Hands } from "./Waits";
 import { codes, day, inBlocks, T, W, whole } from "./words";
@@ -468,18 +464,18 @@ const CodeTable = ({ faults }: { faults: Fault[] }) => (
   </table>
 );
 
-/** What the gearbox's block had learned of every clutch: the one who judges of the gearbox goes by these. */
-const GearboxTable = ({ kept }: { kept: KeptGearbox | null }) => (
+/** What a block had learned, number by number: the one who judges of the gearbox, or of the engine, goes by these. */
+const FiguresTable = ({ head, lines }: Figures) => (
   <table className="data">
     <thead>
       <tr>
-        <th>{T("Фрикціон")}</th>
-        <th>{T("Час наповнення")}</th>
-        <th>{T("Тиск наповнення")}</th>
+        {head.map((words) => (
+          <th key={words}>{words}</th>
+        ))}
       </tr>
     </thead>
     <tbody>
-      {figuresOf(kept).map((row) => (
+      {lines.map((row) => (
         <tr key={row[0]}>
           {row.map((words, at) => (
             <td key={at}>{words}</td>
@@ -530,12 +526,13 @@ function Report({ session, state, view, onClose, chosen, goesOn }: Props & { cho
     ? x.did.filter((one) => one === T("поточні дані"))
     : x.did
         .slice(1)
-        .filter((one) => ![T("стоп-старт"), T("пропуски запалювання"), T("коробка передач")].includes(one) && (x.cleared === null || !one.startsWith(T("стерто коди").slice(0, 6))));
-  const trial = endOfTrial(x.stopStart);
-  const misfires = endOfMisfire(x.misfire);
-  const gearbox = endOfGearbox(x.gearbox);
+        .filter((one) => !TRIED.some(({ did }) => T(did) === one) && (x.cleared === null || !one.startsWith(T("стерто коди").slice(0, 6))));
+  const tried = TRIED.flatMap(({ name, end, figures }) => {
+    const said = end(x);
+    return said === null ? [] : [{ name, said, figures: figures?.(x) }];
+  });
   const runs = x.current ? state.done : [];
-  const done = x.cleared !== null || behind.length > 0 || more.length > 0 || runs.length > 0 || trial !== null || misfires !== null || gearbox !== null;
+  const done = x.cleared !== null || behind.length > 0 || more.length > 0 || runs.length > 0 || tried.length > 0;
   return (
     <>
       <div className="report">
@@ -624,14 +621,12 @@ function Report({ session, state, view, onClose, chosen, goesOn }: Props & { cho
         {more.map((one) => (
           <p key={one}>{`${one.charAt(0).toUpperCase()}${one.slice(1)}.`}</p>
         ))}
-        {trial === null ? null : <p>{`${T("Стоп-старт")}: ${trial}.`}</p>}
-        {misfires === null ? null : <p>{`${T("Пропуски запалювання")}: ${misfires}.`}</p>}
-        {gearbox === null ? null : (
-          <>
-            <p>{`${T("Коробка передач")}: ${gearbox}.`}</p>
-            <GearboxTable kept={x.gearbox} />
-          </>
-        )}
+        {tried.map(({ name, said, figures }) => (
+          <Fragment key={name}>
+            <p>{`${T(name)}: ${said}.`}</p>
+            {figures === undefined ? null : <FiguresTable {...figures} />}
+          </Fragment>
+        ))}
         {x.writtenBy !== null ? <p className="muted">{T("Версія програми: {n}.", { n: x.writtenBy })}</p> : null}
       </div>
       {state.model ? <p className="modelnote">{T("Звіт цифрової моделі не зберігається.")}</p> : null}

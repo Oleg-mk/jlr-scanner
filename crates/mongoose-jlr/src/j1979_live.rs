@@ -128,7 +128,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
             // Other identifiers are other conversations on a shared bus —
             // including the other seven responders answering someone else.
             if frame.arbitration_id != expected_response.value()
-                || frame.id_format != CanIdFormat::Standard
+                || frame.id_format != CanIdFormat::of(expected_response)
             {
                 continue;
             }
@@ -180,8 +180,8 @@ fn is_response_pending(payload: &[u8], mode: u8) -> bool {
 
 /// The transaction must describe exactly what this backend can do: a
 /// legislated read-only J1979 service — or F8's calibration identification —
-/// over normal 11-bit addressing, on one of the adapter's own routes with
-/// that route's pins and rate.
+/// at the standard's 11-bit addresses or its 29-bit ones, on one of the
+/// adapter's own routes with that route's pins and rate.
 fn validate_j1979_transaction(
     transaction: &PreparedDiagnosticTransaction,
 ) -> Result<VehicleRouteId, MongooseDiagnosticError> {
@@ -202,19 +202,22 @@ fn validate_j1979_transaction(
             "capability is not a legislated OBD read",
         ));
     }
-    if transaction.protocol_family() != "ISO15765-4 / SAE J1979"
-        || transaction.addressing_mode() != "normal_physical"
-    {
+    if transaction.protocol_family() != "ISO15765-4 / SAE J1979" {
         return Err(MongooseDiagnosticError::UnsupportedTransaction(
-            "protocol or addressing mode is not legislated OBD over 11-bit CAN",
+            "protocol is not legislated OBD over CAN",
         ));
     }
-    if transaction.physical_request_id().is_extended()
-        || transaction.expected_response_id().is_extended()
-    {
-        return Err(MongooseDiagnosticError::UnsupportedTransaction(
-            "legislated OBD is executed on 11-bit identifiers only",
-        ));
+    match (
+        transaction.addressing_mode(),
+        transaction.physical_request_id().is_extended(),
+        transaction.expected_response_id().is_extended(),
+    ) {
+        ("normal_physical", false, false) | ("normal_fixed", true, true) => {}
+        _ => {
+            return Err(MongooseDiagnosticError::UnsupportedTransaction(
+                "identifiers are not those of the addressing mode",
+            ))
+        }
     }
     let route_id: VehicleRouteId = transaction.backend_route().parse().map_err(|_| {
         MongooseDiagnosticError::UnsupportedTransaction("backend route is not a Mongoose route")
@@ -235,7 +238,9 @@ mod tests {
     use super::*;
     use crate::bench::{share_bus, BenchTransport};
     use diagnostic_execution::{prepare_standard_obd_transaction, StandardObdResponder};
-    use obd_j1979::bench::{current_data_response, negative_response, vin_response};
+    use obd_j1979::bench::{
+        current_data_response, monitor_result_response, negative_response, vin_response,
+    };
     use obd_j1979::{decode_response, J1979Response, ParameterValue, VehicleInformation};
     use transport_api::{BenchBus, BenchRoute, CanFrame, CanId};
 
@@ -246,6 +251,8 @@ mod tests {
         pending: Vec<Vec<u8>>,
         /// How many questions it is still too busy for.
         busy: u32,
+        /// It sits at the standard's 29-bit address of an engine.
+        is_far: bool,
     }
 
     impl EngineController {
@@ -256,6 +263,10 @@ mod tests {
                 }
                 [0x09, 0x02] => vin_response("SAJWA0HP1AMR12345"),
                 [0x03] => negative_response(0x03, 0x12),
+                [0x06, 0xA2] => monitor_result_response(&[
+                    (0xA2, 0x0B, 0x24, 0, 0, 0xFFFF),
+                    (0xA2, 0x0C, 0x24, 7, 0, 0xFFFF),
+                ]),
                 _ => return None,
             })
         }
@@ -263,12 +274,15 @@ mod tests {
 
     impl BenchBus for EngineController {
         fn on_frame(&mut self, route: BenchRoute, frame: &CanFrame) -> Vec<CanFrame> {
-            if route != BenchRoute::HsCan || frame.id.value() != 0x7E0 {
+            let (request, response) = match self.is_far {
+                true => (CanId::extended(0x18DA_10F1), CanId::extended(0x18DA_F110)),
+                false => (CanId::standard(0x7E0), CanId::standard(0x7E8)),
+            };
+            if route != BenchRoute::HsCan || frame.id != request.unwrap() {
                 return Vec::new();
             }
-            let reply = |data: Vec<u8>| {
-                CanFrame::new(0, route.as_str(), CanId::standard(0x7E8).unwrap(), data).unwrap()
-            };
+            let response = response.unwrap();
+            let reply = |data| CanFrame::new(0, route.as_str(), response, data).unwrap();
             let pci = frame.data[0];
             match pci >> 4 {
                 0x0 => {
@@ -395,6 +409,33 @@ mod tests {
             .unwrap();
         assert_eq!(result.raw_diagnostic_response, [0x7F, 0x03, 0x12]);
         assert!(decode_response(request, &result.raw_diagnostic_response).is_err());
+    }
+
+    /// An answer of several frames, so the flow control goes to the long
+    /// address as well; and the engine that has a short one is not reached by
+    /// it.
+    #[test]
+    fn an_engine_at_the_standards_long_address_is_asked_there() {
+        let request = J1979Request::monitor_results(&[0xA2]).unwrap();
+        let far = StandardObdResponder::at(0x18DA_10F1, 0x18DA_F110).unwrap();
+        let transaction = prepare_standard_obd_transaction(request, far).unwrap();
+        let ask = |is_far, transaction: &PreparedDiagnosticTransaction| {
+            let engine = EngineController {
+                is_far,
+                ..EngineController::default()
+            };
+            MongooseJlrDevice::open(BenchTransport::new(share_bus(Box::new(engine))))
+                .execute_prepared_j1979_read(transaction, Duration::from_millis(500))
+        };
+        let result = ask(true, &transaction).unwrap();
+        assert_eq!(result.responder, 0x18DA_F110);
+        assert_eq!(result.raw_diagnostic_response.len(), 19);
+        assert_eq!(result.raw_diagnostic_response[..2], [0x46, 0xA2]);
+        let silent = ask(false, &transaction).unwrap_err();
+        assert!(matches!(silent, MongooseDiagnosticError::Timeout));
+        let near = StandardObdResponder::new(0).unwrap();
+        let near = prepare_standard_obd_transaction(request, near).unwrap();
+        assert!(ask(false, &near).is_ok() && ask(true, &near).is_err());
     }
 
     #[test]

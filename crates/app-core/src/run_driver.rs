@@ -49,9 +49,10 @@ pub enum RunKind {
     StopStart,
     Misfire,
     Gearbox,
+    FuelTrim,
 }
 
-const KINDS: usize = 11;
+const KINDS: usize = 12;
 
 /// One counter per kind: a new run of a kind takes the next number, and a
 /// thread still driving the run before it sees the number has moved and

@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
-import type { FaultCausesRequest, KeptSession, MisfireSnapshot } from "./contracts.generated";
+import type { FaultCausesRequest, KeptSession, MisfireSnapshot, MisfireVerdict } from "./contracts.generated";
+import { keptMisfire } from "./course";
 import { endOfMisfire, orderOf, tilesOf } from "./misfireView";
 import { PAGES, type PageId } from "./pages";
 import { CarSession, type Pace } from "./session";
@@ -52,7 +53,7 @@ describe("which cylinder misfires (ADR-0056)", () => {
     expect(told.getByText(/лише бензинові двигуни/)).toBeVisible();
     fireEvent.click(told.getByRole("button", { name: "Закрити" }));
     fireEvent.click(menu("battery"));
-    expect(heads()).toEqual(["← Пробіг по блоках"]);
+    expect(heads()).toEqual(["← Пробіг по блоках", "Паливна суміш →"]);
   });
 
   it("is reached past the page before it where the car has no such check", async () => {
@@ -107,6 +108,24 @@ describe("which cylinder misfires (ADR-0056)", () => {
     await waitFor(() => expect(car.asked.filter((one) => one === "misfires")).toHaveLength(2));
   });
 
+  // An engine of before 2010 says itself which cylinders it counts (2026-12-29, the owner: «Так, додаємо»).
+  it("lists the cylinders by their numbers where nothing says how they stand, and draws no engine", async () => {
+    await checked({ misfire: misfires({ cylinders: SIXTH, rows: [] }) });
+    fireEvent.click(menu("misfire"));
+    await waitFor(() => expect(document.querySelectorAll(".mflist li")).toHaveLength(8));
+    const rows = [...document.querySelectorAll(".mflist li")].map((row) => plain([...row.querySelectorAll(".sr, strong, small")].map((part) => part.textContent?.trim()).join(" ")));
+    expect(rows[5]).toBe("Циліндр 6 Від запуску двигуна: 214 У середньому за десять запусків: 57 пропускає");
+    expect(rows[6]).toBe("Циліндр 7 Від запуску двигуна: 0 У середньому за десять запусків: 0 не пропускає");
+    // The bar of the one that misfires most is whole, and a stray one is a speck beside it.
+    const bars = [...document.querySelectorAll<HTMLElement>(".mflist .fill")].map((bar) => bar.style.width);
+    expect([bars[10], bars[11]]).toEqual(["100%", "100%"]);
+    expect(parseFloat(bars[4])).toBeLessThan(1);
+    const panel = document.querySelector(".mfpanel")?.textContent;
+    expect(panel).toContain("Циліндри за номерамиДе стоїть кожен циліндр, для цього двигуна невідомо.");
+    expect(document.querySelector(".mfengine, .mfplan")).toBeNull();
+    expect(said()).toContain("Циліндр 6");
+  });
+
   it("asks what may be behind a cylinder no code tells of yet, and ends and begins at the person's word", async () => {
     const asked: string[] = [];
     const car = await checked({
@@ -156,6 +175,7 @@ describe("which cylinder misfires (ADR-0056)", () => {
       stopStart: null,
       misfire: { cylinders: eight() },
       gearbox: null,
+      fuelTrim: null,
       mayBeGateway: [],
       writtenBy: null,
     };
@@ -184,6 +204,11 @@ describe("which cylinder misfires (ADR-0056)", () => {
     fireEvent.click(menu("sessions"));
     fireEvent.click((await screen.findAllByRole("button", { name: /Деталі/ }))[0]);
     expect(plain(document.querySelector(".split > .panel:last-child")?.textContent)).toContain("Пропуски запалюванняциліндр 6 — 214 разів, у середньому 57");
+  });
+
+  it("keeps how a check ended when the one after it has counted nothing", () => {
+    const earlier = { cylinders: SIXTH };
+    expect(keptMisfire(over({ verdict: "NOT_COUNTED", cylinders: [], rows: [] }), earlier)).toBe(earlier);
   });
 
   it("is opened from the complaint SDD sends here with", async () => {
@@ -245,6 +270,13 @@ describe("what is said of the counts", () => {
     expect(told(over({ verdict: "NO_ANSWER", cylinders: eight().map((one) => cylinder(one.number, null, null)) }))).toBe(
       "Авто не відповідає | Перевірте кабель і запалювання, тоді повторіть.",
     );
+    // An engine that was to say which it counts, and has not said a word: the cable, or it has no such counts.
+    expect(told(over({ verdict: "NO_ANSWER", cylinders: [], rows: [] }))).toBe(
+      "Двигун не відповів | Перевірте кабель і запалювання, тоді повторіть. Якщо з ними все гаразд, цей двигун не показує пропусків за циліндрами.",
+    );
+    // What was not read is not said to be silent: such an engine has answered, and only one that has not is.
+    const revs = (verdict: MisfireVerdict) => tilesOf(over({ verdict, cylinders: [], rows: [], engineSpeed: null }))[0].words;
+    expect([revs("NOT_COUNTED"), revs("ENDED"), revs("NO_ANSWER")]).toEqual(["не зчитано", "не зчитано", "не відповідає"]);
     expect(told("failed")).toContain("Перевірка не почалася");
     expect(told(null)).toBe("Зчитую лічильники кожного циліндра.");
   });

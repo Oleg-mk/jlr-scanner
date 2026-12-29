@@ -1248,10 +1248,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
                 .map(|&format| (format, None))
                 .collect(),
             ReceiveFilter::Narrow(identifier) => {
-                let format = match identifier {
-                    CanId::Standard(_) => CanIdFormat::Standard,
-                    CanId::Extended(_) => CanIdFormat::Extended,
-                };
+                let format = CanIdFormat::of(identifier);
                 let mut narrow = Vec::with_capacity(passive::NARROW_ENTRY_COUNT);
                 narrow.push((format, Some(identifier)));
                 narrow

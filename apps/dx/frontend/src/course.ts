@@ -1,24 +1,38 @@
 import type {
   CylinderReading,
+  FuelTrimOffer,
+  FuelTrimSnapshot,
+  GearboxOffer,
   GearboxSnapshot,
+  KeptFuelTrim,
   KeptGearbox,
   KeptMisfire,
   KeptStopStart,
+  MisfireOffer,
   MisfireSnapshot,
+  StopStartOffer,
   StopStartSnapshot,
 } from "./contracts.generated";
 import type { Named } from "./session";
 
 /**
- * A check made with the car in hand while its page is open: the core repeats its reads, and the window looks. Three go this
- * way: of the engine's own stops and starts (ADR-0055), of the misfires of its cylinders (ADR-0056), and of what the
- * automatic gearbox has learned (ADR-0057).
+ * A check made with the car in hand while its page is open: the core repeats its reads, and the window looks. Four go this
+ * way: of the engine's own stops and starts (ADR-0055), of the misfires of its cylinders (ADR-0056), of what the automatic
+ * gearbox has learned (ADR-0057), and of the mixture the engine burns (ADR-0058).
  */
 interface Made {
   state: "IDLE" | "RUNNING" | "FINISHED";
   verdict: string | null;
 }
 export type Seen<S extends Made> = S | "failed" | null;
+
+/** Which of them a car has, as the data say. */
+export interface Offers {
+  stopStartOffer: StopStartOffer;
+  misfireOffer: MisfireOffer;
+  gearboxOffer: GearboxOffer;
+  fuelTrimOffer: FuelTrimOffer;
+}
 
 /** Whether the core is making it, by what was last heard of it. */
 export const isGoing = <S extends Made>(seen: Seen<S>): seen is S & { state: "RUNNING" } =>
@@ -28,8 +42,11 @@ export const isGoing = <S extends Made>(seen: Seen<S>): seen is S & { state: "RU
 export const withoutItsCar = <S extends { state: Made["state"]; verdict: "NO_ANSWER" | string | null }>(seen: Seen<S>): Seen<S> =>
   isGoing(seen) ? { ...seen, state: "FINISHED", verdict: "NO_ANSWER" } : seen;
 
-/** Every cylinder has been come to: until then what is known is of those read so far, and that there are none is not known. */
-export const isWhole = (cylinders: readonly CylinderReading[]): boolean => cylinders.every(({ mark }) => mark !== "WAITING");
+/**
+ * Every cylinder has been come to: until then what is known is of those read so far, and that there are none is not known. An
+ * engine that has not said which it counts has come to none.
+ */
+export const isWhole = (cylinders: readonly CylinderReading[]): boolean => cylinders.length > 0 && cylinders.every(({ mark }) => mark !== "WAITING");
 
 /** What the history keeps of a check is the last that came to its end: one only broken off after it takes nothing from it (2026-12-28). */
 export const keptStopStart = (seen: Seen<StopStartSnapshot>, before: KeptStopStart | null): KeptStopStart | null =>
@@ -43,7 +60,13 @@ export const keptMisfire = (seen: Seen<MisfireSnapshot>, before: KeptMisfire | n
 export const keptGearbox = (seen: Seen<GearboxSnapshot>, before: KeptGearbox | null): KeptGearbox | null =>
   seen === null || seen === "failed" || seen.finding === null || seen.finding === "NOT_TOLD"
     ? before
-    : { finding: seen.finding, clutches: seen.clutches, outside: seen.outside };
+    : { finding: seen.finding, clutches: seen.clutches, outside: seen.outside, wear: seen.wear };
+/** The mixture's is one that was made to its end, or that found the mixture off before it was broken off. */
+export const keptFuelTrim = (seen: Seen<FuelTrimSnapshot>, before: KeptFuelTrim | null): KeptFuelTrim | null => {
+  if (seen === null || seen === "failed" || seen.verdict === null || seen.finding === null || seen.finding === "NOT_TOLD") return before;
+  const { verdict, finding, loads, speeds, rows, off, apart, after } = seen;
+  return verdict === "DONE" || off !== null ? { verdict, finding, loads, speeds, rows, off, apart, after } : before;
+};
 
 export interface Hands<S extends Made> {
   /** The car, where it is in hand and has been read; nothing is begun without it. */

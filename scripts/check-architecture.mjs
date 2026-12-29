@@ -987,6 +987,7 @@ const DX_COMMANDS = [
   "stop_start_offer", "start_stop_start", "get_stop_start_state", "stop_stop_start",
   "misfire_offer", "start_misfire_check", "get_misfire_state", "stop_misfire_check",
   "gearbox_offer", "start_gearbox_check", "get_gearbox_state", "stop_gearbox_check",
+  "fuel_trim_offer", "start_fuel_trim_check", "get_fuel_trim_state", "stop_fuel_trim_check",
   "start_live_read", "get_live_read_state", "stop_live_read", "get_generic_identifiers", "get_parameter_names",
   "set_service_mode", "clear_dtcs", "start_routine_run", "get_routine_run_state", "stop_routine_run", "start_sub_network_read", "get_sub_network_state", "finish_sub_network_read",
   "begin_session", "begin_session_for_named_car", "autosave_session_report", "save_session_file", "get_session_history",

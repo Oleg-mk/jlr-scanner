@@ -2,7 +2,7 @@ import { useEffect, useId, useMemo, useState } from "react";
 import { askOf } from "./asks";
 import { carFits, pictureOf, yearsOf, type Car } from "./cars";
 import { engineRows, type Engine } from "./engines";
-import { canShow, HEALTHY, isFaults, LAST_FAULTS, MISFIRING, SILENT_LINE, SLOW_ENGINE, WORN_GEARBOX, YOUNG_GEARBOX, type Model } from "./model";
+import { canShow, HEALTHY, isFaults, LAST_FAULTS, MISFIRING, SHORT_OF_FUEL, SILENT_LINE, SLOW_ENGINE, SUCKS_AIR, WORN_GEARBOX, YOUNG_GEARBOX, type Model } from "./model";
 import { Head, type Go } from "./parts";
 import { checkWords } from "./sayings";
 import type { SessionState } from "./session";
@@ -148,6 +148,8 @@ const NOT_THIS_ENGINE = W("не для цього двигуна");
 const NOT_THIS_GEARBOX = W("не для цієї коробки");
 const TROUBLES: ReadonlyArray<{ scenario: number; name: string; why: string }> = [
   { scenario: MISFIRING, name: W("Пропуски запалювання"), why: NOT_THIS_ENGINE },
+  { scenario: SUCKS_AIR, name: W("Підсмоктується повітря"), why: NOT_THIS_ENGINE },
+  { scenario: SHORT_OF_FUEL, name: W("Бракує палива"), why: NOT_THIS_ENGINE },
   { scenario: WORN_GEARBOX, name: W("Зношений фрикціон коробки"), why: NOT_THIS_GEARBOX },
   { scenario: YOUNG_GEARBOX, name: W("Коробка ще вчиться"), why: NOT_THIS_GEARBOX },
   { scenario: SLOW_ENGINE, name: W("Двигун відповідає довго"), why: NOT_THIS_CAR },

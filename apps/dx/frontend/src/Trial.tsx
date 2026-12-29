@@ -1,13 +1,14 @@
 import { CauseLines } from "./CauseLines";
 import { PAGES } from "./pages";
-import type { Go } from "./parts";
-import type { MarkId, Order } from "./trialView";
+import { Stat, type Go } from "./parts";
+import type { Fact, MarkId, Order, Tile } from "./trialView";
 import { T } from "./words";
 
-/** What the pages of the checks made with the car in hand share: the marks, and the quarter that says what to do. */
+/** What the pages of the checks made with the car in hand share: the marks, the numbers of this moment, and the quarter that says what to do. */
 
 const SHAPES: Record<MarkId, readonly [tone: string, path: string]> = {
   GOOD: ["good", "M6 12.5l4 4 8-9"],
+  WARN: ["warn", "M12 6.5v6.5M12 17h.01"],
   BAD: ["bad", "M7 7l10 10M17 7L7 17"],
   LEARNING: ["wait dots", "M7.4 12h.01M12 12h.01M16.6 12h.01"],
   NEXT: ["next", "M6 12h11M12.5 7.5 17 12l-4.5 4.5"],
@@ -27,6 +28,30 @@ export function Mark({ mark, words }: { mark: MarkId; words: string | null }) {
     </span>
   );
 }
+
+/** The numbers of this moment, a tile for each: they keep their places and their height while the check goes on. */
+export const Tiles = ({ tiles }: { tiles: readonly Tile[] }) => (
+  <div className="stats steady brief">
+    {tiles.map(({ title, figure, words, isWord, mark }) => (
+      <Stat key={title} label={title} value={figure} words={[words]} tone={isWord ? "word" : undefined} fits={mark == null ? null : mark === "GOOD"} />
+    ))}
+  </div>
+);
+
+/** What stands under a page's numbers, one beside the other. */
+export const Facts = ({ facts }: { facts: readonly Fact[] }) => (
+  <div className="gbfacts">
+    {facts.map(({ mark, words, note }) => (
+      <div key={words}>
+        <Mark mark={mark} words={null} />
+        <p>
+          {words}
+          {note === null ? null : <small>{note}</small>}
+        </p>
+      </div>
+    ))}
+  </div>
+);
 
 export interface QuarterProps {
   order: Order;
@@ -58,7 +83,7 @@ export function Quarter({ order, go, isGoing, isReady, onBegin, onStop, onReport
         )}
       </div>
       {order.big === null ? null : (
-        <p className="spbig" role="status">
+        <p className={order.now === null ? "spbig" : "spbig held"} role="status">
           {order.big}
         </p>
       )}
@@ -83,7 +108,8 @@ export function Quarter({ order, go, isGoing, isReady, onBegin, onStop, onReport
         </dl>
       )}
       {order.todo.map((one, at) => {
-        const page = PAGES.find((each) => each.id === one.page);
+        const pages = [one.page, one.also].flatMap((id) => PAGES.find((each) => each.id === id) ?? []);
+        const { rest } = one;
         return (
           <div className="sptodo" key={one.title ?? at}>
             {one.title === null ? null : <h4>{one.title}</h4>}
@@ -95,19 +121,25 @@ export function Quarter({ order, go, isGoing, isReady, onBegin, onStop, onReport
                 ))}
               </ol>
             )}
-            <CauseLines causes={one.causes ?? []} />
-            {page === undefined && one.hasReport !== true ? null : (
+            <CauseLines causes={one.causes ?? []}>
+              {rest === undefined ? null : (
+                <button className="tilelink" type="button" onClick={() => go(rest.page)}>
+                  {rest.words}
+                </button>
+              )}
+            </CauseLines>
+            {pages.length === 0 && one.hasReport !== true ? null : (
               <div className="spkeys">
                 {one.hasReport !== true || onReport === undefined ? null : (
                   <button className="secondary" type="button" onClick={(event) => onReport(event.currentTarget)}>
                     {T("Звіт перевірки")}
                   </button>
                 )}
-                {page === undefined ? null : (
-                  <button className="secondary" type="button" onClick={() => go(page.id)}>
+                {pages.map((page) => (
+                  <button className="secondary" type="button" onClick={() => go(page.id)} key={page.id}>
                     {T(page.label)}
                   </button>
-                )}
+                ))}
               </div>
             )}
           </div>

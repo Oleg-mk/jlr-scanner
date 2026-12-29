@@ -5,18 +5,23 @@
 //! their model-years say. Two of their conditions are met here in ways of
 //! their own: a hybrid is told by its engine, and that the gearbox is an
 //! automatic one by its module alone, for a manual one has none.
+//!
+//! The older six-speed gearboxes have a check of their own, for the wear of a
+//! bush. It is looked for where the other is not to be had, and what teaches
+//! such a gearbox hangs on the engine.
 
-use crate::causes::{say_by_number, stated};
+use crate::causes::say_by_number;
+use crate::check_records::{module_named, of_the_programme, parts};
 use crate::conditions::{parse_ways, CarQualifiers, Offer};
 use app_contracts::VinDecodeSnapshot;
-use diagnostic_environment::DiagnosticEnvironmentResolver;
 use knowledge::{
-    ApplicabilityResolution, EntityKind, GearboxCheck, GearboxParts, KnowledgeEntity,
-    KnowledgeStore, VehicleContext, GEARBOX_CLAIM, GEARBOX_PARTS_CLAIM, GEARBOX_PARTS_ID,
+    GearboxCheck, GearboxDrive, GearboxParts, GearboxWearCheck, KnowledgeStore, VehicleContext,
+    GEARBOX_CLAIM, GEARBOX_PARTS_CLAIM, GEARBOX_PARTS_ID, GEARBOX_WEAR_CLAIM,
+    GEARBOX_WEAR_PARTS_CLAIM, GEARBOX_WEAR_PARTS_ID,
 };
 pub use knowledge::{
     GearboxClutch, GearboxKind, GearboxLesson, GearboxMeasure, GearboxMeasured, GearboxPlace,
-    GearboxRange, GearboxReading, GearboxRole, GearboxWay,
+    GearboxRange, GearboxReading, GearboxRole, GearboxShift, GearboxWay, GearboxWear,
 };
 use std::collections::BTreeSet;
 
@@ -26,6 +31,8 @@ const GEARBOX_QUALIFIER: &str = "CM_QUAL_TRANS_TYPE";
 #[derive(Clone, Debug, PartialEq)]
 pub struct CarGearbox {
     pub ecu_family: String,
+    /// The module that is asked for what the gearbox's own does not tell.
+    pub other_family: Option<String>,
     pub kind: GearboxKind,
 }
 
@@ -47,86 +54,163 @@ pub(crate) fn of_car(
     mut car: CarQualifiers,
     number: Option<&VinDecodeSnapshot>,
 ) -> GearboxOffer {
-    let Some(parts) = parts(store) else {
+    let its = parts(store, GEARBOX_PARTS_ID, GEARBOX_PARTS_CLAIM);
+    let Some(GearboxParts { kinds }) = its else {
         return GearboxOffer::NotInData;
     };
     say_by_number(&mut car, context, number.filter(|decoded| decoded.valid));
+    match of_its_kinds(store, context, &car, kinds) {
+        GearboxOffer::NoCheck => of_an_older(store, context, &car),
+        offer => offer,
+    }
+}
+
+/// Whether the ways of a menu's item hold for the car. One whose conditions
+/// cannot be read holds for nobody.
+fn holds(car: &CarQualifiers, when: Option<&str>) -> Offer {
+    let ways = when.map(parse_ways);
+    match ways.as_ref().is_some_and(Vec::is_empty) {
+        true => Offer::Fails,
+        false => car.offer(&ways.unwrap_or_default()),
+    }
+}
+
+/// It hangs on nothing but that the gearbox is an automatic one, and that is
+/// not waited for: a manual one has no module to ask.
+fn is_presumed(offer: &Offer) -> bool {
+    matches!(offer, Offer::Open(on) if on.iter().all(|one| one == GEARBOX_QUALIFIER))
+}
+
+/// None of the car's for certain, and `waits` where one of them may be.
+fn none_of(context: &VehicleContext, waits: bool) -> GearboxOffer {
+    // An engine that is stated and settles nothing is none of those SDD has
+    // for these years.
+    match waits && context.powertrain.is_none() {
+        true => GearboxOffer::EngineNotStated,
+        false => GearboxOffer::NoCheck,
+    }
+}
+
+/// The check of what the gearbox has learned, by the kind the menus name.
+fn of_its_kinds(
+    store: &KnowledgeStore,
+    context: &VehicleContext,
+    car: &CarQualifiers,
+    kinds: Vec<GearboxKind>,
+) -> GearboxOffer {
     let (mut its, mut waits) = (None, false);
-    for check in checks(store, context) {
-        let ways = check.when.as_deref().map(parse_ways);
-        // One whose conditions cannot be read holds for nobody.
-        if ways.as_ref().is_some_and(Vec::is_empty) {
-            continue;
-        }
-        match car.offer(&ways.unwrap_or_default()) {
+    let checks: Vec<GearboxCheck> = of_the_programme(store, context, GEARBOX_CLAIM);
+    for check in checks {
+        match holds(car, check.when.as_deref()) {
             Offer::Holds => its = Some(check.kind),
-            Offer::Open(on) if on.iter().all(|one| one == GEARBOX_QUALIFIER) => {
-                its = its.or(Some(check.kind));
-            }
+            offer if is_presumed(&offer) => its = its.or(Some(check.kind)),
             Offer::Open(_) => waits = true,
             Offer::Fails => {}
         }
     }
-    let Some(kind) = its else {
-        // An engine that is stated and settles nothing is none of those SDD
-        // has for these years.
-        return match waits && context.powertrain.is_none() {
-            true => GearboxOffer::EngineNotStated,
-            false => GearboxOffer::NoCheck,
-        };
+    match its {
+        Some(kind) => ready(store, context, kinds.into_iter().find(|one| one.id == kind)),
+        None => none_of(context, waits),
+    }
+}
+
+/// The check of an older gearbox for wear, with the drive its engine has.
+fn of_an_older(
+    store: &KnowledgeStore,
+    context: &VehicleContext,
+    car: &CarQualifiers,
+) -> GearboxOffer {
+    let its = parts(store, GEARBOX_WEAR_PARTS_ID, GEARBOX_WEAR_PARTS_CLAIM);
+    let Some(GearboxParts { kinds }) = its else {
+        return GearboxOffer::NotInData;
     };
-    let kind = parts.kinds.into_iter().find(|one| one.id == kind);
-    kind.and_then(|kind| {
+    let of = |when: Option<&str>| match holds(car, when) {
+        offer if is_presumed(&offer) => Offer::Holds,
+        offer => offer,
+    };
+    let mut waits = false;
+    let checks: Vec<GearboxWearCheck> = of_the_programme(store, context, GEARBOX_WEAR_CLAIM);
+    for check in checks {
+        // A car of the same years with another gearbox is told by its engine.
+        let except = check.except.as_deref();
+        let is_anothers = except.map_or(Offer::Fails, |except| of(Some(except)));
+        match (of(check.when.as_deref()), is_anothers) {
+            (Offer::Holds, Offer::Fails) => {}
+            (Offer::Fails, _) | (_, Offer::Holds) => continue,
+            _ => {
+                waits = true;
+                continue;
+            }
+        }
+        let (mut its, mut hangs) = (None, false);
+        for drive in check.drives {
+            match of(drive.when.as_deref()) {
+                Offer::Holds => its = its.or(Some(drive)),
+                Offer::Open(_) => hangs = true,
+                Offer::Fails => {}
+            }
+        }
+        if its.is_none() && hangs && context.powertrain.is_none() {
+            waits = true;
+            continue;
+        }
+        let kind = kinds.iter().find(|one| one.id == check.kind).cloned();
+        return ready(store, context, kind.map(|kind| driven(kind, its)));
+    }
+    none_of(context, waits)
+}
+
+/// The kind with what teaches it on this car: nothing where SDD's menu has no
+/// drive for it.
+fn driven(mut kind: GearboxKind, drive: Option<GearboxDrive>) -> GearboxKind {
+    let GearboxDrive { oil, lessons, .. } = drive.unwrap_or_default();
+    let of_the_oil = |one: &&mut GearboxReading| one.role == GearboxRole::Oil;
+    if let (Some(oil), Some(reading)) = (oil, kind.readings.iter_mut().find(of_the_oil)) {
+        reading.identifier = oil;
+    }
+    kind.lessons = lessons;
+    kind
+}
+
+fn ready(
+    store: &KnowledgeStore,
+    context: &VehicleContext,
+    kind: Option<GearboxKind>,
+) -> GearboxOffer {
+    let of = |mut kind: GearboxKind| {
         let ecu_family = module_named(store, context, &kind.module)?;
-        Some(GearboxOffer::Ready(Box::new(CarGearbox {
+        let mut others = kind.readings.iter().filter_map(|one| one.module.as_deref());
+        let other_family = others
+            .next()
+            .and_then(|name| module_named(store, context, name));
+        if other_family.is_none() {
+            kind.readings.retain(|one| one.module.is_none());
+        }
+        Some(CarGearbox {
             ecu_family,
+            other_family,
             kind,
-        })))
-    })
-    .unwrap_or(GearboxOffer::NoCheck)
-}
-
-fn parts(store: &KnowledgeStore) -> Option<GearboxParts> {
-    let every_car = KnowledgeEntity {
-        kind: EntityKind::DiagnosticCapability,
-        id: GEARBOX_PARTS_ID.into(),
-    };
-    let mut records = store.records_about(&every_car);
-    records.find_map(|record| stated(record, GEARBOX_PARTS_CLAIM))
-}
-
-fn checks(store: &KnowledgeStore, context: &VehicleContext) -> Vec<GearboxCheck> {
-    let Some(programme) = &context.vehicle_program else {
-        return Vec::new();
-    };
-    let programme = KnowledgeEntity {
-        kind: EntityKind::VehicleProgram,
-        id: programme.clone(),
-    };
-    store
-        .records_about(&programme)
-        .filter(|record| {
-            record.applicability.resolve(context) != ApplicabilityResolution::NotApplicable
         })
-        .filter_map(|record| stated(record, GEARBOX_CLAIM))
-        .collect()
+    };
+    match kind.and_then(of) {
+        Some(its) => GearboxOffer::Ready(Box::new(its)),
+        None => GearboxOffer::NoCheck,
+    }
 }
 
-/// The module of this car SDD calls by this name.
-fn module_named(store: &KnowledgeStore, context: &VehicleContext, name: &str) -> Option<String> {
-    DiagnosticEnvironmentResolver::enumerate_ecu_families(store, context)
-        .into_iter()
-        .filter(|family| family.resolution != ApplicabilityResolution::NotApplicable)
-        .map(|family| family.ecu_family)
-        .find(|family| {
-            let mut names = store.names_of_module(family).into_iter();
-            names.any(|one| one == name)
-        })
+/// Whether a worn bush brings this fault code, by its first two bytes: P0729
+/// to P0735, P0783 and P2702 to P2704, as the maker's own public bulletins on
+/// this wear have them (LTB00514NAS1 and JTB00305NAS1, April 2015).
+pub fn is_of_the_wear(code: [u8; 3]) -> bool {
+    matches!(
+        u16::from_be_bytes([code[0], code[1]]),
+        0x0729 | 0x0730..=0x0735 | 0x0783 | 0x2702..=0x2704
+    )
 }
 
 /// What teaches the clutches that have learned fewer times than they must, as
 /// far as one drive does: those one gear teaches while it is held, or all
-/// those taught by the shifts from rest to the top and down again. The first
+/// those taught by the shifts from rest to the top and down to rest. The first
 /// lesson of the kind's own order comes first; `learned` says how many times a
 /// clutch has, where its module has told.
 pub fn next_lessons(
@@ -137,7 +221,12 @@ pub fn next_lessons(
         learned(&lesson.clutch, lesson.measure)
             .is_some_and(|times| times < i32::from(kind.learned_from))
     };
-    let is_a_shift = |way: GearboxWay| matches!(way, GearboxWay::ShiftUp | GearboxWay::RollDown);
+    let is_a_shift = |way: GearboxWay| {
+        matches!(
+            way,
+            GearboxWay::ShiftUp | GearboxWay::RollDown | GearboxWay::Brake
+        )
+    };
     let Some(first) = kind.lessons.iter().find(|lesson| is_wanted(lesson)) else {
         return Vec::new();
     };

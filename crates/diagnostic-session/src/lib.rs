@@ -14,12 +14,14 @@ pub mod archive;
 pub mod car_number;
 mod causes;
 pub mod ccf;
+mod check_records;
 pub mod conditions;
 pub mod decode;
 pub mod dtc_text;
 pub mod engine_suggestion;
 mod fault_causes;
 pub mod fault_records;
+pub mod fuel_trim;
 pub mod gearbox;
 pub mod issue;
 pub mod manifest_stream;
@@ -71,8 +73,8 @@ use diagnostic_environment::{
 use knowledge::{
     manifest_file, names_a_text, ApplicabilityResolution, ClaimKey, DimensionConstraint,
     EntityKind, EvidenceClass, IngestionAdapter, IngestionBatch, JsonManifestAdapter,
-    KnowledgeError, KnowledgeQuery, KnowledgeRecord, KnowledgeStore, KnowledgeValue,
-    YearConstraint,
+    KnowledgeEntity, KnowledgeError, KnowledgeQuery, KnowledgeRecord, KnowledgeStore,
+    KnowledgeValue, YearConstraint,
 };
 use routine_runs::{routine_number, routine_ways, RoutineWays};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1707,12 +1709,16 @@ impl KnowledgeLibrary {
         };
         let has = |page: CheckPage| match page {
             CheckPage::Misfire => !matches!(
-                misfire::of_car(&car),
+                self.cylinders_of(&context, &car),
                 misfire::CylinderOffer::NoCheck | misfire::CylinderOffer::NotInData
             ),
             CheckPage::Gearbox => !matches!(
                 self.gearbox(&request.context, request.vin.as_deref(), configuration),
                 gearbox::GearboxOffer::NoCheck | gearbox::GearboxOffer::NotInData
+            ),
+            CheckPage::FuelTrim => !matches!(
+                fuel_trim::of_car(&self.store, &context, &car),
+                fuel_trim::FuelTrimOffer::NoCheck | fuel_trim::FuelTrimOffer::NotInData
             ),
             CheckPage::StopStart => {
                 let request = StopStartRequest {
@@ -1779,26 +1785,88 @@ impl KnowledgeLibrary {
         gearbox::of_car(&self.store, &context, car, number.as_ref())
     }
 
+    /// SDD's check of the mixture this car's engine burns (`ADR-0058`), or why
+    /// there is none to begin.
+    pub fn fuel_trim(&self, input: &VehicleContextInput) -> fuel_trim::FuelTrimOffer {
+        let context = vehicle_context(input);
+        fuel_trim::of_car(&self.store, &context, &self.car_qualifiers(&context, None))
+    }
+
     /// How the cylinders of this car stand, and what counts the misfires of
     /// each (`ADR-0056`), or why that is not known.
     pub fn cylinders(&self, context: &VehicleContextInput) -> misfire::CylinderOffer {
         let context = vehicle_context(context);
-        let offer = misfire::of_car(&self.car_qualifiers(&context, None));
-        if offer != misfire::CylinderOffer::NotInData {
-            return offer;
+        self.cylinders_of(&context, &self.car_qualifiers(&context, None))
+    }
+
+    fn cylinders_of(
+        &self,
+        context: &VehicleContext,
+        car: &conditions::CarQualifiers,
+    ) -> misfire::CylinderOffer {
+        use misfire::CylinderOffer::{AskTheEngine, EngineNotStated, NoCheck, NotInData};
+        match misfire::of_car(car) {
+            // Another year of the same model is in SDD's list: the list is
+            // here, and leaves this one out. A menu that asks for the
+            // cylinders does not offer the check for it, and newer data would
+            // not either.
+            NotInData if !self.listed_variants(context).is_empty() => NoCheck,
+            NoCheck => match misfire::is_petrol(car) {
+                Ok(true) => self
+                    .engine_identifiers(context)
+                    .map_or(NoCheck, |identifiers| {
+                        let elsewhere = misfire::elsewhere(car, &self.listed_variants(context));
+                        AskTheEngine(misfire::EngineToAsk {
+                            identifiers,
+                            elsewhere,
+                        })
+                    }),
+                Ok(false) => NoCheck,
+                Err(conditions::NotSettled) => EngineNotStated,
+            },
+            offer => offer,
         }
-        // Another year of the same model is in SDD's list: the list is here,
-        // and leaves this one out. A menu that asks for the cylinders does
-        // not offer the check for it, and newer data would not either.
-        let any_year = VehicleContext {
-            vehicle_program: context.vehicle_program,
-            ..VehicleContext::default()
+    }
+
+    /// The request and the response the engine's module of this car is
+    /// diagnosed by, where it is on the pair the standard has for itself.
+    fn engine_identifiers(&self, context: &VehicleContext) -> Option<(u32, u32)> {
+        misfire::ENGINE_FAMILIES.iter().find_map(|family| {
+            let route = self.route(context, family, READ_DATA_BY_IDENTIFIER_CAPABILITY);
+            match route.as_deref() {
+                Ok(DiagnosticEnvironmentResolution::Resolved(plan))
+                    if plan.physical_route.value.pins == [6, 14] =>
+                {
+                    let (request, response) =
+                        (&plan.physical_request_id, &plan.physical_response_id);
+                    Some((request.value, response.value))
+                }
+                _ => None,
+            }
+        })
+    }
+
+    /// What SDD's list of cars states of every variant of this model, of
+    /// whatever year.
+    fn listed_variants(&self, context: &VehicleContext) -> Vec<Vec<(String, String)>> {
+        let Some(programme) = &context.vehicle_program else {
+            return Vec::new();
         };
-        if self.car_qualifiers(&any_year, None).is_of_the_list() {
-            misfire::CylinderOffer::NoCheck
-        } else {
-            offer
-        }
+        let model = KnowledgeEntity {
+            kind: EntityKind::VehicleProgram,
+            id: programme.clone(),
+        };
+        let records = self.store.records_about(&model);
+        records
+            .filter_map(|record| match (&record.key, &record.value) {
+                (ClaimKey::Custom { name }, KnowledgeValue::Text { value })
+                    if name == VARIANT_QUALIFIERS_CLAIM =>
+                {
+                    Some(presence::parse_condition(value))
+                }
+                _ => None,
+            })
+            .collect()
     }
 
     /// The years the description of a car covers in the list of models: from

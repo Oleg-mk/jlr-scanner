@@ -1127,6 +1127,8 @@ pub enum CheckPage {
     Misfire,
     /// What the automatic gearbox has learned (`ADR-0057`).
     Gearbox,
+    /// The mixture the engine burns (`ADR-0058`).
+    FuelTrim,
 }
 
 /// One thing to look at.
@@ -3201,7 +3203,8 @@ pub struct KeptStopStart {
 // has not fired, as the engine's own module counts it. All of it is read.
 // ---------------------------------------------------------------------------
 
-/// Whether SDD has the check for the engine of this car.
+/// Whether SDD has the check for the engine of this car, or the engine can be
+/// asked itself which cylinders it counts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -3231,7 +3234,8 @@ pub enum MisfireVerdict {
     Ended,
     /// The engine's module was silent, or the cable was gone.
     NoAnswer,
-    /// It answers, and gives no such count for any cylinder.
+    /// It answers, and gives no such count for any cylinder, or does not say
+    /// which it counts.
     NotCounted,
 }
 
@@ -3269,10 +3273,11 @@ pub struct CylinderReading {
 pub struct MisfireSnapshot {
     pub state: MisfireState,
     pub verdict: Option<MisfireVerdict>,
-    /// The cylinders in the order of their numbers.
+    /// The cylinders in the order of their numbers. None until the engine has
+    /// said which it counts, where SDD's list has none of it.
     pub cylinders: Vec<CylinderReading>,
     /// Their numbers as they stand seen from above, the front of the car at
-    /// the bottom.
+    /// the bottom; empty where that is not known.
     pub rows: Vec<Vec<u8>>,
     /// In rpm, °C, km/h and per cent.
     pub engine_speed: Option<f64>,
@@ -3408,8 +3413,32 @@ pub struct GearboxValue {
 pub struct GearboxClutch {
     pub name: String,
     pub mark: GearboxMark,
-    pub time: GearboxValue,
+    /// None where the module keeps no time.
+    #[serde(default)]
+    pub time: Option<GearboxValue>,
     pub pressure: GearboxValue,
+    /// The shift it takes hold on, where SDD says it.
+    #[serde(default)]
+    pub engages: Option<GearboxShift>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxShift {
+    pub from: u8,
+    /// None where it is as the car is braked to rest.
+    pub to: Option<u8>,
+}
+
+/// An older gearbox is checked for one thing, the wear of the bush the oil
+/// goes to this clutch by: from this pressure on, and not under it, it is worn.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearboxWear {
+    pub clutch: String,
+    pub from: i32,
 }
 
 /// What a correction is shown against.
@@ -3436,12 +3465,12 @@ pub struct GearboxPoint {
     pub limit: i32,
 }
 
-/// A number of this moment. While a clutch is taught it is to be within
-/// `min` and `max`, and `fits` says whether it is.
+/// A number of this moment, on a page of any check. Where it is to be within
+/// `min` and `max` for the check to go on, `fits` says whether it is.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
-pub struct GearboxReading {
+pub struct CheckReading {
     pub value: Option<f64>,
     pub min: Option<f64>,
     pub max: Option<f64>,
@@ -3456,9 +3485,9 @@ pub struct GearboxMoment {
     pub gear: Option<String>,
     pub gear_fits: Option<bool>,
     /// In rpm, °C and Nm.
-    pub revs: GearboxReading,
-    pub oil: GearboxReading,
-    pub torque: GearboxReading,
+    pub revs: CheckReading,
+    pub oil: CheckReading,
+    pub torque: CheckReading,
 }
 
 /// How the clutches are taught on the road.
@@ -3470,12 +3499,26 @@ pub enum GearboxWay {
     Hold,
     /// It is held, and left for the next one after every time it taught.
     HoldAndLeave,
-    /// From rest up to the gear, and down again with no brake.
+    /// From rest up to the gear, and down again with no brake, or braked to
+    /// rest.
     UpAndDown,
 }
 
 /// What the driver is to do at this very moment, the first thing that is
 /// wrong; `GOES_WELL` where nothing is.
+/// What a round of the drive by the shifts ends with, before the next begins.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearboxEnd {
+    /// Nothing: from the gear it has come down to it goes up again.
+    GoesOn,
+    /// A shift below that gear teaches: the car is stopped and set off anew.
+    AtRest,
+    /// The brake, held while the car stands, teaches too.
+    BrakeHeld,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
@@ -3492,6 +3535,10 @@ pub enum GearboxHint {
     GoUp,
     /// The pedal let go, and no brake.
     LetItRoll,
+    /// Braked to rest, and the brake held.
+    Brake,
+    /// Stopped, and begun anew from there.
+    StartAgain,
     MoreRevs,
     FewerRevs,
     MoreGas,
@@ -3511,8 +3558,9 @@ pub struct GearboxLesson {
     pub way: GearboxWay,
     /// The gear that is held, or the highest the drive goes up to.
     pub gear: u8,
-    /// The gear it comes down to.
+    /// The gear it comes down to with no brake.
     pub down_to: Option<u8>,
+    pub ends: GearboxEnd,
     /// The gear it was slow to learn in, where another teaches it instead.
     pub slow_in: Option<u8>,
     /// About how fast the car goes, in km/h.
@@ -3530,7 +3578,9 @@ pub enum GearboxCarNumber {
     Waiting,
     Same,
     Another,
-    /// The module does not tell it, or the car's own is not known.
+    /// The module does not tell it.
+    Untold,
+    /// The car's own is not known.
     NotCompared,
 }
 
@@ -3546,6 +3596,8 @@ pub struct GearboxSnapshot {
     pub learned_from: u16,
     pub time: Option<GearboxScale>,
     pub pressure: Option<GearboxScale>,
+    /// Of an older gearbox, which is checked for wear and for nothing else.
+    pub wear: Option<GearboxWear>,
     pub moment: GearboxMoment,
     /// None where nothing has to be taught.
     pub lesson: Option<GearboxLesson>,
@@ -3555,6 +3607,8 @@ pub struct GearboxSnapshot {
     pub car_number: GearboxCarNumber,
     /// How many fault codes the module holds; none where it has not said.
     pub codes: Option<u32>,
+    /// Those of them this wear brings, of a gearbox that is checked for it.
+    pub wear_codes: Vec<String>,
     /// A clutch was taught while the check went on, and this gearbox wants the
     /// lever moved to and fro once more after it.
     pub lever_after: bool,
@@ -3573,6 +3627,281 @@ pub struct KeptGearbox {
     pub finding: GearboxFinding,
     pub clutches: Vec<GearboxClutch>,
     pub outside: Vec<GearboxPoint>,
+    /// Of an older gearbox, which is checked for wear and for nothing else.
+    #[serde(default)]
+    pub wear: Option<GearboxWear>,
+}
+
+// ---------------------------------------------------------------------------
+// SDD's check of the mixture an engine burns (`ADR-0058`): how much fuel the
+// engine's module has to add or to take away. A newer engine tells it while it
+// runs, an older one for every load at once, out of its memory. All of it is
+// read.
+// ---------------------------------------------------------------------------
+
+/// Whether SDD has the check for the engine of this car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FuelTrimOffer {
+    Ready,
+    NoCheck,
+    /// The loaded data are older than the check.
+    NotInData,
+    /// Some of its engines have it, and which it is has not been said.
+    EngineNotStated,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FuelTrimState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// How the check ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FuelTrimVerdict {
+    /// By itself: all there is was read.
+    Done,
+    /// The person ended it, or its time was up: what was measured stands.
+    Ended,
+    /// The engine's module was silent, or the cable was gone.
+    NoAnswer,
+}
+
+/// What the numbers say, the first of these that is so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FuelTrimFinding {
+    /// Fuel is added beyond the usual: there is too little of it for the air.
+    Lean,
+    /// It is taken away beyond the usual.
+    Rich,
+    /// The one here and the other there.
+    LeanAndRich,
+    /// The engine has learned too little to be judged.
+    Learning,
+    /// Each row of cylinders is as it should be, and the two are far apart.
+    RowsApart,
+    /// Only the fine correction after the catalyst is off.
+    AfterCatalyst,
+    Good,
+    /// The module answers, and tells none of it.
+    NotTold,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FuelTrimMark {
+    /// Not measured yet.
+    Waiting,
+    /// The module does not tell it.
+    Silent,
+    /// The engine has learned nothing there that would be worth a number.
+    NotLearned,
+    /// It has learned too few times to be judged.
+    Learning,
+    Good,
+    /// Beyond the usual, and it may need no repair yet.
+    Attention,
+    Bad,
+}
+
+/// What is done to the fuel under one load, or at one load and speed: in per
+/// cent of it, added above nought and taken away below.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelTrimValue {
+    pub mark: FuelTrimMark,
+    /// What the engine has learned to do every time.
+    pub learned: Option<f64>,
+    /// What it does beside that at this moment; none out of its memory.
+    pub now: Option<f64>,
+}
+
+/// One row of cylinders.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelTrimRow {
+    /// Their numbers; none where the data do not say which they are.
+    pub cylinders: Vec<u8>,
+    /// By the load, the least first; those of one load by the speed, the
+    /// lowest first.
+    pub values: Vec<FuelTrimValue>,
+}
+
+/// From how many revs to how many one of the speeds is: the first may have no
+/// beginning, and the last has no end.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelTrimSpeeds {
+    pub from: Option<f64>,
+    pub to: Option<f64>,
+}
+
+/// What a learned number is held against.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelTrimLimits {
+    pub min: f64,
+    pub max: f64,
+    /// As far from nought as this it is to be mended; none where anything
+    /// beyond the usual is.
+    pub repair: Option<f64>,
+}
+
+/// Where a mixture is off.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FuelTrimPlace {
+    /// At idle and little above it, and nowhere else.
+    Idle,
+    /// Under load or at speed, and not at idle.
+    Load,
+    Everywhere,
+    /// Here and there.
+    Part,
+}
+
+/// A mixture that is off: how, where, and how far.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelTrimOff {
+    /// `ATTENTION` or `BAD`.
+    pub mark: FuelTrimMark,
+    /// The rows of cylinders, counted from one.
+    pub rows: Vec<u8>,
+    pub place: FuelTrimPlace,
+    /// At the other end of the engine's work it was measured and is as it
+    /// should be.
+    pub is_good_elsewhere: bool,
+    /// The number farthest beyond what is usual, and the limit on its side.
+    pub value: f64,
+    pub limit: f64,
+    /// It is what the engine does at this moment and not what it has learned.
+    pub is_of_now: bool,
+}
+
+/// A number that is one for the whole engine, with what is usual for it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelTrimFigure {
+    pub mark: FuelTrimMark,
+    pub value: Option<f64>,
+    pub usual: f64,
+    /// The row of cylinders it is of, counted from one; of two that are far
+    /// apart the one farther from nought.
+    pub row: Option<u8>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelTrimMoment {
+    /// In rpm, °C and per cent of the tank.
+    pub revs: CheckReading,
+    pub coolant: CheckReading,
+    pub fuel: CheckReading,
+    /// Whether the mixture is corrected by the oxygen sensors.
+    pub in_hand: Option<bool>,
+}
+
+/// What the person is to do now, the first thing that is wrong; `HOLD` where
+/// nothing is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum FuelTrimHint {
+    StartTheEngine,
+    AddFuel,
+    WarmUp,
+    LetItIdle,
+    MoreRevs,
+    FewerRevs,
+    /// The engine does not go by its oxygen sensors yet.
+    WaitForTheSensors,
+    /// Something is wrong with them, and it will not.
+    MendTheSensors,
+    Hold,
+}
+
+/// How far the measuring has got.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelTrimLead {
+    pub hint: FuelTrimHint,
+    /// Which of the two it is: at idle, or at speed.
+    pub at_speed: bool,
+    pub seconds_left: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct FuelTrimSnapshot {
+    pub state: FuelTrimState,
+    pub verdict: Option<FuelTrimVerdict>,
+    pub finding: Option<FuelTrimFinding>,
+    /// Out of the engine's memory. Otherwise it is measured while the engine
+    /// runs: at idle, and then at speed.
+    pub is_kept: bool,
+    /// By how many loads it is parted; one where the engine runs.
+    pub loads: u8,
+    /// The speeds of each load; none where it is parted by the load alone.
+    pub speeds: Vec<FuelTrimSpeeds>,
+    pub rows: Vec<FuelTrimRow>,
+    /// The cylinders stand in one line: what is called a row is so many of
+    /// them.
+    pub in_line: Option<u8>,
+    pub limits: Option<FuelTrimLimits>,
+    /// Whether the engine says how many times it has learned a number.
+    pub counts: bool,
+    pub off: Option<FuelTrimOff>,
+    /// How far two rows are from each other where they are the farthest.
+    pub apart: Option<FuelTrimFigure>,
+    /// The fine correction after the catalyst, the farthest from nought.
+    pub after: Option<FuelTrimFigure>,
+    /// What may be wrong, the likeliest first.
+    pub causes: Vec<ProcedureWording>,
+    pub moment: FuelTrimMoment,
+    /// None out of the memory, and once all is measured.
+    pub lead: Option<FuelTrimLead>,
+    /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
+/// The check of a session kept on this computer: what it found, and the
+/// numbers it goes by.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptFuelTrim {
+    pub verdict: FuelTrimVerdict,
+    pub finding: FuelTrimFinding,
+    /// As the check itself has them.
+    pub loads: u8,
+    pub speeds: Vec<FuelTrimSpeeds>,
+    pub rows: Vec<FuelTrimRow>,
+    pub off: Option<FuelTrimOff>,
+    pub apart: Option<FuelTrimFigure>,
+    pub after: Option<FuelTrimFigure>,
 }
 
 /// One code of a session kept on this computer: the block that held it, the
@@ -3638,6 +3967,9 @@ pub struct KeptSession {
     /// The last check of what the gearbox has learned (`ADR-0057`).
     #[serde(default)]
     pub gearbox: Option<KeptGearbox>,
+    /// The last check of the mixture the engine burns (`ADR-0058`).
+    #[serde(default)]
+    pub fuel_trim: Option<KeptFuelTrim>,
     /// The blocks read through their gateway whose part number was not told
     /// from the gateway's: their codes may be the gateway's own (the re-audit
     /// of 2026-12-22, finding 10).

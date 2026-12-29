@@ -240,6 +240,16 @@ pub enum CanIdFormat {
     Extended,
 }
 
+impl CanIdFormat {
+    /// The format a frame of this identifier comes in.
+    pub(crate) fn of(identifier: CanId) -> Self {
+        match identifier {
+            CanId::Standard(_) => Self::Standard,
+            CanId::Extended(_) => Self::Extended,
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RawCanFrame {
     pub arbitration_id: u32,

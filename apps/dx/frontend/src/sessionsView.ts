@@ -1,7 +1,8 @@
 import codeWords from "./codes.json";
-import type { KeptGearbox, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
-import { keptGearbox, keptMisfire, keptStopStart } from "./course";
-import { endOfGearbox } from "./gearboxView";
+import type { KeptFuelTrim, KeptGearbox, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
+import { keptFuelTrim, keptGearbox, keptMisfire, keptStopStart } from "./course";
+import { endOfFuelTrim, tableOf } from "./fuelTrimView";
+import { endOfGearbox, figuresOf } from "./gearboxView";
 import { endOfMisfire } from "./misfireView";
 import { gatewaysOf, voltsText } from "./sayings";
 import type { SessionState } from "./session";
@@ -57,9 +58,32 @@ export interface Sess {
   misfire: KeptMisfire | null;
   /** The check of what the gearbox has learned, and the numbers it goes by (ADR-0057). */
   gearbox: KeptGearbox | null;
+  /** The check of the mixture, and every number it read (ADR-0058). */
+  fuelTrim: KeptFuelTrim | null;
   /** The program and the version that read the car; none for the digital model's own past (2026-12-26). */
   writtenBy: string | null;
 }
+
+/** The numbers of a check, for the one who judges by the report. */
+export interface Figures {
+  head: readonly string[];
+  lines: ReadonlyArray<readonly string[]>;
+}
+type Tried = Pick<Sess, "stopStart" | "misfire" | "gearbox" | "fuelTrim">;
+/** The checks made with the car in hand, as the history and the report tell of them: a name, how each ended, and its numbers. */
+export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) => string | null; figures?: (x: Tried) => Figures }> = [
+  { name: W("Стоп-старт"), did: W("стоп-старт"), end: (x) => endOfTrial(x.stopStart) },
+  { name: W("Пропуски запалювання"), did: W("пропуски запалювання"), end: (x) => endOfMisfire(x.misfire) },
+  {
+    name: W("Коробка передач"),
+    did: W("коробка передач"),
+    end: (x) => endOfGearbox(x.gearbox),
+    figures: (x) => figuresOf(x.gearbox),
+  },
+  { name: W("Паливна суміш"), did: W("паливна суміш"), end: (x) => endOfFuelTrim(x.fuelTrim), figures: (x) => tableOf(x.fuelTrim) },
+];
+/** Which of them came to an end that is told. */
+const triedIn = (x: Tried): string[] => TRIED.filter((one) => one.end(x) !== null).map((one) => T(one.did));
 
 /** The codes of a clear: what the check had found in each block before it. */
 function foundOf(state: SessionState, view: View): Fault[] {
@@ -83,12 +107,13 @@ export function currentSession(state: SessionState, view: View): Sess {
     if (!did.includes(word)) did.push(word);
   }
   if ((state.live?.t ?? 0) > 0) did.push(T("поточні дані"));
-  const stopStart = keptStopStart(state.stopStart, state.stopStartBefore);
-  if (endOfTrial(stopStart) !== null) did.push(T("стоп-старт"));
-  const misfire = keptMisfire(state.misfire, state.misfireBefore);
-  if (endOfMisfire(misfire) !== null) did.push(T("пропуски запалювання"));
-  const gearbox = keptGearbox(state.gearbox, state.gearboxBefore);
-  if (endOfGearbox(gearbox) !== null) did.push(T("коробка передач"));
+  const tried: Tried = {
+    stopStart: keptStopStart(state.stopStart, state.stopStartBefore),
+    misfire: keptMisfire(state.misfire, state.misfireBefore),
+    gearbox: keptGearbox(state.gearbox, state.gearboxBefore),
+    fuelTrim: keptFuelTrim(state.fuelTrim, state.fuelTrimBefore),
+  };
+  did.push(...triedIn(tried));
   return {
     key: "now",
     current: true,
@@ -116,9 +141,7 @@ export function currentSession(state: SessionState, view: View): Sess {
     refused: ids((one) => one === "mute"),
     unreadAfterClear: [...state.cleared].filter(([, one]) => one.result.codesAfter === null).map(([block]) => block),
     mayBeGateway: blocks.filter((block) => block.mayBeGateway).map((block) => block.id),
-    stopStart,
-    misfire,
-    gearbox,
+    ...tried,
     writtenBy: PROGRAM,
   };
 }
@@ -146,9 +169,7 @@ export function keptSession(kept: KeptSession): Sess {
   if (kept.cleared.length) did.push(T("стерто коди ({blocks})", { blocks: blocksWord(kept.cleared.length) }));
   for (const gateway of kept.gateways) did.push(T("блоки за {gateway}", { gateway }));
   if (kept.liveRead) did.push(T("поточні дані"));
-  if (endOfTrial(kept.stopStart) !== null) did.push(T("стоп-старт"));
-  if (endOfMisfire(kept.misfire) !== null) did.push(T("пропуски запалювання"));
-  if (endOfGearbox(kept.gearbox) !== null) did.push(T("коробка передач"));
+  did.push(...triedIn(kept));
   const mileage = mileageOf(kept.mileage);
   return {
     key: `k${kept.startedUnixMs}`,
@@ -179,6 +200,7 @@ export function keptSession(kept: KeptSession): Sess {
     stopStart: kept.stopStart,
     misfire: kept.misfire,
     gearbox: kept.gearbox,
+    fuelTrim: kept.fuelTrim,
     writtenBy: kept.writtenBy,
   };
 }
@@ -256,6 +278,7 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       stopStart: null,
       misfire: null,
       gearbox: null,
+      fuelTrim: null,
       writtenBy: null,
     });
   }

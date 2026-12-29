@@ -652,6 +652,8 @@ pub const STANDARD_OBD_CAPABILITY: &str = "obd.j1979.legislated.read_only";
 
 /// The functional request every emissions responder hears.
 pub const STANDARD_OBD_FUNCTIONAL_REQUEST_ID: u16 = 0x7DF;
+/// The same under the standard's 29-bit identifiers.
+const STANDARD_OBD_LONG_FUNCTIONAL_REQUEST_ID: u32 = 0x18DB_33F1;
 /// ISO 15765-4 on the high-speed pair: 500 kbit/s, J1962 pins 6 and 14.
 pub const STANDARD_OBD_BITRATE_BPS: u32 = 500_000;
 pub const STANDARD_OBD_PINS: [u8; 2] = [6, 14];
@@ -670,30 +672,47 @@ const STANDARD_OBD_RESPONDER_IDS: [(u16, u16); 8] = [
     (0x7E7, 0x7EF),
 ];
 
-/// One of the eight: 0 is the engine controller on nearly every car, 1 is
-/// usually the transmission, the rest whatever the maker put there.
+/// The standard's 29-bit identifiers of one module, request beside answer:
+/// the module's address and the tester's, 0xF1, whoever is spoken to first.
+fn long_ids_of(module: u8) -> (u32, u32) {
+    let module = u32::from(module);
+    (0x18DA_00F1 | module << 8, 0x18DA_F100 | module)
+}
+
+/// Whoever the standard lets be asked.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct StandardObdResponder(u8);
+pub struct StandardObdResponder(Address);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Address {
+    /// One of the eight: 0 is the engine controller on nearly every car, 1 is
+    /// usually the transmission, the rest whatever the maker put there.
+    OneOfEight(u8),
+    /// The module's own, on a car that goes by the 29-bit identifiers.
+    OfTheModule(u8),
+}
 
 impl StandardObdResponder {
     pub fn new(index: u8) -> Result<Self, PreparationError> {
         if usize::from(index) < STANDARD_OBD_RESPONDER_IDS.len() {
-            Ok(Self(index))
+            Ok(Self(Address::OneOfEight(index)))
         } else {
             Err(PreparationError::InvalidResponder(index))
         }
     }
 
-    pub const fn index(self) -> u8 {
-        self.0
-    }
-
-    pub fn request_id(self) -> u16 {
-        STANDARD_OBD_RESPONDER_IDS[usize::from(self.0)].0
-    }
-
-    pub fn response_id(self) -> u16 {
-        STANDARD_OBD_RESPONDER_IDS[usize::from(self.0)].1
+    /// The module that is diagnosed by these two identifiers, where they are
+    /// the standard's: at any other it hears no legislated request.
+    pub fn at(request_id: u32, response_id: u32) -> Option<Self> {
+        let asked = (request_id, response_id);
+        let index = STANDARD_OBD_RESPONDER_IDS
+            .iter()
+            .position(|(request, response)| asked == ((*request).into(), (*response).into()));
+        if let Some(index) = index {
+            return Self::new(index as u8).ok();
+        }
+        let module = (request_id >> 8) as u8;
+        (asked == long_ids_of(module)).then_some(Self(Address::OfTheModule(module)))
     }
 }
 
@@ -744,29 +763,51 @@ pub fn prepare_standard_obd_transaction(
     request: J1979Request,
     responder: StandardObdResponder,
 ) -> Result<PreparedDiagnosticTransaction, PreparationError> {
-    let (request_id, response_id) = STANDARD_OBD_RESPONDER_IDS[usize::from(responder.index())];
+    let can = |field: &'static str, value: u32| {
+        let id = match responder.0 {
+            Address::OneOfEight(_) => CanId::standard(value as u16),
+            Address::OfTheModule(_) => CanId::extended(value),
+        };
+        id.map_err(|_| PreparationError::InvalidCanId { field, value })
+    };
+    let (addressing_mode, request_id, response_id, functional_id, addressing) = match responder.0 {
+        Address::OneOfEight(index) => {
+            let (request_id, response_id) = STANDARD_OBD_RESPONDER_IDS[usize::from(index)];
+            (
+                "normal_physical",
+                request_id.into(),
+                response_id.into(),
+                STANDARD_OBD_FUNCTIONAL_REQUEST_ID.into(),
+                standard_trace(
+                    "evidence-iso15765-4-addressing",
+                    "11-bit CAN identifiers for legislated OBD",
+                    "0x7DF functional; 0x7E0–0x7E7 physical requests; 0x7E8–0x7EF responses",
+                ),
+            )
+        }
+        Address::OfTheModule(module) => {
+            let (request_id, response_id) = long_ids_of(module);
+            (
+                "normal_fixed",
+                request_id,
+                response_id,
+                STANDARD_OBD_LONG_FUNCTIONAL_REQUEST_ID,
+                standard_trace(
+                    "evidence-iso15765-4-addressing-29-bit",
+                    "29-bit CAN identifiers for legislated OBD",
+                    "0x18DB33F1 functional; 0x18DAxxF1 physical requests; 0x18DAF1xx responses",
+                ),
+            )
+        }
+    };
     let target = DiagnosticTargetIdentity::new(
         format!("obd.responder.{request_id:#05x}"),
         "iso15765-4.legislated",
     )?;
-    let can = |field: &'static str, value: u16| {
-        CanId::standard(value).map_err(|_| PreparationError::InvalidCanId {
-            field,
-            value: u32::from(value),
-        })
-    };
     let physical_request_id = can("physical_request_id", request_id)?;
     let expected_response_id = can("physical_response_id", response_id)?;
-    let functional_request_id = Some(can(
-        "functional_request_id",
-        STANDARD_OBD_FUNCTIONAL_REQUEST_ID,
-    )?);
+    let functional_request_id = Some(can("functional_request_id", functional_id)?);
 
-    let addressing = standard_trace(
-        "evidence-iso15765-4-addressing",
-        "11-bit CAN identifiers for legislated OBD",
-        "0x7DF functional; 0x7E0–0x7E7 physical requests; 0x7E8–0x7EF responses",
-    );
     let physical = standard_trace(
         "evidence-iso15765-4-physical-layer",
         "physical layer",
@@ -813,7 +854,7 @@ pub fn prepare_standard_obd_transaction(
         backend_route: "hs-can".into(),
         bitrate_bps: STANDARD_OBD_BITRATE_BPS,
         protocol_family: "ISO15765-4 / SAE J1979".into(),
-        addressing_mode: "normal_physical".into(),
+        addressing_mode: addressing_mode.into(),
         physical_request_id,
         expected_response_id,
         functional_request_id,

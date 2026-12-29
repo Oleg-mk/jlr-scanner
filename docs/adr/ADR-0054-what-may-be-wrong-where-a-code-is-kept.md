@@ -2,7 +2,8 @@
 
 - Status: **Accepted, 2026-12-27**, on the owner's «Так, беремося» to the proposal to show the
   possible causes of every fault code in ProwlOne DX. **Amended 2026-12-28** (`ADR-0056`): the
-  causes are those of the car's own engine, decision 3.
+  causes are those of the car's own engine, decision 3. **Amended 2026-12-29:** a code that SDD sends
+  to another one's causes has them, decision 5.
 - Refines: `ADR-0047`, decision 5, by which ProwlOne DX speaks its own words and not SDD's help
   screens, and `ADR-0050`, item 9, by which those screens are not served. Both hold: it is the
   causes alone that are taken, as data, and said in the product's own words. `ADR-0034` stays as it
@@ -48,7 +49,10 @@ over again: check that same circuit by the wiring diagram, replace the part, cle
    them; it goes out with the next edition of the data, which needs no new build.
 5. **A line that is no cause is left out in every language**: a step of the repair that strayed into
    the list, the name of a text in place of the text, "no help available". Two lines that say the
-   same are said once.
+   same are said once. **Amended 2026-12-29:** a line that names a code in place of a cause, "refer
+   to P0300-00 possible sources", has that code's own causes in its stead. SDD writes so under the
+   misfire of each single cylinder of the petrol Land Rovers of before 2010, and of the V6 of the year
+   after: 77 lists of nine engines, whose reader had been sent to a code the car may not have.
 6. **They are shown in two places.** In the details of a code, under «Можливі причини», the whole
    list; and in «Пошук причини», under an advice that ends with a code, four lines at the most, with
    the number of those left and the key to the code's details.

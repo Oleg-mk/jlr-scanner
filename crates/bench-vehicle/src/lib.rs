@@ -29,6 +29,7 @@
 //! the codes the rules of its diagnosis go by (`ADR-0053`), where the library
 //! holds any: those its model is known for.
 
+mod fuel_trim;
 mod gearbox;
 mod kept;
 mod misfire;
@@ -43,6 +44,7 @@ use diagnostic_session::decode::{
     full_width, is_text, parameters_span, parse_encoding, placed_span, Encoding,
 };
 use diagnostic_session::fault_records::CLOCK;
+use diagnostic_session::misfire::ENGINE_FAMILIES;
 use diagnostic_session::presence::{evaluate, Verdict};
 use diagnostic_session::{vehicle_context, CatalogueAssembly, KnowledgeLibrary, VehicleContext};
 use obd_j1979::bench::{
@@ -77,6 +79,8 @@ const BENCH_CALIBRATION_ID: &[u8; 16] = b"BENCH-SYNTH-CAL1";
 /// module outside the standard does.
 const OBD_FUNCTIONAL_REQUEST_ID: u32 = 0x7DF;
 const OBD_RESPONDER_REQUEST_IDS: std::ops::RangeInclusive<u32> = 0x7E0..=0x7E7;
+/// The engine's under the standard's 29-bit identifiers.
+const LONG_ENGINE_REQUEST_ID: u32 = 0x18DA_10F1;
 /// The PIDs the bench's engine controller reports, with their standing-engine
 /// values: idle, warm, at rest. Real enough to draw, synthetic all the same.
 const OBD_CURRENT_DATA: &[(u8, &[u8])] = &[
@@ -155,8 +159,6 @@ const ORDINARY_FAULTS: usize = 3;
 const STILL_WORKING: Duration = Duration::from_secs(1);
 /// "Request correctly received, response pending" (ISO 14229-1).
 const RESPONSE_PENDING: u8 = 0x78;
-/// The families an engine's module answers under.
-const ENGINE_FAMILIES: [&str; 2] = ["PCM", "ECM"];
 
 /// How the car on the bench is, beside the faults its scenario paints. The
 /// scenario's number says it by itself (`of`); ProwlOne DX's digital model
@@ -179,6 +181,8 @@ pub struct BenchMood {
     pub misfire: bool,
     /// What its automatic gearbox has learned, where SDD has its check for it.
     pub gearbox: BenchGearbox,
+    /// What its engine burns, where SDD has its check for that.
+    pub mixture: BenchMixture,
 }
 
 /// How far the bench's gearbox has got (`ADR-0057`).
@@ -191,6 +195,17 @@ pub enum BenchGearbox {
     /// Two of its clutches have learned too few times, and it is driven until
     /// they have.
     Learning,
+}
+
+/// What mixture the bench's engine burns (`ADR-0058`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BenchMixture {
+    #[default]
+    Sound,
+    /// Air gets in past the meter: too lean at idle.
+    Air,
+    /// The last row of cylinders is short of fuel under load.
+    Starved,
 }
 
 impl BenchMood {
@@ -364,12 +379,32 @@ pub struct BenchVehicle {
     mood: BenchMood,
     /// The answer a slow module is working on.
     held: Option<Held>,
-    /// The trip round the block, where SDD has its check for this car.
-    drive: Option<stop_start::Drive>,
     /// Its cylinders, where SDD's list says how they stand.
     engine: Option<misfire::Engine>,
-    /// Its automatic gearbox, where SDD has its check for it.
+    trips: Trips,
+}
+
+/// What the car does while a check of it goes on, each by a clock of its own;
+/// none where SDD has no such check for this car.
+struct Trips {
+    /// Round the block, to stop and to start by itself.
+    drive: Option<stop_start::Drive>,
+    /// What teaches the gearbox.
     gearbox: Option<gearbox::Gearbox>,
+    /// The engine at idle and at speed.
+    mixture: Option<fuel_trim::Mixture>,
+}
+
+impl Trips {
+    /// What a module gives for an identifier at this moment of a check;
+    /// nothing where it is none of one that is under way.
+    fn answer(&mut self, family: &str, identifier: u16, now: Instant) -> Option<Vec<u8>> {
+        let mixture = self.mixture.as_mut();
+        mixture
+            .and_then(|mixture| mixture.answer(family, identifier, now))
+            .or_else(|| self.drive.as_mut()?.answer(family, identifier, now))
+            .or_else(|| self.gearbox.as_mut()?.answer(family, identifier, now))
+    }
 }
 
 impl BenchVehicle {
@@ -582,10 +617,24 @@ impl BenchVehicle {
             });
         }
         let engine = misfire::Engine::of(library, input, mood.misfire);
-        if let Some(code) = engine.as_ref().and_then(misfire::Engine::code) {
-            let its = modules.iter_mut().find(|module| is_the_engine(module));
-            if let Some(module) = its.filter(|module| !module.faults.contains(&code)) {
-                module.faults.push(code);
+        let mixture = fuel_trim::Mixture::of(library, input, mood.mixture);
+        let gearbox =
+            gearbox::Gearbox::of(library, input, bench_vin, equipped.as_ref(), mood.gearbox);
+        let of_a_cylinder = engine.as_ref().and_then(misfire::Engine::code);
+        let of_the_mixture = mixture.as_ref().map(fuel_trim::Mixture::codes);
+        for module in &mut modules {
+            let is_asked = |one: &fuel_trim::Mixture| one.is_of(&module.family);
+            let of_a_cylinder = of_a_cylinder.filter(|_| is_the_engine(module));
+            let of_the_mixture = of_the_mixture
+                .as_ref()
+                .filter(|_| mixture.as_ref().is_some_and(is_asked));
+            let of_the_gearbox = gearbox.as_ref().map(|one| one.codes_of(&module.family));
+            let codes = of_the_mixture.into_iter().flatten().copied();
+            let codes = codes.chain(of_the_gearbox.into_iter().flatten().copied());
+            for code in of_a_cylinder.into_iter().chain(codes) {
+                if !module.faults.contains(&code) {
+                    module.faults.push(code);
+                }
             }
         }
         // What sits behind a gateway the data opens with a routine command
@@ -660,37 +709,30 @@ impl BenchVehicle {
             behind,
             mood,
             held: None,
-            drive: stop_start::Drive::of(
-                library,
-                input,
-                bench_vin,
-                equipped.as_ref(),
-                mood.low_battery,
-            ),
             engine,
-            gearbox: gearbox::Gearbox::of(
-                library,
-                input,
-                bench_vin,
-                equipped.as_ref(),
-                mood.gearbox,
-            ),
+            trips: Trips {
+                drive: stop_start::Drive::of(
+                    library,
+                    input,
+                    bench_vin,
+                    equipped.as_ref(),
+                    mood.low_battery,
+                ),
+                gearbox,
+                mixture,
+            },
         }
     }
 
-    /// What a module gives for an identifier of the stop-start check or of the
-    /// gearbox's at this moment of the trip; nothing where it is none of a
-    /// check that is under way.
+    /// What a module gives for an identifier at this moment of a check; nothing
+    /// where it is none of one that is under way.
     pub fn on_the_trip(
         &mut self,
         ecu_family: &str,
         identifier: u16,
         now: Instant,
     ) -> Option<Vec<u8>> {
-        let drive = self.drive.as_mut();
-        drive
-            .and_then(|drive| drive.answer(ecu_family, identifier, now))
-            .or_else(|| self.gearbox.as_mut()?.answer(ecu_family, identifier, now))
+        self.trips.answer(ecu_family, identifier, now)
     }
 
     /// How many modules answer on the bench.
@@ -967,9 +1009,10 @@ impl BenchVehicle {
         })
     }
 
-    /// Whether a module sits at one of the standard's eight addresses.
+    /// Whether a module sits at one of the standard's eight addresses, or is
+    /// the engine's at its long one.
     fn speaks_legislated(module: &ModuleResponder) -> bool {
-        !module.extended && OBD_RESPONDER_REQUEST_IDS.contains(&module.request_id)
+        is_the_engine(module) || OBD_RESPONDER_REQUEST_IDS.contains(&module.request_id)
     }
 
     /// Mode 01's support map for the values the bench reports.
@@ -1266,7 +1309,8 @@ impl BenchBus for BenchVehicle {
         let Some(gateway) = self.modules.iter_mut().find(|module| {
             module.route == route
                 && (module.request_id == asked
-                    || (asked == OBD_FUNCTIONAL_REQUEST_ID && Self::speaks_legislated(module)))
+                    || (asked == OBD_FUNCTIONAL_REQUEST_ID
+                        && OBD_RESPONDER_REQUEST_IDS.contains(&module.request_id)))
         }) else {
             return Vec::new();
         };
@@ -1324,11 +1368,8 @@ impl BenchBus for BenchVehicle {
                 let driven = match request {
                     [0x22, high, low] => {
                         let identifier = u16::from_be_bytes([*high, *low]);
-                        let family = module.family.as_str();
-                        let drive = self.drive.as_mut();
-                        drive
-                            .and_then(|drive| drive.answer(family, identifier, now))
-                            .or_else(|| self.gearbox.as_mut()?.answer(family, identifier, now))
+                        self.trips
+                            .answer(&module.family, identifier, now)
                             .map(|data| [&[0x62, *high, *low], data.as_slice()].concat())
                     }
                     [0x06, monitors @ ..] if is_the_engine(module) => {
@@ -2089,9 +2130,10 @@ fn synthetic_text(family: &str, identifier: u16) -> String {
     )
 }
 
-/// The engine's module, at the first of the standard's addresses.
+/// The engine's module, at the first of the standard's addresses or at its
+/// long one.
 fn is_the_engine(module: &ModuleResponder) -> bool {
-    !module.extended && module.request_id == *OBD_RESPONDER_REQUEST_IDS.start()
+    [*OBD_RESPONDER_REQUEST_IDS.start(), LONG_ENGINE_REQUEST_ID].contains(&module.request_id)
 }
 
 /// Whether a scenario puts the bench's battery in SDD's low band: every

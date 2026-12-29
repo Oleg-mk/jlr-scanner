@@ -5,6 +5,7 @@
 //! Nothing is dropped in silence. What a car's list names and the table does
 //! not describe, SDD cannot show either; it is counted by its number.
 
+use crate::check_menu::json;
 use crate::xml::{child_element, child_text};
 use crate::{
     evidence_class_for, qualified_applicability, slugify, validation_state_for, ENGINE_QUALIFIER,
@@ -12,10 +13,10 @@ use crate::{
 };
 use knowledge::{
     Applicability, ClaimKey, DimensionConstraint, EntityKind, EvidenceId, EvidenceRecord,
-    IngestionBatch, KnowledgeEntity, KnowledgeError, KnowledgeRecord, KnowledgeValue,
-    SourceLocator, SourceRecord, StopStartAdvice, StopStartCheck, StopStartCondition,
-    StopStartParts, StopStartReason, StopStartRole, StopStartRow, Wording, YearConstraint,
-    KNOWLEDGE_SCHEMA_VERSION, STOP_START_CLAIM, STOP_START_PARTS_CLAIM, STOP_START_PARTS_ID,
+    IngestionBatch, KnowledgeEntity, KnowledgeError, KnowledgeRecord, SourceLocator, SourceRecord,
+    StopStartAdvice, StopStartCheck, StopStartCondition, StopStartParts, StopStartReason,
+    StopStartRole, StopStartRow, Wording, YearConstraint, KNOWLEDGE_SCHEMA_VERSION,
+    STOP_START_CLAIM, STOP_START_PARTS_CLAIM, STOP_START_PARTS_ID,
 };
 use roxmltree::{Document, Node};
 use serde::Deserialize;
@@ -194,12 +195,6 @@ struct Car {
 
 fn parse(text: &str) -> Result<Document<'_>, KnowledgeError> {
     Document::parse(text.trim_start_matches('\u{feff}'))
-        .map_err(|error| KnowledgeError::Parse(error.to_string()))
-}
-
-fn json(value: &impl serde::Serialize) -> Result<KnowledgeValue, KnowledgeError> {
-    serde_json::to_string(value)
-        .map(|value| KnowledgeValue::Text { value })
         .map_err(|error| KnowledgeError::Parse(error.to_string()))
 }
 

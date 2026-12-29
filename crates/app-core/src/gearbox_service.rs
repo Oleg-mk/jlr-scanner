@@ -11,6 +11,12 @@
 //! is noticed by the clock and not by the person. And what the module does not
 //! tell is said to be untold.
 //!
+//! An older gearbox is checked for one thing, the wear of the bush of one of
+//! its clutches, by the pressure alone. SDD judges that clutch once it has
+//! learned at all; here it is to have learned as many times as SDD's own drive
+//! wants of it. A pressure past the limit is said at once, whatever the others
+//! still have to learn: nothing they learn takes the wear away.
+//!
 //! One read at a time, no closer together than the live read allows itself
 //! (`ADR-0022`). This owns the plan, the judgement and the drive; the core's
 //! loop asks for one step at a time.
@@ -20,11 +26,11 @@ use crate::module_read_service::{hex, ModuleReadService};
 use crate::read_record::{read_record, ReadIdentity, ReadOutcome};
 use crate::stop_start_service::prepare;
 use app_contracts::{
-    AdapterInfo, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage,
-    GearboxCarNumber, GearboxClutch, GearboxFinding, GearboxHint, GearboxLesson, GearboxMark,
-    GearboxMeasured, GearboxMoment, GearboxPoint, GearboxReading, GearboxScale, GearboxSnapshot,
-    GearboxState, GearboxValue, GearboxVerdict, GearboxWay, ModuleReadKind, ModuleReadReport,
-    ModuleReadRequest, VehicleContextInput,
+    AdapterInfo, CheckReading, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage,
+    GearboxCarNumber, GearboxClutch, GearboxEnd, GearboxFinding, GearboxHint, GearboxLesson,
+    GearboxMark, GearboxMeasured, GearboxMoment, GearboxPoint, GearboxScale, GearboxShift,
+    GearboxSnapshot, GearboxState, GearboxValue, GearboxVerdict, GearboxWay, GearboxWear,
+    ModuleReadKind, ModuleReadReport, ModuleReadRequest, VehicleContextInput,
 };
 use diagnostic_session::car_number::CAR_NUMBER_IDENTIFIER;
 use diagnostic_session::gearbox::{
@@ -46,12 +52,12 @@ pub const GEARBOX_SCHEMA: &str = "prowlone.gearbox-check";
 pub const GEARBOX_OPERATION: &str = "GEARBOX_CHECK";
 pub const GEARBOX_SAFETY_CLASS: &str = "READ_ONLY";
 
-/// Both things a clutch is corrected in, in the order they are judged.
-const MEASURES: [data::GearboxMeasured; 2] =
-    [data::GearboxMeasured::Time, data::GearboxMeasured::Pressure];
-
 /// Below this the engine is not running.
 const ENGINE_RUNS_FROM: f64 = 300.0;
+/// Below this, where SDD has no limit of its own, the car stands or creeps.
+const DRIVES_FROM: f64 = 1_000.0;
+/// So long the brake is held at the end of a drive that wants it, as SDD does.
+const BRAKE_HELD: Duration = Duration::from_secs(10);
 /// Everything as it should be for so long, and nothing learned: another way.
 const SLOW_AFTER: Duration = Duration::from_secs(45);
 /// So many times the lever goes from N to D, and so many from N to R.
@@ -93,6 +99,7 @@ enum Asks {
 
 struct Entry {
     asks: Asks,
+    ecu_family: String,
     route_validation: String,
     transaction: PreparedUdsTransaction,
     answer: Option<Vec<u8>>,
@@ -129,6 +136,19 @@ enum Leave {
     IsSlow,
 }
 
+/// Which way a drive by the shifts goes.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Leg {
+    #[default]
+    Up,
+    /// The pedal let go, and no brake.
+    Roll,
+    /// Braked to rest; since when it stands, once it does.
+    Brake(Option<Instant>),
+    /// Stopped, for a shift from a lower gear has still to teach.
+    Stop,
+}
+
 /// How far the drive has got.
 #[derive(Default)]
 struct Drive {
@@ -141,8 +161,7 @@ struct Drive {
     /// The lesson that was slow and has another in its stead, by its place in
     /// the kind's list.
     slow: Option<usize>,
-    /// From the top of the drive down again.
-    rolls: bool,
+    leg: Leg,
     /// Since when everything has been as it should, and nothing learned.
     fits_since: Option<Instant>,
 }
@@ -169,6 +188,7 @@ struct Run {
     /// A clutch has just learned.
     has_news: bool,
     codes: Option<u32>,
+    wear_codes: BTreeSet<String>,
     drive: Drive,
     has_taught: bool,
     turn: usize,
@@ -255,10 +275,11 @@ impl GearboxService {
         }
         run.last_request = Some(now);
         let index = run.next_index();
+        let entry = &run.entries[index];
         GearboxStep::Ask(Box::new(GearboxDue {
             index,
-            ecu_family: run.ecu_family.clone(),
-            transaction: run.entries[index].transaction.clone(),
+            ecu_family: entry.ecu_family.clone(),
+            transaction: entry.transaction.clone(),
         }))
     }
 
@@ -320,6 +341,8 @@ impl GearboxService {
 struct Lesson<'a> {
     taught: Vec<&'a data::GearboxLesson>,
     slow_in: Option<u8>,
+    /// No drive of this gearbox goes higher.
+    top: Option<u8>,
 }
 
 impl Lesson<'_> {
@@ -327,16 +350,20 @@ impl Lesson<'_> {
         match self.taught[0].way {
             data::GearboxWay::Hold => GearboxWay::Hold,
             data::GearboxWay::HoldAndLeave => GearboxWay::HoldAndLeave,
-            data::GearboxWay::ShiftUp | data::GearboxWay::RollDown => GearboxWay::UpAndDown,
+            data::GearboxWay::ShiftUp | data::GearboxWay::RollDown | data::GearboxWay::Brake => {
+                GearboxWay::UpAndDown
+            }
         }
     }
 
     /// The gear that is held, or the highest the drive goes up to: a shift
-    /// ends in the next one, and rolling begins above the shift it is for.
+    /// ends in the next one, and rolling begins above the shift it is for,
+    /// where the gearbox's own drive goes so high.
     fn gear(&self) -> u8 {
         let highest = self.taught.iter().map(|one| one.gear).max();
         let highest = highest.unwrap_or_default();
-        highest + u8::from(self.way() == GearboxWay::UpAndDown)
+        let highest = highest + u8::from(self.way() == GearboxWay::UpAndDown);
+        self.top.map_or(highest, |top| highest.min(top))
     }
 
     fn down_to(&self) -> Option<u8> {
@@ -345,16 +372,34 @@ impl Lesson<'_> {
         rolled.map(|one| one.gear.saturating_sub(1)).min()
     }
 
+    /// The lowest gear a shift up from teaches.
+    fn first_shift(&self) -> Option<u8> {
+        let shifts = self.taught.iter();
+        let shifts = shifts.filter(|one| one.way == data::GearboxWay::ShiftUp);
+        shifts.map(|one| one.gear).min()
+    }
+
+    fn ends(&self) -> GearboxEnd {
+        let lowest = self.down_to().unwrap_or_else(|| self.gear());
+        let is_braked = |one: &&data::GearboxLesson| one.way == data::GearboxWay::Brake;
+        match self.first_shift() {
+            _ if self.taught.iter().any(is_braked) => GearboxEnd::BrakeHeld,
+            Some(first) if first < lowest => GearboxEnd::AtRest,
+            _ => GearboxEnd::GoesOn,
+        }
+    }
+
     /// What the revs and the torque are to be in the gear the car is in.
-    fn needs(&self, place: Option<&Place>, rolls: bool) -> [Option<GearboxRange>; 2] {
+    fn needs(&self, place: Option<&Place>, leg: Leg) -> [Option<GearboxRange>; 2] {
         let is_in = |gear: u8| place == Some(&Place::Gear(gear));
         let of_now = self.taught.iter().filter(|one| match one.way {
             data::GearboxWay::Hold | data::GearboxWay::HoldAndLeave => true,
-            data::GearboxWay::ShiftUp => !rolls && is_in(one.gear),
-            data::GearboxWay::RollDown => rolls && is_in(one.gear),
+            data::GearboxWay::ShiftUp => leg == Leg::Up && is_in(one.gear),
+            data::GearboxWay::RollDown => leg == Leg::Roll && is_in(one.gear),
+            data::GearboxWay::Brake => false,
         });
         [
-            narrowest(of_now.clone().map(|one| one.revs)),
+            narrowest(of_now.clone().filter_map(|one| one.revs)),
             narrowest(of_now.filter_map(|one| one.torque)),
         ]
     }
@@ -368,21 +413,23 @@ impl Run {
         gearbox: CarGearbox,
         now: Instant,
     ) -> Result<Self, DiagnosticError> {
-        let CarGearbox { ecu_family, kind } = gearbox;
+        let CarGearbox {
+            ecu_family,
+            other_family,
+            kind,
+        } = gearbox;
         let context = &request.context;
-        let part = |measure| match measure {
-            data::GearboxMeasured::Time => &kind.time,
-            data::GearboxMeasured::Pressure => &kind.pressure,
-        };
         let mut wanted = Vec::new();
-        for measure in MEASURES {
-            wanted.push((Asks::Learned(measure), Some(part(measure).learned)));
-            wanted.push((Asks::Value(measure), Some(part(measure).identifier)));
+        for (measure, part) in measures(&kind) {
+            wanted.push((Asks::Learned(measure), Some(part.learned)));
+            wanted.push((Asks::Value(measure), Some(part.identifier)));
         }
         wanted.push((Asks::CarNumber, Some(CAR_NUMBER_IDENTIFIER)));
         wanted.push((Asks::Codes, None));
         let readings = kind.readings.iter();
-        wanted.extend(readings.map(|one| (Asks::Reading(one.role), Some(one.identifier))));
+        let (own, others): (Vec<_>, Vec<_>) = readings.partition(|one| one.module.is_none());
+        let reading = |one: &data::GearboxReading| (Asks::Reading(one.role), Some(one.identifier));
+        wanted.extend(own.into_iter().map(reading));
         let mut entries = Vec::new();
         for (asks, identifier) in wanted {
             let (transaction, route_validation) = match identifier {
@@ -398,15 +445,17 @@ impl Run {
                     (planned.transaction, planned.route_validation)
                 }
             };
-            entries.push(Entry {
-                asks,
-                route_validation,
-                transaction,
-                answer: None,
-                failures: 0,
-                is_dropped: false,
-                record: None,
-            });
+            entries.push(entry(asks, &ecu_family, transaction, route_validation));
+        }
+        // Another module is asked for what the gearbox's does not tell, and is
+        // left alone where the library does not know how to ask it.
+        for (asks, identifier) in others.into_iter().map(reading) {
+            let family = other_family.as_deref().unwrap_or_default();
+            let its = prepare(library, context, family, identifier.unwrap_or_default());
+            entries.extend(
+                its.ok()
+                    .map(|(transaction, route)| entry(asks, family, transaction, route)),
+            );
         }
         Ok(Self {
             id: RUN_COUNTER.fetch_add(1, Ordering::Relaxed),
@@ -431,6 +480,7 @@ impl Run {
             kind,
             entries,
             codes: None,
+            wear_codes: BTreeSet::new(),
             drive: Drive::default(),
             has_taught: false,
             turn: 0,
@@ -451,7 +501,7 @@ impl Run {
             return *first;
         }
         let measure = self.lesson().map(|lesson| lesson.taught[0].measure);
-        let measure = measure.unwrap_or(data::GearboxMeasured::Time);
+        let measure = measure.unwrap_or(measures(&self.kind)[0].0);
         let turn = self.turn;
         self.turn += 1;
         let asks = match (turn % 4, turn / 4 % 4) {
@@ -480,9 +530,10 @@ impl Run {
     ) {
         let entry = &mut self.entries[index];
         let asks = entry.asks;
+        let is_its_own = entry.ecu_family == self.ecu_family;
         let identity = ReadIdentity {
             context: &self.context,
-            ecu_family: &self.ecu_family,
+            ecu_family: &entry.ecu_family,
             operation: GEARBOX_OPERATION,
             route_validation: match self.synthetic {
                 true => "SYNTHETIC",
@@ -497,7 +548,9 @@ impl Run {
         let record = read_record(identity, &entry.transaction, outcome, None, trace);
         entry.record = Some(record);
         let brought = result.ok().and_then(|raw| {
-            self.heard = now;
+            if is_its_own {
+                self.heard = now;
+            }
             decode_response(&entry.transaction, &raw.raw_diagnostic_response).ok()
         });
         let is_refused = matches!(
@@ -509,6 +562,12 @@ impl Run {
             Some(UdsReadOutcome::DataByIdentifier { data, .. }) => Some(data),
             Some(UdsReadOutcome::DtcReport(report)) => {
                 self.codes = Some(report.records.len() as u32);
+                let is_checked = self.kind.wear.is_some();
+                let of_the_wear = report.records.iter();
+                self.wear_codes = of_the_wear
+                    .filter(|one| is_checked && data::is_of_the_wear(one.code))
+                    .map(|one| one.j2012_code())
+                    .collect();
                 Some(Vec::new())
             }
             _ => None,
@@ -569,18 +628,14 @@ impl Run {
     }
 
     fn identifier_of(&self, asks: Asks) -> u16 {
-        match asks {
-            Asks::Learned(measure) => self.part(measure).learned,
-            Asks::Value(measure) => self.part(measure).identifier,
-            _ => 0,
-        }
-    }
-
-    fn part(&self, measure: data::GearboxMeasured) -> &GearboxMeasure {
-        match measure {
-            data::GearboxMeasured::Time => &self.kind.time,
-            data::GearboxMeasured::Pressure => &self.kind.pressure,
-        }
+        let its = measures(&self.kind).into_iter();
+        its.filter_map(|(measure, part)| match asks {
+            Asks::Learned(of) if of == measure => Some(part.learned),
+            Asks::Value(of) if of == measure => Some(part.identifier),
+            _ => None,
+        })
+        .next()
+        .unwrap_or_default()
     }
 
     fn index_of(&self, asks: Asks) -> Option<usize> {
@@ -662,7 +717,7 @@ impl Run {
 
     /// What the driver is to do now, and whether the clutch is slow to learn.
     fn lead(&mut self, now: Instant) {
-        self.drive.rolls = self.is_to_roll();
+        self.drive.leg = self.next_leg(now);
         self.hint = self.next_hint();
         if self.hint != GearboxHint::GoesWell {
             self.drive.fits_since = None;
@@ -688,15 +743,38 @@ impl Run {
     }
 
     /// From the top of the drive the car rolls until it is in the gear below
-    /// the shift that teaches.
-    fn is_to_roll(&self) -> bool {
-        let lesson = self.lesson();
-        let down_to = lesson.as_ref().and_then(Lesson::down_to);
-        match (&self.drive.place, lesson, down_to) {
-            (Some(Place::Gear(gear)), Some(lesson), Some(down_to)) if *gear > down_to => {
-                self.drive.rolls || *gear >= lesson.gear()
+    /// the shift that teaches; from there, or from the top at once, it is
+    /// braked to rest where that teaches, and stands so for a while. Where it
+    /// does not, the car is stopped too as long as a shift from a lower gear
+    /// has still to teach: going up again from here it would not come by it.
+    fn next_leg(&self, now: Instant) -> Leg {
+        let Some(lesson) = self.lesson() else {
+            return Leg::Up;
+        };
+        let gear = match self.drive.place {
+            Some(Place::Gear(gear)) => Some(gear),
+            _ => None,
+        };
+        let is_at_the_top = gear.is_some_and(|gear| gear >= lesson.gear());
+        let is_rolled = gear.zip(lesson.down_to()).is_some_and(|(at, to)| at > to);
+        let is_braked = lesson.ends() == GearboxEnd::BrakeHeld;
+        let is_past_it = gear
+            .zip(lesson.first_shift())
+            .is_some_and(|(at, first)| at > first);
+        match self.drive.leg {
+            Leg::Up if !is_at_the_top => Leg::Up,
+            Leg::Up | Leg::Roll if is_rolled => Leg::Roll,
+            Leg::Up | Leg::Roll if is_braked => Leg::Brake(None),
+            Leg::Up | Leg::Roll | Leg::Stop if is_past_it => Leg::Stop,
+            Leg::Brake(since) if is_braked => {
+                // At rest it is in first, or in no gear at all.
+                let stands = gear.map_or(true, |gear| gear <= 1).then_some(now);
+                match since.or(stands) {
+                    Some(since) if now.duration_since(since) >= BRAKE_HELD => Leg::Up,
+                    since => Leg::Brake(since),
+                }
             }
-            _ => false,
+            _ => Leg::Up,
         }
     }
 
@@ -710,14 +788,17 @@ impl Run {
         let slow = self.drive.slow.map(|at| &kind.lessons[at]);
         let slow = slow.filter(|slow| slow.measure == first.measure && slow.clutch == first.clutch);
         let other = slow.and_then(|slow| Some((slow.gear, instead_of(kind, slow)?)));
+        let top = kind.top;
         Some(match other {
             Some((slow_in, other)) => Lesson {
                 taught: vec![other],
                 slow_in: Some(slow_in),
+                top,
             },
             None => Lesson {
                 taught,
                 slow_in: None,
+                top,
             },
         })
     }
@@ -742,8 +823,11 @@ impl Run {
         }
         let goes_up = lesson.way() == GearboxWay::UpAndDown;
         if goes_up {
-            if drive.rolls {
-                return GearboxHint::LetItRoll;
+            match drive.leg {
+                Leg::Roll => return GearboxHint::LetItRoll,
+                Leg::Brake(_) => return GearboxHint::Brake,
+                Leg::Stop => return GearboxHint::StartAgain,
+                Leg::Up => {}
             }
         } else if drive.place.is_some() && drive.place != Some(Place::Gear(lesson.gear())) {
             return match lesson.slow_in {
@@ -756,11 +840,14 @@ impl Run {
                 Leave::IsSlow => GearboxHint::TryAnother,
             };
         }
-        let [of_revs, of_torque] = lesson.needs(drive.place.as_ref(), drive.rolls);
+        let [of_revs, of_torque] = lesson.needs(drive.place.as_ref(), drive.leg);
         let torque = self.reading(GearboxRole::Torque);
+        // From rest there is only one way.
+        let drives_from = of_revs.map_or(DRIVES_FROM, |needed| needed.min);
+        if goes_up && revs.is_some_and(|revs| revs < drives_from) {
+            return GearboxHint::GoUp;
+        }
         match (revs.zip(of_revs), torque.zip(of_torque)) {
-            // From rest there is only one way.
-            (Some((revs, needed)), _) if goes_up && revs < needed.min => GearboxHint::GoUp,
             (Some((revs, needed)), _) if revs < needed.min => GearboxHint::MoreRevs,
             (Some((revs, needed)), _) if revs > needed.max => GearboxHint::FewerRevs,
             (_, Some((torque, needed))) if torque < needed.min => GearboxHint::MoreGas,
@@ -776,8 +863,11 @@ impl Run {
         if self.its_number() == GearboxCarNumber::Another {
             return GearboxFinding::AnotherCar;
         }
+        if let Some(wear) = &self.kind.wear {
+            return self.judge_the_wear(wear);
+        }
         let mut is_told = true;
-        for measure in MEASURES {
+        for (measure, part) in measures(&self.kind) {
             let clutches = self.kind.clutches.iter();
             let marks: Vec<_> = clutches.map(|one| self.value(one, measure).mark).collect();
             if marks.contains(&GearboxMark::Learning) {
@@ -786,12 +876,31 @@ impl Run {
             if marks.contains(&GearboxMark::Bad) {
                 return GearboxFinding::Outside;
             }
-            let is_judged = self.part(measure).limits.is_some();
+            let is_judged = part.limits.is_some();
             is_told &= !is_judged || marks.iter().all(|mark| *mark == GearboxMark::Good);
         }
         match is_told {
             true => GearboxFinding::Good,
             false => GearboxFinding::NotTold,
+        }
+    }
+
+    /// One clutch is judged. The rest are to have learned too before the
+    /// gearbox is called good; past its limit it is said so whatever they have.
+    fn judge_the_wear(&self, wear: &data::GearboxWear) -> GearboxFinding {
+        let mark =
+            |one: &data::GearboxClutch| self.value(one, data::GearboxMeasured::Pressure).mark;
+        let its = self
+            .kind
+            .clutches
+            .iter()
+            .find(|one| one.name == wear.clutch);
+        let mut all = self.kind.clutches.iter();
+        match its.map(mark) {
+            Some(GearboxMark::Bad) => GearboxFinding::Outside,
+            _ if all.any(|one| mark(one) == GearboxMark::Learning) => GearboxFinding::Learning,
+            Some(GearboxMark::Good) => GearboxFinding::Good,
+            _ => GearboxFinding::NotTold,
         }
     }
 
@@ -804,8 +913,9 @@ impl Run {
         match (its, &self.car_number) {
             (Some(its), Some(own)) if its == *own => GearboxCarNumber::Same,
             (Some(_), Some(_)) => GearboxCarNumber::Another,
-            _ if is_asked => GearboxCarNumber::NotCompared,
-            _ => GearboxCarNumber::Waiting,
+            (Some(_), None) => GearboxCarNumber::NotCompared,
+            (None, _) if is_asked => GearboxCarNumber::Untold,
+            (None, _) => GearboxCarNumber::Waiting,
         }
     }
 
@@ -813,17 +923,24 @@ impl Run {
         let of = |asks| corrections(self.answer(asks)?, clutch);
         let (counts, told) = (Asks::Learned(measure), Asks::Value(measure));
         let (learned, value) = (of(counts), of(told));
-        let limits = self.part(measure).limits;
+        let limits = part_of(&self.kind, measure).and_then(|part| part.limits);
+        let wear = self.kind.wear.as_ref();
+        let judged = |value: i32| match (limits, wear) {
+            (Some(limits), _) => Some(limits.has(f64::from(value))),
+            (None, Some(wear)) if wear.clutch == clutch.name => Some(value < wear.from),
+            _ => None,
+        };
         let is_untold = |one: &Entry| (one.asks == counts || one.asks == told) && one.is_dropped;
-        let mark = match (value, learned, limits) {
-            (Some(_), _, None) => GearboxMark::NotJudged,
-            (Some(_), Some(times), Some(_)) if times < i32::from(self.kind.learned_from) => {
+        let mark = match (value, learned) {
+            (Some(_), _) if limits.is_none() && wear.is_none() => GearboxMark::NotJudged,
+            (Some(_), Some(times)) if times < i32::from(self.kind.learned_from) => {
                 GearboxMark::Learning
             }
-            (Some(value), Some(_), Some(limits)) if limits.has(f64::from(value)) => {
-                GearboxMark::Good
-            }
-            (Some(_), Some(_), Some(_)) => GearboxMark::Bad,
+            (Some(value), Some(_)) => match judged(value) {
+                Some(true) => GearboxMark::Good,
+                Some(false) => GearboxMark::Bad,
+                None => GearboxMark::NotJudged,
+            },
             _ if self.entries.iter().any(is_untold) => GearboxMark::Silent,
             _ => GearboxMark::Waiting,
         };
@@ -847,13 +964,20 @@ impl Run {
         let clutches = self.kind.clutches.iter();
         clutches
             .map(|clutch| {
-                let [time, pressure] = MEASURES.map(|measure| self.value(clutch, measure));
-                let has = |mark: &GearboxMark| time.mark == *mark || pressure.mark == *mark;
+                let has_time = self.kind.time.is_some();
+                let time = has_time.then(|| self.value(clutch, data::GearboxMeasured::Time));
+                let pressure = self.value(clutch, data::GearboxMeasured::Pressure);
+                let of_time = time.as_ref().map(|one| one.mark);
+                let has = |mark: &GearboxMark| of_time == Some(*mark) || pressure.mark == *mark;
                 GearboxClutch {
                     name: clutch.name.clone(),
                     mark: WORDS.into_iter().find(has).unwrap_or(GearboxMark::Waiting),
                     time,
                     pressure,
+                    engages: clutch.engages.map(|one| GearboxShift {
+                        from: one.from,
+                        to: one.to,
+                    }),
                 }
             })
             .collect()
@@ -863,16 +987,19 @@ impl Run {
     /// part of the way to it it has gone; the time of every clutch first.
     fn points(&self) -> Vec<(GearboxPoint, GearboxMark, f64)> {
         let mut points = Vec::new();
-        for measure in MEASURES {
-            let Some(limits) = self.part(measure).limits else {
-                continue;
-            };
+        let wear = self.kind.wear.as_ref();
+        for (measure, part) in measures(&self.kind) {
             for clutch in &self.kind.clutches {
                 let GearboxValue { mark, value, .. } = self.value(clutch, measure);
-                let Some(value) = value else { continue };
-                let limit = match value < 0 {
-                    true => limits.min,
-                    false => limits.max,
+                let limit = match (part.limits, value) {
+                    (Some(limits), Some(value)) if value < 0 => Some(limits.min),
+                    (Some(limits), _) => Some(limits.max),
+                    _ => wear
+                        .filter(|wear| wear.clutch == clutch.name)
+                        .map(|wear| f64::from(wear.from)),
+                };
+                let (Some(value), Some(limit)) = (value, limit) else {
+                    continue;
                 };
                 let point = GearboxPoint {
                     clutch: clutch.name.clone(),
@@ -920,7 +1047,7 @@ impl Run {
     /// The numbers of this moment, against what the lesson under way asks for.
     fn moment(&self, lesson: Option<&Lesson<'_>>) -> GearboxMoment {
         let place = self.drive.place.as_ref();
-        let needs = lesson.map(|one| one.needs(place, self.drive.rolls));
+        let needs = lesson.map(|one| one.needs(place, self.drive.leg));
         let [revs, torque] = needs.unwrap_or_default();
         let held = lesson.filter(|one| {
             one.way() != GearboxWay::UpAndDown && self.drive.leave.is_none() && place.is_some()
@@ -957,19 +1084,28 @@ impl Run {
             finding: self.finding,
             clutches: self.clutches(),
             learned_from: self.kind.learned_from,
-            time: Some(scale(&self.kind.time)),
+            time: self.kind.time.as_ref().map(scale),
             pressure: Some(scale(&self.kind.pressure)),
+            wear: self.wear(),
             moment: self.moment(lesson.as_ref()),
             lesson: lesson.map(|lesson| self.told_lesson(&lesson)),
             nearest: self.nearest(),
             outside: self.outside(),
             car_number: self.its_number(),
             codes: self.codes,
+            wear_codes: self.wear_codes.iter().cloned().collect(),
             lever_after: self.kind.on_the_spot && self.has_taught && has_learned,
             route_validation: self.route_validation(),
             error: None,
             report_available,
         }
+    }
+
+    fn wear(&self) -> Option<GearboxWear> {
+        self.kind.wear.as_ref().map(|wear| GearboxWear {
+            clutch: wear.clutch.clone(),
+            from: wear.from,
+        })
     }
 
     fn told_lesson(&self, lesson: &Lesson<'_>) -> GearboxLesson {
@@ -980,6 +1116,7 @@ impl Run {
             way: lesson.way(),
             gear: lesson.gear(),
             down_to: lesson.down_to(),
+            ends: lesson.ends(),
             slow_in: lesson.slow_in,
             speed_from: speed.map(|one| one.min),
             speed_to: speed.map(|one| one.max),
@@ -1009,14 +1146,49 @@ impl Run {
             "outside": self.outside(),
             "clutches": self.clutches(),
             "learned_from": self.kind.learned_from,
-            "limits": { "time": scale(&self.kind.time), "pressure": scale(&self.kind.pressure) },
+            "limits": { "time": self.kind.time.as_ref().map(scale), "pressure": scale(&self.kind.pressure) },
+            "wear": self.wear(),
             "car_number": self.its_number(),
             "fault_codes_held": self.codes,
+            "fault_codes_of_the_wear": self.wear_codes,
             "taught_while_it_went_on": self.has_taught,
             "moment_at_the_end": self.moment(None),
             "changes": self.changes,
             "reads": self.entries.iter().filter_map(|entry| entry.record.as_ref()).collect::<Vec<_>>(),
         })
+    }
+}
+
+/// What a clutch of this kind is corrected in, in the order it is judged.
+fn measures(kind: &GearboxKind) -> Vec<(data::GearboxMeasured, &GearboxMeasure)> {
+    let time = kind.time.as_ref();
+    let time = time.map(|part| (data::GearboxMeasured::Time, part));
+    let pressure = (data::GearboxMeasured::Pressure, &kind.pressure);
+    time.into_iter().chain([pressure]).collect()
+}
+
+fn part_of(kind: &GearboxKind, measure: data::GearboxMeasured) -> Option<&GearboxMeasure> {
+    let its = measures(kind).into_iter();
+    its.filter(|(one, _)| *one == measure)
+        .map(|one| one.1)
+        .next()
+}
+
+fn entry(
+    asks: Asks,
+    ecu_family: &str,
+    transaction: PreparedUdsTransaction,
+    route_validation: String,
+) -> Entry {
+    Entry {
+        asks,
+        ecu_family: ecu_family.into(),
+        route_validation,
+        transaction,
+        answer: None,
+        failures: 0,
+        is_dropped: false,
+        record: None,
     }
 }
 
@@ -1044,8 +1216,8 @@ fn narrowest(ranges: impl Iterator<Item = GearboxRange>) -> Option<GearboxRange>
     })
 }
 
-fn against(value: Option<f64>, range: Option<GearboxRange>) -> GearboxReading {
-    GearboxReading {
+fn against(value: Option<f64>, range: Option<GearboxRange>) -> CheckReading {
+    CheckReading {
         value,
         min: range.map(|one| one.min),
         max: range.map(|one| one.max),
@@ -1089,12 +1261,14 @@ fn idle() -> GearboxSnapshot {
         learned_from: 0,
         time: None,
         pressure: None,
+        wear: None,
         moment: GearboxMoment::default(),
         lesson: None,
         nearest: None,
         outside: Vec::new(),
         car_number: GearboxCarNumber::Waiting,
         codes: None,
+        wear_codes: Vec::new(),
         lever_after: false,
         route_validation: String::new(),
         error: None,

@@ -10,7 +10,7 @@ use app_contracts::{
     CylinderMark, CylinderReading, MisfireOffer, MisfireSnapshot, MisfireState, MisfireVerdict,
     StandardObdSnapshot,
 };
-use diagnostic_session::misfire::Cylinders;
+use diagnostic_session::misfire::{CylinderOffer, Cylinders, EngineToAsk};
 use mongoose_jlr::MongooseJ1979ReadResult;
 use sdd_ingest::VariantQualifiersAdapter;
 use std::cell::Cell;
@@ -29,17 +29,48 @@ const CARS: &str = r#"<vehicle_master><vehicle_range brand="synth"><vehicle>
     </variant>
     <variant id="DIESEL">
         <qualifier model="SYNTHA" year="MY10"><qual type="Type" value="SYNTHDIESEL"/></qualifier>
+        <qualifier_map id="CM_QUAL_FUEL" id_value="VAL_DIESEL"/>
+    </variant>
+</vehicle></vehicle_range></vehicle_master>"#;
+
+/// Two petrol engines of a year SDD has no such check for. Two years on the
+/// model has the first of them still, with its cylinders in the list, and
+/// another in place of the second, by the same name.
+const OLDER_CARS: &str = r#"<vehicle_master><vehicle_range brand="synth"><vehicle>
+    <variant id="SIX">
+        <qualifier model="SYNTHA" year="MY10"><qual type="Type" value="V6NA"/><qual type="SubType" value="3L"/></qualifier>
+    </variant>
+    <variant id="EIGHT">
+        <qualifier model="SYNTHA" year="MY10"><qual type="Type" value="V8NA"/></qualifier>
+    </variant>
+    <variant id="SIX_LATER">
+        <qualifier model="SYNTHA" year="MY12"><qual type="Type" value="V6NA"/><qual type="SubType" value="3L"/></qualifier>
+        <qualifier_map id="NUM_CYLINDERS" id_value="6"/>
+        <qualifier_map id="CYL_FORMATION" id_value="V"/>
+        <qualifier_map id="CYL_DIRECTION" id_value="L"/>
+        <qualifier_map id="CYL_NUMBERING" id_value="I"/>
+    </variant>
+    <variant id="EIGHT_LATER">
+        <qualifier model="SYNTHA" year="MY12"><qual type="Type" value="V8NA"/><qual type="SubType" value="5L"/></qualifier>
+        <qualifier_map id="NUM_CYLINDERS" id_value="8"/>
+        <qualifier_map id="CYL_FORMATION" id_value="V"/>
+        <qualifier_map id="CYL_DIRECTION" id_value="L"/>
+        <qualifier_map id="CYL_NUMBERING" id_value="I"/>
     </variant>
 </vehicle></vehicle_range></vehicle_master>"#;
 
 /// The bench's car, its engine misfiring, in a library with SDD's list.
 fn core_of_a_misfiring_car() -> Arc<AppCore> {
-    let list = VariantQualifiersAdapter::new(synthetic_source("bench-cars", CARS))
-        .and_then(|adapter| adapter.parse(CARS))
+    misfiring(PLATFORM, CARS, vehicle())
+}
+
+fn misfiring(platform: &str, cars: &str, car: VehicleContextInput) -> Arc<AppCore> {
+    let list = VariantQualifiersAdapter::new(synthetic_source("bench-cars", cars))
+        .and_then(|adapter| adapter.parse(cars))
         .unwrap();
-    let mut all = manifests(PLATFORM, RUN_PROFILE, "", CCF, DIDS);
+    let mut all = manifests(platform, RUN_PROFILE, "", CCF, DIDS);
     all.push(("cars.json".into(), serde_json::to_string(&list).unwrap()));
-    let core = core_at(library_from(&all), vehicle());
+    let core = core_at(library_from(&all), car);
     let mood = BenchMood {
         misfire: true,
         ..BenchMood::default()
@@ -136,6 +167,86 @@ fn a_cylinder_that_misfires_is_found_by_its_own_number() {
     assert_eq!(kept[0]["reads"].as_array().unwrap().len(), 6);
 }
 
+/// A petrol engine SDD has no such check for: its own module is asked which
+/// cylinders it counts, and then for each of them. They stand as they do in
+/// the year of the model that has the same engine with them, and where no
+/// year has it nothing is said of how they stand.
+#[test]
+fn an_engine_sdd_has_no_check_for_is_asked_itself() {
+    let of = |engine: &str| VehicleContextInput {
+        powertrain: Some(engine.into()),
+        variant: (engine == "V6NA").then(|| "3L".into()),
+        ..vehicle()
+    };
+    let near = PLATFORM.replace("SYNTHMOD", "PCM");
+    let six: [&[u8]; 3] = [&[5, 6], &[3, 4], &[1, 2]];
+    for (engine, rows, cylinders, bad) in [("V6NA", &six[..], 6, 6), ("V8NA", &[], 8, 6)] {
+        let core = misfiring(&near, OLDER_CARS, of(engine));
+        let offer = core.misfire_offer(of(engine)).unwrap();
+        assert_eq!(offer, MisfireOffer::Ready, "{engine}");
+        let begun = core.start_misfire_check(of(engine)).unwrap();
+        assert!(begun.cylinders.is_empty(), "{begun:?}");
+        let is_told = |seen: &MisfireSnapshot| {
+            let marks = seen.cylinders.iter().map(|one| one.mark);
+            !seen.cylinders.is_empty() && !marks.into_iter().any(|one| one == CylinderMark::Waiting)
+        };
+        let seen = to_its_end(
+            &core,
+            || core.get_misfire_state().unwrap(),
+            |seen| seen.state == MisfireState::Running && !is_told(seen),
+        );
+        assert_eq!(seen.rows, rows, "{engine}");
+        assert_eq!(seen.cylinders.len(), cylinders, "{engine}");
+        let found: Vec<u8> = seen
+            .cylinders
+            .iter()
+            .filter(|one| one.mark == CylinderMark::Bad)
+            .map(|one| one.number)
+            .collect();
+        assert_eq!(found, [bad], "{engine}");
+        core.stop_misfire_check().unwrap();
+        let session: serde_json::Value =
+            serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
+        let kept = &session["misfire_checks"][0];
+        assert_eq!(kept["monitors"].as_array().unwrap().len(), cylinders);
+        assert_eq!(kept["cylinders_told_by"], "THE_ENGINE");
+    }
+    // Its module is at none of the standard's addresses: nobody there would
+    // hear the question.
+    let elsewhere = misfiring(PLATFORM, OLDER_CARS, of("V8NA"));
+    let offer = elsewhere.misfire_offer(of("V8NA")).unwrap();
+    assert_eq!(offer, MisfireOffer::NoCheck);
+}
+
+/// The same of an engine whose module goes by the standard's 29-bit
+/// identifiers, as those of the Land Rovers of before 2010 do.
+#[test]
+fn an_engine_at_a_long_address_is_asked_there() {
+    let far = PLATFORM
+        .replace("SYNTHMOD", "PCM")
+        .replace("0x7E0", "0x18DA10F1")
+        .replace("0x7E8", "0x18DAF110")
+        .replacen("<identifier>11<", "<identifier>29<", 1)
+        .replacen("<normal/>", "<normal_fixed/>", 1);
+    let car = VehicleContextInput {
+        powertrain: Some("V8NA".into()),
+        ..vehicle()
+    };
+    let core = misfiring(&far, OLDER_CARS, car.clone());
+    assert_eq!(
+        core.misfire_offer(car.clone()).unwrap(),
+        MisfireOffer::Ready
+    );
+    core.start_misfire_check(car).unwrap();
+    let seen = to_its_end(
+        &core,
+        || core.get_misfire_state().unwrap(),
+        |seen| seen.state == MisfireState::Running && seen.engine_speed.is_none(),
+    );
+    assert_eq!(seen.engine_speed, Some(750.0));
+    core.stop_misfire_check().unwrap();
+}
+
 /// Where the engine decides which monitor is whose and is not said, the table
 /// of the standard's monitors names no cylinder.
 #[test]
@@ -154,18 +265,26 @@ fn a_monitor_whose_cylinder_hangs_on_the_engine_names_none() {
     assert_eq!(said, "misfire monitor, the cylinder depends on the engine");
 }
 
-/// The check by a clock of its own, a tenth of a second to a read, for so
-/// many seconds or to its end. `says` is what the module answers at the
-/// second it is asked, or nothing.
 fn shown_for(seconds: f64, says: impl Fn(f64, &[u8]) -> Option<Vec<u8>>) -> Vec<MisfireSnapshot> {
-    let cylinders = Cylinders {
+    let four = Cylinders {
         monitors: vec![0xA2, 0xA3, 0xA4, 0xA5],
         rows: vec![vec![1, 2, 3, 4]],
     };
+    shown_of(CylinderOffer::Ready(four), seconds, says)
+}
+
+/// The check by a clock of its own, a tenth of a second to a read, for so
+/// many seconds or to its end. `says` is what the module answers at the
+/// second it is asked, or nothing.
+fn shown_of(
+    engine: CylinderOffer,
+    seconds: f64,
+    says: impl Fn(f64, &[u8]) -> Option<Vec<u8>>,
+) -> Vec<MisfireSnapshot> {
     let begun = Instant::now();
     let mut now = begun;
     let mut service = MisfireService::new();
-    let mut shown = vec![service.start(None, &vehicle(), cylinders, now)];
+    let mut shown = vec![service.start(None, &vehicle(), engine, now)];
     while now.duration_since(begun).as_secs_f64() < seconds {
         match service.next_step(now) {
             MisfireStep::Ended => break,
@@ -259,6 +378,29 @@ fn a_module_that_has_not_finished_its_watch_is_asked_until_it_has() {
     let until = complete.iter().position(|one| *one == Some(true)).unwrap();
     assert!((50..65).contains(&until), "{until}");
     assert!((5..=9).contains(&asked.get()), "{} times", asked.get());
+}
+
+/// An engine that is to say itself which cylinders it counts: one whose
+/// module names none has no counts, and one that has not said a word is not
+/// there.
+#[test]
+fn an_engine_that_never_says_what_it_counts_ends_the_check() {
+    let shown = |says: fn(f64, &[u8]) -> Option<Vec<u8>>| {
+        let older = EngineToAsk {
+            identifiers: (0x7E0, 0x7E8),
+            elsewhere: None,
+        };
+        let shown = shown_of(CylinderOffer::AskTheEngine(older), 20.0, says);
+        shown.last().unwrap().clone()
+    };
+    let refuses = shown(|_, request| match request {
+        [0x06, _] => Some(vec![0x7F, 0x06, 0x12]),
+        other => Some(sound(other, |_| (0, 0))),
+    });
+    assert_eq!(refuses.verdict, Some(MisfireVerdict::NotCounted));
+    assert!(refuses.cylinders.is_empty());
+    let is_silent = shown(|_, _| None);
+    assert_eq!(is_silent.verdict, Some(MisfireVerdict::NoAnswer));
 }
 
 #[test]

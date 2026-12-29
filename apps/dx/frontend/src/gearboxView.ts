@@ -1,38 +1,35 @@
 import type {
+  CheckReading,
   GearboxClutch,
   GearboxHint,
   GearboxLesson,
   GearboxMeasured,
   GearboxPoint,
-  GearboxReading,
   GearboxScale,
   GearboxSnapshot,
   GearboxValue,
+  GearboxWear,
   KeptGearbox,
 } from "./contracts.generated";
 import { unitWord } from "./liveView";
 import { listed } from "./sayings";
 import type { SessionState } from "./session";
-import { figureOf, howOften, NONE, NOTHING, unbroken, type MarkId, type Moment, type Order, type Todo } from "./trialView";
+import type { Figures } from "./sessionsView";
+import { figureOf, howOften, NONE, NOTHING, unbroken, type Fact, type MarkId, type Moment, type Order, type Tile, type Todo } from "./trialView";
 import { counts, fixed, T, W } from "./words";
 
 /**
  * SDD's check of what the automatic gearbox has learned (ADR-0057), told as the drawing the owner approved tells it («Так,
  * будуємо», 2026-12-28): how far the gearbox's block has had to correct each clutch, whether one of them is at its limit, and,
  * where one has still to learn, what the driver does at this very moment. The core reads, judges and leads; here is how that is
- * said.
+ * said. An older gearbox, whose block keeps the pressure alone, is checked for one thing, the wear by which one of its clutches
+ * loses the oil («Так, будуємо», 2026-12-29): it stands on the same page, and only that clutch has a norm.
  */
-export interface Tile {
-  title: string;
-  words: string;
-  figure: string;
-  /** While a clutch is taught: whether the number is as the drive asks for. */
-  mark: MarkId | null;
-}
 
 const UNIT: Record<GearboxMeasured, string> = { TIME: "ms", PRESSURE: "mbar" };
 /** A correction: which way of nought it lies is always said. */
 const signed = (value: number): string => (value > 0 ? "+" : "") + fixed(value, 0);
+const nameOf = (measure: GearboxMeasured): string => (measure === "TIME" ? T("Час наповнення") : T("Тиск наповнення"));
 const corrected = (measure: GearboxMeasured, value: number): string => unbroken(`${signed(value)} ${unitWord(UNIT[measure])}`);
 /** The lever's way there and back is one word: a line never ends inside it. */
 const leverOf = (text: string): string => text.replace(/([DNR])–(?=[DNR])/g, "$1\u2060–\u2060");
@@ -51,12 +48,22 @@ const ABOUT: Record<GearboxHint, Figure | null> = {
   TRY_ANOTHER: "gear",
   GO_UP: "gear",
   LET_IT_ROLL: "gear",
+  BRAKE: null,
+  START_AGAIN: null,
   MORE_REVS: "revs",
   FEWER_REVS: "revs",
   MORE_GAS: "torque",
   LESS_GAS: "torque",
   GOES_WELL: null,
 };
+
+/** The gear an older gearbox is led to next, one after the other: on the way up, and rolling down. */
+function nextGear({ wear, lesson, moment }: GearboxSnapshot): number | null {
+  const at = Number(moment.gear ?? NONE);
+  if (wear === null || lesson === null || Number.isNaN(at)) return null;
+  if (lesson.hint === "LET_IT_ROLL") return lesson.downTo;
+  return lesson.hint === "GO_UP" && at < lesson.gear ? at + 1 : null;
+}
 
 export function tilesOf(seen: GearboxSnapshot | null): Tile[] {
   const moment = seen?.moment;
@@ -71,7 +78,7 @@ export function tilesOf(seen: GearboxSnapshot | null): Tile[] {
   };
   const unknown = isNow ? T("зчитую…") : T("не відповідає");
   const when = isNow ? T("зараз") : T("під час перевірки");
-  const tile = (which: Figure, title: string, reading: GearboxReading | undefined, unit: string, words: string, right: string): Tile => {
+  const tile = (which: Figure, title: string, reading: CheckReading | undefined, unit: string, words: string, right: string): Tile => {
     const { value, min, max, fits } = reading ?? { value: null, min: null, max: null, fits: null };
     const figure = figureOf(value, unit);
     if (value === null) return { title, words: unknown, figure, mark: null };
@@ -81,11 +88,12 @@ export function tilesOf(seen: GearboxSnapshot | null): Tile[] {
     return { title, words: value < min ? T("від {n}", { n: fixed(min, 0) }) : T("до {n}", { n: fixed(max, 0) }), figure, mark };
   };
   const gear = moment?.gear ?? null;
-  const mark = gear === null ? null : markOf("gear", moment?.gearFits ?? null);
+  const next = lesson === null || seen === null ? null : nextGear(seen);
+  const mark = gear === null ? null : next === null ? markOf("gear", moment?.gearFits ?? null) : "BAD";
   return [
     {
       title: T("Передача"),
-      words: gear === null ? unknown : mark === null ? when : mark === "GOOD" ? T("як треба") : T("потрібна {n}", { n: lesson?.gear ?? 0 }),
+      words: gear === null ? unknown : mark === null ? when : mark === "GOOD" ? T("як треба") : T("потрібна {n}", { n: next ?? lesson?.gear ?? 0 }),
       figure: gear ?? NONE,
       mark,
     },
@@ -103,11 +111,16 @@ export interface Cell {
   figure: string;
   note: string;
   at: number | null;
+  /** Whether the norm its scale shows is this clutch's too. */
+  isJudged: boolean;
 }
 export interface Row {
   name: string;
-  mark: MarkId;
-  cells: readonly [time: Cell, pressure: Cell];
+  /** None where nothing is to be said of the clutch: of an older gearbox one alone is judged, and the rest only learn. */
+  mark: MarkId | "LEARNED" | null;
+  cells: readonly Cell[];
+  /** The shift it takes hold on, of an older gearbox: by it a person knows which clutch jerks. */
+  engages: string | null;
 }
 
 /** Where on a scale a number stands; one past its end stands at the end. */
@@ -117,26 +130,37 @@ const placeOn = ({ from, to }: GearboxScale, value: number): number => (100 * (M
 export interface Axis {
   name: string;
   hasLimits: boolean;
+  /** What is to be known of the norm beside it. */
+  note: string | null;
   zero: number;
   /** The limits' own place on the scale; the whole of it where there are none. */
   zone: readonly [from: number, to: number];
   ticks: ReadonlyArray<readonly [at: number, words: string]>;
 }
 
-export function axisOf(measure: GearboxMeasured, scale: GearboxScale | null): Axis {
-  const name = `${measure === "TIME" ? T("Час наповнення") : T("Тиск наповнення")}, ${unitWord(UNIT[measure])}`;
-  if (scale === null) return { name, hasLimits: true, zero: 0, zone: [0, 0], ticks: [] };
-  const [low, high] = [scale.min ?? scale.from, scale.max ?? scale.to];
+export function axisOf(measure: GearboxMeasured, scale: GearboxScale | null, wear: GearboxWear | null = null): Axis {
+  const name = `${nameOf(measure)}, ${unitWord(UNIT[measure])}`;
+  if (scale === null) return { name, hasLimits: true, note: null, zero: 0, zone: [0, 0], ticks: [] };
+  const hasLimits = wear !== null || (scale.min !== null && scale.max !== null);
+  // Wear has one end: under nought it is as well as at it.
+  const [low, high] = wear === null ? [scale.min ?? scale.from, scale.max ?? scale.to] : [scale.from, wear.from];
   return {
     name,
-    hasLimits: scale.min !== null && scale.max !== null,
+    hasLimits,
+    note: wear !== null ? T("норма лише для {x}", { x: wear.clutch }) : hasLimits ? null : T("норми немає"),
     zero: placeOn(scale, 0),
     zone: [placeOn(scale, low), placeOn(scale, high)],
-    ticks: [low, 0, high].map((value) => [placeOn(scale, value), signed(value)] as const),
+    ticks: (wear === null ? [low, 0, high] : [0, high]).map((value) => [placeOn(scale, value), signed(value)] as const),
   };
 }
 
-function cellOf({ mark, value, learned }: GearboxValue, scale: GearboxScale | null, { state, learnedFrom }: GearboxSnapshot): Cell {
+/** The scales of the page: an older gearbox has no time, and its one scale leaves room for more to be said of each clutch. */
+export const axesOf = ({ time, pressure, wear }: GearboxSnapshot): Axis[] => [
+  ...(wear === null ? [axisOf("TIME", time)] : []),
+  axisOf("PRESSURE", pressure, wear),
+];
+
+function cellOf({ mark, value, learned }: GearboxValue, scale: GearboxScale | null, isJudged: boolean, { state, learnedFrom }: GearboxSnapshot): Cell {
   const note = (): string => {
     if (mark === "SILENT" || (learned === null && value !== null)) return T("блок не каже");
     if (mark === "WAITING" || learned === null) return state === "RUNNING" ? T("зчитую…") : T("не зчитано");
@@ -147,35 +171,40 @@ function cellOf({ mark, value, learned }: GearboxValue, scale: GearboxScale | nu
     figure: value === null ? NONE : signed(value),
     note: note(),
     at: value === null || scale === null ? null : placeOn(scale, value),
+    isJudged,
   };
 }
 
-export const rowsOf = (seen: GearboxSnapshot): Row[] =>
-  seen.clutches.map((one) => ({
+export function rowsOf(seen: GearboxSnapshot): Row[] {
+  const { clutches, time, pressure, wear } = seen;
+  const others = wear === null ? "SILENT" : clutches.some(isYoung) ? "LEARNED" : null;
+  return clutches.map((one) => ({
     name: one.name,
-    mark: one.mark === "NOT_JUDGED" ? "SILENT" : one.mark,
-    cells: [cellOf(one.time, seen.time, seen), cellOf(one.pressure, seen.pressure, seen)],
+    mark: one.mark === "NOT_JUDGED" ? others : one.mark,
+    cells: [
+      ...(one.time === null ? [] : [cellOf(one.time, time, true, seen)]),
+      cellOf(one.pressure, pressure, wear === null || wear.clutch === one.name, seen),
+    ],
+    engages: one.engages === null ? null : one.engages.to === null ? T("перед зупинкою") : `${one.engages.from} → ${one.engages.to}`,
   }));
+}
 
 // ------------------------------------------------------------------ whose block it is, and its codes
 
-export interface Fact {
-  mark: MarkId;
-  words: string;
-  note: string | null;
-}
-
-export function factsOf({ state, carNumber, codes }: GearboxSnapshot): readonly [whose: Fact, held: Fact] {
+export function factsOf({ state, carNumber, codes, wearCodes }: GearboxSnapshot): readonly [whose: Fact, held: Fact] {
   const isRunning = state === "RUNNING";
   const whose = (): Fact => {
     if (carNumber === "SAME") return { mark: "GOOD", words: T("Блок коробки від цього авто"), note: T("номер авто в ньому збігається") };
     if (carNumber === "ANOTHER") return { mark: "BAD", words: T("Блок коробки від іншого авто"), note: T("номер авто в ньому інший") };
-    return { mark: "WAITING", words: T("Номер авто в блоці коробки"), note: carNumber === "WAITING" && isRunning ? T("зчитую…") : T("порівняти не вдалося") };
+    const note = carNumber === "UNTOLD" ? T("цей блок його не каже") : carNumber === "WAITING" && isRunning ? T("зчитую…") : T("порівняти не вдалося");
+    return { mark: "WAITING", words: T("Номер авто в блоці коробки"), note };
   };
   const held = (): Fact => {
     if (codes === null) return { mark: "WAITING", words: T("Коди в блоці коробки"), note: isRunning ? T("зчитую…") : T("блок не каже") };
     if (codes === 0) return { mark: "GOOD", words: T("Кодів несправностей у блоці коробки немає"), note: null };
-    return { mark: "BAD", words: T("Кодів у блоці коробки: {n}", { n: codes }), note: null };
+    const [one, ...more] = wearCodes;
+    const note = one === undefined ? null : more.length === 0 ? T("{code} буває від цього ж зносу", { code: one }) : T("{list} бувають від цього ж зносу", { list: listed(wearCodes) });
+    return { mark: "BAD", words: T("Кодів у блоці коробки: {n}", { n: codes }), note };
   };
   return [whose(), held()];
 }
@@ -185,10 +214,11 @@ export function factsOf({ state, carNumber, codes }: GearboxSnapshot): readonly 
 const GEARS = [W("першу"), W("другу"), W("третю"), W("четверту"), W("п’яту"), W("шосту"), W("сьому"), W("восьму"), W("дев’яту")];
 const gearWord = (gear: number): string => (GEARS[gear - 1] === undefined ? String(gear) : T(GEARS[gear - 1]));
 
-const rangeOf = ({ min, max }: GearboxReading, unit: string | null): string =>
+const rangeOf = ({ min, max }: CheckReading, unit: string | null): string =>
   min === null || max === null ? "" : T("треба від {a} до {b}", { a: fixed(min, 0), b: unit === null ? fixed(max, 0) : figureOf(max, unit) });
 
-function momentOf({ hint, gear, downTo, slowIn }: GearboxLesson, { revs, oil, torque }: GearboxSnapshot["moment"]): Moment {
+function momentOf({ hint, gear, downTo, slowIn }: GearboxLesson, seen: GearboxSnapshot): Moment {
+  const { revs, oil, torque } = seen.moment;
   const next = (title: string, text: string): Moment => ({ mark: "NEXT", title, text });
   const wrong = (title: string, text: string): Moment => ({ mark: "BAD", title, text });
   const its = gearWord(gear);
@@ -210,9 +240,13 @@ function momentOf({ hint, gear, downTo, slowIn }: GearboxLesson, { revs, oil, to
         ? next(T("Змініть передачу"), T("і поверніться на {gear}", { gear: its }))
         : next(T("Спробуйте {gear}", { gear: its }), T("навчання затягнулося"));
     case "GO_UP":
-      return next(T("Розганяйтеся"), T("плавно, доки не ввімкне {gear}", { gear: its }));
+      return next(T("Розганяйтеся"), T("плавно, доки не ввімкне {gear}", { gear: gearWord(nextGear(seen) ?? gear) }));
     case "LET_IT_ROLL":
       return next(T("Відпустіть газ"), T("без гальма, доки не ввімкне {gear}", { gear: gearWord(downTo ?? gear) }));
+    case "BRAKE":
+      return next(T("Гальмуйте"), T("до зупинки й тримайте гальмо 10 секунд"));
+    case "START_AGAIN":
+      return next(T("Зупиніться"), T("і почніть знову"));
     case "MORE_REVS":
       return wrong(T("Додайте обертів"), rangeOf(revs, null));
     case "FEWER_REVS":
@@ -227,17 +261,18 @@ function momentOf({ hint, gear, downTo, slowIn }: GearboxLesson, { revs, oil, to
 }
 
 /** The drive that teaches, as the driver is told of it before they set off; `young` are all that have still to learn. */
-function driveOf({ clutches, way, gear, downTo, speedFrom, speedTo }: GearboxLesson, young: readonly string[]): Todo {
+function driveOf({ clutches, way, gear, downTo, ends, speedFrom, speedTo }: GearboxLesson, young: readonly string[]): Todo {
   const its = gearWord(gear);
   const isOne = clutches.length === 1;
   const steps = [T("Їдьте вдвох: ноутбук у пасажира.")];
   if (way === "UP_AND_DOWN") {
     steps.push(T("У режимі D плавно розженіться, доки коробка не ввімкне {gear}.", { gear: its }));
-    steps.push(
-      downTo === null
-        ? T("Зупиніться й почніть знову.")
-        : T("Відпустіть газ і котіться без гальма, доки не ввімкне {gear}. І так знову.", { gear: gearWord(downTo) }),
-    );
+    if (downTo !== null) {
+      const words = ends === "GOES_ON" ? W("Відпустіть газ і котіться без гальма, доки не ввімкне {gear}. І так знову.") : W("Відпустіть газ і котіться, доки не ввімкне {gear}.");
+      steps.push(T(words, { gear: gearWord(downTo) }));
+    }
+    if (ends === "BRAKE_HELD") steps.push(T("Загальмуйте до зупинки й тримайте гальмо 10 секунд. І так знову."));
+    else if (ends === "AT_REST") steps.push(T("Зупиніться й почніть знову."));
   } else if (way === "HOLD_AND_LEAVE") {
     steps.push(T("Увімкніть режим S і {gear} передачу.", { gear: its }));
     steps.push(T("Щойно навчиться ще раз, увімкніть {gear} і поверніться.", { gear: gearWord(gear + 1) }));
@@ -253,7 +288,7 @@ function driveOf({ clutches, way, gear, downTo, speedFrom, speedTo }: GearboxLes
 
 // ------------------------------------------------------------------ what came of it
 
-const isYoung = ({ time, pressure }: GearboxClutch): boolean => time.mark === "LEARNING" || pressure.mark === "LEARNING";
+const isYoung = ({ time, pressure }: GearboxClutch): boolean => time?.mark === "LEARNING" || pressure.mark === "LEARNING";
 const youngOf = (clutches: readonly GearboxClutch[]): string[] => clutches.filter(isYoung).map((one) => one.name);
 const namesOf = (points: readonly GearboxPoint[]): string[] => [...new Set(points.map((one) => one.clutch))].sort();
 
@@ -267,7 +302,7 @@ const LEARNS = [W("Фрикціон {x} ще вчиться"), W("Фрикціо
 const IS_PAST = [W("Фрикціон {x} за межею"), W("Фрикціони {list} за межею"), W("Усі фрикціони за межею")] as const;
 
 /** The one farthest past its limit, and what a number so high comes of. */
-function pastOf(outside: readonly GearboxPoint[]): string {
+function pastOf({ outside, wear }: GearboxSnapshot): string {
   const [first, ...more] = [...outside].sort((a, b) => b.value / b.limit - a.value / a.limit);
   const fill = { x: first.clutch, value: corrected(first.measure, first.value), limit: signed(first.limit) };
   const said =
@@ -276,11 +311,16 @@ function pastOf(outside: readonly GearboxPoint[]): string {
       : first.measure === "TIME"
         ? T("Час наповнення {value}, норма до {limit}.", fill)
         : T("Тиск наповнення {value}, норма до {limit}.", fill);
+  if (wear !== null) return `${said} ${T("Так буває, коли зносилася втулка, через яку до нього йде олива.")}`;
   return first.measure === "TIME" && first.value > 0 ? `${said} ${T("Так буває від зносу або втрати тиску оливи.")}` : said;
 }
 
-function goodText({ clutches, pressure, nearest }: GearboxSnapshot): string {
+function goodText({ clutches, pressure, nearest, wear }: GearboxSnapshot): string {
   const n = clutches.length;
+  if (wear !== null && nearest !== null) {
+    const fill = { x: nearest.clutch, value: corrected(nearest.measure, nearest.value), limit: signed(nearest.limit) };
+    return T("Фрикціон {x}: {value}, норма до {limit}. Ознак зносу немає.", fill);
+  }
   const said =
     pressure?.min == null
       ? T("Час наповнення всіх {n} фрикціонів у межах норми.", { n })
@@ -298,10 +338,11 @@ export function orderOf(check: SessionState["gearbox"], isKept: boolean): Order 
   if (check === "failed" || check.error !== null || (check.verdict === null && check.state !== "RUNNING")) {
     return result({ big: T("Перевірка не почалася"), text: again });
   }
-  const { finding, verdict, clutches, lesson, moment, outside, codes, leverAfter } = check;
+  const { finding, verdict, clutches, lesson, outside, codes, leverAfter, wear } = check;
   const isRunning = check.state === "RUNNING";
   if (finding === null) {
-    if (isRunning) return clutches.every((one) => one.time.value !== null) ? result({ text: T("Навчено. Зчитую числа ще раз.") }) : reading;
+    const isRead = (one: GearboxClutch) => (one.time ?? one.pressure).value !== null;
+    if (isRunning) return clutches.every(isRead) ? result({ text: T("Навчено. Зчитую числа ще раз.") }) : reading;
     if (verdict === "NO_ANSWER") return result({ big: T("Блок коробки не відповідає"), text: again });
     return result({ big: T("Перевірку зупинено"), text: T("Натисніть «Повторити», щоб почати її знову.") });
   }
@@ -321,31 +362,57 @@ export function orderOf(check: SessionState["gearbox"], isKept: boolean): Order 
     });
   }
   if (finding === "NOT_TOLD") {
-    return result({ big: T("Блок сказав не все"), text: T("Про частину фрикціонів чисел немає, тож підсумку не буде. Повторіть перевірку."), foot });
+    const text =
+      wear === null
+        ? T("Про частину фрикціонів чисел немає, тож підсумку не буде. Повторіть перевірку.")
+        : T("Без чисел про фрикціон {x} підсумку не буде. Так буває, коли програма в блоці стара: її оновлюють на сервісі.", { x: wear.clutch });
+    return result({ big: T("Блок сказав не все"), text, foot });
   }
   if (finding === "LEARNING") {
     const names = youngOf(clutches);
+    // SDD has no drive for some of the older ones: there the check is over at once.
+    const alone =
+      wear !== null && verdict === "DONE"
+        ? T("Коробка вчиться сама, у звичайній їзді. Поїздіть і повторіть перевірку.")
+        : T("Щоб навчити, натисніть «Повторити» і їдьте вдвох.");
     return result({
       big: headOf(names, clutches.length, LEARNS),
       text: T("Вірити числам рано: кожен має навчитися щонайменше {times}.", { times: howOften(check.learnedFrom) }),
-      now: lesson === null ? null : momentOf(lesson, moment),
-      todo: lesson === null ? [{ title: null, text: T("Щоб навчити, натисніть «Повторити» і їдьте вдвох."), steps: [], page: null }] : [driveOf(lesson, names)],
+      now: lesson === null ? null : momentOf(lesson, check),
+      todo: lesson === null ? [{ title: null, text: alone, steps: [], page: null }] : [driveOf(lesson, names)],
       foot,
     });
   }
   const held = codes !== null && codes > 0;
+  if (finding === "OUTSIDE" && wear !== null) {
+    const steps = [
+      T("Збережіть звіт для спеціаліста."),
+      T("Покажіть йому коробку: виробник у такому разі міняє її цілком."),
+      T("Навчених значень не скидайте: число зникне, а знос лишиться."),
+    ];
+    return result({
+      big: headOf(namesOf(outside), clutches.length, IS_PAST),
+      text: pastOf(check),
+      todo: [{ title: T("Що робити"), text: null, steps, page: held ? "faults" : null, hasReport: true }],
+      foot,
+    });
+  }
   if (finding === "OUTSIDE") {
     const steps = held
       ? [T("Спершу розберіться з кодами в блоці коробки."), T("Скиньте навчені значення й навчіть коробку знову."), T("Знову за межею? Збережіть звіт і покажіть коробку спеціалісту.")]
       : [T("Збережіть звіт для спеціаліста."), T("Скиньте навчені значення й навчіть коробку знову."), T("Знову за межею? Покажіть коробку спеціалісту.")];
     return result({
       big: headOf(namesOf(outside), clutches.length, IS_PAST),
-      text: pastOf(outside),
+      text: pastOf(check),
       todo: [{ title: T("Що робити"), text: null, steps, page: held ? "faults" : "tests", hasReport: !held }],
       foot,
     });
   }
   const todo: Todo[] = [];
+  if (wear !== null) {
+    const text = T("Олива до нього йде через втулку, яка в таких коробках зношується. Тиск падає, і блок додає його дедалі більше.");
+    todo.push({ title: T("Чому саме фрикціон {x}", { x: wear.clutch }), text, steps: [], page: null });
+  }
   if (leverAfter) todo.push({ title: T("Насамкінець"), text: leverOf(T("На місці, з натиснутим гальмом, поводіть важелем: N–D–N і N–R–N, по п’ять разів.")), steps: [], page: null });
   todo.push(
     held
@@ -366,7 +433,7 @@ export function orderOf(check: SessionState["gearbox"], isKept: boolean): Order 
 export function endOfGearbox(kept: KeptGearbox | null): string | null {
   if (kept === null || kept.finding === "NOT_TOLD") return null;
   if (kept.finding === "ANOTHER_CAR") return T("блок коробки від іншого авто");
-  if (kept.finding === "GOOD") return T("фрикціони в нормі");
+  if (kept.finding === "GOOD") return kept.wear === null ? T("фрикціони в нормі") : T("ознак зносу немає");
   if (kept.finding === "LEARNING") {
     const young = youngOf(kept.clutches);
     return young.length === 1 ? T("ще вчиться фрикціон {x}", { x: young[0] }) : T("ще вчаться фрикціони {list}", { list: listed(young) });
@@ -380,12 +447,16 @@ export function endOfGearbox(kept: KeptGearbox | null): string | null {
 }
 
 /** The numbers of every clutch, a row for each, for the one who is to judge of the gearbox by the report. */
-export function figuresOf(kept: KeptGearbox | null): ReadonlyArray<readonly [name: string, time: string, pressure: string]> {
+export function figuresOf(kept: KeptGearbox | null): Figures {
   const said = (measure: GearboxMeasured, { value, learned }: GearboxValue): string => {
     if (value === null) return NONE;
     const figure = corrected(measure, value);
     return learned === null ? figure : `${figure} · ${T("навчено {times}", { times: howOften(learned) })}`;
   };
-  if (kept === null || kept.finding === "NOT_TOLD") return [];
-  return kept.clutches.map((one) => [one.name, said("TIME", one.time), said("PRESSURE", one.pressure)] as const);
+  if (kept === null || kept.finding === "NOT_TOLD") return { head: [], lines: [] };
+  const hasTime = kept.wear === null;
+  return {
+    head: [T("Фрикціон"), ...(hasTime ? [nameOf("TIME")] : []), nameOf("PRESSURE")],
+    lines: kept.clutches.map((one) => [one.name, ...(one.time === null ? [] : [said("TIME", one.time)]), said("PRESSURE", one.pressure)]),
+  };
 }

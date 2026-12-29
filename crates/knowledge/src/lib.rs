@@ -11,6 +11,7 @@ mod complaint;
 mod error;
 mod evidence;
 mod fault_causes;
+mod fuel_trim;
 mod gearbox;
 mod ingestion;
 /// Manifests on a disk: what counts as one, and how to read and write it
@@ -39,10 +40,17 @@ pub use complaint::{
 pub use error::KnowledgeError;
 pub use evidence::{EvidenceClass, EvidenceId, EvidenceRecord, SourceLocator};
 pub use fault_causes::{CausesOfType, FaultCauses, FAULT_CAUSES_CLAIM};
+pub use fuel_trim::{
+    FuelTrimCauses, FuelTrimCheck, FuelTrimCode, FuelTrimGrid, FuelTrimKept, FuelTrimKind,
+    FuelTrimLearned, FuelTrimLimit, FuelTrimMap, FuelTrimParts, FuelTrimRange, FuelTrimReading,
+    FuelTrimRevs, FuelTrimRole, FuelTrimRow, FuelTrimRunning, FuelTrimSide, FuelTrimTold,
+    FuelTrimWhere, FUEL_TRIM_CLAIM, FUEL_TRIM_PARTS_CLAIM, FUEL_TRIM_PARTS_ID,
+};
 pub use gearbox::{
-    GearboxCheck, GearboxClutch, GearboxKind, GearboxLesson, GearboxMeasure, GearboxMeasured,
-    GearboxParts, GearboxPlace, GearboxRange, GearboxReading, GearboxRole, GearboxWay,
-    GEARBOX_CLAIM, GEARBOX_PARTS_CLAIM, GEARBOX_PARTS_ID,
+    GearboxCheck, GearboxClutch, GearboxDrive, GearboxKind, GearboxLesson, GearboxMeasure,
+    GearboxMeasured, GearboxParts, GearboxPlace, GearboxRange, GearboxReading, GearboxRole,
+    GearboxShift, GearboxWay, GearboxWear, GearboxWearCheck, GEARBOX_CLAIM, GEARBOX_PARTS_CLAIM,
+    GEARBOX_PARTS_ID, GEARBOX_WEAR_CLAIM, GEARBOX_WEAR_PARTS_CLAIM, GEARBOX_WEAR_PARTS_ID,
 };
 pub use ingestion::{
     IngestionAdapter, IngestionBatch, IngestionReceipt, JsonManifestAdapter,

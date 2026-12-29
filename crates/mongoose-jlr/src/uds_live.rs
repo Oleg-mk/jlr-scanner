@@ -511,11 +511,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
         };
         let request_id = transaction.physical_request_id();
         let expected_response = transaction.expected_response_id();
-        let expected_format = if expected_response.is_extended() {
-            CanIdFormat::Extended
-        } else {
-            CanIdFormat::Standard
-        };
+        let expected_format = CanIdFormat::of(expected_response);
         let service_id = request_payload[0];
         self.transmit_diagnostic_frame(request_id, request_frame)
             .map_err(MongooseDiagnosticError::RequestTransmission)?;

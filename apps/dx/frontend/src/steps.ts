@@ -29,6 +29,7 @@ const NEEDS: Record<PageId, "nothing" | "data" | "car" | "check"> = {
   stopstart: "check",
   misfire: "check",
   gearbox: "check",
+  fueltrim: "check",
   model: "data",
 };
 
@@ -40,10 +41,10 @@ const NEEDS: Record<PageId, "nothing" | "data" | "car" | "check"> = {
 export const isEngineAwaited = ({ engine, car }: Named): boolean => engine === null && enginesOf(car).length > 1;
 
 /** Whether this car has the check of that page, and what of it is still to be said where it has. */
-export const offerOf = (page: TrialPage, { stopStartOffer, misfireOffer, gearboxOffer }: SessionState) =>
-  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer })[page];
+export const offerOf = (page: TrialPage, { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer }: SessionState) =>
+  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer, fueltrim: fuelTrimOffer })[page];
 /** That check as it was last seen. */
-const seenOf = (page: TrialPage, { stopStart, misfire, gearbox }: SessionState) => ({ stopstart: stopStart, misfire, gearbox })[page];
+const seenOf = (page: TrialPage, { stopStart, misfire, gearbox, fuelTrim }: SessionState) => ({ stopstart: stopStart, misfire, gearbox, fueltrim: fuelTrim })[page];
 
 /**
  * A page may have nothing for this car, whatever is done: SDD has no such check for it, the data of this computer are older

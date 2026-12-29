@@ -133,7 +133,7 @@ const TURNS: ReadonlyArray<readonly [CauseTurn, string]> = [
 ];
 
 /** The pages that make a check of SDD's own. */
-const PAGE_OF: Record<CheckPage, PageId> = { STOP_START: "stopstart", MISFIRE: "misfire", GEARBOX: "gearbox" };
+const PAGE_OF: Record<CheckPage, PageId> = { STOP_START: "stopstart", MISFIRE: "misfire", GEARBOX: "gearbox", FUEL_TRIM: "fueltrim" };
 
 /** Where a row leads: to the code among the faults, to the check itself, to the procedure step by step, to the block's own test. */
 export type Lead = { to: "fault"; fault: Fault } | { to: "page"; page: PageId } | { to: "procedure"; id: string } | { to: "test"; key: string };

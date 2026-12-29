@@ -14,7 +14,8 @@
 //!
 //! Usage: `cargo run -p sdd-ingest --example export_manifests --
 //! [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>]
-//! [--stop-start <folder>] [--gearbox <folder>] <out dir> <root>...`
+//! [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>]
+//! <out dir> <root>...`
 //!
 //! SDD's service procedures are told in reviewed words (`ADR-0051`), which
 //! are kept with the library and not in the tree. `--procedures` names the
@@ -38,11 +39,16 @@
 //!
 //! What its check of the automatic gearbox goes by (`ADR-0057`) - the clutches,
 //! the limits, the lessons - is in no table of SDD's. `--gearbox` names the
-//! folder of the reviewed `check.json` that says it; which cars have the check
-//! is read from the menus. Without it none is exported.
+//! folder of the reviewed `check.json` that says it, and `wear.json` that says
+//! what an older gearbox is checked for; which cars have which, and how an older
+//! one is taught, is read from the menus. Without it none is exported.
+//!
+//! Its check of the mixture (`ADR-0058`) is handed in the same way:
+//! `--fuel-trims` names the folder of a `check.json` with the kinds of answer,
+//! which engines keep which kind of memory, and what may be wrong.
 
 use knowledge::{
-    sha256_bytes, ContentFingerprint, DimensionConstraint, GearboxParts, IngestionAdapter,
+    sha256_bytes, ContentFingerprint, DimensionConstraint, FuelTrimParts, IngestionAdapter,
     IngestionBatch, JsonManifestAdapter, KnowledgeError, KnowledgeStore, RedistributionStatus,
     SourceId, SourceRecord, SourceType,
 };
@@ -50,15 +56,17 @@ use sdd_ingest::{
     ccf_document_qualification, is_text_item_id, BatteryFormatting, CanLinkMonitorAdapter, CarList,
     CauseShelf, CauseWords, CcfAdapter, ComplaintListAdapter, ConfigurationMenuAdapter,
     ConverterCatalogue, DiagnosisLeftOut, DiagnosisWords, DiagnosisYear, DiagnosticAdviceAdapter,
-    DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, GearboxShelf,
-    IvsLineageAdapter, LeftOut, ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter,
-    ModuleLayouts, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
-    ProcedureWords, RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter,
-    StopStartAdapter, StopStartWords, TextLookup, VariantQualifiersAdapter, VinDecodeAdapter,
-    CLUSTER_ODOMETER, DIAGNOSIS_PARSER_ID, DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN,
-    FAULT_CAUSES_PARSER_ID, FAULT_CAUSES_PARSER_VERSION, GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION,
-    PARAMETER_TEXT_NAMESPACE, STOP_START_PARSER_ID, STOP_START_PARSER_VERSION,
-    YEAR_BREAKPOINT_DIMENSION,
+    DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter,
+    FuelTrimMemory, FuelTrimShelf, GearboxShelf, GearboxWearShelf, IvsLineageAdapter, LeftOut,
+    ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleLayouts,
+    ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers, ProcedureWords,
+    RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter, StopStartAdapter,
+    StopStartWords, TextLookup, VariantQualifiersAdapter, VinDecodeAdapter, CLUSTER_ODOMETER,
+    DIAGNOSIS_PARSER_ID, DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN,
+    FAULT_CAUSES_PARSER_ID, FAULT_CAUSES_PARSER_VERSION, FUEL_TRIM_PARSER_ID,
+    FUEL_TRIM_PARSER_VERSION, GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION, GEARBOX_WEAR_PARSER_ID,
+    GEARBOX_WEAR_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE, STOP_START_PARSER_ID,
+    STOP_START_PARSER_VERSION, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -1203,44 +1211,95 @@ fn export_stop_start(
     Ok(bundle.finish()?)
 }
 
-/// SDD's check of what an automatic gearbox has learned (`ADR-0057`): the
-/// kinds of gearbox as `folder` describes them, and the cars whose menus have
-/// the check.
-fn export_gearbox<'a>(
-    folder: &Path,
+/// SDD's menus, and which car each is of.
+struct Menus<'a> {
+    corpus: &'a Corpus,
+    folders: Vec<&'a Path>,
+    pairing: &'a Pairing,
+}
+
+impl Menus<'_> {
+    /// The menu of every model-year there is one for, with the fingerprints of
+    /// what they were read from.
+    fn each(
+        &self,
+        mut take: impl FnMut(&str, &str, &str) -> Result<(), KnowledgeError>,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        let mut prints = String::new();
+        for directory in &self.folders {
+            let folder = directory.file_name().and_then(|value| value.to_str());
+            let (Some(menu), Some((program, marker))) = (
+                self.pairing.menu(directory, &self.corpus.menus),
+                self.pairing.car(folder.unwrap_or_default()),
+            ) else {
+                continue;
+            };
+            let menu = std::fs::read_to_string(menu)?;
+            prints += &sha256_bytes(menu.as_bytes());
+            take(&menu, &program, &marker)?;
+        }
+        Ok(prints)
+    }
+}
+
+/// One of SDD's checks that its menus start: where its bundle goes, what its
+/// source is called, and what reads it.
+struct OfMenus {
+    file: &'static str,
+    source: [&'static str; 3],
+    parser: (&'static str, &'static str),
+}
+
+/// SDD's checks of what an automatic gearbox has learned and, of an older one,
+/// of its wear (`ADR-0057`), and of the mixture an engine burns (`ADR-0058`).
+const GEARBOX: OfMenus = OfMenus {
+    file: "gearbox.json",
+    source: [
+        "sdd-169-gearbox",
+        "SDD check of what the gearbox has learned",
+        "its program and the menus that start it",
+    ],
+    parser: (GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION),
+};
+const GEARBOX_WEAR: OfMenus = OfMenus {
+    file: "gearbox_wear.json",
+    source: [
+        "sdd-169-gearbox-wear",
+        "SDD check of an older gearbox for wear",
+        "its programs and the menus that start them",
+    ],
+    parser: (GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION),
+};
+const FUEL_TRIMS: OfMenus = OfMenus {
+    file: "fuel_trim.json",
+    source: [
+        "sdd-169-fuel-trim",
+        "SDD check of the mixture an engine burns",
+        "its programs and the menus that start them",
+    ],
+    parser: (FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION),
+};
+
+/// What `check.json` of the mixture's check holds.
+#[derive(serde::Deserialize)]
+struct FuelTrimWritten {
+    parts: FuelTrimParts,
+    memories: Vec<FuelTrimMemory>,
+}
+
+/// One such check as its shelf has it, with the cars whose menus have it.
+/// `prints` are the fingerprints of what it goes by and of all the menus.
+fn export_of_menus(
+    of: &OfMenus,
+    prints: &str,
+    batch: impl Fn(&SourceRecord) -> Result<IngestionBatch, KnowledgeError>,
     out: &Path,
-    corpus: &Corpus,
-    folders: impl Iterator<Item = &'a Path>,
-    pairing: &Pairing,
-    timeline: &ModelYearTimeline,
     store: &mut KnowledgeStore,
 ) -> Result<(String, usize, usize), Box<dyn std::error::Error>> {
-    let kinds = std::fs::read_to_string(folder.join("check.json"))?;
-    let parts: GearboxParts = serde_json::from_str(&kinds)?;
-    let mut shelf = GearboxShelf::new(parts, timeline.clone())?;
-    // The source is the kinds and all of the menus: its fingerprint is theirs.
-    let mut prints = sha256_bytes(kinds.as_bytes());
-    for directory in folders {
-        let folder = directory.file_name().and_then(|value| value.to_str());
-        let (Some(menu), Some((program, marker))) = (
-            pairing.menu(directory, &corpus.menus),
-            pairing.car(folder.unwrap_or_default()),
-        ) else {
-            continue;
-        };
-        let menu = std::fs::read_to_string(menu)?;
-        prints += &sha256_bytes(menu.as_bytes());
-        shelf.insert(&menu, &program, &marker)?;
-    }
-    let source = source_record(
-        "sdd-169-gearbox".into(),
-        "SDD check of what the gearbox has learned".into(),
-        "its program and the menus that start it".into(),
-        prints.as_bytes(),
-    )?;
-    let batch = shelf.batch(&source)?;
-    let mut bundle = Bundle::create(out, "gearbox.json")?;
-    store.ingest_batch(GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION, batch.clone())?;
+    let [id, title, what] = of.source.map(String::from);
+    let batch = batch(&source_record(id, title, what, prints.as_bytes())?)?;
+    let mut bundle = Bundle::create(out, of.file)?;
+    store.ingest_batch(of.parser.0, of.parser.1, batch.clone())?;
     bundle.push(&batch)?;
     Ok(bundle.finish()?)
 }
@@ -1273,10 +1332,10 @@ fn read(found: &Found) -> std::io::Result<String> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str =
-        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] <out dir> <root>...";
+        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>] <out dir> <root>...";
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut procedures, mut diagnosis, mut causes) = (None, None, None);
-    let (mut stop_start, mut gearbox) = (None, None);
+    let (mut stop_start, mut gearbox, mut fuel_trims) = (None, None, None);
     let mut args = &args[..];
     while let [option, folder, rest @ ..] = args {
         match option.as_str() {
@@ -1285,6 +1344,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--causes" => causes = Some(Path::new(folder)),
             "--stop-start" => stop_start = Some(Path::new(folder)),
             "--gearbox" => gearbox = Some(Path::new(folder)),
+            "--fuel-trims" => fuel_trims = Some(Path::new(folder)),
             _ => break,
         }
         args = rest;
@@ -1759,17 +1819,53 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         Some(folder) => summary.push(export_stop_start(folder, out, &mut store)?),
         None => println!("  no tables of the stop-start check given: it is not exported"),
     }
+    let menus = Menus {
+        corpus: &corpus,
+        folders: folders.keys().map(PathBuf::as_path).collect(),
+        pairing: &pairing,
+    };
     match gearbox {
-        Some(folder) => summary.push(export_gearbox(
-            folder,
-            out,
-            &corpus,
-            folders.keys().map(PathBuf::as_path),
-            &pairing,
-            &timeline,
-            &mut store,
-        )?),
-        None => println!("  no kinds of gearbox given: the check of one is not exported"),
+        Some(folder) => {
+            let written = std::fs::read_to_string(folder.join("check.json"))?;
+            let mut shelf = GearboxShelf::new(serde_json::from_str(&written)?, timeline.clone())?;
+            let prints = sha256_bytes(written.as_bytes())
+                + &menus.each(|menu, program, marker| shelf.insert(menu, program, marker))?;
+            let batch = |source: &SourceRecord| shelf.batch(source);
+            summary.push(export_of_menus(&GEARBOX, &prints, batch, out, &mut store)?);
+
+            let written = std::fs::read_to_string(folder.join("wear.json"))?;
+            let kind = serde_json::from_str(&written)?;
+            let mut shelf = GearboxWearShelf::new(kind, timeline.clone())?;
+            let prints = sha256_bytes(written.as_bytes())
+                + &menus.each(|menu, program, marker| shelf.insert(menu, program, marker))?;
+            let batch = |source: &SourceRecord| shelf.batch(source);
+            summary.push(export_of_menus(
+                &GEARBOX_WEAR,
+                &prints,
+                batch,
+                out,
+                &mut store,
+            )?);
+        }
+        None => println!("  no kinds of gearbox given: the checks of one are not exported"),
+    }
+    match fuel_trims {
+        Some(folder) => {
+            let written = std::fs::read_to_string(folder.join("check.json"))?;
+            let FuelTrimWritten { parts, memories } = serde_json::from_str(&written)?;
+            let mut shelf = FuelTrimShelf::new(parts, memories, timeline.clone())?;
+            let prints = sha256_bytes(written.as_bytes())
+                + &menus.each(|menu, program, marker| shelf.insert(menu, program, marker))?;
+            let batch = |source: &SourceRecord| shelf.batch(source);
+            summary.push(export_of_menus(
+                &FUEL_TRIMS,
+                &prints,
+                batch,
+                out,
+                &mut store,
+            )?);
+        }
+        None => println!("  no numbers of the mixture given: the check of it is not exported"),
     }
 
     let mut bundle = Bundle::create(out, "did_catalogue.json")?;

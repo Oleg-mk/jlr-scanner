@@ -616,7 +616,7 @@ describe("the window", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null,
+      stopStart: null, misfire: null, gearbox: null, fuelTrim: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
@@ -919,7 +919,7 @@ describe("the cable taken out of the car (2026-12-25)", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null,
+      stopStart: null, misfire: null, gearbox: null, fuelTrim: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [kept], unreadable: 0 } });
@@ -1070,7 +1070,7 @@ describe("what came of an operation (2026-12-22)", () => {
     gateways: [],
     liveRead: false,
     mayBeGateway: [],
-    stopStart: null, misfire: null, gearbox: null,
+    stopStart: null, misfire: null, gearbox: null, fuelTrim: null,
     writtenBy: null,
     ...more,
   });
@@ -1296,7 +1296,7 @@ describe("the session's file (2026-12-26)", () => {
             gateways: [],
             liveRead: false,
             mayBeGateway: [],
-            stopStart: null, misfire: null, gearbox: null,
+            stopStart: null, misfire: null, gearbox: null, fuelTrim: null,
             writtenBy: null,
           },
         ],

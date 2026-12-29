@@ -11,10 +11,13 @@ import type {
   ComplaintChoice,
   DtcClearSnapshot,
   FaultRecords,
+  FuelTrimOffer,
+  FuelTrimSnapshot,
   GearboxOffer,
   GearboxRequest,
   GearboxSnapshot,
   HeldFaultCode,
+  KeptFuelTrim,
   KeptGearbox,
   KeptMisfire,
   KeptStopStart,
@@ -44,7 +47,7 @@ import type {
   VinDecodeSnapshot,
 } from "./contracts.generated";
 import type { Core } from "./core";
-import { Course, isGoing, keptGearbox, keptMisfire, keptStopStart, withoutItsCar } from "./course";
+import { Course, isGoing, keptFuelTrim, keptGearbox, keptMisfire, keptStopStart, withoutItsCar, type Offers } from "./course";
 import { engineByNumber, enginesOf, variantOf, type Engine } from "./engines";
 import { LINES } from "./lines";
 import { canShow, firstEngineOf, HEALTHY, isFaults, LINE_BLOCKS, showsOf, SILENT_LINE, type Model } from "./model";
@@ -204,6 +207,10 @@ export interface SessionState {
   gearboxOffer: GearboxOffer | null;
   gearbox: GearboxSnapshot | "failed" | null;
   gearboxBefore: KeptGearbox | null;
+  /** SDD's check of the mixture the engine burns (ADR-0058): the same three. */
+  fuelTrimOffer: FuelTrimOffer | null;
+  fuelTrim: FuelTrimSnapshot | "failed" | null;
+  fuelTrimBefore: KeptFuelTrim | null;
   /** «Поточні дані»: the set, its marks and what the reading has made of it, for this car. */
   live: LiveState | null;
   /** The car's sessions this computer kept: read when the history's page opens, once a check. */
@@ -228,8 +235,17 @@ export interface SessionState {
 }
 
 /** No check has been made with the car in hand, nor is it known which of them it has. */
-const UNMADE = { stopStart: null, stopStartBefore: null, misfire: null, misfireBefore: null, gearbox: null, gearboxBefore: null } as const;
-const UNTRIED = { ...UNMADE, stopStartOffer: null, misfireOffer: null, gearboxOffer: null } as const;
+const UNMADE = {
+  stopStart: null,
+  stopStartBefore: null,
+  misfire: null,
+  misfireBefore: null,
+  gearbox: null,
+  gearboxBefore: null,
+  fuelTrim: null,
+  fuelTrimBefore: null,
+} as const;
+const UNTRIED = { ...UNMADE, stopStartOffer: null, misfireOffer: null, gearboxOffer: null, fuelTrimOffer: null } as const;
 
 const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
   stage: 0,
@@ -427,7 +443,7 @@ function unsureAfter(unsure: ReadonlySet<string>, block: string, readAgain: bool
 }
 
 /** Whether the core is making a check with the car in hand, by what was last heard of it. */
-const isTried = ({ stopStart, misfire, gearbox }: SessionState): boolean => isGoing(stopStart) || isGoing(misfire) || isGoing(gearbox);
+const isTried = ({ stopStart, misfire, gearbox, fuelTrim }: SessionState): boolean => [stopStart, misfire, gearbox, fuelTrim].some((seen) => isGoing(seen));
 
 /** A check in which no block answered says nothing of a car at the other end of the cable (2026-12-22). */
 function anyAnswered(answers: ReadonlyMap<string, ModuleReadSnapshot>): boolean {
@@ -743,7 +759,7 @@ export class CarSession {
 
   /** What was being read of a car that was read already: it is waited for no longer, and can be asked for again (2026-12-25). */
   private brokenOff(): Partial<SessionState> {
-    const { software, stopStart, misfire, gearbox } = this.state;
+    const { software, stopStart, misfire, gearbox, fuelTrim } = this.state;
     return {
       gateway: null,
       clearing: null,
@@ -752,6 +768,7 @@ export class CarSession {
       stopStart: withoutItsCar(stopStart),
       misfire: withoutItsCar(misfire),
       gearbox: withoutItsCar(gearbox),
+      fuelTrim: withoutItsCar(fuelTrim),
     };
   }
 
@@ -1456,6 +1473,17 @@ export class CarSession {
       seen: () => this.state.gearbox,
       tell: (gearbox) => this.set({ gearbox }),
     }),
+    fueltrim: new Course<FuelTrimSnapshot>({
+      ...this.handsOfChecks(),
+      start: (car) => {
+        this.set({ fuelTrimBefore: keptFuelTrim(this.state.fuelTrim, this.state.fuelTrimBefore) });
+        return this.inTurn(() => this.core.startFuelTrim(this.contextOf(car)));
+      },
+      look: () => this.core.fuelTrim(),
+      stop: () => this.inTurn(() => this.core.stopFuelTrim()),
+      seen: () => this.state.fuelTrim,
+      tell: (fuelTrim) => this.set({ fuelTrim }),
+    }),
   };
 
   private handsOfChecks() {
@@ -1488,12 +1516,29 @@ export class CarSession {
     const mine = this.run;
     const turn = ++this.offerTurn;
     // Where it cannot be said, the check itself says why it does not begin.
-    const [stopStartOffer, misfireOffer, gearboxOffer] = await Promise.all([
-      this.core.stopStartOffer(this.stopStartOf(named)).catch(() => "READY" as const),
-      this.core.misfireOffer(this.contextOf(named)).catch(() => "READY" as const),
-      this.core.gearboxOffer(this.gearboxOf(named)).catch(() => "READY" as const),
+    const offers = await this.offersOf(named, "READY");
+    if (mine === this.run && turn === this.offerTurn) this.set(offers);
+  }
+
+  /**
+   * What the data say of each check; `unsaid` where they cannot be asked. An engine SDD has no word for has none of the checks
+   * that go by the engine: by its capacity alone it would be given another engine's, and where the data wait for the engine
+   * there is nothing left for a person to choose (2026-12-29).
+   */
+  private async offersOf(named: Named, unsaid: "READY" | "NO_CHECK"): Promise<Offers> {
+    const context = this.contextOf(named);
+    if (named.engine !== null && context.powertrain === null) {
+      // In most cars the gearbox is one and the same with any engine: there it is not asked about.
+      const gearbox = await this.core.gearboxOffer({ ...this.gearboxOf(named), context: { ...context, variant: null } }).catch(() => unsaid);
+      return { stopStartOffer: "NO_CHECK", misfireOffer: "NO_CHECK", gearboxOffer: gearbox === "ENGINE_NOT_STATED" ? "NO_CHECK" : gearbox, fuelTrimOffer: "NO_CHECK" };
+    }
+    const [stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer] = await Promise.all([
+      this.core.stopStartOffer(this.stopStartOf(named)).catch(() => unsaid),
+      this.core.misfireOffer(context).catch(() => unsaid),
+      this.core.gearboxOffer(this.gearboxOf(named)).catch(() => unsaid),
+      this.core.fuelTrimOffer(context).catch(() => unsaid),
     ]);
-    if (mine === this.run && turn === this.offerTurn) this.set({ stopStartOffer, misfireOffer, gearboxOffer });
+    return { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer };
   }
 
   /** The gearbox, where nothing the car says of itself tells it: asked once a car, for this window. */
@@ -1798,7 +1843,7 @@ export class CarSession {
     this.set({ ...EMPTY, model, supply: null, link: null, volts: [], connected: false, trouble: null });
     const named = await this.withItsData(mine, asChosen(model));
     if (named === null) return;
-    await this.inItsTurn(() => this.putTogether(mine, this.contextOf(named)));
+    await this.inItsTurn(() => this.putTogether(mine, named));
     // Its ignition was switched on while it was being put together.
     if (mine === this.run && this.state.connected && this.state.model?.ignition) await this.meetModel();
   }
@@ -1815,7 +1860,7 @@ export class CarSession {
     if (model !== null) this.set({ model: { ...model, ...more } });
   }
 
-  private async putTogether(mine: number, context: VehicleContextInput): Promise<void> {
+  private async putTogether(mine: number, named: Named): Promise<void> {
     const over = () => mine !== this.run;
     if (over()) return;
     this.standing = null;
@@ -1823,13 +1868,9 @@ export class CarSession {
     await this.core.beginSession();
     if (over()) return;
     // What stands on the bench is the car the session describes last.
-    const { modules } = await this.core.survey(context);
+    const { modules } = await this.core.survey(this.contextOf(named));
     if (over()) return;
-    const shows = showsOf(
-      modules.filter(isAsked),
-      await this.core.misfireOffer(context).catch(() => "NO_CHECK" as const),
-      await this.core.gearboxOffer({ context, vin: null }).catch(() => "NO_CHECK" as const),
-    );
+    const shows = showsOf(modules.filter(isAsked), await this.offersOf(named, "NO_CHECK"));
     const now = this.state.model;
     if (over() || now === null) return;
     // The trouble of the car before may be one that this car cannot show.
