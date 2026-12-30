@@ -150,6 +150,10 @@ jobs:
           codesign -dv --verbose=2 "$APP" 2>&1 | head -12
           lipo -info "$APP/Contents/MacOS/${{ matrix.binary }}"
           spctl --assess --type execute --verbose=2 "$APP" || echo "Gatekeeper would ask, as expected without notarisation"
+      # Left to itself, hdiutil reckons the room of the image, and for 2.2.6 it reckoned too
+      # little, twice running: the application was built and sealed, and its copy did not fit.
+      # Once before it had found the volume busy. So it is told the room, with some to spare
+      # (empty room folds to nothing), and is asked again with more.
       - name: Disk image from the sealed bundle
         run: |
           APP="target/universal-apple-darwin/release/bundle/macos/${{ matrix.product }}.app"
@@ -157,7 +161,16 @@ jobs:
           cp -R "$APP" dist-dmg/root/
           ln -s /Applications dist-dmg/root/Applications
           VERSION=$(node -p "require('./apps/${{ matrix.app }}/src-tauri/tauri.conf.json').version")
-          hdiutil create -volname "${{ matrix.product }}" -srcfolder dist-dmg/root -ov -format UDZO "dist-dmg/${{ matrix.image }}_${VERSION}_universal.dmg"
+          USED=$(du -sm dist-dmg/root | cut -f1)
+          echo "the application takes $USED MB"
+          df -h .
+          for room in $((USED + 100)) $((USED * 2 + 100)) $((USED * 3 + 100)); do
+            hdiutil create -volname "${{ matrix.product }}" -srcfolder dist-dmg/root -size "${room}m" -ov -format UDZO "dist-dmg/${{ matrix.image }}_${VERSION}_universal.dmg" && exit 0
+            echo "no image with $room MB of room"
+            hdiutil detach "/Volumes/${{ matrix.product }}" -force || true
+            sleep 10
+          done
+          exit 1
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ matrix.name }}-macos-unsigned-alpha-${{ github.sha }}
