@@ -1,8 +1,9 @@
+import type { CheckReading } from "./contracts.generated";
 import { unitWord } from "./liveView";
 import type { PageId } from "./pages";
-import { counts, fixed, whole } from "./words";
+import { counts, fixed, T, whole } from "./words";
 
-/** What the pages of the checks made with the car in hand say beside what they show (ADR-0055 to ADR-0058). */
+/** What the pages of the checks made with the car in hand say beside what they show (ADR-0055 to ADR-0059). */
 
 /**
  * A mark is told by its shape: a tick, a cross, an exclamation for what is only to be watched, three dots for what has still
@@ -44,8 +45,10 @@ export interface Todo {
   causes?: readonly string[];
   /** Where the rest of them stand, when these are not all. */
   rest?: { words: string; page: PageId };
-  /** The report is asked for by one of the steps: its key stands with them. */
-  hasReport?: boolean;
+  /** The report is asked for by one of the steps: its key stands with them, in one word where another key stands beside it. */
+  hasReport?: boolean | "BRIEF";
+  /** What the page begins from here beside its check, and whether it is the one step it is for now. */
+  start?: { words: string; isMain: boolean };
   /** The pages it leads to. */
   page: PageId | null;
   also?: PageId;
@@ -73,3 +76,18 @@ export const unbroken = (text: string): string => text.trim().replaceAll(" ", "\
 export const figureOf = (value: number | null, unit: string): string => (value === null ? NONE : unbroken(`${fixed(value, 0)} ${unitWord(unit)}`));
 /** "214 times". */
 export const howOften = (count: number): string => unbroken(`${whole(count)} ${counts(count, "раз", "рази", "разів")}`);
+/** "14 seconds": for how long. */
+export const secondsWord = (seconds: number): string => unbroken(`${whole(seconds)} ${counts(seconds, "секунду", "секунди", "секунд")}`);
+
+/** One thing at a time: a cross stands on the number the box beside speaks of, and on no other; nothing where it is not judged now. */
+export const markOf = (fits: boolean | null, isSpokenOf: boolean): MarkId | null => (fits === null ? null : fits ? "GOOD" : isSpokenOf ? "BAD" : null);
+
+/** A number of this moment against what it is to be within: `words` stand under its name while nothing is asked of it, `right` where it is so. */
+export function numberTile(title: string, reading: CheckReading | null, unit: string, mark: MarkId | null, says: { words: string; right: string; unknown: string }): Tile {
+  const { value, min, max } = reading ?? { value: null, min: null, max: null };
+  const figure = figureOf(value, unit);
+  if (value === null) return { title, words: says.unknown, figure, mark: null };
+  if (mark === null || min === null || max === null) return { title, words: says.words, figure, mark: null };
+  if (mark === "GOOD") return { title, words: says.right, figure, mark };
+  return { title, words: value < min ? T("від {n}", { n: fixed(min, 0) }) : T("до {n}", { n: fixed(max, 0) }), figure, mark };
+}

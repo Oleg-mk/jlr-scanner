@@ -1,4 +1,8 @@
 import type {
+  AdBlueOffer,
+  AdBlueRequest,
+  AdBlueRoad,
+  AdBlueSnapshot,
   AcceptedOperationSummary,
   AdapterSnapshot,
   AdapterVoltageSnapshot,
@@ -34,6 +38,8 @@ import type {
   GearboxRequest,
   GearboxSnapshot,
   GearboxValue,
+  GearsPlace,
+  GearsSnapshot,
   LibraryPart,
   LibrarySnapshot,
   LiveReadEntryRequest,
@@ -787,6 +793,39 @@ export const wearCheck = (
   });
 };
 
+/** The places of the lever of a nine-speed gearbox and its lower gears, in the order they are gone through, with the clutches of each. */
+const PLACES: ReadonlyArray<readonly [name: string, clutches: string]> = [["P", ""], ["N", ""], ["R", "BD"], ["1", "D"], ["2", "C"], ["3", "B"], ["4", "E"], ["5", "BE"]];
+/** Each of them in for its ten seconds, but for those named here. */
+export const gearsOf = (...odd: Array<Partial<GearsPlace> & { name: string }>): GearsPlace[] =>
+  PLACES.map(([name, clutches]) => ({
+    name,
+    onTheRoad: /\d/.test(name),
+    mark: "HELD",
+    seconds: 10,
+    inVain: null,
+    stayed: null,
+    clutches: [...clutches],
+    ...odd.find((one) => one.name === name),
+  }));
+/** Not come to yet. */
+export const waiting = (...names: string[]): Array<Partial<GearsPlace> & { name: string }> => names.map((name) => ({ name, mark: "WAITING", seconds: 0 }));
+/** The check of its gears at one look (ADR-0057): over, and every one of them engages. */
+export const gearsCheck = (more: Partial<GearsSnapshot> = {}): GearsSnapshot => ({
+  state: "FINISHED",
+  verdict: "DONE",
+  finding: "GOOD",
+  gears: gearsOf(),
+  heldFor: 10,
+  moment: { engaged: "5", asked: "5", revs: now(1720, 1000, 3000), oil: now(82, 50, 110), sport: true },
+  now: null,
+  gearboxCodes: [],
+  engineCodes: [],
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
+
 /** What an engine measured while it runs may have learned, and what its memory may hold (ADR-0058). */
 const MEASURED: FuelTrimLimits = { min: -13, max: 9, repair: null };
 const KEPT: FuelTrimLimits = { min: -8.5, max: 8.5, repair: 15 };
@@ -836,6 +875,60 @@ export const memory = (more: Partial<FuelTrimSnapshot> = {}): FuelTrimSnapshot =
     ...more,
   });
 
+/** The check of the exhaust fluid at one look: standing, over, with room in the tank and nothing to warn of (ADR-0059). */
+export const exhaust = (more: Partial<AdBlueSnapshot> = {}): AdBlueSnapshot => ({
+  state: "FINISHED",
+  verdict: "DONE",
+  finding: "MAY_ADD",
+  level: { litres: 11.4, full: 18.2, orFull: null, room: 6.8, settlesIn: 0, isFromBefore: false },
+  faults: [],
+  catalyst: "TRIED",
+  moment: {
+    fluid: now(14),
+    catalyst: { ...now(21, 205, 300), fits: null },
+    ammonia: { ...now(3.1, 3.3, 4), fits: null },
+    engineRuns: false,
+    pressure: false,
+    sensors: false,
+    ordinary: false,
+    storing: false,
+  },
+  zone: [
+    { from: 205, to: 215, min: 2.9, max: 4 },
+    { from: 215, to: 250, min: 2.2, max: 4 },
+    { from: 250, to: 280, min: 1.9, max: 3 },
+    { from: 280, to: 300, min: 1.5, max: 3 },
+  ],
+  hasDrive: true,
+  road: null,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
+/** The same on the drive, with everything as it should be; `road` is what of it is otherwise. */
+export const driving = (road: Partial<AdBlueRoad> = {}, more: Partial<AdBlueSnapshot> = {}): AdBlueSnapshot =>
+  exhaust({
+    state: "RUNNING",
+    verdict: null,
+    finding: null,
+    level: { litres: 15.2, full: 16, orFull: null, room: 0.8, settlesIn: 0, isFromBefore: true },
+    faults: [{ code: "P2BAF", says: "WARNING", inForce: true }],
+    catalyst: "NOT_TRIED",
+    moment: { fluid: now(18), catalyst: now(238, 205, 300), ammonia: now(2.6, 2.2, 4), engineRuns: true, pressure: true, sensors: true, ordinary: true, storing: false },
+    road: {
+      seconds: 760,
+      rightSeconds: 250,
+      minutes: 7,
+      storingSeconds: null,
+      hint: "HOLD",
+      tellsTheEnd: true,
+      trail: [{ catalyst: 42, ammonia: 3.4 }, { catalyst: 168, ammonia: 3.2 }, { catalyst: 238, ammonia: 2.6 }],
+      ...road,
+    },
+    ...more,
+  });
+
 /** What the fake car is, and what was asked of it. */
 export interface Fake {
   core: Core;
@@ -882,9 +975,14 @@ interface Car {
   /** And of its check of the automatic gearbox. */
   gearboxOffer: (request: GearboxRequest) => GearboxOffer;
   gearbox: GearboxSnapshot;
+  gearsOffer: (request: GearboxRequest) => boolean;
+  gears: GearsSnapshot;
   /** And of its check of the mixture. */
   fuelTrimOffer: (context: VehicleContextInput) => FuelTrimOffer;
   fuelTrim: FuelTrimSnapshot;
+  /** And of its checks of the exhaust fluid. */
+  adblueOffer: (request: AdBlueRequest) => AdBlueOffer;
+  adblue: AdBlueSnapshot;
   /** The car's sessions this computer kept. */
   history: SessionHistorySnapshot;
   /** Reading them fails, or writing the session's own copy does. */
@@ -936,8 +1034,12 @@ export function fake(more: Partial<Car> = {}): Fake {
     misfire: misfires(),
     gearboxOffer: () => "READY",
     gearbox: gearboxCheck(),
+    gearsOffer: () => false,
+    gears: gearsCheck(),
     fuelTrimOffer: () => "READY",
     fuelTrim: mixture(),
+    adblueOffer: () => "READY",
+    adblue: exhaust(),
     ...more,
   };
   // What the window asked the core to do to the car, with the link it named.
@@ -1171,6 +1273,11 @@ export function fake(more: Partial<Car> = {}): Fake {
         return car.gearbox;
       }),
     gearbox: () => Promise.resolve().then(() => car.gearbox),
+    gearsOffer: (request) => Promise.resolve().then(() => car.gearsOffer(request)),
+    startGears: () => did("gears", () => car.gears),
+    gears: () => Promise.resolve().then(() => car.gears),
+    stopGears: () =>
+      did("gears stop", (): GearsSnapshot => (car.gears.state === "RUNNING" ? { ...car.gears, state: "FINISHED", verdict: "ENDED", finding: "UNFINISHED", now: null } : car.gears)),
     stopGearbox: () =>
       did("gearbox stop", (): GearboxSnapshot => (car.gearbox.state === "RUNNING" ? { ...car.gearbox, state: "FINISHED", verdict: "ENDED", lesson: null } : car.gearbox)),
     fuelTrimOffer: (context) => Promise.resolve().then(() => car.fuelTrimOffer(context)),
@@ -1178,6 +1285,15 @@ export function fake(more: Partial<Car> = {}): Fake {
     fuelTrim: () => Promise.resolve().then(() => car.fuelTrim),
     stopFuelTrim: () =>
       did("mixture stop", (): FuelTrimSnapshot => (car.fuelTrim.state === "RUNNING" ? { ...car.fuelTrim, state: "FINISHED", verdict: "ENDED", lead: null } : car.fuelTrim)),
+    adblueOffer: (request) => Promise.resolve().then(() => car.adblueOffer(request)),
+    startAdBlue: (_, drives) => did(drives ? "adblue drive" : "adblue", () => car.adblue),
+    adblue: () => Promise.resolve().then(() => car.adblue),
+    stopAdBlue: () =>
+      did("adblue stop", (): AdBlueSnapshot => {
+        const { adblue } = car;
+        if (adblue.state !== "RUNNING") return adblue;
+        return { ...adblue, state: "FINISHED", verdict: "ENDED", finding: adblue.road === null ? null : "NOT_FINISHED" };
+      }),
     startPassports: (_, blocks) => did(`passports ${blocks.join(" ")}`, () => car.passports),
     passports: () => did("passports?", () => car.passports),
     startLive: (_, entries) =>

@@ -5,13 +5,15 @@
 
 use crate::misfire_service::responder_of;
 use app_contracts::{
-    CauseList, CauseRequest, ComplaintChoice, ConfiguredModuleRoutines, ConfiguredRoutines,
-    FaultCausesList, FaultCausesRequest, GearboxRequest, LibrarySnapshot, ServiceProcedureList,
-    StopStartRequest, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
-    VinDecodeSnapshot,
+    AdBlueRequest, CauseList, CauseRequest, ComplaintChoice, ConfiguredModuleRoutines,
+    ConfiguredRoutines, FaultCausesList, FaultCausesRequest, GearboxRequest, LibrarySnapshot,
+    ServiceProcedureList, StopStartRequest, VehicleCatalogueSnapshot, VehicleContextInput,
+    VehicleSurveySnapshot, VinDecodeSnapshot,
 };
+use diagnostic_session::adblue::AdBlueOffer;
 use diagnostic_session::fuel_trim::FuelTrimOffer;
 use diagnostic_session::gearbox::GearboxOffer;
+use diagnostic_session::gears::CarGears;
 use diagnostic_session::misfire::CylinderOffer;
 use diagnostic_session::stop_start::CheckOffer;
 use diagnostic_session::{has_battery_sensor, KnowledgeLibrary};
@@ -235,12 +237,33 @@ impl SessionService {
         self.library.fuel_trim(context)
     }
 
+    /// SDD's two checks of the fluid the exhaust of the car described is
+    /// cleaned with (ADR-0059).
+    pub fn adblue(&mut self, request: &AdBlueRequest) -> AdBlueOffer {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        let configuration = self.configuration_of(&request.context);
+        self.library
+            .adblue(&request.context, request.vin.as_deref(), configuration)
+    }
+
     /// What SDD checks of the automatic gearbox of the car described
     /// (ADR-0057).
     pub fn gearbox(&mut self, request: &GearboxRequest) -> GearboxOffer {
         self.library
             .ensure_programme(&request.context.vehicle_program);
         self.library.gearbox(
+            &request.context,
+            request.vin.as_deref(),
+            self.configuration_of(&request.context),
+        )
+    }
+
+    /// And whether it checks that every gear of it engages and holds.
+    pub fn gears(&mut self, request: &GearboxRequest) -> Option<CarGears> {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        self.library.gears(
             &request.context,
             request.vin.as_deref(),
             self.configuration_of(&request.context),

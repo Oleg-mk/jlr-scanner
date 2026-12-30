@@ -9,33 +9,40 @@
 //! is asked for its number (ADR-0049), the data comes part by part (ADR-0050),
 //! SDD's service procedures are shown (ADR-0051), the modules are asked when
 //! each of their fault codes was set (ADR-0052), what is wrong with the car is
-//! set against those codes by SDD's own rules (ADR-0053), and four of SDD's
-//! checks are made: of the engine's own stops and starts (ADR-0055), of the
-//! misfires of each cylinder (ADR-0056), of what the automatic gearbox has
-//! learned (ADR-0057), and of the mixture the engine burns (ADR-0058).
+//! set against those codes by SDD's own rules (ADR-0053), and SDD's checks are
+//! made: of the engine's own stops and starts (ADR-0055), of the misfires of
+//! each cylinder (ADR-0056), of what the automatic gearbox has learned and of
+//! whether its gears engage (ADR-0057), of the mixture the engine burns (ADR-0058), and of the
+//! fluid a diesel's exhaust is cleaned with (ADR-0059).
 
 use app_contracts::{
-    AdapterSnapshot, AdapterVoltageSnapshot, BatteryReadRequest, BatteryReadSnapshot,
-    CaptureSnapshot, CarIdentificationSnapshot, CauseList, CauseRequest, CcfReadRequest,
-    CcfReadSnapshot, ComplaintChoice, DtcClearRequest, DtcClearSnapshot, FaultCausesList,
-    FaultCausesRequest, FaultRecordsRequest, FaultRecordsSnapshot, FuelTrimOffer, FuelTrimSnapshot,
-    GearboxOffer, GearboxRequest, GearboxSnapshot, LibraryPart, LibrarySnapshot, LiveReadRequest,
+    AdBlueOffer, AdBlueRequest, AdBlueSnapshot, AdapterSnapshot, AdapterVoltageSnapshot,
+    BatteryReadRequest, BatteryReadSnapshot, CaptureSnapshot, CarIdentificationSnapshot, CauseList,
+    CauseRequest, CcfReadRequest, CcfReadSnapshot, ComplaintChoice, DtcClearRequest,
+    DtcClearSnapshot, FaultCausesList, FaultCausesRequest, FaultRecordsRequest,
+    FaultRecordsSnapshot, FuelTrimOffer, FuelTrimSnapshot, GearboxOffer, GearboxRequest,
+    GearboxSnapshot, GearsSnapshot, LibraryPart, LibrarySnapshot, LiveReadRequest,
     LiveReadSnapshot, MileageSurveyRequest, MileageSurveySnapshot, MisfireOffer, MisfireSnapshot,
     ModulePassportRequest, ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot,
     ReadableIdentifierSummary, ServiceProcedureList, SessionReportSnapshot, StopStartOffer,
     StopStartRequest, StopStartSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot,
     VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
-use app_core::{AppCore, BenchGearbox, BenchMixture, BenchMood};
+use app_core::{AppCore, BenchAdBlue, BenchGearbox, BenchMixture, BenchMood};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::State;
 
-/// The numbers under which the digital model shows more than faults: an engine
+/// The numbers under which the digital model shows more than faults: a gearbox
+/// whose fourth gear and fifth do not engage, an engine
+/// that warns of its exhaust fluid and a tank of it that is too full, an engine
 /// that sucks in air and one short of fuel, a gearbox that is still learning
 /// and one that is worn, a cylinder that misfires, an engine's block that takes
 /// its time, and a line on which nobody answers.
+const SLIPPING_GEARBOX: u32 = 990;
+const WARNS_OF_ADBLUE: u32 = 991;
+const ADBLUE_OVERFULL: u32 = 992;
 const SUCKS_AIR: u32 = 993;
 const SHORT_OF_FUEL: u32 = 994;
 const YOUNG_GEARBOX: u32 = 995;
@@ -58,12 +65,18 @@ fn mood_of(scenario: u32, low_battery: bool) -> BenchMood {
         gearbox: match scenario {
             YOUNG_GEARBOX => BenchGearbox::Learning,
             WORN_GEARBOX => BenchGearbox::Worn,
+            SLIPPING_GEARBOX => BenchGearbox::Slipping,
             _ => BenchGearbox::Sound,
         },
         mixture: match scenario {
             SUCKS_AIR => BenchMixture::Air,
             SHORT_OF_FUEL => BenchMixture::Starved,
             _ => BenchMixture::Sound,
+        },
+        adblue: match scenario {
+            WARNS_OF_ADBLUE => BenchAdBlue::Warns,
+            ADBLUE_OVERFULL => BenchAdBlue::Overfull,
+            _ => BenchAdBlue::Sound,
         },
     }
 }
@@ -444,6 +457,36 @@ async fn stop_gearbox_check(core: State<'_, Arc<AppCore>>) -> Result<GearboxSnap
     at_work(&core, move |core| core.stop_gearbox_check()).await
 }
 
+/// Its other check, of whether every gear engages and holds (ADR-0057, amended
+/// on 2026-12-30): whether this car has it, then the lever's places on the spot
+/// and the gears on the road, as the person goes through them. Nothing is
+/// written to the car.
+#[tauri::command]
+async fn gears_offer(
+    core: State<'_, Arc<AppCore>>,
+    request: GearboxRequest,
+) -> Result<bool, String> {
+    at_work(&core, move |core| core.gears_offer(request)).await
+}
+
+#[tauri::command]
+async fn start_gears_check(
+    core: State<'_, Arc<AppCore>>,
+    request: GearboxRequest,
+) -> Result<GearsSnapshot, String> {
+    at_work(&core, move |core| core.start_gears_check(request)).await
+}
+
+#[tauri::command]
+async fn get_gears_state(core: State<'_, Arc<AppCore>>) -> Result<GearsSnapshot, String> {
+    at_work(&core, move |core| core.get_gears_state()).await
+}
+
+#[tauri::command]
+async fn stop_gears_check(core: State<'_, Arc<AppCore>>) -> Result<GearsSnapshot, String> {
+    at_work(&core, move |core| core.stop_gears_check()).await
+}
+
 /// SDD's check of the mixture an engine burns (ADR-0058): whether it has one
 /// for this engine, then what the engine has learned to correct read out of its
 /// memory, or measured at idle and at speed. Nothing is written to the car.
@@ -471,6 +514,36 @@ async fn get_fuel_trim_state(core: State<'_, Arc<AppCore>>) -> Result<FuelTrimSn
 #[tauri::command]
 async fn stop_fuel_trim_check(core: State<'_, Arc<AppCore>>) -> Result<FuelTrimSnapshot, String> {
     at_work(&core, move |core| core.stop_fuel_trim_check()).await
+}
+
+/// SDD's two checks of the fluid a diesel's exhaust is cleaned with (ADR-0059):
+/// whether it has them for this car, then how much is in the tank, and the
+/// drive on which the engine tries the catalyst. Nothing is written to the car.
+#[tauri::command]
+async fn adblue_offer(
+    core: State<'_, Arc<AppCore>>,
+    request: AdBlueRequest,
+) -> Result<AdBlueOffer, String> {
+    at_work(&core, move |core| core.adblue_offer(request)).await
+}
+
+#[tauri::command]
+async fn start_adblue_check(
+    core: State<'_, Arc<AppCore>>,
+    request: AdBlueRequest,
+    drives: bool,
+) -> Result<AdBlueSnapshot, String> {
+    at_work(&core, move |core| core.start_adblue_check(request, drives)).await
+}
+
+#[tauri::command]
+async fn get_adblue_state(core: State<'_, Arc<AppCore>>) -> Result<AdBlueSnapshot, String> {
+    at_work(&core, move |core| core.get_adblue_state()).await
+}
+
+#[tauri::command]
+async fn stop_adblue_check(core: State<'_, Arc<AppCore>>) -> Result<AdBlueSnapshot, String> {
+    at_work(&core, move |core| core.stop_adblue_check()).await
 }
 
 /// The live values (ADR-0022): the same reads, repeated until stopped. The
@@ -737,10 +810,18 @@ pub fn run() {
             start_gearbox_check,
             get_gearbox_state,
             stop_gearbox_check,
+            gears_offer,
+            start_gears_check,
+            get_gears_state,
+            stop_gears_check,
             fuel_trim_offer,
             start_fuel_trim_check,
             get_fuel_trim_state,
             stop_fuel_trim_check,
+            adblue_offer,
+            start_adblue_check,
+            get_adblue_state,
+            stop_adblue_check,
             start_live_read,
             get_live_read_state,
             stop_live_read,
@@ -770,7 +851,7 @@ pub fn run() {
 mod tests {
     use super::*;
 
-    /// A number of the model's is a set of faults; only the last seven are
+    /// A number of the model's is a set of faults; only the last ten are
     /// more, and none of them is a low battery.
     #[test]
     fn the_models_numbers_say_what_they_say_and_no_more() {
@@ -788,6 +869,9 @@ mod tests {
         assert_eq!(mood_of(995, false).gearbox, BenchGearbox::Learning);
         assert_eq!(mood_of(994, false).mixture, BenchMixture::Starved);
         assert_eq!(mood_of(993, false).mixture, BenchMixture::Air);
-        assert_eq!(mood_of(992, false), ordinary);
+        assert_eq!(mood_of(992, false).adblue, BenchAdBlue::Overfull);
+        assert_eq!(mood_of(991, false).adblue, BenchAdBlue::Warns);
+        assert_eq!(mood_of(990, false).gearbox, BenchGearbox::Slipping);
+        assert_eq!(mood_of(989, false), ordinary);
     }
 }

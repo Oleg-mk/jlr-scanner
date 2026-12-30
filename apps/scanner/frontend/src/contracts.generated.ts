@@ -671,7 +671,7 @@ export type CauseSelfTest = { ecuFamily: string, testId: string, };
 /**
  * One of SDD's own checks this product makes on a page of its own.
  */
-export type CheckPage = "STOP_START" | "MISFIRE" | "GEARBOX" | "FUEL_TRIM";
+export type CheckPage = "STOP_START" | "MISFIRE" | "GEARBOX" | "FUEL_TRIM" | "AD_BLUE";
 
 /**
  * One thing to look at.
@@ -2334,6 +2334,109 @@ export type KeptGearbox = { finding: GearboxFinding, clutches: Array<GearboxClut
  */
 wear: GearboxWear | null, };
 
+export type GearsState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * How the check ended.
+ */
+export type GearsVerdict = "DONE" | "ENDED" | "NO_ANSWER";
+
+/**
+ * What it says of the gearbox.
+ */
+export type GearsFinding = "GOOD" | "FAILS" | "UNFINISHED" | "NOT_TOLD";
+
+/**
+ * How a gear has done so far.
+ */
+export type GearsMark = "WAITING" | "HOLDING" | "HELD" | "FAILS";
+
+/**
+ * A place of the lever, or a gear.
+ */
+export type GearsPlace = { 
+/**
+ * `P`, `N`, `R`, or the gear's number.
+ */
+name: string, onTheRoad: boolean, mark: GearsMark, 
+/**
+ * The whole seconds it has stayed in without a break.
+ */
+seconds: number, 
+/**
+ * For so many seconds at the longest the module asked for it and another
+ * stayed in; none where it engaged as a gear does.
+ */
+inVain: number | null, 
+/**
+ * What stayed in then, where that is a gear or a place.
+ */
+stayed: string | null, 
+/**
+ * The clutches that hold it closed, where that is known.
+ */
+clutches: Array<string>, };
+
+/**
+ * The numbers of this moment.
+ */
+export type GearsMoment = { 
+/**
+ * What is in, and what the module asks its clutches for.
+ */
+engaged: string | null, asked: string | null, 
+/**
+ * In rpm; whether it is right is told on the road alone.
+ */
+revs: CheckReading, 
+/**
+ * In °C.
+ */
+oil: CheckReading, 
+/**
+ * Whether the mode is on that the gears are driven through in.
+ */
+sport: boolean | null, };
+
+/**
+ * What the person is to do now, or why the seconds do not count.
+ */
+export type GearsHint = "START_THE_ENGINE" | "WARM_THE_OIL" | "LET_IT_COOL" | "SELECT" | "HOLD" | "DOES_NOT_ENGAGE" | "CHOOSE_SPORT" | "MORE_REVS" | "FEWER_REVS";
+
+export type GearsNow = { hint: GearsHint, 
+/**
+ * The gear it is about, or the one that comes next.
+ */
+gear: string, onTheRoad: boolean, seconds: number | null, };
+
+export type GearsSnapshot = { state: GearsState, verdict: GearsVerdict | null, 
+/**
+ * None while the check goes on.
+ */
+finding: GearsFinding | null, gears: Array<GearsPlace>, 
+/**
+ * Each is to stay in for so many seconds.
+ */
+heldFor: number, moment: GearsMoment, 
+/**
+ * None until everything has been read once, and at the end.
+ */
+now: GearsNow | null, 
+/**
+ * The fault codes the gearbox's module holds and those of the engine's;
+ * none where it has not said.
+ */
+gearboxCodes: Array<string> | null, engineCodes: Array<string> | null, 
+/**
+ * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * The check of a session kept on this computer.
+ */
+export type KeptGears = { finding: GearsFinding, gears: Array<GearsPlace>, };
+
 /**
  * Whether SDD has the check for the engine of this car.
  */
@@ -2517,6 +2620,172 @@ export type KeptFuelTrim = { verdict: FuelTrimVerdict, finding: FuelTrimFinding,
  */
 loads: number, speeds: Array<FuelTrimSpeeds>, rows: Array<FuelTrimRow>, off: FuelTrimOff | null, apart: FuelTrimFigure | null, after: FuelTrimFigure | null, };
 
+export type AdBlueRequest = { context: VehicleContextInput, 
+/**
+ * The car's own number: it says the year where SDD's menu asks for one.
+ */
+vin: string | null, };
+
+/**
+ * Whether SDD has the check of the level for this car.
+ */
+export type AdBlueOffer = "READY" | "NO_CHECK" | "NOT_FITTED" | "NOT_IN_DATA" | "ENGINE_NOT_STATED";
+
+export type AdBlueState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * How the check, or the drive after it, ended.
+ */
+export type AdBlueVerdict = "DONE" | "ENDED" | "NO_ANSWER";
+
+/**
+ * What the answers say, the first of these that is so; the last three are of
+ * a drive.
+ */
+export type AdBlueFinding = "NOT_FITTED" | "NOT_TOLD" | "SENSOR_OPEN" | "UNSEEN" | "TOO_FULL" | "ADD_FIRST" | "FAULTS" | "DRIVE_NEEDED" | "MAY_ADD" | "ENOUGH" | "CATALYST_GOOD" | "CAUSE_REMAINS" | "NOT_FINISHED";
+
+export type AdBlueLevel = { 
+/**
+ * None where the sensor sees no level.
+ */
+litres: number | null, 
+/**
+ * What the tank holds full.
+ */
+full: number, 
+/**
+ * Some of these cars have a larger tank, and which this one has only its
+ * configuration says.
+ */
+orFull: number | null, 
+/**
+ * What may be added, cut down to a tenth; below nought what is over.
+ */
+room: number | null, 
+/**
+ * For so many seconds more the sensor has to come to rest.
+ */
+settlesIn: number, 
+/**
+ * It was measured before the drive.
+ */
+isFromBefore: boolean, };
+
+export type AdBlueSays = "WARNING" | "LOW" | "FAULT";
+
+/**
+ * A fault code that is about the fluid or its catalyst.
+ */
+export type AdBlueFault = { 
+/**
+ * As it is written: `P2BAF`.
+ */
+code: string, says: AdBlueSays, 
+/**
+ * Its test fails, or failed the last time it ran; otherwise the module
+ * only still keeps the code.
+ */
+inForce: boolean, };
+
+/**
+ * What the engine says of its own trial of the catalyst since its codes were
+ * last cleared.
+ */
+export type AdBlueCatalyst = "TRIED" | "NOT_TRIED" | "UNTOLD";
+
+export type AdBlueMoment = { 
+/**
+ * In °C.
+ */
+fluid: CheckReading, 
+/**
+ * In °C, against what it is to be in the drive.
+ */
+catalyst: CheckReading, 
+/**
+ * The ammonia the catalyst holds, against what it is to hold when it is
+ * as warm as it is now.
+ */
+ammonia: CheckReading, engineRuns: boolean | null, 
+/**
+ * The fluid is under its pressure.
+ */
+pressure: boolean | null, 
+/**
+ * The NOx sensors work.
+ */
+sensors: boolean | null, 
+/**
+ * The engine does nothing out of the ordinary.
+ */
+ordinary: boolean | null, 
+/**
+ * The catalyst is taking the ammonia in for its trial.
+ */
+storing: boolean | null, };
+
+/**
+ * What the driver is to do now, the first thing that is wrong.
+ */
+export type AdBlueHint = "READING" | "START_THE_ENGINE" | "UNTOLD" | "LET_IT_FINISH" | "WARM_UP" | "PRESSURE_LOST" | "MORE_GAS" | "LESS_GAS" | "WAIT_FOR_THE_PRESSURE" | "WAIT_FOR_THE_SENSORS" | "HOLD" | "HOLD_ON" | "SEE_THE_WARNING";
+
+/**
+ * A part of the map where both are right: from one temperature to another,
+ * and between how much ammonia.
+ */
+export type AdBlueZone = { from: number, to: number, min: number, max: number, };
+
+export type AdBluePoint = { catalyst: number, ammonia: number, };
+
+/**
+ * The drive.
+ */
+export type AdBlueRoad = { seconds: number, 
+/**
+ * Both were right for so long, of the minutes that takes.
+ */
+rightSeconds: number, minutes: number, 
+/**
+ * Since so long the ammonia is being taken in.
+ */
+storingSeconds: number | null, hint: AdBlueHint, 
+/**
+ * The engine says itself when it has tried the catalyst. Where it does
+ * not, the warning on the instruments does, by going out.
+ */
+tellsTheEnd: boolean, 
+/**
+ * Where the catalyst has been, thinned out.
+ */
+trail: Array<AdBluePoint>, };
+
+export type AdBlueSnapshot = { state: AdBlueState, verdict: AdBlueVerdict | null, finding: AdBlueFinding | null, level: AdBlueLevel | null, 
+/**
+ * None until its codes are read.
+ */
+faults: Array<AdBlueFault> | null, catalyst: AdBlueCatalyst, moment: AdBlueMoment, zone: Array<AdBlueZone>, 
+/**
+ * Whether SDD has the drive for this car.
+ */
+hasDrive: boolean, 
+/**
+ * None before a drive.
+ */
+road: AdBlueRoad | null, 
+/**
+ * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * The check of a session kept on this computer.
+ */
+export type KeptAdBlue = { finding: AdBlueFinding, level: AdBlueLevel | null, faults: Array<AdBlueFault> | null, 
+/**
+ * The seconds the drive took, where there was one.
+ */
+drove: number | null, };
+
 /**
  * One code of a session kept on this computer: the block that held it, the
  * code worded as the loaded data words it, and whether the check's first
@@ -2594,9 +2863,18 @@ misfire: KeptMisfire | null,
  */
 gearbox: KeptGearbox | null, 
 /**
+ * The last check of whether its gears engage and hold (`ADR-0057`).
+ */
+gears: KeptGears | null, 
+/**
  * The last check of the mixture the engine burns (`ADR-0058`).
  */
 fuelTrim: KeptFuelTrim | null, 
+/**
+ * The last check of the exhaust fluid, or the drive after it
+ * (`ADR-0059`).
+ */
+adblue: KeptAdBlue | null, 
 /**
  * The blocks read through their gateway whose part number was not told
  * from the gateway's: their codes may be the gateway's own (the re-audit

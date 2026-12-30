@@ -1,5 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AdBlueOffer,
+  AdBlueRequest,
+  AdBlueSnapshot,
   AdapterSnapshot,
   AdapterVoltageSnapshot,
   BatteryReadSnapshot,
@@ -18,6 +21,7 @@ import type {
   GearboxOffer,
   GearboxRequest,
   GearboxSnapshot,
+  GearsSnapshot,
   LibraryPart,
   LibrarySnapshot,
   LiveReadEntryRequest,
@@ -99,12 +103,24 @@ export interface Core {
   startGearbox(request: GearboxRequest): Promise<GearboxSnapshot>;
   gearbox(): Promise<GearboxSnapshot>;
   stopGearbox(): Promise<GearboxSnapshot>;
+  /** Its other check, of whether every gear engages and holds (ADR-0057, 2026-12-30): whether this car has it, by the data alone. */
+  gearsOffer(request: GearboxRequest): Promise<boolean>;
+  /** The core counts the seconds of each gear and says what comes next, and the window looks. */
+  startGears(request: GearboxRequest): Promise<GearsSnapshot>;
+  gears(): Promise<GearsSnapshot>;
+  stopGears(): Promise<GearsSnapshot>;
   /** SDD's check of the mixture the engine burns (ADR-0058): whether it has one for this engine, by the data alone. */
   fuelTrimOffer(car: VehicleContextInput): Promise<FuelTrimOffer>;
   /** The core reads what the engine has learned, or measures it at idle and then at speed, and the window looks. */
   startFuelTrim(car: VehicleContextInput): Promise<FuelTrimSnapshot>;
   fuelTrim(): Promise<FuelTrimSnapshot>;
   stopFuelTrim(): Promise<FuelTrimSnapshot>;
+  /** SDD's checks of the exhaust fluid (ADR-0059): whether it has them for this car, by the data and by what its engine has said. */
+  adblueOffer(request: AdBlueRequest): Promise<AdBlueOffer>;
+  /** The core measures what is in the tank; or, on the drive, leads the person until the engine has tried its catalyst. */
+  startAdBlue(request: AdBlueRequest, drives: boolean): Promise<AdBlueSnapshot>;
+  adblue(): Promise<AdBlueSnapshot>;
+  stopAdBlue(): Promise<AdBlueSnapshot>;
   /** What these blocks say they are, against JLR's catalogue (ADR-0027, ADR-0033). */
   startPassports(car: VehicleContextInput, blocks: string[]): Promise<ModulePassportSnapshot>;
   passports(): Promise<ModulePassportSnapshot>;
@@ -189,10 +205,18 @@ export const core: Core = {
   startGearbox: (request) => invoke("start_gearbox_check", { request }),
   gearbox: () => invoke("get_gearbox_state"),
   stopGearbox: () => invoke("stop_gearbox_check"),
+  gearsOffer: (request) => invoke("gears_offer", { request }),
+  startGears: (request) => invoke("start_gears_check", { request }),
+  gears: () => invoke("get_gears_state"),
+  stopGears: () => invoke("stop_gears_check"),
   fuelTrimOffer: (context) => invoke("fuel_trim_offer", { context }),
   startFuelTrim: (context) => invoke("start_fuel_trim_check", { context }),
   fuelTrim: () => invoke("get_fuel_trim_state"),
   stopFuelTrim: () => invoke("stop_fuel_trim_check"),
+  adblueOffer: (request) => invoke("adblue_offer", { request }),
+  startAdBlue: (request, drives) => invoke("start_adblue_check", { request, drives }),
+  adblue: () => invoke("get_adblue_state"),
+  stopAdBlue: () => invoke("stop_adblue_check"),
   startPassports: (context, ecuFamilies) => invoke("start_module_passport", { request: { context, ecuFamilies } }),
   passports: () => invoke("get_passport_state"),
   startLive: (context, entries) => invoke("start_live_read", { request: { entries, context } }),

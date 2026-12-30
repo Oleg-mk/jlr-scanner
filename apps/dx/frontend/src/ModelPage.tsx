@@ -1,8 +1,25 @@
 import { useEffect, useId, useMemo, useState } from "react";
 import { askOf } from "./asks";
+import { useAtRow } from "./atRow";
 import { carFits, pictureOf, yearsOf, type Car } from "./cars";
 import { engineRows, type Engine } from "./engines";
-import { canShow, HEALTHY, isFaults, LAST_FAULTS, MISFIRING, SHORT_OF_FUEL, SILENT_LINE, SLOW_ENGINE, SUCKS_AIR, WORN_GEARBOX, YOUNG_GEARBOX, type Model } from "./model";
+import {
+  ADBLUE_OVERFULL,
+  canShow,
+  HEALTHY,
+  isFaults,
+  LAST_FAULTS,
+  MISFIRING,
+  SHORT_OF_FUEL,
+  SILENT_LINE,
+  SLIPPING_GEARBOX,
+  SLOW_ENGINE,
+  SUCKS_AIR,
+  WARNS_OF_ADBLUE,
+  WORN_GEARBOX,
+  YOUNG_GEARBOX,
+  type Model,
+} from "./model";
 import { Head, type Go } from "./parts";
 import { checkWords } from "./sayings";
 import type { SessionState } from "./session";
@@ -152,6 +169,9 @@ const TROUBLES: ReadonlyArray<{ scenario: number; name: string; why: string }> =
   { scenario: SHORT_OF_FUEL, name: W("Бракує палива"), why: NOT_THIS_ENGINE },
   { scenario: WORN_GEARBOX, name: W("Зношений фрикціон коробки"), why: NOT_THIS_GEARBOX },
   { scenario: YOUNG_GEARBOX, name: W("Коробка ще вчиться"), why: NOT_THIS_GEARBOX },
+  { scenario: SLIPPING_GEARBOX, name: W("Четверта передача не вмикається"), why: NOT_THIS_GEARBOX },
+  { scenario: WARNS_OF_ADBLUE, name: W("Попередження про AdBlue"), why: NOT_THIS_ENGINE },
+  { scenario: ADBLUE_OVERFULL, name: W("Переповнений бак AdBlue"), why: NOT_THIS_ENGINE },
   { scenario: SLOW_ENGINE, name: W("Двигун відповідає довго"), why: NOT_THIS_CAR },
   { scenario: SILENT_LINE, name: W("Мовчить лінія {line}"), why: NOT_THIS_CAR },
 ];
@@ -161,6 +181,9 @@ function Chosen({ state, view, model, ...hands }: ModelHands & { state: SessionS
   const id = useId();
   const years = state.cars.filter((one) => one.make === car.make && one.model === car.model);
   const engines = engineRows(car);
+  // What this car can show stands first, and what it cannot after it: the list grows with every check, and a low window has the
+  // first of it in sight.
+  const troubles = [true, false].flatMap((can) => TROUBLES.filter(({ scenario: of }) => canShow(of, shows) === can));
   const option = (of: number, name: string, why?: string) => {
     const has = canShow(of, shows);
     return (
@@ -210,8 +233,10 @@ function Chosen({ state, view, model, ...hands }: ModelHands & { state: SessionS
           ))}
         </select>
       </label>
-      <fieldset className="mopts">
-        <legend>{T("Що з авто")}</legend>
+      <h4 className="mwhat" id={`${id}what`}>
+        {T("Що з авто")}
+      </h4>
+      <div className="mopts" role="radiogroup" aria-labelledby={`${id}what`} ref={useAtRow(".mopt.on")}>
         {option(HEALTHY, T("Справне авто"))}
         <div className={isFaults(scenario) ? "mopt on" : "mopt"}>
           <label>
@@ -220,8 +245,8 @@ function Chosen({ state, view, model, ...hands }: ModelHands & { state: SessionS
           </label>
           <Stepper model={model} onScenario={hands.onScenario} />
         </div>
-        {TROUBLES.map(({ scenario: of, name, why }) => option(of, T(name, { line: "MS-CAN" }), T(why)))}
-      </fieldset>
+        {troubles.map(({ scenario: of, name, why }) => option(of, T(name, { line: "MS-CAN" }), T(why)))}
+      </div>
       <button className="pickbtn mlow" type="button" aria-pressed={model.lowBattery} onClick={() => hands.onLowBattery(!model.lowBattery)}>
         {T("Низька напруга АКБ")}
         <span className="track" aria-hidden="true" />

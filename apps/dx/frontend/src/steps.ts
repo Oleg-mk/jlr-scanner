@@ -30,6 +30,7 @@ const NEEDS: Record<PageId, "nothing" | "data" | "car" | "check"> = {
   misfire: "check",
   gearbox: "check",
   fueltrim: "check",
+  adblue: "check",
   model: "data",
 };
 
@@ -41,20 +42,24 @@ const NEEDS: Record<PageId, "nothing" | "data" | "car" | "check"> = {
 export const isEngineAwaited = ({ engine, car }: Named): boolean => engine === null && enginesOf(car).length > 1;
 
 /** Whether this car has the check of that page, and what of it is still to be said where it has. */
-export const offerOf = (page: TrialPage, { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer }: SessionState) =>
-  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer, fueltrim: fuelTrimOffer })[page];
+export const offerOf = (page: TrialPage, { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer, adblueOffer }: SessionState) =>
+  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer, fueltrim: fuelTrimOffer, adblue: adblueOffer })[page];
 /** That check as it was last seen. */
-const seenOf = (page: TrialPage, { stopStart, misfire, gearbox, fuelTrim }: SessionState) => ({ stopstart: stopStart, misfire, gearbox, fueltrim: fuelTrim })[page];
+const seenOf = (page: TrialPage, { stopStart, misfire, gearbox, gears, fuelTrim, adblue }: SessionState) =>
+  // The gearbox's page has two of them: either is something to show.
+  ({ stopstart: stopStart, misfire, gearbox: gearbox ?? gears, fueltrim: fuelTrim, adblue })[page];
 
 /**
  * A page may have nothing for this car, whatever is done: SDD has no such check for it, the data of this computer are older
- * than the check, and then nothing is known of the car (2026-12-27), or the block it is made with kept silent.
+ * than the check, and then nothing is known of the car (2026-12-27), the block it is made with kept silent, or it has said
+ * itself that the car has no such thing (2026-12-29).
  */
-export type Lack = "car" | "data" | "silent";
+export type Lack = "car" | "data" | "silent" | "none";
 export function lackOf(page: PageId, state: SessionState): Lack | null {
   if (!isTrialPage(page)) return null;
   const offer = offerOf(page, state);
   if (offer === "NO_ANSWER") return "silent";
+  if (offer === "NOT_FITTED") return "none";
   return offer === "NO_CHECK" ? "car" : offer === "NOT_IN_DATA" ? "data" : null;
 }
 

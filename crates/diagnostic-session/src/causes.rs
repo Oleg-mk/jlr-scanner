@@ -35,12 +35,14 @@ const NEXT_FROM: u8 = 51;
 const SELF_TEST: &str = "ODST_";
 /// The checks of SDD's this product makes on pages of its own, by their
 /// numbers in the rules.
-const CHECK_PAGES: [(&str, CheckPage); 5] = [
+const CHECK_PAGES: [(&str, CheckPage); 7] = [
     ("74310", CheckPage::StopStart),
     ("74280", CheckPage::Misfire),
     ("73665", CheckPage::Gearbox),
     ("74040", CheckPage::Gearbox),
+    ("74110", CheckPage::Gearbox),
     ("73580", CheckPage::FuelTrim),
+    ("74120", CheckPage::AdBlue),
 ];
 
 /// What an advice of SDD's own programs is here, by the module's name in the

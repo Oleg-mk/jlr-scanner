@@ -93,6 +93,9 @@ export const inBlocks = (count: number): string => counts(count, "блоці", "
 export const whole = (value: number): string =>
   String(Math.round(value)).replace(/\B(?=(\d{3})+(?!\d))/g, current === "en" ? "," : " ");
 export const decimal = (value: number | string): string => String(value).replace(/[.,]/, current === "en" ? "." : ",");
+/** A line of its own begins with a capital. */
+export const raised = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
 /** A number to so many places, grouped and signed as the language writes it: «−10,2», «4 041,3», «4,041.3». */
 export function fixed(value: number, digits: number): string {
   const [entire, part] = Math.abs(value).toFixed(digits).split(".");

@@ -14,6 +14,11 @@ import { pathToFileURL } from "node:url";
 
 const root = new URL("../", import.meta.url);
 const page = new URL("docs/CAPABILITY_MATRIX.md", root);
+// What is added to SDD, in words: the page the owner asked for on 2026-12-29, and what each of its two languages says of being kept.
+const registers = [
+  { name: "docs/BEYOND_SDD.md", at: (version) => `**gone through for ${version}**`, rows: (count) => `**${count} rows**` },
+  { name: "docs/BEYOND_SDD.uk.md", at: (version) => `**переглянуто для ${version}**`, rows: (count) => `таких рядків ${count},` },
+];
 const BEGIN = "<!-- map:begin -->";
 const END = "<!-- map:end -->";
 const HEAD = "| Function | SDD 169 | Here |";
@@ -57,12 +62,15 @@ function columnOf(row) {
   return row.here;
 }
 
+/** The rows SDD has nothing for. */
+const beyondOf = (rows) => rows.filter((row) => !SDD_HAS.has(row.sdd) && row.sdd !== "JLR online services");
+
 /** The count, as the page carries it. */
 export function countOf(text) {
   const rows = rowsOf(text);
   const has = rows.filter((row) => SDD_HAS.has(row.sdd));
   const online = rows.filter((row) => row.sdd === "JLR online services");
-  const beyond = rows.filter((row) => !SDD_HAS.has(row.sdd) && row.sdd !== "JLR online services");
+  const beyond = beyondOf(rows);
   const line = (name, of) =>
     `| ${name} | ${of.length} | ${COLUMNS.map((column) => of.filter((row) => columnOf(row) === column).length).join(" | ")} |`;
   const sections = [...new Set(has.map((row) => row.section))];
@@ -103,6 +111,19 @@ export async function mapFailures() {
   if (!text.includes(`**gone through for ${version}**`)) {
     failures.push(`docs/CAPABILITY_MATRIX.md has not been gone through for ${version}: go over its rows and name the version there`);
   }
+  const beyond = beyondOf(rowsOf(text)).length;
+  const lines = new Set();
+  for (const { name, at, rows } of registers) {
+    const register = await readFile(new URL(name, root), "utf8");
+    lines.add(register.split(/\r?\n/).filter((line) => line.startsWith("| ")).length);
+    if (!register.includes(at(version))) {
+      failures.push(`${name} has not been gone through for ${version}: does it tell what this version adds to SDD? Then name the version there`);
+    }
+    if (!register.includes(rows(beyond))) {
+      failures.push(`${name}: the map has ${beyond} rows beyond SDD now; see that each is told there, and say how many`);
+    }
+  }
+  if (lines.size > 1) failures.push(`${registers.map(({ name }) => name).join(" and ")} do not tell the same: one has a line the other has not`);
   return failures;
 }
 

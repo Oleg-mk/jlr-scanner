@@ -4,6 +4,7 @@
 //! `AppCore` and answers its interface's commands with the methods of the same names.
 
 mod adapter_service;
+mod adblue_service;
 mod battery_service;
 mod capture_service;
 mod ccf_service;
@@ -13,6 +14,7 @@ mod fault_record_service;
 mod fuel_trim_finding;
 mod fuel_trim_service;
 mod gearbox_service;
+mod gears_service;
 mod identification_service;
 mod kline_read_service;
 mod live_read_service;
@@ -34,30 +36,35 @@ use adapter_service::{
     lock_service, shared_service, AdapterService, NotSent, SharedAdapterService,
     SystemAdapterBackend, CONNECTOR_VOLTAGE_UNSUPPORTED, NO_BATTERY_BELOW_MILLIVOLTS,
 };
+use adblue_service::{AdBlueResult, AdBlueService, AdBlueStep, AdBlueTransaction, ADBLUE_TIMEOUT};
 use app_contracts::{
-    AdapterSnapshot, AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
+    AdBlueOffer, AdBlueRequest, AdBlueSnapshot, AdBlueState, AdBlueVerdict, AdapterSnapshot,
+    AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
     BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CarIdentificationSnapshot, CauseList,
     CauseRequest, CcfReadRequest, CcfReadSnapshot, CcfReadState, ComplaintChoice, DiagnosticError,
     DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest,
     DtcHelpSnapshot, FaultCausesList, FaultCausesRequest, FaultRecordsRequest,
     FaultRecordsSnapshot, FaultRecordsState, FuelTrimOffer, FuelTrimSnapshot, FuelTrimState,
     FuelTrimVerdict, GearboxOffer, GearboxRequest, GearboxSnapshot, GearboxState, GearboxVerdict,
-    LibraryPart, LibrarySnapshot, LiveReadRequest, LiveReadSnapshot, LiveReadState,
-    MileageSurveyRequest, MileageSurveySnapshot, MileageSurveyState, MisfireOffer, MisfireSnapshot,
-    MisfireState, MisfireVerdict, ModulePassportRequest, ModulePassportSnapshot,
-    ModulePassportState, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot,
-    ModuleReadState, ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState,
-    ServiceProcedureList, SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot,
-    StopStartOffer, StopStartRequest, StopStartSnapshot, StopStartState, StopStartVerdict,
-    SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState, VehicleCatalogueSnapshot,
-    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    GearsSnapshot, GearsState, GearsVerdict, LibraryPart, LibrarySnapshot, LiveReadRequest,
+    LiveReadSnapshot, LiveReadState, MileageSurveyRequest, MileageSurveySnapshot,
+    MileageSurveyState, MisfireOffer, MisfireSnapshot, MisfireState, MisfireVerdict,
+    ModulePassportRequest, ModulePassportSnapshot, ModulePassportState, ModuleReadKind,
+    ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot, ModuleReadState, ReadTiming,
+    RoutineRunRequest, RoutineRunSnapshot, RoutineRunState, ServiceProcedureList,
+    SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot, StopStartOffer,
+    StopStartRequest, StopStartSnapshot, StopStartState, StopStartVerdict, SubNetworkReadRequest,
+    SubNetworkReadSnapshot, SubNetworkReadState, VehicleCatalogueSnapshot, VehicleContextInput,
+    VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
 use bench_vehicle::BenchVehicle;
-pub use bench_vehicle::{BenchGearbox, BenchMixture, BenchMood};
+pub use bench_vehicle::{BenchAdBlue, BenchGearbox, BenchMixture, BenchMood};
 use capture_service::CaptureService;
 use ccf_service::{CcfService, CCF_READ_TIMEOUT};
+use diagnostic_execution::PreparedDiagnosticTransaction;
 use diagnostic_service::DiagnosticService;
+use diagnostic_session::adblue::AdBlueOffer as CarAdBlueOffer;
 use diagnostic_session::fuel_trim::FuelTrimOffer as CarFuelTrimOffer;
 use diagnostic_session::gearbox::GearboxOffer as CarGearboxOffer;
 use diagnostic_session::misfire::CylinderOffer;
@@ -70,6 +77,7 @@ use dtc_clear_service::{
 use fault_record_service::{FaultRecordService, FaultRecordStep, FAULT_RECORDS_TIMEOUT};
 use fuel_trim_service::{FuelTrimService, FuelTrimStep, FUEL_TRIM_TIMEOUT};
 use gearbox_service::{GearboxService, GearboxStep, GEARBOX_TIMEOUT};
+use gears_service::{GearsService, GearsStep, GEARS_TIMEOUT};
 use identification_service::{IdentificationService, CAR_NUMBER_TIMEOUT};
 use kline_read_service::{KlineReadService, PreparedKlineRead, KLINE_READ_TIMEOUT};
 use live_read_service::{LiveReadService, LIVE_READ_TIMEOUT};
@@ -80,7 +88,8 @@ use module_read_service::{
 };
 use mongoose_jlr::bench::{share_bus, SharedBenchBus};
 use mongoose_jlr::{
-    status_name, ExchangeTrace, MongooseDiagnosticError, MongooseUdsReadResult, VehicleRouteId,
+    status_name, ExchangeTrace, MongooseDiagnosticError, MongooseJ1979ReadResult,
+    MongooseUdsReadResult, VehicleRouteId,
 };
 use passport_service::{PassportService, PASSPORT_READ_TIMEOUT};
 use routine_run_service::{RoutineDue, RoutineRunService, ROUTINE_STEP_TIMEOUT};
@@ -135,7 +144,9 @@ type SharedFaultRecordService = Mutex<FaultRecordService>;
 type SharedStopStartService = Mutex<StopStartService>;
 type SharedMisfireService = Mutex<MisfireService>;
 type SharedGearboxService = Mutex<GearboxService>;
+type SharedGearsService = Mutex<GearsService>;
 type SharedFuelTrimService = Mutex<FuelTrimService>;
+type SharedAdBlueService = Mutex<AdBlueService>;
 
 type SharedPassportService = Mutex<PassportService>;
 
@@ -197,7 +208,19 @@ fn lock_gearbox<'a>(state: &'a SharedGearboxService) -> MutexGuard<'a, GearboxSe
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+fn lock_gears<'a>(state: &'a SharedGearsService) -> MutexGuard<'a, GearsService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn lock_fuel_trim<'a>(state: &'a SharedFuelTrimService) -> MutexGuard<'a, FuelTrimService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_adblue<'a>(state: &'a SharedAdBlueService) -> MutexGuard<'a, AdBlueService> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2246,6 +2269,11 @@ fn record_gearbox(check_state: &SharedGearboxService, report_state: &SharedSessi
     );
 }
 
+fn record_gears(check_state: &SharedGearsService, report_state: &SharedSessionReportService) {
+    let report = { lock_gears(check_state).take_report_json() };
+    record_check(report, report_state, SessionReportService::add_gears_check);
+}
+
 fn record_fuel_trim(
     check_state: &SharedFuelTrimService,
     report_state: &SharedSessionReportService,
@@ -2258,13 +2286,20 @@ fn record_fuel_trim(
     );
 }
 
+fn record_adblue(check_state: &SharedAdBlueService, report_state: &SharedSessionReportService) {
+    let report = { lock_adblue(check_state).take_report_json() };
+    record_check(report, report_state, SessionReportService::add_adblue_check);
+}
+
 /// The reads that repeat themselves: one of them at a time has the cable.
 struct Repeated<'a> {
     live: &'a SharedLiveReadService,
     stop_start: &'a SharedStopStartService,
     misfire: &'a SharedMisfireService,
     gearbox: &'a SharedGearboxService,
+    gears: &'a SharedGearsService,
     fuel_trim: &'a SharedFuelTrimService,
+    adblue: &'a SharedAdBlueService,
     report: &'a SharedSessionReportService,
 }
 
@@ -2278,13 +2313,37 @@ impl Repeated<'_> {
         record_misfire(self.misfire, self.report);
         lock_gearbox(self.gearbox).finish(GearboxVerdict::Ended);
         record_gearbox(self.gearbox, self.report);
+        lock_gears(self.gears).finish(GearsVerdict::Ended);
+        record_gears(self.gears, self.report);
         lock_fuel_trim(self.fuel_trim).finish(FuelTrimVerdict::Ended);
         record_fuel_trim(self.fuel_trim, self.report);
+        lock_adblue(self.adblue).finish(AdBlueVerdict::Ended, Instant::now());
+        record_adblue(self.adblue, self.report);
         if lock_live_read(self.live).is_running() {
             lock_live_read(self.live).stop("a check of the car took its place");
             record_live_run(self.live, self.report, bench);
         }
     }
+}
+
+/// One read by the standard's own protocol: no result where the adapter is
+/// gone. With it the exchange as it was, and whether the bench answered.
+#[allow(clippy::type_complexity)]
+fn ask_by_the_standard(
+    adapter_state: &SharedAdapterService,
+    transaction: &PreparedDiagnosticTransaction,
+    timeout: Duration,
+) -> (
+    Option<Result<MongooseJ1979ReadResult, DiagnosticError>>,
+    Option<ExchangeTrace>,
+    bool,
+) {
+    let mut service = lock_service(adapter_state);
+    let result = service.execute_j1979_read(transaction, timeout);
+    let trace = service.last_exchange_trace();
+    let result = result
+        .map(|result| result.map_err(|error| map_live_error_with_trace(error, trace.as_ref())));
+    (result, trace, service.is_bench())
 }
 
 fn start_misfire_now(
@@ -2312,15 +2371,8 @@ fn misfire_step_now(
 ) -> bool {
     let step = { lock_misfire(check_state).next_step(Instant::now()) };
     if let MisfireStep::Ask(due) = step {
-        let (result, trace, bench) = {
-            let mut service = lock_service(adapter_state);
-            let result = service.execute_j1979_read(&due.transaction, MISFIRE_TIMEOUT);
-            let trace = service.last_exchange_trace();
-            let result = result.map(|result| {
-                result.map_err(|error| map_live_error_with_trace(error, trace.as_ref()))
-            });
-            (result, trace, service.is_bench())
-        };
+        let asked = ask_by_the_standard(adapter_state, &due.transaction, MISFIRE_TIMEOUT);
+        let (result, trace, bench) = asked;
         let is_connected = result.is_some();
         let result = result.unwrap_or_else(|| Err(adapter_unavailable()));
         let mut check = lock_misfire(check_state);
@@ -2409,6 +2461,77 @@ fn gearbox_step_now(
     is_running
 }
 
+fn start_gears_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    repeated: &Repeated<'_>,
+    request: &GearboxRequest,
+) -> GearsSnapshot {
+    let check_state = repeated.gears;
+    let (adapter, bench, link) = {
+        let service = lock_service(adapter_state);
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
+    };
+    let Some(adapter) = adapter else {
+        return lock_gears(check_state).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    let silent = {
+        let mut module_read = lock_module_read(module_read_state);
+        module_read.forget_a_silent_car(link);
+        module_read.silent_on(link)
+    };
+    let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
+    let its = session.gears(request);
+    let mut check = lock_gears(check_state);
+    let reason = match its {
+        Some(its) if silent.contains(&its.ecu_family) => {
+            "the gearbox's module kept silent when it was asked before"
+        }
+        Some(its) => {
+            let (library, context) = (session.library(), &request.context);
+            return check.start(library, Some(&adapter), context, its, Instant::now());
+        }
+        None => "the loaded data has no such check for this car",
+    };
+    check.refuse(gears_service::not_offered(reason))
+}
+
+fn gears_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    check_state: &SharedGearsService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let step = { lock_gears(check_state).next_step(Instant::now()) };
+    if let GearsStep::Ask(due) = step {
+        let asked = ask_in_a_run(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.transaction,
+            GEARS_TIMEOUT,
+        );
+        let mut check = lock_gears(check_state);
+        let now = Instant::now();
+        check.record(due.index, asked.outcome, asked.trace, asked.bench, now);
+        if !asked.connected {
+            check.finish(GearsVerdict::NoAnswer);
+        }
+    }
+    let is_running = { lock_gears(check_state).is_running() };
+    if !is_running {
+        record_gears(check_state, report_state);
+    }
+    is_running
+}
+
 fn start_fuel_trim_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
@@ -2469,6 +2592,97 @@ fn fuel_trim_step_now(
     let is_running = { lock_fuel_trim(check_state).is_running() };
     if !is_running {
         record_fuel_trim(check_state, report_state);
+    }
+    is_running
+}
+
+fn start_adblue_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    repeated: &Repeated<'_>,
+    request: &AdBlueRequest,
+    drives: bool,
+) -> AdBlueSnapshot {
+    let check_state = repeated.adblue;
+    let (adapter, bench, link) = {
+        let service = lock_service(adapter_state);
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
+    };
+    let Some(adapter) = adapter else {
+        return lock_adblue(check_state).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    let silent = {
+        let mut module_read = lock_module_read(module_read_state);
+        module_read.forget_a_silent_car(link);
+        module_read.silent_on(link)
+    };
+    let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
+    let offer = session.adblue(request);
+    let mut check = lock_adblue(check_state);
+    let reason = match offer {
+        CarAdBlueOffer::Ready(its) if silent.contains(&its.ecu_family) => {
+            "the engine's module kept silent when it was asked before"
+        }
+        CarAdBlueOffer::Ready(its) if drives && !its.has_drive => {
+            "the loaded data has no such drive for this car"
+        }
+        CarAdBlueOffer::Ready(its) => {
+            let library = session.library();
+            let now = Instant::now();
+            return check.start(library, Some(&adapter), request, *its, drives, now);
+        }
+        CarAdBlueOffer::NoCheck => "the loaded data has no such check for this car",
+        CarAdBlueOffer::NotInData => "the loaded data are older than the check",
+        CarAdBlueOffer::EngineNotStated => "which engine the car has is not stated",
+    };
+    check.refuse(adblue_service::not_offered(reason))
+}
+
+fn adblue_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    check_state: &SharedAdBlueService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let step = { lock_adblue(check_state).next_step(Instant::now()) };
+    if let AdBlueStep::Ask(due) = step {
+        let (result, trace, bench, is_connected) = match &due.transaction {
+            AdBlueTransaction::Module(transaction) => {
+                let asked = ask_in_a_run(
+                    adapter_state,
+                    module_read_state,
+                    &due.ecu_family,
+                    transaction,
+                    ADBLUE_TIMEOUT,
+                );
+                let result = AdBlueResult::Module(asked.outcome);
+                (result, asked.trace, asked.bench, asked.connected)
+            }
+            AdBlueTransaction::Standard(transaction) => {
+                let asked = ask_by_the_standard(adapter_state, transaction, ADBLUE_TIMEOUT);
+                let (result, trace, bench) = asked;
+                let is_connected = result.is_some();
+                let result = result.unwrap_or_else(|| Err(adapter_unavailable()));
+                (AdBlueResult::Standard(result), trace, bench, is_connected)
+            }
+        };
+        let mut check = lock_adblue(check_state);
+        let now = Instant::now();
+        check.record(due.index, result, trace, bench, now);
+        if !is_connected {
+            check.finish(AdBlueVerdict::NoAnswer, now);
+        }
+    }
+    let is_running = { lock_adblue(check_state).is_running() };
+    if !is_running {
+        record_adblue(check_state, report_state);
     }
     is_running
 }
@@ -3017,7 +3231,9 @@ pub struct AppCore {
     stop_start: SharedStopStartService,
     misfire: SharedMisfireService,
     gearbox: SharedGearboxService,
+    gears: SharedGearsService,
     fuel_trim: SharedFuelTrimService,
+    adblue: SharedAdBlueService,
     passport: SharedPassportService,
     ccf: SharedCcfService,
     battery: SharedBatteryService,
@@ -3073,7 +3289,9 @@ impl AppCore {
             stop_start: Mutex::new(StopStartService::new()),
             misfire: Mutex::new(MisfireService::new()),
             gearbox: Mutex::new(GearboxService::new()),
+            gears: Mutex::new(GearsService::new()),
             fuel_trim: Mutex::new(FuelTrimService::new()),
+            adblue: Mutex::new(AdBlueService::new()),
             passport: Mutex::new(PassportService::new()),
             ccf: Mutex::new(CcfService::new()),
             battery: Mutex::new(BatteryService::new()),
@@ -3880,7 +4098,9 @@ impl AppCore {
             stop_start: &self.stop_start,
             misfire: &self.misfire,
             gearbox: &self.gearbox,
+            gears: &self.gears,
             fuel_trim: &self.fuel_trim,
+            adblue: &self.adblue,
             report: &self.session_report,
         }
     }
@@ -3986,6 +4206,56 @@ impl AppCore {
     }
 
     // ---------------------------------------------------------------------------
+    // SDD's check of whether every gear of the automatic gearbox engages and
+    // holds (ADR-0057): the person moves the lever and drives, and this asks for
+    // the gear again and again. Read only, one request at a time.
+    // ---------------------------------------------------------------------------
+    /// Whether SDD has this check too for the car described. Whether its gearbox
+    /// answers the offer of the other says.
+    pub fn gears_offer(&self, request: GearboxRequest) -> Result<bool, String> {
+        Ok(lock_session(&self.session).gears(&request).is_some())
+    }
+
+    pub fn get_gears_state(&self) -> Result<GearsSnapshot, String> {
+        Ok(lock_gears(&self.gears).snapshot())
+    }
+
+    pub fn start_gears_check(
+        self: &Arc<Self>,
+        request: GearboxRequest,
+    ) -> Result<GearsSnapshot, String> {
+        let snapshot = start_gears_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.repeated(),
+            &request,
+        );
+        if snapshot.state == GearsState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::Gears, LIVE_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    gears_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.gears,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    /// The person ends the check: what had stayed in by then, and what had not
+    /// engaged, stays, and joins the session.
+    pub fn stop_gears_check(&self) -> Result<GearsSnapshot, String> {
+        lock_gears(&self.gears).finish(GearsVerdict::Ended);
+        record_gears(&self.gears, &self.session_report);
+        self.get_gears_state()
+    }
+
+    // ---------------------------------------------------------------------------
     // SDD's check of the mixture an engine burns (ADR-0058): what its module adds
     // to the fuel or takes away, out of its memory or while it runs. Read only,
     // one request at a time.
@@ -4032,6 +4302,69 @@ impl AppCore {
         lock_fuel_trim(&self.fuel_trim).finish(FuelTrimVerdict::Ended);
         record_fuel_trim(&self.fuel_trim, &self.session_report);
         self.get_fuel_trim_state()
+    }
+
+    // ---------------------------------------------------------------------------
+    // SDD's two checks of the fluid a diesel's exhaust is cleaned with (ADR-0059):
+    // how much is in the tank, and the drive on which the engine tries the
+    // catalyst. Read only, one request at a time.
+    // ---------------------------------------------------------------------------
+    /// Whether SDD has the check of the level for the car described, from the
+    /// data and, where it was read, the car's configuration.
+    pub fn adblue_offer(&self, request: AdBlueRequest) -> Result<AdBlueOffer, String> {
+        let link = { lock_service(&self.adapter).car_link() };
+        let has_none = { lock_adblue(&self.adblue).has_said_none(&request.context) };
+        let mut session = lock_session(&self.session);
+        session.forget_configuration_unless_on(link);
+        Ok(match session.adblue(&request) {
+            CarAdBlueOffer::Ready(_) if has_none => AdBlueOffer::NotFitted,
+            CarAdBlueOffer::Ready(_) => AdBlueOffer::Ready,
+            CarAdBlueOffer::NoCheck => AdBlueOffer::NoCheck,
+            CarAdBlueOffer::NotInData => AdBlueOffer::NotInData,
+            CarAdBlueOffer::EngineNotStated => AdBlueOffer::EngineNotStated,
+        })
+    }
+
+    pub fn get_adblue_state(&self) -> Result<AdBlueSnapshot, String> {
+        Ok(lock_adblue(&self.adblue).snapshot(Instant::now()))
+    }
+
+    /// Standing, or the drive after it.
+    pub fn start_adblue_check(
+        self: &Arc<Self>,
+        request: AdBlueRequest,
+        drives: bool,
+    ) -> Result<AdBlueSnapshot, String> {
+        let snapshot = start_adblue_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.repeated(),
+            &request,
+            drives,
+        );
+        if snapshot.state == AdBlueState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::AdBlue, LIVE_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    adblue_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.adblue,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    /// The person ends the check or the drive: what was measured stays, and
+    /// joins the session.
+    pub fn stop_adblue_check(&self) -> Result<AdBlueSnapshot, String> {
+        lock_adblue(&self.adblue).finish(AdBlueVerdict::Ended, Instant::now());
+        record_adblue(&self.adblue, &self.session_report);
+        self.get_adblue_state()
     }
 
     /// The person ends the check: what was read stays, and joins the session.
@@ -4436,7 +4769,9 @@ impl AppCore {
         replace(&self.stop_start, StopStartService::new());
         replace(&self.misfire, MisfireService::new());
         replace(&self.gearbox, GearboxService::new());
+        replace(&self.gears, GearsService::new());
         replace(&self.fuel_trim, FuelTrimService::new());
+        replace(&self.adblue, AdBlueService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());
         // The battery read belongs to the car it was made of: the next car's

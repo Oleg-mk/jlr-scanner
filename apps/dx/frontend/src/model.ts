@@ -6,7 +6,12 @@ import { T } from "./words";
 
 /** What is wrong with a digital model, by the core's own numbers of it; every number between is a set of faults of its own. */
 export const HEALTHY = 0;
-export const LAST_FAULTS = 992;
+export const LAST_FAULTS = 989;
+/** A clutch of its gearbox does not take hold: the fourth gear and the fifth do not engage. */
+export const SLIPPING_GEARBOX = 990;
+/** Its engine has still to try the catalyst and warns, and is driven until it has; and a tank with too much of the fluid in it. */
+export const WARNS_OF_ADBLUE = 991;
+export const ADBLUE_OVERFULL = 992;
 /** Air gets into its engine past the meter, and shows at idle; and one short of fuel, which shows where it burns the most. */
 export const SUCKS_AIR = 993;
 export const SHORT_OF_FUEL = 994;
@@ -26,7 +31,9 @@ export const isEngineBlock = (block: ModuleSurveyEntry): boolean => block.ecuFam
 export interface Shows {
   misfire: boolean;
   gearbox: boolean;
+  gears: boolean;
   mixture: boolean;
+  adblue: boolean;
   slow: boolean;
   silent: boolean;
 }
@@ -56,7 +63,9 @@ export function showsOf(asked: ModuleSurveyEntry[], offers: Offers): Shows {
   return {
     misfire: engine && offers.misfireOffer === "READY",
     gearbox: offers.gearboxOffer === "READY",
+    gears: offers.gearboxOffer === "READY" && offers.gearsOffer,
     mixture: engine && offers.fuelTrimOffer === "READY",
+    adblue: engine && offers.adblueOffer === "READY",
     slow: engine,
     silent: asked.filter((block) => block.backendRoute === "ms-can").length >= LINE_BLOCKS,
   };
@@ -65,7 +74,9 @@ export function showsOf(asked: ModuleSurveyEntry[], offers: Offers): Shows {
 export function canShow(scenario: number, shows: Shows | null): boolean {
   if (shows === null || isFaults(scenario) || scenario === HEALTHY) return true;
   if (scenario === YOUNG_GEARBOX || scenario === WORN_GEARBOX) return shows.gearbox;
+  if (scenario === SLIPPING_GEARBOX) return shows.gears;
   if (scenario === SUCKS_AIR || scenario === SHORT_OF_FUEL) return shows.mixture;
+  if (scenario === WARNS_OF_ADBLUE || scenario === ADBLUE_OVERFULL) return shows.adblue;
   return scenario === MISFIRING ? shows.misfire : scenario === SLOW_ENGINE ? shows.slow : shows.silent;
 }
 
@@ -77,6 +88,9 @@ export function troubleOf({ scenario }: Model): string {
   if (scenario === SHORT_OF_FUEL) return T("Бракує палива");
   if (scenario === WORN_GEARBOX) return T("Зношений фрикціон коробки");
   if (scenario === YOUNG_GEARBOX) return T("Коробка ще вчиться");
+  if (scenario === SLIPPING_GEARBOX) return T("Четверта передача не вмикається");
+  if (scenario === WARNS_OF_ADBLUE) return T("Попередження про AdBlue");
+  if (scenario === ADBLUE_OVERFULL) return T("Переповнений бак AdBlue");
   if (scenario === SLOW_ENGINE) return T("Двигун відповідає довго");
   if (scenario === SILENT_LINE) return T("Мовчить лінія {line}", { line: "MS-CAN" });
   return T("Несправності №{n}", { n: scenario });

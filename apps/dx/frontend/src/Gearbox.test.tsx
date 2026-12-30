@@ -163,7 +163,9 @@ describe("what the gearbox has learned (ADR-0057)", () => {
       stopStart: null,
       misfire: null,
       gearbox: { finding: "LEARNING", clutches: young().clutches, outside: [], wear: null },
+      gears: null,
       fuelTrim: null,
+      adblue: null,
       mayBeGateway: [],
       writtenBy: null,
     };

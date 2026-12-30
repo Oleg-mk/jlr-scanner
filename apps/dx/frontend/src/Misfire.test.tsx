@@ -175,7 +175,9 @@ describe("which cylinder misfires (ADR-0056)", () => {
       stopStart: null,
       misfire: { cylinders: eight() },
       gearbox: null,
+      gears: null,
       fuelTrim: null,
+      adblue: null,
       mayBeGateway: [],
       writtenBy: null,
     };

@@ -23,7 +23,9 @@ reading, in this order:
    the owner by its rows, never by cars; a car is only an example on a screen
    (his words of 2026-12-26: «знову тіж граблі», then «Так, від SDD»). Read its
    head and the section your work touches, and change the row together with the
-   work.
+   work. `docs/BEYOND_SDD.md` is its other half: what SDD does there and what is
+   added here, kept on his word of 2026-12-29 for us and for users; what adds
+   something writes its line there.
 3. `docs/journal/` — what happened and why, by month, newest first. Read the
    newest entries of the current month, and an older entry when a document
    cites its date; never the whole folder.

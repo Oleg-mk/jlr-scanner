@@ -1,7 +1,8 @@
 # ADR-0057: What the gearbox has learned: SDD's check of its clutches, and the drive that teaches them
 
 - Status: **Accepted, 2026-12-28**, on the owner's «Так, будуємо» to the drawing of the page
-  «Коробка передач» in ProwlOne DX. Amended 2026-12-29: the older six-speed gearbox.
+  «Коробка передач» in ProwlOne DX. Amended 2026-12-29: the older six-speed gearbox; and
+  2026-12-30: whether every gear of the nine-speed one engages.
 - Refines: `ADR-0022`, whose rules for reading on the move and for the pace of repeated reads hold
   here; `ADR-0055`, whose run and whose way of being recorded this check shares. Amends `ADR-0053`
   (an advice of SDD's leads here too) and `ADR-0049` (the digital model has two more troubles).
@@ -119,5 +120,53 @@ the module does not give the numbers, for its software to be updated.
     are out already read the next edition as they read this one. SDD's advice to look at this wear,
     met on the way from a complaint, opens the page (`ADR-0053`). The two troubles of the digital
     model, a worn clutch and a gearbox that is still learning, are there for this gearbox too.
+
+It needs an edition of the data made since, as the check itself did. No car has been asked.
+
+## Amendment, 2026-12-30: whether every gear of the nine-speed gearbox engages and stays in
+
+The owner: «потім 9 ступенева кпп»; and to the drawing: «Так, будуємо».
+
+SDD has a second check of the nine-speed gearbox that only reads, in seven of its 55 service menus,
+the seven that have the check of what its clutches have learned. Standing, with the engine running
+and the brake held, the lever goes to P, N and R; then the car is driven in the gearbox's S mode
+through the first five gears by the paddles, at 1,000 to 3,000 revs. Each of the eight has to stay
+in for ten seconds without a break, with the oil warm all the while. At its end SDD says that the
+gearbox works, or that not every condition was met.
+
+19. **It is the other view of the same page.** Where the car has it, two keys stand in the head of
+    the panel, the clutches and the gears, and between them nothing of the page's frame moves. Each
+    view makes its own check while it is open, and to go to the other ends it (decision 7). After a
+    good first check, where nothing was found and the gearbox jerks still, the page leads on to the
+    second and has a way back.
+20. **What is asked is what SDD asks**: of the gearbox's module the gear it asks its clutches for,
+    the gear that is in and the warmth of the oil; of the engine's module the revs; of the lever's
+    module the mode. Besides these the fault codes of the first two. One request at a time, no closer
+    together than a live read; no session is opened, no module unlocked, and nothing is written. The
+    person moves the lever and drives, and the gearbox shifts by itself and by nothing of ours.
+21. **What counts is SDD's**: the gear asked for is the one that is in, for ten seconds without a
+    break, and the oil, the mode and the revs are right. A break begins the ten anew.
+22. **Four things are ours.** A gear that is asked for five seconds in vain is said not to engage,
+    with how long and what stayed in, where SDD says at the end that something was not met; after ten
+    in vain it is not waited for, so the check ends by itself. The page says at every moment what the
+    driver is to do. The engine's being off is told. And what a module does not tell is gone without
+    and said to be untold; where the gears themselves are not told there is no result.
+23. **Which clutch engages a gear is not SDD's word.** It is the public table of this gearbox
+    ([ZF 9HP transmission](https://en.wikipedia.org/wiki/ZF_9HP_transmission)), and it agrees with the
+    gears in which SDD's own drive teaches each clutch. It stands beside every gear. Of several that
+    do not engage the clutch they share is named, and where they share none nothing is guessed.
+24. **The oil goes by the degrees.** SDD's program sets 50 and 110 against the number as the module
+    sends it, while its own description of that number takes 40 degrees off it. The words in its
+    window say 50 to 110 °C, and so does the drive that teaches the clutches; so does this page. A
+    car will show which of the two is meant.
+25. **That the gears are well is said only of all eight.** Ended before, the check says how many of
+    them were gone through. Codes in the gearbox's module come before a good word on it, as before.
+26. **It is recorded**: `prowlone.gears-check`, operation `GEARS_CHECK`, with every change of the
+    gear and when. The history has a line of its own for it beside the clutches', and the printed
+    report every gear with its clutches and its seconds.
+27. **The data keep it in records of their own**, so that the programs that are out read the next
+    edition as they read this one. The digital model has one trouble for it, a gearbox whose fourth
+    gear does not engage (990). SDD's advice to make this check, met on the way from a complaint,
+    opens the page (`ADR-0053`).
 
 It needs an edition of the data made since, as the check itself did. No car has been asked.

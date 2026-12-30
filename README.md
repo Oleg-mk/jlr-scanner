@@ -40,6 +40,9 @@ They stand side by side on one computer.
   have confirmed it, and at your own risk. Everything else only reads.
 - Speaks English, Ukrainian and Russian.
 
+What SDD itself does at each of these and what is added to it here stand side by side in
+[Beside SDD](docs/BEYOND_SDD.md), with what SDD does and this does not.
+
 Flashing modules and programming keys are not planned — that is a
 deliberate choice.
 

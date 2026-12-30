@@ -15,7 +15,7 @@
 //! Usage: `cargo run -p sdd-ingest --example export_manifests --
 //! [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>]
 //! [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>]
-//! <out dir> <root>...`
+//! [--adblue <folder>] <out dir> <root>...`
 //!
 //! SDD's service procedures are told in reviewed words (`ADR-0051`), which
 //! are kept with the library and not in the tree. `--procedures` names the
@@ -39,33 +39,39 @@
 //!
 //! What its check of the automatic gearbox goes by (`ADR-0057`) - the clutches,
 //! the limits, the lessons - is in no table of SDD's. `--gearbox` names the
-//! folder of the reviewed `check.json` that says it, and `wear.json` that says
-//! what an older gearbox is checked for; which cars have which, and how an older
-//! one is taught, is read from the menus. Without it none is exported.
+//! folder of the reviewed `check.json` that says it, of `wear.json` that says
+//! what an older gearbox is checked for, and of `gears.json` that says how the
+//! gears are gone through; which cars have which, and how an older one is
+//! taught, is read from the menus. Without it none is exported.
 //!
 //! Its check of the mixture (`ADR-0058`) is handed in the same way:
 //! `--fuel-trims` names the folder of a `check.json` with the kinds of answer,
 //! which engines keep which kind of memory, and what may be wrong.
+//!
+//! Its checks of the exhaust fluid (`ADR-0059`) go by a table of the tanks.
+//! `--adblue` names the folder it is in, with a `check.json` that says what is
+//! asked for and what it is held against.
 
 use knowledge::{
-    sha256_bytes, ContentFingerprint, DimensionConstraint, FuelTrimParts, IngestionAdapter,
-    IngestionBatch, JsonManifestAdapter, KnowledgeError, KnowledgeStore, RedistributionStatus,
-    SourceId, SourceRecord, SourceType,
+    sha256_bytes, AdBlueParts, ContentFingerprint, DimensionConstraint, FuelTrimParts,
+    IngestionAdapter, IngestionBatch, JsonManifestAdapter, KnowledgeError, KnowledgeStore,
+    RedistributionStatus, SourceId, SourceRecord, SourceType,
 };
 use sdd_ingest::{
-    ccf_document_qualification, is_text_item_id, BatteryFormatting, CanLinkMonitorAdapter, CarList,
-    CauseShelf, CauseWords, CcfAdapter, ComplaintListAdapter, ConfigurationMenuAdapter,
-    ConverterCatalogue, DiagnosisLeftOut, DiagnosisWords, DiagnosisYear, DiagnosticAdviceAdapter,
-    DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter,
-    FuelTrimMemory, FuelTrimShelf, GearboxShelf, GearboxWearShelf, IvsLineageAdapter, LeftOut,
-    ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleLayouts,
-    ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers, ProcedureWords,
-    RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter, StopStartAdapter,
-    StopStartWords, TextLookup, VariantQualifiersAdapter, VinDecodeAdapter, CLUSTER_ODOMETER,
-    DIAGNOSIS_PARSER_ID, DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN,
-    FAULT_CAUSES_PARSER_ID, FAULT_CAUSES_PARSER_VERSION, FUEL_TRIM_PARSER_ID,
-    FUEL_TRIM_PARSER_VERSION, GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION, GEARBOX_WEAR_PARSER_ID,
-    GEARBOX_WEAR_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE, STOP_START_PARSER_ID,
+    ccf_document_qualification, is_text_item_id, AdBlueExcepted, AdBlueShelf, BatteryFormatting,
+    CanLinkMonitorAdapter, CarList, CauseShelf, CauseWords, CcfAdapter, ComplaintListAdapter,
+    ConfigurationMenuAdapter, ConverterCatalogue, DiagnosisLeftOut, DiagnosisWords, DiagnosisYear,
+    DiagnosticAdviceAdapter, DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter,
+    DtcHelpAdapter, FuelTrimMemory, FuelTrimShelf, GearboxShelf, GearboxWearShelf, GearsShelf,
+    IvsLineageAdapter, LeftOut, ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter,
+    ModuleLayouts, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
+    ProcedureWords, RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter,
+    StopStartAdapter, StopStartWords, TextLookup, VariantQualifiersAdapter, VinDecodeAdapter,
+    ADBLUE_PARSER_ID, ADBLUE_PARSER_VERSION, CLUSTER_ODOMETER, DIAGNOSIS_PARSER_ID,
+    DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN, FAULT_CAUSES_PARSER_ID,
+    FAULT_CAUSES_PARSER_VERSION, FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION, GEARBOX_PARSER_ID,
+    GEARBOX_PARSER_VERSION, GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION, GEARS_PARSER_ID,
+    GEARS_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE, STOP_START_PARSER_ID,
     STOP_START_PARSER_VERSION, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -1250,8 +1256,9 @@ struct OfMenus {
     parser: (&'static str, &'static str),
 }
 
-/// SDD's checks of what an automatic gearbox has learned and, of an older one,
-/// of its wear (`ADR-0057`), and of the mixture an engine burns (`ADR-0058`).
+/// SDD's checks of what an automatic gearbox has learned, of an older one's wear
+/// and of whether every gear engages (`ADR-0057`), of the mixture an engine burns (`ADR-0058`) and of
+/// the fluid a diesel's exhaust is cleaned with (`ADR-0059`).
 const GEARBOX: OfMenus = OfMenus {
     file: "gearbox.json",
     source: [
@@ -1270,6 +1277,15 @@ const GEARBOX_WEAR: OfMenus = OfMenus {
     ],
     parser: (GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION),
 };
+const GEARS: OfMenus = OfMenus {
+    file: "gearbox_gears.json",
+    source: [
+        "sdd-169-gearbox-gears",
+        "SDD check of whether every gear engages and holds",
+        "its program and the menus that start it",
+    ],
+    parser: (GEARS_PARSER_ID, GEARS_PARSER_VERSION),
+};
 const FUEL_TRIMS: OfMenus = OfMenus {
     file: "fuel_trim.json",
     source: [
@@ -1279,12 +1295,28 @@ const FUEL_TRIMS: OfMenus = OfMenus {
     ],
     parser: (FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION),
 };
+const ADBLUE: OfMenus = OfMenus {
+    file: "adblue.json",
+    source: [
+        "sdd-169-adblue",
+        "SDD checks of the exhaust fluid",
+        "its programs, its table of the tanks and the menus that start them",
+    ],
+    parser: (ADBLUE_PARSER_ID, ADBLUE_PARSER_VERSION),
+};
 
 /// What `check.json` of the mixture's check holds.
 #[derive(serde::Deserialize)]
 struct FuelTrimWritten {
     parts: FuelTrimParts,
     memories: Vec<FuelTrimMemory>,
+}
+
+/// And that of the checks of the exhaust fluid.
+#[derive(serde::Deserialize)]
+struct AdBlueWritten {
+    parts: AdBlueParts,
+    excepted: Vec<AdBlueExcepted>,
 }
 
 /// One such check as its shelf has it, with the cars whose menus have it.
@@ -1332,10 +1364,11 @@ fn read(found: &Found) -> std::io::Result<String> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str =
-        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>] <out dir> <root>...";
+        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>] [--adblue <folder>] <out dir> <root>...";
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut procedures, mut diagnosis, mut causes) = (None, None, None);
     let (mut stop_start, mut gearbox, mut fuel_trims) = (None, None, None);
+    let mut adblue = None;
     let mut args = &args[..];
     while let [option, folder, rest @ ..] = args {
         match option.as_str() {
@@ -1345,6 +1378,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--stop-start" => stop_start = Some(Path::new(folder)),
             "--gearbox" => gearbox = Some(Path::new(folder)),
             "--fuel-trims" => fuel_trims = Some(Path::new(folder)),
+            "--adblue" => adblue = Some(Path::new(folder)),
             _ => break,
         }
         args = rest;
@@ -1846,6 +1880,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 out,
                 &mut store,
             )?);
+
+            let written = std::fs::read_to_string(folder.join("gears.json"))?;
+            let parts = serde_json::from_str(&written)?;
+            let mut shelf = GearsShelf::new(parts, timeline.clone())?;
+            let prints = sha256_bytes(written.as_bytes())
+                + &menus.each(|menu, program, marker| shelf.insert(menu, program, marker))?;
+            let batch = |source: &SourceRecord| shelf.batch(source);
+            summary.push(export_of_menus(&GEARS, &prints, batch, out, &mut store)?);
         }
         None => println!("  no kinds of gearbox given: the checks of one are not exported"),
     }
@@ -1866,6 +1908,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )?);
         }
         None => println!("  no numbers of the mixture given: the check of it is not exported"),
+    }
+    match adblue {
+        Some(folder) => {
+            let written = std::fs::read_to_string(folder.join("check.json"))?;
+            let table = std::fs::read_to_string(folder.join("tanks.xml"))?;
+            let AdBlueWritten { parts, excepted } = serde_json::from_str(&written)?;
+            let mut shelf = AdBlueShelf::new(parts, &table, excepted, timeline.clone())?;
+            let prints = sha256_bytes(written.as_bytes())
+                + &sha256_bytes(table.as_bytes())
+                + &menus.each(|menu, program, marker| shelf.insert(menu, program, marker))?;
+            let batch = |source: &SourceRecord| shelf.batch(source);
+            summary.push(export_of_menus(&ADBLUE, &prints, batch, out, &mut store)?);
+        }
+        None => println!("  no numbers of the exhaust fluid given: its checks are not exported"),
     }
 
     let mut bundle = Bundle::create(out, "did_catalogue.json")?;

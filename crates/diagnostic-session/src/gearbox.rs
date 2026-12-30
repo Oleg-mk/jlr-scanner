@@ -67,7 +67,7 @@ pub(crate) fn of_car(
 
 /// Whether the ways of a menu's item hold for the car. One whose conditions
 /// cannot be read holds for nobody.
-fn holds(car: &CarQualifiers, when: Option<&str>) -> Offer {
+pub(crate) fn holds(car: &CarQualifiers, when: Option<&str>) -> Offer {
     let ways = when.map(parse_ways);
     match ways.as_ref().is_some_and(Vec::is_empty) {
         true => Offer::Fails,
@@ -77,7 +77,7 @@ fn holds(car: &CarQualifiers, when: Option<&str>) -> Offer {
 
 /// It hangs on nothing but that the gearbox is an automatic one, and that is
 /// not waited for: a manual one has no module to ask.
-fn is_presumed(offer: &Offer) -> bool {
+pub(crate) fn is_presumed(offer: &Offer) -> bool {
     matches!(offer, Offer::Open(on) if on.iter().all(|one| one == GEARBOX_QUALIFIER))
 }
 

@@ -68,6 +68,15 @@ describe("the page's own stylesheet", () => {
     expect(page).toMatch(/\.mfpanel > \.mfplan\{flex:1 1 0/);
   });
 
+  it("gives the tank and its map all the room their panels have as well (2026-12-29)", () => {
+    expect(page).toMatch(/\.adpanel > \.adtank,\.adpanel > \.admap\{flex:1 1 0/);
+  });
+
+  it("keeps the digital model's ignition in sight: what is wrong with the car scrolls over it, and the panel itself does not (2026-12-29)", () => {
+    expect(page).toMatch(/\.mmain > \.mside\.panel:last-child\{overflow:hidden/);
+    expect(page).toMatch(/\.mopts\{[^}]*overflow-y:auto/);
+  });
+
   it("keeps two lines for the names of the clutches that learn, so that what to do now stays where it is (2026-12-29)", () => {
     expect(page).toMatch(/\(min-width:1280px\)\{\.gbpanel \+ \.spdo \.spbig\.held\{display:grid;align-content:end;min-height:2\.4em\}\}/);
   });

@@ -16,9 +16,9 @@ import type {
 import { wording } from "./proceduresView";
 import { engineBlockOf, listed } from "./sayings";
 import type { SessionState } from "./session";
-import { figureOf, NONE, NOTHING, unbroken, type Fact, type MarkId, type Moment, type Order, type Tile, type Todo } from "./trialView";
+import { figureOf, NONE, NOTHING, secondsWord, unbroken, type Fact, type MarkId, type Moment, type Order, type Tile, type Todo } from "./trialView";
 import type { View } from "./view";
-import { counts, fixed, language, T, W, whole } from "./words";
+import { fixed, language, T, W } from "./words";
 
 /**
  * SDD's check of the mixture an engine burns (ADR-0058), told as the drawings the owner approved tell it («Так, будуємо»,
@@ -394,8 +394,6 @@ function howFar({ rows, state, isKept }: FuelTrimSnapshot): Fact {
 }
 
 // ------------------------------------------------------------------ what to do at this very moment
-
-const secondsWord = (seconds: number): string => unbroken(`${whole(seconds)} ${counts(seconds, "секунду", "секунди", "секунд")}`);
 
 function momentOf({ hint, atSpeed, secondsLeft }: FuelTrimLead, seen: FuelTrimSnapshot): Moment {
   const next = (title: string, text: string): Moment => ({ mark: "NEXT", title, text });

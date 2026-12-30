@@ -1129,6 +1129,8 @@ pub enum CheckPage {
     Gearbox,
     /// The mixture the engine burns (`ADR-0058`).
     FuelTrim,
+    /// The fluid a diesel's exhaust is cleaned with (`ADR-0059`).
+    AdBlue,
 }
 
 /// One thing to look at.
@@ -3633,6 +3635,163 @@ pub struct KeptGearbox {
 }
 
 // ---------------------------------------------------------------------------
+// SDD's check of whether every gear of the automatic gearbox engages and holds
+// (`ADR-0057`, amended on 2026-12-30): the lever's places on the spot, and the
+// lower gears on the road. The person drives, and all of it is read. What it
+// is asked for with is a [`GearboxRequest`].
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearsState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// How the check ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearsVerdict {
+    /// By itself, or by the person once a gear had failed: what was found
+    /// stands.
+    Done,
+    /// The person ended it before every gear was come to, or its time was up.
+    Ended,
+    /// The gearbox's module fell silent.
+    NoAnswer,
+}
+
+/// What it says of the gearbox.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearsFinding {
+    /// Every gear engaged and stayed in.
+    Good,
+    /// A gear was asked for and did not engage.
+    Fails,
+    /// Not every gear was come to, and none of those that were failed.
+    Unfinished,
+    /// The module does not tell its gears.
+    NotTold,
+}
+
+/// How a gear has done so far.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearsMark {
+    /// It was not come to, or did not stay in for its time.
+    Waiting,
+    /// It is in, and its seconds count.
+    Holding,
+    Held,
+    Fails,
+}
+
+/// A place of the lever, or a gear.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearsPlace {
+    /// `P`, `N`, `R`, or the gear's number.
+    pub name: String,
+    pub on_the_road: bool,
+    pub mark: GearsMark,
+    /// The whole seconds it has stayed in without a break.
+    pub seconds: u32,
+    /// For so many seconds at the longest the module asked for it and another
+    /// stayed in; none where it engaged as a gear does.
+    pub in_vain: Option<u32>,
+    /// What stayed in then, where that is a gear or a place.
+    pub stayed: Option<String>,
+    /// The clutches that hold it closed, where that is known.
+    pub clutches: Vec<String>,
+}
+
+/// The numbers of this moment.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearsMoment {
+    /// What is in, and what the module asks its clutches for.
+    pub engaged: Option<String>,
+    pub asked: Option<String>,
+    /// In rpm; whether it is right is told on the road alone.
+    pub revs: CheckReading,
+    /// In °C.
+    pub oil: CheckReading,
+    /// Whether the mode is on that the gears are driven through in.
+    pub sport: Option<bool>,
+}
+
+/// What the person is to do now, or why the seconds do not count.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GearsHint {
+    StartTheEngine,
+    WarmTheOil,
+    LetItCool,
+    /// The gear is to be selected.
+    Select,
+    /// It is selected: it is to stay in for so many seconds yet.
+    Hold,
+    /// The module has asked for it for so many seconds, and it is not in.
+    DoesNotEngage,
+    ChooseSport,
+    MoreRevs,
+    FewerRevs,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearsNow {
+    pub hint: GearsHint,
+    /// The gear it is about, or the one that comes next.
+    pub gear: String,
+    pub on_the_road: bool,
+    pub seconds: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct GearsSnapshot {
+    pub state: GearsState,
+    pub verdict: Option<GearsVerdict>,
+    /// None while the check goes on.
+    pub finding: Option<GearsFinding>,
+    pub gears: Vec<GearsPlace>,
+    /// Each is to stay in for so many seconds.
+    pub held_for: u32,
+    pub moment: GearsMoment,
+    /// None until everything has been read once, and at the end.
+    pub now: Option<GearsNow>,
+    /// The fault codes the gearbox's module holds and those of the engine's;
+    /// none where it has not said.
+    pub gearbox_codes: Option<Vec<String>>,
+    pub engine_codes: Option<Vec<String>>,
+    /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
+/// The check of a session kept on this computer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptGears {
+    pub finding: GearsFinding,
+    pub gears: Vec<GearsPlace>,
+}
+
+// ---------------------------------------------------------------------------
 // SDD's check of the mixture an engine burns (`ADR-0058`): how much fuel the
 // engine's module has to add or to take away. A newer engine tells it while it
 // runs, an older one for every load at once, out of its memory. All of it is
@@ -3904,6 +4063,271 @@ pub struct KeptFuelTrim {
     pub after: Option<FuelTrimFigure>,
 }
 
+// ---------------------------------------------------------------------------
+// SDD's two checks of the fluid a diesel's exhaust is cleaned with
+// (`ADR-0059`): how much of it is in the tank, and the drive on which the
+// engine tries whether the catalyst cleans. All of it is read.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AdBlueRequest {
+    pub context: VehicleContextInput,
+    /// The car's own number: it says the year where SDD's menu asks for one.
+    #[serde(default)]
+    pub vin: Option<String>,
+}
+
+/// Whether SDD has the check of the level for this car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AdBlueOffer {
+    Ready,
+    NoCheck,
+    /// The engine itself has said that this car has no such tank.
+    NotFitted,
+    /// The loaded data are older than the check.
+    NotInData,
+    /// Some of its engines have it, and which it is has not been said.
+    EngineNotStated,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AdBlueState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// How the check, or the drive after it, ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AdBlueVerdict {
+    /// By itself: all there is was read, or the engine has tried the catalyst.
+    Done,
+    /// The person ended it, or its time was up.
+    Ended,
+    /// The engine's module was silent, or the cable was gone.
+    NoAnswer,
+}
+
+/// What the answers say, the first of these that is so; the last three are of
+/// a drive.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AdBlueFinding {
+    /// The engine knows of no such tank: this car has none.
+    NotFitted,
+    /// The module answers, and does not tell the level.
+    NotTold,
+    /// The circuit of the sensor in the tank is open.
+    SensorOpen,
+    /// The sensor sees no level: the tank is all but empty, or too full.
+    Unseen,
+    /// More is in the tank than it is to hold.
+    TooFull,
+    /// There is too little, and the engine keeps a code for it.
+    AddFirst,
+    /// Codes of the parts the fluid goes through: no drive mends those.
+    Faults,
+    /// There is enough, and the car warns that it will soon not start: the
+    /// engine has still to try the catalyst, and does so on the road alone.
+    DriveNeeded,
+    MayAdd,
+    Enough,
+    /// The engine has tried it, and warns of nothing any more.
+    CatalystGood,
+    /// It has, and warns all the same.
+    CauseRemains,
+    /// The drive ended before it had.
+    NotFinished,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AdBlueLevel {
+    /// None where the sensor sees no level.
+    pub litres: Option<f64>,
+    /// What the tank holds full.
+    pub full: f64,
+    /// Some of these cars have a larger tank, and which this one has only its
+    /// configuration says.
+    pub or_full: Option<f64>,
+    /// What may be added, cut down to a tenth; below nought what is over.
+    pub room: Option<f64>,
+    /// For so many seconds more the sensor has to come to rest.
+    pub settles_in: u32,
+    /// It was measured before the drive.
+    pub is_from_before: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AdBlueSays {
+    /// The car warns that it will soon not start.
+    Warning,
+    /// There is too little of the fluid.
+    Low,
+    /// A part the fluid goes through is broken.
+    Fault,
+}
+
+/// A fault code that is about the fluid or its catalyst.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AdBlueFault {
+    /// As it is written: `P2BAF`.
+    pub code: String,
+    pub says: AdBlueSays,
+    /// Its test fails, or failed the last time it ran; otherwise the module
+    /// only still keeps the code.
+    pub in_force: bool,
+}
+
+/// What the engine says of its own trial of the catalyst since its codes were
+/// last cleared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AdBlueCatalyst {
+    Tried,
+    NotTried,
+    Untold,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AdBlueMoment {
+    /// In °C.
+    pub fluid: CheckReading,
+    /// In °C, against what it is to be in the drive.
+    pub catalyst: CheckReading,
+    /// The ammonia the catalyst holds, against what it is to hold when it is
+    /// as warm as it is now.
+    pub ammonia: CheckReading,
+    pub engine_runs: Option<bool>,
+    /// The fluid is under its pressure.
+    pub pressure: Option<bool>,
+    /// The NOx sensors work.
+    pub sensors: Option<bool>,
+    /// The engine does nothing out of the ordinary.
+    pub ordinary: Option<bool>,
+    /// The catalyst is taking the ammonia in for its trial.
+    pub storing: Option<bool>,
+}
+
+/// What the driver is to do now, the first thing that is wrong.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AdBlueHint {
+    /// What the drive goes by is being read for the first time.
+    Reading,
+    StartTheEngine,
+    /// The engine does not say how warm the catalyst is: there is only the
+    /// speed to go by.
+    Untold,
+    /// It burns the soot off, or warms its exhaust: that is to end first.
+    LetItFinish,
+    WarmUp,
+    /// The pressure was there and is gone: there are codes to look at.
+    PressureLost,
+    MoreGas,
+    LessGas,
+    WaitForThePressure,
+    WaitForTheSensors,
+    /// All is right: the minutes are counted.
+    Hold,
+    /// The ammonia is taken in: until the engine has tried the catalyst.
+    HoldOn,
+    /// It has: whether the warning goes out is seen in a moment.
+    SeeTheWarning,
+}
+
+/// A part of the map where both are right: from one temperature to another,
+/// and between how much ammonia.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AdBlueZone {
+    pub from: f64,
+    pub to: f64,
+    pub min: f64,
+    pub max: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AdBluePoint {
+    pub catalyst: f64,
+    pub ammonia: f64,
+}
+
+/// The drive.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AdBlueRoad {
+    pub seconds: u32,
+    /// Both were right for so long, of the minutes that takes.
+    pub right_seconds: u32,
+    pub minutes: u8,
+    /// Since so long the ammonia is being taken in.
+    pub storing_seconds: Option<u32>,
+    pub hint: AdBlueHint,
+    /// The engine says itself when it has tried the catalyst. Where it does
+    /// not, the warning on the instruments does, by going out.
+    pub tells_the_end: bool,
+    /// Where the catalyst has been, thinned out.
+    pub trail: Vec<AdBluePoint>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AdBlueSnapshot {
+    pub state: AdBlueState,
+    pub verdict: Option<AdBlueVerdict>,
+    pub finding: Option<AdBlueFinding>,
+    pub level: Option<AdBlueLevel>,
+    /// None until its codes are read.
+    pub faults: Option<Vec<AdBlueFault>>,
+    pub catalyst: AdBlueCatalyst,
+    pub moment: AdBlueMoment,
+    pub zone: Vec<AdBlueZone>,
+    /// Whether SDD has the drive for this car.
+    pub has_drive: bool,
+    /// None before a drive.
+    pub road: Option<AdBlueRoad>,
+    /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
+/// The check of a session kept on this computer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptAdBlue {
+    pub finding: AdBlueFinding,
+    pub level: Option<AdBlueLevel>,
+    pub faults: Option<Vec<AdBlueFault>>,
+    /// The seconds the drive took, where there was one.
+    pub drove: Option<u32>,
+}
+
 /// One code of a session kept on this computer: the block that held it, the
 /// code worded as the loaded data words it, and whether the check's first
 /// read of the block held it already.
@@ -3967,9 +4391,16 @@ pub struct KeptSession {
     /// The last check of what the gearbox has learned (`ADR-0057`).
     #[serde(default)]
     pub gearbox: Option<KeptGearbox>,
+    /// The last check of whether its gears engage and hold (`ADR-0057`).
+    #[serde(default)]
+    pub gears: Option<KeptGears>,
     /// The last check of the mixture the engine burns (`ADR-0058`).
     #[serde(default)]
     pub fuel_trim: Option<KeptFuelTrim>,
+    /// The last check of the exhaust fluid, or the drive after it
+    /// (`ADR-0059`).
+    #[serde(default)]
+    pub adblue: Option<KeptAdBlue>,
     /// The blocks read through their gateway whose part number was not told
     /// from the gateway's: their codes may be the gateway's own (the re-audit
     /// of 2026-12-22, finding 10).

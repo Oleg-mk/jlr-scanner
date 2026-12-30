@@ -1,11 +1,16 @@
 import type {
+  AdBlueOffer,
+  AdBlueSnapshot,
   CylinderReading,
   FuelTrimOffer,
   FuelTrimSnapshot,
   GearboxOffer,
   GearboxSnapshot,
+  GearsSnapshot,
+  KeptAdBlue,
   KeptFuelTrim,
   KeptGearbox,
+  KeptGears,
   KeptMisfire,
   KeptStopStart,
   MisfireOffer,
@@ -16,9 +21,10 @@ import type {
 import type { Named } from "./session";
 
 /**
- * A check made with the car in hand while its page is open: the core repeats its reads, and the window looks. Four go this
+ * A check made with the car in hand while its page is open: the core repeats its reads, and the window looks. Six go this
  * way: of the engine's own stops and starts (ADR-0055), of the misfires of its cylinders (ADR-0056), of what the automatic
- * gearbox has learned (ADR-0057), and of the mixture the engine burns (ADR-0058).
+ * gearbox has learned and of whether its gears engage (ADR-0057), of the mixture the engine burns (ADR-0058), and of the fluid
+ * that cleans its exhaust (ADR-0059).
  */
 interface Made {
   state: "IDLE" | "RUNNING" | "FINISHED";
@@ -31,7 +37,10 @@ export interface Offers {
   stopStartOffer: StopStartOffer;
   misfireOffer: MisfireOffer;
   gearboxOffer: GearboxOffer;
+  /** The gearbox's page has a second check: whether every gear engages. */
+  gearsOffer: boolean;
   fuelTrimOffer: FuelTrimOffer;
+  adblueOffer: AdBlueOffer;
 }
 
 /** Whether the core is making it, by what was last heard of it. */
@@ -61,12 +70,20 @@ export const keptGearbox = (seen: Seen<GearboxSnapshot>, before: KeptGearbox | n
   seen === null || seen === "failed" || seen.finding === null || seen.finding === "NOT_TOLD"
     ? before
     : { finding: seen.finding, clutches: seen.clutches, outside: seen.outside, wear: seen.wear };
+/** The gears' is one in which any of them has stayed in for its time, or was asked for in vain. */
+export const keptGears = (seen: Seen<GearsSnapshot>, before: KeptGears | null): KeptGears | null =>
+  seen === null || seen === "failed" || seen.finding === null || !seen.gears.some(({ mark }) => mark !== "WAITING") ? before : { finding: seen.finding, gears: seen.gears };
 /** The mixture's is one that was made to its end, or that found the mixture off before it was broken off. */
 export const keptFuelTrim = (seen: Seen<FuelTrimSnapshot>, before: KeptFuelTrim | null): KeptFuelTrim | null => {
   if (seen === null || seen === "failed" || seen.verdict === null || seen.finding === null || seen.finding === "NOT_TOLD") return before;
   const { verdict, finding, loads, speeds, rows, off, apart, after } = seen;
   return verdict === "DONE" || off !== null ? { verdict, finding, loads, speeds, rows, off, apart, after } : before;
 };
+/** The exhaust fluid's is one that has said something of the tank or of the catalyst, or a drive, whatever it came to. */
+export const keptAdBlue = (seen: Seen<AdBlueSnapshot>, before: KeptAdBlue | null): KeptAdBlue | null =>
+  seen === null || seen === "failed" || seen.finding === null || seen.finding === "NOT_TOLD" || seen.finding === "NOT_FITTED"
+    ? before
+    : { finding: seen.finding, level: seen.level, faults: seen.faults, drove: seen.road?.seconds ?? null };
 
 export interface Hands<S extends Made> {
   /** The car, where it is in hand and has been read; nothing is begun without it. */

@@ -17,9 +17,10 @@ use crate::module_read_service::{
 };
 use crate::session_report_service::autosave_folder;
 use app_contracts::{
-    CylinderMark, DtcSummary, FaultRecords, FuelTrimFinding, FuelTrimVerdict, GearboxFinding,
-    KeptCode, KeptFuelTrim, KeptGearbox, KeptMisfire, KeptSession, KeptStopStart, MileageKind,
-    MileageReading, SessionHistorySnapshot, StopStartVerdict, VehicleContextInput,
+    AdBlueFinding, CylinderMark, DtcSummary, FaultRecords, FuelTrimFinding, FuelTrimVerdict,
+    GearboxFinding, GearsMark, KeptAdBlue, KeptCode, KeptFuelTrim, KeptGearbox, KeptGears,
+    KeptMisfire, KeptSession, KeptStopStart, MileageKind, MileageReading, SessionHistorySnapshot,
+    StopStartVerdict, VehicleContextInput,
 };
 use diagnostic_session::KnowledgeLibrary;
 use serde::de::DeserializeOwned;
@@ -52,7 +53,9 @@ struct Bundle {
     stop_start_checks: Vec<serde_json::Value>,
     misfire_checks: Vec<serde_json::Value>,
     gearbox_checks: Vec<serde_json::Value>,
+    gears_checks: Vec<serde_json::Value>,
     fuel_trim_checks: Vec<serde_json::Value>,
+    adblue_checks: Vec<serde_json::Value>,
 }
 
 #[derive(Default, Deserialize)]
@@ -618,11 +621,19 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             gearbox: last_end(&bundle.gearbox_checks, |one: &KeptGearbox| {
                 one.finding != GearboxFinding::NotTold
             }),
+            // One that was left before anything had stayed in says nothing.
+            gears: last_end(&bundle.gears_checks, |one: &KeptGears| {
+                one.gears.iter().any(|gear| gear.mark != GearsMark::Waiting)
+            }),
             // Broken off, it still knows a mixture that is off; that nothing is
             // off it knows only at its end.
             fuel_trim: last_end(&bundle.fuel_trim_checks, |one: &KeptFuelTrim| {
                 let is_whole = one.verdict == FuelTrimVerdict::Done;
                 one.off.is_some() || is_whole && one.finding != FuelTrimFinding::NotTold
+            }),
+            // Of a drive too that ended before its time the level is kept.
+            adblue: last_end(&bundle.adblue_checks, |one: &KeptAdBlue| {
+                one.finding != AdBlueFinding::NotTold
             }),
             may_be_gateway,
             written_by: bundle.application_version.as_ref().map(|version| {
@@ -652,6 +663,7 @@ fn last_end<T: DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use app_contracts::GearsFinding;
     use serde_json::json;
 
     const VIN: &str = "SALLAAA43AA000000";
@@ -800,6 +812,16 @@ mod tests {
                 }] },
                 { "finding": null, "outside": [], "clutches": [] }
             ],
+            // The second was left before any of them had stayed in.
+            "gears_checks": [
+                { "finding": "FAILS", "gears": [
+                    { "name": "3", "onTheRoad": true, "mark": "HELD", "seconds": 10, "inVain": null, "stayed": null, "clutches": ["B"] },
+                    { "name": "4", "onTheRoad": true, "mark": "FAILS", "seconds": 0, "inVain": 14, "stayed": "3", "clutches": ["E"] }
+                ] },
+                { "finding": "UNFINISHED", "gears": [
+                    { "name": "P", "onTheRoad": false, "mark": "WAITING", "seconds": 0, "inVain": null, "stayed": null, "clutches": [] }
+                ] }
+            ],
             // The second was broken off half way: that nothing was off so far says nothing of the rest.
             "fuel_trim_checks": [
                 { "verdict": "DONE", "finding": "LEAN", "after": null, "apart": null, "loads": 5, "speeds": [], "rows": [], "off": {
@@ -807,6 +829,12 @@ mod tests {
                     "value": 17.4, "limit": 8.5, "isOfNow": false
                 } },
                 { "verdict": "ENDED", "finding": "GOOD", "after": null, "apart": null, "loads": 1, "speeds": [], "rows": [], "off": null }
+            ],
+            // The level, the drive, and a check broken off before it said anything.
+            "adblue_checks": [
+                { "finding": "DRIVE_NEEDED", "level": { "litres": 15.2, "full": 16.0, "orFull": null, "room": 0.8, "settlesIn": 0, "isFromBefore": false }, "faults": [], "drove": null },
+                { "finding": "CATALYST_GOOD", "level": { "litres": 15.2, "full": 16.0, "orFull": null, "room": 0.8, "settlesIn": 0, "isFromBefore": true }, "faults": [{ "code": "P2BAF", "says": "WARNING", "inForce": false }], "drove": 1100 },
+                { "finding": null, "level": null, "faults": null, "drove": null }
             ]
         })
     }
@@ -829,6 +857,8 @@ mod tests {
             json!([{ "cylinders": [{ "number": 1, "mark": "A_NEWER_WORD" }] }]);
         newer["gearbox_checks"] =
             json!([{ "finding": "A_NEWER_WORD", "outside": [], "clutches": [] }]);
+        newer["gears_checks"] = json!([{ "finding": "A_NEWER_WORD", "gears": [] }]);
+        newer["adblue_checks"] = json!([{ "finding": "A_NEWER_WORD" }]);
         newer["fuel_trim_checks"] = json!([{ "verdict": "DONE", "finding": "A_NEWER_WORD", "loads": 1, "speeds": [], "rows": [] }]);
         write("prowlone-session-100.json", &newer);
         write("prowlone-session-200.json", &session(VIN, 200, "real"));
@@ -923,10 +953,23 @@ mod tests {
         assert_eq!(gearbox.outside[0].value, 118);
         assert_eq!(gearbox.clutches[0].pressure.learned, Some(17));
         assert_eq!(history.sessions[1].gearbox, None);
+        let gears = one.gears.as_ref().unwrap();
+        assert_eq!(gears.finding, GearsFinding::Fails);
+        let fourth = &gears.gears[1];
+        assert_eq!(
+            (fourth.in_vain, fourth.stayed.as_deref()),
+            (Some(14), Some("3"))
+        );
+        assert_eq!(history.sessions[1].gears, None);
         let mixture = one.fuel_trim.as_ref().unwrap();
         assert_eq!(mixture.finding, FuelTrimFinding::Lean);
         assert_eq!(mixture.off.as_ref().unwrap().rows, [2]);
         assert_eq!(history.sessions[1].fuel_trim, None);
+        let fluid = one.adblue.as_ref().unwrap();
+        assert_eq!(fluid.finding, AdBlueFinding::CatalystGood);
+        assert_eq!(fluid.level.as_ref().unwrap().litres, Some(15.2));
+        assert_eq!(fluid.drove, Some(1_100));
+        assert_eq!(history.sessions[1].adblue, None);
     }
 
     /// Finding 10 of the re-audit of 2026-12-22: a block read through its gateway whose part number was not told

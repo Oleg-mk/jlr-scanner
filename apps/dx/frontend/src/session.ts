@@ -1,6 +1,9 @@
 import { carsOf, type Car } from "./cars";
 import { cloud as ourCloud, CODE_LENGTH, Refused, tidy, type Cloud, type Refusal } from "./cloud";
 import type {
+  AdBlueOffer,
+  AdBlueRequest,
+  AdBlueSnapshot,
   AdapterSnapshot,
   AdapterVoltageState,
   BatteryReadSnapshot,
@@ -16,9 +19,12 @@ import type {
   GearboxOffer,
   GearboxRequest,
   GearboxSnapshot,
+  GearsSnapshot,
   HeldFaultCode,
+  KeptAdBlue,
   KeptFuelTrim,
   KeptGearbox,
+  KeptGears,
   KeptMisfire,
   KeptStopStart,
   LibraryPart,
@@ -47,7 +53,7 @@ import type {
   VinDecodeSnapshot,
 } from "./contracts.generated";
 import type { Core } from "./core";
-import { Course, isGoing, keptFuelTrim, keptGearbox, keptMisfire, keptStopStart, withoutItsCar, type Offers } from "./course";
+import { Course, isGoing, keptAdBlue, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart, withoutItsCar, type Offers } from "./course";
 import { engineByNumber, enginesOf, variantOf, type Engine } from "./engines";
 import { LINES } from "./lines";
 import { canShow, firstEngineOf, HEALTHY, isFaults, LINE_BLOCKS, showsOf, SILENT_LINE, type Model } from "./model";
@@ -207,10 +213,18 @@ export interface SessionState {
   gearboxOffer: GearboxOffer | null;
   gearbox: GearboxSnapshot | "failed" | null;
   gearboxBefore: KeptGearbox | null;
+  /** Its other check, of whether every gear engages and holds (ADR-0057, 2026-12-30): the same three, on the same page. */
+  gearsOffer: boolean | null;
+  gears: GearsSnapshot | "failed" | null;
+  gearsBefore: KeptGears | null;
   /** SDD's check of the mixture the engine burns (ADR-0058): the same three. */
   fuelTrimOffer: FuelTrimOffer | null;
   fuelTrim: FuelTrimSnapshot | "failed" | null;
   fuelTrimBefore: KeptFuelTrim | null;
+  /** SDD's checks of the exhaust fluid (ADR-0059): the same three. Its engine may say itself that it has no such tank. */
+  adblueOffer: AdBlueOffer | null;
+  adblue: AdBlueSnapshot | "failed" | null;
+  adblueBefore: KeptAdBlue | null;
   /** «Поточні дані»: the set, its marks and what the reading has made of it, for this car. */
   live: LiveState | null;
   /** The car's sessions this computer kept: read when the history's page opens, once a check. */
@@ -242,10 +256,14 @@ const UNMADE = {
   misfireBefore: null,
   gearbox: null,
   gearboxBefore: null,
+  gears: null,
+  gearsBefore: null,
   fuelTrim: null,
   fuelTrimBefore: null,
+  adblue: null,
+  adblueBefore: null,
 } as const;
-const UNTRIED = { ...UNMADE, stopStartOffer: null, misfireOffer: null, gearboxOffer: null, fuelTrimOffer: null } as const;
+const UNTRIED = { ...UNMADE, stopStartOffer: null, misfireOffer: null, gearboxOffer: null, gearsOffer: null, fuelTrimOffer: null, adblueOffer: null } as const;
 
 const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
   stage: 0,
@@ -443,7 +461,8 @@ function unsureAfter(unsure: ReadonlySet<string>, block: string, readAgain: bool
 }
 
 /** Whether the core is making a check with the car in hand, by what was last heard of it. */
-const isTried = ({ stopStart, misfire, gearbox, fuelTrim }: SessionState): boolean => [stopStart, misfire, gearbox, fuelTrim].some((seen) => isGoing(seen));
+const isTried = ({ stopStart, misfire, gearbox, gears, fuelTrim, adblue }: SessionState): boolean =>
+  [stopStart, misfire, gearbox, gears, fuelTrim, adblue].some((seen) => isGoing(seen));
 
 /** A check in which no block answered says nothing of a car at the other end of the cable (2026-12-22). */
 function anyAnswered(answers: ReadonlyMap<string, ModuleReadSnapshot>): boolean {
@@ -467,6 +486,8 @@ export class CarSession {
   /** Which asking for the offers of the checks was the last; the gearboxes a person has told, by the car, for this window. */
   private offerTurn = 0;
   private readonly gearboxes = new Map<string, boolean>();
+  /** The next check of the exhaust fluid is the drive. */
+  private drivesAdBlue = false;
   private liveRun = 0;
   /** The blocks and identifiers the core is reading, as one text; empty while it reads nothing. */
   private liveReading = "";
@@ -759,7 +780,7 @@ export class CarSession {
 
   /** What was being read of a car that was read already: it is waited for no longer, and can be asked for again (2026-12-25). */
   private brokenOff(): Partial<SessionState> {
-    const { software, stopStart, misfire, gearbox, fuelTrim } = this.state;
+    const { software, stopStart, misfire, gearbox, gears, fuelTrim, adblue } = this.state;
     return {
       gateway: null,
       clearing: null,
@@ -768,7 +789,9 @@ export class CarSession {
       stopStart: withoutItsCar(stopStart),
       misfire: withoutItsCar(misfire),
       gearbox: withoutItsCar(gearbox),
+      gears: withoutItsCar(gears),
       fuelTrim: withoutItsCar(fuelTrim),
+      adblue: withoutItsCar(adblue),
     };
   }
 
@@ -1473,6 +1496,17 @@ export class CarSession {
       seen: () => this.state.gearbox,
       tell: (gearbox) => this.set({ gearbox }),
     }),
+    gears: new Course<GearsSnapshot>({
+      ...this.handsOfChecks(),
+      start: (car) => {
+        this.set({ gearsBefore: keptGears(this.state.gears, this.state.gearsBefore) });
+        return this.inTurn(() => this.core.startGears(this.gearboxOf(car)));
+      },
+      look: () => this.core.gears(),
+      stop: () => this.inTurn(() => this.core.stopGears()),
+      seen: () => this.state.gears,
+      tell: (gears) => this.set({ gears }),
+    }),
     fueltrim: new Course<FuelTrimSnapshot>({
       ...this.handsOfChecks(),
       start: (car) => {
@@ -1483,6 +1517,20 @@ export class CarSession {
       stop: () => this.inTurn(() => this.core.stopFuelTrim()),
       seen: () => this.state.fuelTrim,
       tell: (fuelTrim) => this.set({ fuelTrim }),
+    }),
+    adblue: new Course<AdBlueSnapshot>({
+      ...this.handsOfChecks(),
+      start: (car) => {
+        const drives = this.drivesAdBlue;
+        this.drivesAdBlue = false;
+        this.set({ adblueBefore: keptAdBlue(this.state.adblue, this.state.adblueBefore) });
+        return this.inTurn(() => this.core.startAdBlue(this.adblueOf(car), drives));
+      },
+      look: () => this.core.adblue(),
+      stop: () => this.inTurn(() => this.core.stopAdBlue()),
+      seen: () => this.state.adblue,
+      // Its engine has said that there is no such tank: the page closes, and says so.
+      tell: (adblue) => this.set(adblue !== "failed" && adblue.finding === "NOT_FITTED" ? { adblue, adblueOffer: "NOT_FITTED" } : { adblue }),
     }),
   };
 
@@ -1497,6 +1545,16 @@ export class CarSession {
     };
   }
 
+  /** The drive on which the engine tries its catalyst (ADR-0059): begun by the person, where the check of the level has led to it. */
+  async driveAdBlue(): Promise<void> {
+    this.drivesAdBlue = true;
+    try {
+      await this.checks.adblue.begin();
+    } finally {
+      this.drivesAdBlue = false;
+    }
+  }
+
   private async endChecks(): Promise<void> {
     await Promise.all(Object.values(this.checks).map((check) => check.end()));
   }
@@ -1508,6 +1566,11 @@ export class CarSession {
 
   /** The gearbox's block is to have the car's own number (ADR-0057). */
   private gearboxOf(named: Named): GearboxRequest {
+    return { context: this.contextOf(named), vin: named.vin };
+  }
+
+  /** SDD's menu asks for the year of some of these cars, and the number says it (ADR-0059). */
+  private adblueOf(named: Named): AdBlueRequest {
     return { context: this.contextOf(named), vin: named.vin };
   }
 
@@ -1529,16 +1592,27 @@ export class CarSession {
     const context = this.contextOf(named);
     if (named.engine !== null && context.powertrain === null) {
       // In most cars the gearbox is one and the same with any engine: there it is not asked about.
-      const gearbox = await this.core.gearboxOffer({ ...this.gearboxOf(named), context: { ...context, variant: null } }).catch(() => unsaid);
-      return { stopStartOffer: "NO_CHECK", misfireOffer: "NO_CHECK", gearboxOffer: gearbox === "ENGINE_NOT_STATED" ? "NO_CHECK" : gearbox, fuelTrimOffer: "NO_CHECK" };
+      const request = { ...this.gearboxOf(named), context: { ...context, variant: null } };
+      const [gearbox, gearsOffer] = await Promise.all([this.core.gearboxOffer(request).catch(() => unsaid), this.core.gearsOffer(request).catch(() => false)]);
+      return {
+        stopStartOffer: "NO_CHECK",
+        misfireOffer: "NO_CHECK",
+        gearboxOffer: gearbox === "ENGINE_NOT_STATED" ? "NO_CHECK" : gearbox,
+        gearsOffer,
+        fuelTrimOffer: "NO_CHECK",
+        adblueOffer: "NO_CHECK",
+      };
     }
-    const [stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer] = await Promise.all([
+    const [stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer] = await Promise.all([
       this.core.stopStartOffer(this.stopStartOf(named)).catch(() => unsaid),
       this.core.misfireOffer(context).catch(() => unsaid),
       this.core.gearboxOffer(this.gearboxOf(named)).catch(() => unsaid),
+      // It is a view of the gearbox's page, and a page does not wait for it.
+      this.core.gearsOffer(this.gearboxOf(named)).catch(() => false),
       this.core.fuelTrimOffer(context).catch(() => unsaid),
+      this.core.adblueOffer(this.adblueOf(named)).catch(() => unsaid),
     ]);
-    return { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer };
+    return { stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer };
   }
 
   /** The gearbox, where nothing the car says of itself tells it: asked once a car, for this window. */

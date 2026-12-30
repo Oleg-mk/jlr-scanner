@@ -189,7 +189,9 @@ describe("«Стоп-старт»", () => {
       stopStart: { verdict: "NOT_STOPPED", hindrances: [CHARGE] },
       misfire: null,
       gearbox: null,
+      gears: null,
       fuelTrim: null,
+      adblue: null,
       mayBeGateway: [],
       writtenBy: null,
     };

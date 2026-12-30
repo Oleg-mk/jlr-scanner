@@ -1,8 +1,10 @@
 import codeWords from "./codes.json";
-import type { KeptFuelTrim, KeptGearbox, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
-import { keptFuelTrim, keptGearbox, keptMisfire, keptStopStart } from "./course";
+import { endOfAdBlue, figuresOfAdBlue } from "./adblueView";
+import type { KeptAdBlue, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
+import { keptAdBlue, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart } from "./course";
 import { endOfFuelTrim, tableOf } from "./fuelTrimView";
 import { endOfGearbox, figuresOf } from "./gearboxView";
+import { endOfGears, figuresOfGears } from "./gearsView";
 import { endOfMisfire } from "./misfireView";
 import { gatewaysOf, voltsText } from "./sayings";
 import type { SessionState } from "./session";
@@ -58,8 +60,12 @@ export interface Sess {
   misfire: KeptMisfire | null;
   /** The check of what the gearbox has learned, and the numbers it goes by (ADR-0057). */
   gearbox: KeptGearbox | null;
+  /** The check of whether its gears engage, and how each of them has done (ADR-0057). */
+  gears: KeptGears | null;
   /** The check of the mixture, and every number it read (ADR-0058). */
   fuelTrim: KeptFuelTrim | null;
+  /** The checks of the exhaust fluid: the tank, its codes, and the drive (ADR-0059). */
+  adblue: KeptAdBlue | null;
   /** The program and the version that read the car; none for the digital model's own past (2026-12-26). */
   writtenBy: string | null;
 }
@@ -69,7 +75,7 @@ export interface Figures {
   head: readonly string[];
   lines: ReadonlyArray<readonly string[]>;
 }
-type Tried = Pick<Sess, "stopStart" | "misfire" | "gearbox" | "fuelTrim">;
+type Tried = Pick<Sess, "stopStart" | "misfire" | "gearbox" | "gears" | "fuelTrim" | "adblue">;
 /** The checks made with the car in hand, as the history and the report tell of them: a name, how each ended, and its numbers. */
 export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) => string | null; figures?: (x: Tried) => Figures }> = [
   { name: W("Стоп-старт"), did: W("стоп-старт"), end: (x) => endOfTrial(x.stopStart) },
@@ -80,7 +86,9 @@ export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) =
     end: (x) => endOfGearbox(x.gearbox),
     figures: (x) => figuresOf(x.gearbox),
   },
+  { name: W("Передачі коробки"), did: W("передачі коробки"), end: (x) => endOfGears(x.gears), figures: (x) => figuresOfGears(x.gears) },
   { name: W("Паливна суміш"), did: W("паливна суміш"), end: (x) => endOfFuelTrim(x.fuelTrim), figures: (x) => tableOf(x.fuelTrim) },
+  { name: W("AdBlue"), did: W("AdBlue"), end: (x) => endOfAdBlue(x.adblue), figures: (x) => figuresOfAdBlue(x.adblue) },
 ];
 /** Which of them came to an end that is told. */
 const triedIn = (x: Tried): string[] => TRIED.filter((one) => one.end(x) !== null).map((one) => T(one.did));
@@ -111,7 +119,9 @@ export function currentSession(state: SessionState, view: View): Sess {
     stopStart: keptStopStart(state.stopStart, state.stopStartBefore),
     misfire: keptMisfire(state.misfire, state.misfireBefore),
     gearbox: keptGearbox(state.gearbox, state.gearboxBefore),
+    gears: keptGears(state.gears, state.gearsBefore),
     fuelTrim: keptFuelTrim(state.fuelTrim, state.fuelTrimBefore),
+    adblue: keptAdBlue(state.adblue, state.adblueBefore),
   };
   did.push(...triedIn(tried));
   return {
@@ -200,7 +210,9 @@ export function keptSession(kept: KeptSession): Sess {
     stopStart: kept.stopStart,
     misfire: kept.misfire,
     gearbox: kept.gearbox,
+    gears: kept.gears,
     fuelTrim: kept.fuelTrim,
+    adblue: kept.adblue,
     writtenBy: kept.writtenBy,
   };
 }
@@ -278,7 +290,9 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       stopStart: null,
       misfire: null,
       gearbox: null,
+      gears: null,
       fuelTrim: null,
+      adblue: null,
       writtenBy: null,
     });
   }

@@ -70,6 +70,10 @@ describe("the owner's table of engines", () => {
     expect(enginePicture(engine)).toMatchObject({ url: `/engines/${engine.picture}.webp` });
   });
 
+  it("has the two-litre diesel of the open Evoque, which SDD's modules, menus and tanks are written for", () => {
+    expect(enginesOf(car("L538JV", "MY16", 2016)).filter((engine) => engine.fuel === "D")).toMatchObject([{ id: "AJ200D", kind: "I4DIESEL", litres: 2 }]);
+  });
+
   it("names no engine twice for one car", () => {
     for (const [key, rows] of Object.entries(table.cars)) expect(new Set(rows.map((row) => row[0])).size, key).toBe(rows.length);
   });

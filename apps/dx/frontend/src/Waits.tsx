@@ -63,6 +63,17 @@ const LACK: Record<TrialPage, Partial<Record<Lack, readonly [title: string, word
     ],
     data: [W("Перевірки паливної суміші в даних ще немає"), OLD_DATA],
   },
+  adblue: {
+    car: [
+      W("Для цього авто такої перевірки немає"),
+      W("Вона є лише для дизелів від 2015 року, які очищають вихлоп рідиною AdBlue, і то не для всіх. Цього авто з його двигуном серед них немає."),
+    ],
+    data: [W("Перевірки AdBlue в даних ще немає"), OLD_DATA],
+    none: [
+      W("Бака AdBlue в цьому авто немає"),
+      W("Так каже його двигун. AdBlue мають лише ті дизелі, які очищають вихлоп цією рідиною."),
+    ],
+  },
 };
 
 /** The same of the page asked for; nothing where steps lead to it. */

@@ -6,7 +6,7 @@ import type { PageId } from "./pages";
 import { listed } from "./sayings";
 import type { Causes, Complaints } from "./session";
 import { ANSWERED, isExplained, nameOfBlock, type Fault, type View } from "./view";
-import { T, W, type Language } from "./words";
+import { raised, T, W, type Language } from "./words";
 
 /**
  * «Пошук причини» (ADR-0053, the owner's «Так, роби» of 2026-12-26): what the driver complains of, set against the
@@ -133,7 +133,7 @@ const TURNS: ReadonlyArray<readonly [CauseTurn, string]> = [
 ];
 
 /** The pages that make a check of SDD's own. */
-const PAGE_OF: Record<CheckPage, PageId> = { STOP_START: "stopstart", MISFIRE: "misfire", GEARBOX: "gearbox", FUEL_TRIM: "fueltrim" };
+const PAGE_OF: Record<CheckPage, PageId> = { STOP_START: "stopstart", MISFIRE: "misfire", GEARBOX: "gearbox", FUEL_TRIM: "fueltrim", AD_BLUE: "adblue" };
 
 /** Where a row leads: to the code among the faults, to the check itself, to the procedure step by step, to the block's own test. */
 export type Lead = { to: "fault"; fault: Fault } | { to: "page"; page: PageId } | { to: "procedure"; id: string } | { to: "test"; key: string };
@@ -166,7 +166,6 @@ export interface Answer {
 
 /** A name inside a line begins small, unless it is letters: «двигун», «ABS». */
 const lowered = (name: string): string => (/^[А-ЯҐЄІЇЁ][а-яґєіїё’]/.test(name) ? name.charAt(0).toLowerCase() + name.slice(1) : name);
-const raised = (name: string): string => name.charAt(0).toUpperCase() + name.slice(1);
 
 export function answerOf({ codes, list }: Causes, view: View, tongue: Language): Answer {
   const faultAt = (place: number) => view.faults.find((one) => one.block === codes[place].ecuFamily && one.code === codes[place].code);

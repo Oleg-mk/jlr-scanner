@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enginesOf } from "./engines";
-import { LAST_FAULTS, SHORT_OF_FUEL, SILENT_LINE, SUCKS_AIR, WORN_GEARBOX, YOUNG_GEARBOX } from "./model";
+import { LAST_FAULTS, SHORT_OF_FUEL, SILENT_LINE, SLIPPING_GEARBOX, SUCKS_AIR, WORN_GEARBOX, YOUNG_GEARBOX } from "./model";
 import { BATTERY_GONE_AFTER, CarSession, supplyAfter, type Pace, type SessionState } from "./session";
 import { keptSession } from "./sessionsView";
 import { BLOCKS, block, CODE, code, CONFIGURATION, DISCOVERY, fake, gone, named, OTHER, read, silent, sky, VIN, type Fake } from "./test/fake";
@@ -590,6 +590,19 @@ describe("the digital model", () => {
     expect(session.getState().model).toMatchObject({ car: last, scenario: 1, shows: { gearbox: false } });
   });
 
+  it("has a gear that does not engage where SDD has the check of its gears, and nowhere else (ADR-0057, 2026-12-30)", async () => {
+    const car = fake({ gearsOffer: ({ context }) => context.yearBreakpoint === "MY10" });
+    begin(car);
+    const { cars } = await when((state) => state.data.state === "ready");
+    const [first, last] = ["L319 MY10", "L319 MY12"].map((key) => cars.find((one) => one.key === key)!);
+    await session.connectModel(first);
+    await session.setScenario(SLIPPING_GEARBOX);
+    expect(car.asked.filter((what) => what.startsWith("model")).at(-1)).toBe("model 990");
+    expect(SLIPPING_GEARBOX).toBeGreaterThan(LAST_FAULTS);
+    await session.connectModel(last);
+    expect(session.getState().model).toMatchObject({ car: last, scenario: 1, shows: { gearbox: true, gears: false } });
+  });
+
   it("sucks in air, or is short of fuel, where SDD has the check of its mixture, and nowhere else (ADR-0058)", async () => {
     const car = fake({ fuelTrimOffer: ({ yearBreakpoint }) => (yearBreakpoint === "MY10" ? "READY" : "NO_CHECK") });
     begin(car);
@@ -618,13 +631,13 @@ describe("an engine SDD has no word for", () => {
   it("has none of SDD's checks, and nobody is sent to choose it again (2026-12-29)", async () => {
     // The data ask for the engine by its word: without one nothing a person does would open the page.
     const asks = ({ powertrain }: { powertrain: string | null }) => (powertrain === null ? "ENGINE_NOT_STATED" : "READY");
-    const car = fake({ cable: "ADAPTER_DETECTED", stopStartOffer: ({ context }) => asks(context), misfireOffer: asks, gearboxOffer: ({ context }) => asks(context), fuelTrimOffer: asks });
+    const car = fake({ cable: "ADAPTER_DETECTED", stopStartOffer: ({ context }) => asks(context), misfireOffer: asks, gearboxOffer: ({ context }) => asks(context), fuelTrimOffer: asks, adblueOffer: ({ context }) => asks(context) });
     begin(car);
     const { named: met } = await when((state) => read3(state) && state.fuelTrimOffer !== null);
-    expect(session.getState()).toMatchObject({ stopStartOffer: "READY", misfireOffer: "READY", gearboxOffer: "READY", fuelTrimOffer: "READY" });
+    expect(session.getState()).toMatchObject({ stopStartOffer: "READY", misfireOffer: "READY", gearboxOffer: "READY", fuelTrimOffer: "READY", adblueOffer: "READY" });
     await session.chooseEngine({ ...met!.engine!, id: "AJ300P", kind: null });
     await when((state) => read3(state) && state.fuelTrimOffer !== null);
-    expect(session.getState()).toMatchObject({ stopStartOffer: "NO_CHECK", misfireOffer: "NO_CHECK", gearboxOffer: "NO_CHECK", fuelTrimOffer: "NO_CHECK" });
+    expect(session.getState()).toMatchObject({ stopStartOffer: "NO_CHECK", misfireOffer: "NO_CHECK", gearboxOffer: "NO_CHECK", fuelTrimOffer: "NO_CHECK", adblueOffer: "NO_CHECK" });
   });
 });
 
@@ -669,7 +682,7 @@ describe("a kept session", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, fuelTrim: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
       writtenBy: null,
     });
     expect(x.answered).toBe(2);

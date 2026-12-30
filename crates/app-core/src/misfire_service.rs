@@ -617,7 +617,7 @@ impl Run {
 }
 
 /// One exchange as it was.
-fn exchange(
+pub(crate) fn exchange(
     transaction: &PreparedDiagnosticTransaction,
     result: &Result<MongooseJ1979ReadResult, DiagnosticError>,
     trace: Option<&ExchangeTrace>,

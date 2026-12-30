@@ -10,6 +10,7 @@
 use super::{battery_bytes, mixed, synthetic_reading};
 use diagnostic_environment::{ReadableIdentifier, ReadableParameter};
 use diagnostic_session::fault_records::{length_of, CLOCK, DISTANCE};
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 /// The supply voltage, the temperatures inside the car and outside it, and
@@ -53,6 +54,8 @@ pub(super) struct Kept {
     /// An ordinary car's faults are not all there now.
     ordinary: bool,
     kilometres: f64,
+    /// Codes whose state something of the car says, and the draw does not.
+    known: BTreeMap<[u8; 3], u8>,
 }
 
 /// The two moments of a scenario: one of a tired battery some time ago, and
@@ -107,7 +110,15 @@ impl Kept {
             past: past_of(scenario),
             ordinary: kilometres.is_some(),
             kilometres: kilometres.unwrap_or(TEST_PIECE_KILOMETRES),
+            known: BTreeMap::new(),
         }
+    }
+
+    /// A code is failing now, or is not any more: so it is reported from here
+    /// on.
+    pub(super) fn is_known_to(&mut self, fault: [u8; 3], fails: bool) {
+        self.known
+            .insert(fault, if fails { FAILING } else { STORED });
     }
 
     /// The module's clock so many minutes ago; none where it is not described.
@@ -125,6 +136,9 @@ impl Kept {
 
     /// The status a code is reported with.
     pub(super) fn status(&self, family: &str, fault: [u8; 3]) -> u8 {
+        if let Some(known) = self.known.get(&fault) {
+            return *known;
+        }
         if self.ordinary && draw(family, fault, "stored") % 2 == 0 {
             STORED
         } else {

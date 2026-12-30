@@ -29,8 +29,10 @@
 //! the codes the rules of its diagnosis go by (`ADR-0053`), where the library
 //! holds any: those its model is known for.
 
+mod adblue;
 mod fuel_trim;
 mod gearbox;
+mod gears;
 mod kept;
 mod misfire;
 mod stop_start;
@@ -183,6 +185,9 @@ pub struct BenchMood {
     pub gearbox: BenchGearbox,
     /// What its engine burns, where SDD has its check for that.
     pub mixture: BenchMixture,
+    /// Its tank of exhaust fluid and the catalyst, where SDD has its checks of
+    /// them.
+    pub adblue: BenchAdBlue,
 }
 
 /// How far the bench's gearbox has got (`ADR-0057`).
@@ -195,6 +200,9 @@ pub enum BenchGearbox {
     /// Two of its clutches have learned too few times, and it is driven until
     /// they have.
     Learning,
+    /// One of its clutches does not take hold: the fourth gear and the fifth do
+    /// not engage.
+    Slipping,
 }
 
 /// What mixture the bench's engine burns (`ADR-0058`).
@@ -206,6 +214,18 @@ pub enum BenchMixture {
     Air,
     /// The last row of cylinders is short of fuel under load.
     Starved,
+}
+
+/// How the fluid that cleans the bench's exhaust is (`ADR-0059`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BenchAdBlue {
+    #[default]
+    Sound,
+    /// There is enough of it, and the engine warns all the same: it is driven
+    /// until the engine has tried the catalyst.
+    Warns,
+    /// The tank is filled farther than its sensor sees.
+    Overfull,
 }
 
 impl BenchMood {
@@ -391,19 +411,32 @@ struct Trips {
     drive: Option<stop_start::Drive>,
     /// What teaches the gearbox.
     gearbox: Option<gearbox::Gearbox>,
+    /// Its gears, one after another.
+    gears: Option<gears::Gears>,
     /// The engine at idle and at speed.
     mixture: Option<fuel_trim::Mixture>,
+    /// The exhaust, until the engine has tried its catalyst.
+    exhaust: Option<adblue::Exhaust>,
 }
 
 impl Trips {
     /// What a module gives for an identifier at this moment of a check;
     /// nothing where it is none of one that is under way.
     fn answer(&mut self, family: &str, identifier: u16, now: Instant) -> Option<Vec<u8>> {
-        let mixture = self.mixture.as_mut();
-        mixture
-            .and_then(|mixture| mixture.answer(family, identifier, now))
+        // The gears first: while they are gone through, the gear and the oil are
+        // theirs, and the check of what was learned asks for them too.
+        let gears = self.gears.as_mut();
+        gears
+            .and_then(|gears| gears.answer(family, identifier, now))
+            .or_else(|| self.mixture.as_mut()?.answer(family, identifier, now))
             .or_else(|| self.drive.as_mut()?.answer(family, identifier, now))
             .or_else(|| self.gearbox.as_mut()?.answer(family, identifier, now))
+            .or_else(|| self.exhaust.as_mut()?.answer(family, identifier, now))
+    }
+
+    /// The exhaust, where this is the module that sees to it.
+    fn exhaust_of(&mut self, family: &str) -> Option<&mut adblue::Exhaust> {
+        self.exhaust.as_mut().filter(|one| one.is_of(family))
     }
 }
 
@@ -620,6 +653,9 @@ impl BenchVehicle {
         let mixture = fuel_trim::Mixture::of(library, input, mood.mixture);
         let gearbox =
             gearbox::Gearbox::of(library, input, bench_vin, equipped.as_ref(), mood.gearbox);
+        let gears = gears::Gears::of(library, input, bench_vin, equipped.as_ref(), mood.gearbox);
+        let mut exhaust =
+            adblue::Exhaust::of(library, input, bench_vin, equipped.as_ref(), mood.adblue);
         let of_a_cylinder = engine.as_ref().and_then(misfire::Engine::code);
         let of_the_mixture = mixture.as_ref().map(fuel_trim::Mixture::codes);
         for module in &mut modules {
@@ -631,6 +667,15 @@ impl BenchVehicle {
             let of_the_gearbox = gearbox.as_ref().map(|one| one.codes_of(&module.family));
             let codes = of_the_mixture.into_iter().flatten().copied();
             let codes = codes.chain(of_the_gearbox.into_iter().flatten().copied());
+            let of_the_gears = gears.as_ref().map(|one| one.codes_of(&module.family));
+            let codes = codes.chain(of_the_gears.into_iter().flatten().copied());
+            let of_the_exhaust = exhaust.as_mut().filter(|one| one.is_of(&module.family));
+            let of_the_exhaust = of_the_exhaust.map(|one| {
+                module.faults.retain(|fault| !one.clashes_with(*fault));
+                one.settle(&mut module.kept, Instant::now());
+                one.codes()
+            });
+            let codes = codes.chain(of_the_exhaust.into_iter().flatten());
             for code in of_a_cylinder.into_iter().chain(codes) {
                 if !module.faults.contains(&code) {
                     module.faults.push(code);
@@ -719,7 +764,9 @@ impl BenchVehicle {
                     mood.low_battery,
                 ),
                 gearbox,
+                gears,
                 mixture,
+                exhaust,
             },
         }
     }
@@ -733,6 +780,79 @@ impl BenchVehicle {
         now: Instant,
     ) -> Option<Vec<u8>> {
         self.trips.answer(ecu_family, identifier, now)
+    }
+
+    /// What a module answers to a request at this moment; nothing where it is
+    /// not on the bench, or keeps silent.
+    pub fn answer_at(&mut self, ecu_family: &str, request: &[u8], now: Instant) -> Option<Vec<u8>> {
+        let mut modules = self.modules.iter_mut();
+        let module = modules.find(|module| module.family == ecu_family)?;
+        let (trips, engine) = (&mut self.trips, &mut self.engine);
+        Self::answer_now(&self.vin, trips, engine, module, request, now)
+    }
+
+    /// The same, of the module in hand: what it does while a check of the car
+    /// goes on, and otherwise what it always answers.
+    fn answer_now(
+        vin: &str,
+        trips: &mut Trips,
+        engine: &mut Option<misfire::Engine>,
+        module: &mut ModuleResponder,
+        request: &[u8],
+        now: Instant,
+    ) -> Option<Vec<u8>> {
+        if let Some(exhaust) = trips.exhaust_of(&module.family) {
+            exhaust.settle(&mut module.kept, now);
+        }
+        let driven = match request {
+            [0x22, high, low] => {
+                let identifier = u16::from_be_bytes([*high, *low]);
+                trips
+                    .answer(&module.family, identifier, now)
+                    .map(|data| [&[0x62, *high, *low], data.as_slice()].concat())
+            }
+            [0x06, monitors @ ..] if is_the_engine(module) => {
+                let engine = engine.as_mut();
+                engine.map(|engine| engine.answer(monitors, now))
+            }
+            [0x01, asked @ ..] if is_the_engine(module) => {
+                let [lamp, ..] = Self::obd_monitor_status(module);
+                trips.exhaust_of(&module.family).map(|exhaust| {
+                    Self::current_data(module, asked, |pid| exhaust.by_the_standard(pid, lamp, now))
+                })
+            }
+            _ => None,
+        };
+        let answer = driven.or_else(|| Self::answer(vin, module, request))?;
+        // The codes are gone, and with them what the engine has tried.
+        if let ([0x14, ..], Some(0x54)) = (request, answer.first()) {
+            if let Some(exhaust) = trips.exhaust_of(&module.family) {
+                exhaust.forget();
+            }
+        }
+        Some(answer)
+    }
+
+    /// Mode 01: what is asked for, as `instead` has it or as the bench's
+    /// engine always says.
+    fn current_data(
+        module: &ModuleResponder,
+        asked: &[u8],
+        instead: impl Fn(u8) -> Option<Vec<u8>>,
+    ) -> Vec<u8> {
+        let told = |pid: &u8| {
+            let bytes = instead(*pid).or_else(|| Self::obd_pid_bytes(module, *pid))?;
+            Some((*pid, bytes))
+        };
+        let answered: Vec<(u8, Vec<u8>)> = asked.iter().filter_map(told).collect();
+        if answered.is_empty() {
+            return negative_response(0x01, 0x31);
+        }
+        let pairs: Vec<(u8, &[u8])> = answered
+            .iter()
+            .map(|(pid, bytes)| (*pid, bytes.as_slice()))
+            .collect();
+        current_data_response(&pairs)
     }
 
     /// How many modules answer on the bench.
@@ -1069,20 +1189,7 @@ impl BenchVehicle {
             return negative_response(service, 0x11);
         }
         match service {
-            0x01 => {
-                let answered: Vec<(u8, Vec<u8>)> = request[1..]
-                    .iter()
-                    .filter_map(|pid| Self::obd_pid_bytes(module, *pid).map(|bytes| (*pid, bytes)))
-                    .collect();
-                if answered.is_empty() {
-                    return negative_response(0x01, 0x31);
-                }
-                let pairs: Vec<(u8, &[u8])> = answered
-                    .iter()
-                    .map(|(pid, bytes)| (*pid, bytes.as_slice()))
-                    .collect();
-                current_data_response(&pairs)
-            }
+            0x01 => Self::current_data(module, &request[1..], |_| None),
             // Frame 0 only. Its maps and the code that froze it answer whether
             // a frame is stored or not, as a real controller's do; the frame's
             // own values exist only once a code has frozen one. Monitor status
@@ -1364,21 +1471,10 @@ impl BenchBus for BenchVehicle {
                 let Some(request) = frame.data.get(1..1 + length) else {
                     return Vec::new();
                 };
+                let (trips, engine) = (&mut self.trips, &mut self.engine);
                 let now = Instant::now();
-                let driven = match request {
-                    [0x22, high, low] => {
-                        let identifier = u16::from_be_bytes([*high, *low]);
-                        self.trips
-                            .answer(&module.family, identifier, now)
-                            .map(|data| [&[0x62, *high, *low], data.as_slice()].concat())
-                    }
-                    [0x06, monitors @ ..] if is_the_engine(module) => {
-                        let engine = self.engine.as_mut();
-                        engine.map(|engine| engine.answer(monitors, now))
-                    }
-                    _ => None,
-                };
-                let Some(payload) = driven.or_else(|| Self::answer(&vin, module, request)) else {
+                let answer = Self::answer_now(&vin, trips, engine, module, request, now);
+                let Some(payload) = answer else {
                     return Vec::new();
                 };
                 let slow = self.mood.slow_engine.filter(|_| {

@@ -48,8 +48,12 @@ pub struct SessionReportService {
     misfire_checks: Vec<Record>,
     /// Checks of what the automatic gearbox has learned (`ADR-0057`).
     gearbox_checks: Vec<Record>,
+    /// Checks of whether its gears engage and hold (`ADR-0057`).
+    gears_checks: Vec<Record>,
     /// Checks of the mixture the engine burns (`ADR-0058`).
     fuel_trim_checks: Vec<Record>,
+    /// Checks of the exhaust fluid, and the drives after them (`ADR-0059`).
+    adblue_checks: Vec<Record>,
     /// Module passports: what each module says it is (ADR-0027).
     module_passports: Vec<Record>,
     /// Configuration reads: the car's configuration as its modules hold it
@@ -110,7 +114,9 @@ impl SessionReportService {
             stop_start_checks: Vec::new(),
             misfire_checks: Vec::new(),
             gearbox_checks: Vec::new(),
+            gears_checks: Vec::new(),
             fuel_trim_checks: Vec::new(),
+            adblue_checks: Vec::new(),
             module_passports: Vec::new(),
             ccf_reads: Vec::new(),
             battery_reads: Vec::new(),
@@ -215,7 +221,9 @@ impl SessionReportService {
             + self.stop_start_checks.len()
             + self.misfire_checks.len()
             + self.gearbox_checks.len()
+            + self.gears_checks.len()
             + self.fuel_trim_checks.len()
+            + self.adblue_checks.len()
             + self.car_identifications.len();
         SessionReportSnapshot {
             captures: self.captures.len() as u32,
@@ -277,9 +285,21 @@ impl SessionReportService {
         Ok(())
     }
 
+    /// One check of whether its gears engage and hold (`ADR-0057`).
+    pub fn add_gears_check(&mut self, json: &str) -> Result<(), String> {
+        self.gears_checks.push(record(json)?);
+        Ok(())
+    }
+
     /// One check of the mixture the engine burns (`ADR-0058`).
     pub fn add_fuel_trim_check(&mut self, json: &str) -> Result<(), String> {
         self.fuel_trim_checks.push(record(json)?);
+        Ok(())
+    }
+
+    /// One check of the exhaust fluid, or a drive after it (`ADR-0059`).
+    pub fn add_adblue_check(&mut self, json: &str) -> Result<(), String> {
+        self.adblue_checks.push(record(json)?);
         Ok(())
     }
 
@@ -421,7 +441,9 @@ impl SessionReportService {
                 ("stop_start_checks", many(&self.stop_start_checks)),
                 ("misfire_checks", many(&self.misfire_checks)),
                 ("gearbox_checks", many(&self.gearbox_checks)),
+                ("gears_checks", many(&self.gears_checks)),
                 ("fuel_trim_checks", many(&self.fuel_trim_checks)),
+                ("adblue_checks", many(&self.adblue_checks)),
                 ("module_passports", many(&self.module_passports)),
                 ("ccf_reads", many(&self.ccf_reads)),
                 ("battery_reads", many(&self.battery_reads)),
@@ -769,7 +791,9 @@ mod tests {
             SessionReportService::add_stop_start_check,
             SessionReportService::add_misfire_check,
             SessionReportService::add_gearbox_check,
+            SessionReportService::add_gears_check,
             SessionReportService::add_fuel_trim_check,
+            SessionReportService::add_adblue_check,
             SessionReportService::add_module_passport,
             SessionReportService::add_ccf_read,
             SessionReportService::add_battery_read,
@@ -798,6 +822,7 @@ mod tests {
             lists,
             [
                 "adapter_voltage_reads",
+                "adblue_checks",
                 "battery_reads",
                 "calibration_reads",
                 "captures",
@@ -807,6 +832,7 @@ mod tests {
                 "fault_records",
                 "fuel_trim_checks",
                 "gearbox_checks",
+                "gears_checks",
                 "live_read_runs",
                 "mileage_surveys",
                 "misfire_checks",

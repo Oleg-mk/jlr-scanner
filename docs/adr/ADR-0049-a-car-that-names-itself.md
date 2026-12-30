@@ -447,3 +447,13 @@ The page sends nothing to a car, and the model keeps nothing (`ADR-0020`), as be
 and one short of fuel under load. They can be chosen where SDD has the check for the car and its engine. The sets of
 faults to go through are 992 now. The gearbox's two are there for the older six-speed one as well since the same day
 (`ADR-0057`, amended).
+
+**2026-12-29, later** (`ADR-0059`): two more, for the page «AdBlue»: a diesel that warns about its exhaust fluid, and one
+whose tank is filled too far. The sets of faults to go through are 990, and the model's page is the sixteenth. With eleven
+rows the list of what may be wrong no longer goes into a laptop's window whole, so it is told in another order and scrolls:
+what the chosen car can show stands first and what it cannot after it, and the list moves between the fields over it and the
+keys under it, which stay where they are. The key of the ignition is in sight in every window.
+
+**2026-12-30** (`ADR-0057`, amended): one more, for the gears of the nine-speed gearbox: its fourth gear does not engage, and
+the fifth does not either, for one clutch serves both. It can be chosen where SDD has that check. The sets of faults to go
+through are 989.

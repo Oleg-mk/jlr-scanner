@@ -14,6 +14,7 @@
 //!
 //! Firmware is never ingested and `.exml` decryption is out of scope.
 
+mod adblue;
 mod addressing;
 mod ccf;
 mod check_menu;
@@ -26,6 +27,7 @@ mod fault_causes;
 mod fuel_trim;
 mod gearbox;
 mod gearbox_wear;
+mod gears;
 mod help_choice;
 mod ivs;
 mod layouts;
@@ -43,6 +45,7 @@ mod variant;
 mod vin;
 mod xml;
 
+pub use adblue::{AdBlueExcepted, AdBlueShelf, ADBLUE_PARSER_ID, ADBLUE_PARSER_VERSION};
 pub use addressing::{CanLinkMonitorAdapter, CAN_LINK_MONITOR_PARSER_ID};
 pub use ccf::{
     ccf_document_qualification, CcfAdapter, TextLookup, CCF_BLOCK_ENCODING_PREFIX,
@@ -73,6 +76,7 @@ pub use fault_causes::{
 pub use fuel_trim::{FuelTrimMemory, FuelTrimShelf, FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION};
 pub use gearbox::{GearboxShelf, GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION};
 pub use gearbox_wear::{GearboxWearShelf, GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION};
+pub use gears::{GearsShelf, GEARS_PARSER_ID, GEARS_PARSER_VERSION};
 pub use ivs::{IvsLineageAdapter, IVS_ASSEMBLY_CLAIM, IVS_PARSER_ID};
 pub use layouts::{IdentifierLayout, ModuleLayouts};
 pub use mdx::{

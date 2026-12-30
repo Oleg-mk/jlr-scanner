@@ -3,6 +3,7 @@
 //! This crate is read-only domain infrastructure. It has no protocol,
 //! transport, operating-system, application-shell, or UI dependency.
 
+mod adblue;
 mod applicability;
 /// Which identifiers are the car's battery, and what each one is for
 /// (ADR-0030).
@@ -13,6 +14,7 @@ mod evidence;
 mod fault_causes;
 mod fuel_trim;
 mod gearbox;
+mod gears;
 mod ingestion;
 /// Manifests on a disk: what counts as one, and how to read and write it
 /// whether it is packed or not (ADR-0023).
@@ -25,6 +27,11 @@ mod source;
 mod stop_start;
 mod store;
 
+pub use adblue::{
+    AdBlueCheck, AdBlueCode, AdBlueDrive, AdBlueExcept, AdBlueFlag, AdBlueOffered, AdBlueParts,
+    AdBlueRange, AdBlueReading, AdBlueSays, AdBlueStored, AdBlueTank, ADBLUE_CLAIM,
+    ADBLUE_PARTS_CLAIM, ADBLUE_PARTS_ID,
+};
 pub use applicability::{
     system_family, Applicability, ApplicabilityResolution, DimensionConstraint, VehicleContext,
     YearConstraint,
@@ -51,6 +58,9 @@ pub use gearbox::{
     GearboxMeasured, GearboxParts, GearboxPlace, GearboxRange, GearboxReading, GearboxRole,
     GearboxShift, GearboxWay, GearboxWear, GearboxWearCheck, GEARBOX_CLAIM, GEARBOX_PARTS_CLAIM,
     GEARBOX_PARTS_ID, GEARBOX_WEAR_CLAIM, GEARBOX_WEAR_PARTS_CLAIM, GEARBOX_WEAR_PARTS_ID,
+};
+pub use gears::{
+    GearsCheck, GearsMode, GearsParts, GearsPlace, GEARS_CLAIM, GEARS_PARTS_CLAIM, GEARS_PARTS_ID,
 };
 pub use ingestion::{
     IngestionAdapter, IngestionBatch, IngestionReceipt, JsonManifestAdapter,

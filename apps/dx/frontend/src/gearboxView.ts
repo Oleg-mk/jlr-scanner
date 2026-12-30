@@ -15,7 +15,7 @@ import { unitWord } from "./liveView";
 import { listed } from "./sayings";
 import type { SessionState } from "./session";
 import type { Figures } from "./sessionsView";
-import { figureOf, howOften, NONE, NOTHING, unbroken, type Fact, type MarkId, type Moment, type Order, type Tile, type Todo } from "./trialView";
+import { figureOf, howOften, markOf, NONE, NOTHING, numberTile, unbroken, type Fact, type MarkId, type Moment, type Order, type Tile, type Todo } from "./trialView";
 import { counts, fixed, T, W } from "./words";
 
 /**
@@ -70,26 +70,14 @@ export function tilesOf(seen: GearboxSnapshot | null): Tile[] {
   // Once the check is over its numbers are no longer of now.
   const isNow = seen === null || seen.state === "RUNNING";
   const lesson = isNow ? (seen?.lesson ?? null) : null;
-  /** One thing at a time: a cross stands on the number the box beside speaks of, and on no other. */
-  const markOf = (which: Figure, fits: boolean | null): MarkId | null => {
-    if (lesson === null || fits === null) return null;
-    if (fits) return "GOOD";
-    return ABOUT[lesson.hint] === which ? "BAD" : null;
-  };
+  const judged = (which: Figure, fits: boolean | null): MarkId | null => (lesson === null ? null : markOf(fits, ABOUT[lesson.hint] === which));
   const unknown = isNow ? T("зчитую…") : T("не відповідає");
   const when = isNow ? T("зараз") : T("під час перевірки");
-  const tile = (which: Figure, title: string, reading: CheckReading | undefined, unit: string, words: string, right: string): Tile => {
-    const { value, min, max, fits } = reading ?? { value: null, min: null, max: null, fits: null };
-    const figure = figureOf(value, unit);
-    if (value === null) return { title, words: unknown, figure, mark: null };
-    const mark = markOf(which, fits);
-    if (mark === null || min === null || max === null) return { title, words, figure, mark: null };
-    if (mark === "GOOD") return { title, words: right, figure, mark };
-    return { title, words: value < min ? T("від {n}", { n: fixed(min, 0) }) : T("до {n}", { n: fixed(max, 0) }), figure, mark };
-  };
+  const tile = (which: Figure, title: string, reading: CheckReading | null, unit: string, words: string, right: string): Tile =>
+    numberTile(title, reading, unit, judged(which, reading?.fits ?? null), { words, right, unknown });
   const gear = moment?.gear ?? null;
   const next = lesson === null || seen === null ? null : nextGear(seen);
-  const mark = gear === null ? null : next === null ? markOf("gear", moment?.gearFits ?? null) : "BAD";
+  const mark = gear === null ? null : next === null ? judged("gear", moment?.gearFits ?? null) : "BAD";
   return [
     {
       title: T("Передача"),
@@ -97,9 +85,9 @@ export function tilesOf(seen: GearboxSnapshot | null): Tile[] {
       figure: gear ?? NONE,
       mark,
     },
-    tile("revs", T("Оберти"), moment?.revs, "rpm", !isNow ? when : (moment?.revs.value ?? 0) > 0 ? T("двигун працює") : T("двигун стоїть"), T("як треба")),
-    tile("oil", T("Олива коробки"), moment?.oil, "degC", when, T("прогріта")),
-    tile("torque", T("Момент"), moment?.torque, "Nm", T("на вході в коробку"), T("як треба")),
+    tile("revs", T("Оберти"), moment?.revs ?? null, "rpm", !isNow ? when : (moment?.revs.value ?? 0) > 0 ? T("двигун працює") : T("двигун стоїть"), T("як треба")),
+    tile("oil", T("Олива коробки"), moment?.oil ?? null, "degC", when, T("прогріта")),
+    tile("torque", T("Момент"), moment?.torque ?? null, "Nm", T("на вході в коробку"), T("як треба")),
   ];
 }
 
@@ -212,9 +200,10 @@ export function factsOf({ state, carNumber, codes, wearCodes }: GearboxSnapshot)
 // ------------------------------------------------------------------ what to do at this very moment
 
 const GEARS = [W("першу"), W("другу"), W("третю"), W("четверту"), W("п’яту"), W("шосту"), W("сьому"), W("восьму"), W("дев’яту")];
-const gearWord = (gear: number): string => (GEARS[gear - 1] === undefined ? String(gear) : T(GEARS[gear - 1]));
+/** «третю»: as it is told to be engaged. */
+export const gearWord = (gear: number): string => (GEARS[gear - 1] === undefined ? String(gear) : T(GEARS[gear - 1]));
 
-const rangeOf = ({ min, max }: CheckReading, unit: string | null): string =>
+export const rangeOf = ({ min, max }: CheckReading, unit: string | null): string =>
   min === null || max === null ? "" : T("треба від {a} до {b}", { a: fixed(min, 0), b: unit === null ? fixed(max, 0) : figureOf(max, unit) });
 
 function momentOf({ hint, gear, downTo, slowIn }: GearboxLesson, seen: GearboxSnapshot): Moment {
@@ -329,8 +318,11 @@ function goodText({ clutches, pressure, nearest, wear }: GearboxSnapshot): strin
   return `${said} ${T("Найближче до межі фрикціон {x}: {value}, норма до {limit}.", { x: nearest.clutch, value: corrected(nearest.measure, nearest.value), limit: signed(nearest.limit) })}`;
 }
 
-/** What the page's quarter says beside the clutches; `isKept` where the check stays in the car's history. */
-export function orderOf(check: SessionState["gearbox"], isKept: boolean): Order {
+/**
+ * What the page's quarter says beside the clutches; `isKept` where the check stays in the car's history, `hasGears` where the
+ * same gearbox has the check of its gears to go on to.
+ */
+export function orderOf(check: SessionState["gearbox"], isKept: boolean, hasGears = false): Order {
   const result = (more: Partial<Order>): Order => ({ ...NOTHING, head: T("Підсумок"), ...more });
   const again = T("Перевірте кабель і запалювання, тоді повторіть.");
   const reading = result({ text: T("Зчитую, чого навчився кожен фрикціон.") });
@@ -414,15 +406,19 @@ export function orderOf(check: SessionState["gearbox"], isKept: boolean): Order 
     todo.push({ title: T("Чому саме фрикціон {x}", { x: wear.clutch }), text, steps: [], page: null });
   }
   if (leverAfter) todo.push({ title: T("Насамкінець"), text: leverOf(T("На місці, з натиснутим гальмом, поводіть важелем: N–D–N і N–R–N, по п’ять разів.")), steps: [], page: null });
+  const title = T("Коробка все одно смикає?");
   todo.push(
     held
       ? { title: T("У блоці коробки є коди"), text: T("Числа про них не кажуть. Спершу розберіться з кодами."), steps: [], page: "faults" }
-      : {
-          title: T("Коробка все одно смикає?"),
-          text: T("Ці числа причини не показують. Подивіться коди інших блоків і покажіть коробку спеціалісту."),
-          steps: [],
-          page: "faults",
-        },
+      : hasGears
+        ? {
+            title,
+            text: T("Перевірте, чи вмикається й тримається кожна передача."),
+            steps: [],
+            start: { words: T("Перевірити передачі"), isMain: false },
+            page: null,
+          }
+        : { title, text: T("Ці числа причини не показують. Подивіться коди інших блоків і покажіть коробку спеціалісту."), steps: [], page: "faults" },
   );
   return result({ big: T("Коробка в нормі"), text: goodText(check), todo, foot });
 }

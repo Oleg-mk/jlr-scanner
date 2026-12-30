@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { AdBlue } from "./AdBlue";
 import { Battery } from "./Battery";
 import { Cause } from "./Cause";
 import { heldOf, type Lead } from "./causesView";
@@ -8,7 +9,7 @@ import { DialogWindow, type Dialog } from "./Dialogs";
 import type { Engine } from "./engines";
 import { Faults, type FaultsBy } from "./Faults";
 import { FuelTrim } from "./FuelTrim";
-import { Gearbox } from "./Gearbox";
+import { Gearbox, type GearboxPart } from "./Gearbox";
 import { History } from "./History";
 import { InWork } from "./InWork";
 import { Live } from "./Live";
@@ -50,6 +51,7 @@ export function App({ session }: { session: CarSession }) {
   const [procRow, setProcRow] = useState<string | null>(null);
   const [wholeRow, setWholeRow] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
+  const [gearboxPart, setGearboxPart] = useState<GearboxPart>("clutches");
   const [liveQuery, setLiveQuery] = useState("");
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [openFault, setOpenFault] = useState<string | null>(null);
@@ -103,6 +105,7 @@ export function App({ session }: { session: CarSession }) {
     setComparing(false);
     setProcRow(null);
     setWholeRow(null);
+    setGearboxPart("clutches");
     setTicked(new Set());
     setOpenFault(null);
     setComplaints([]);
@@ -140,8 +143,10 @@ export function App({ session }: { session: CarSession }) {
     if (page === "live" && stage === 3 && connected) void session.openLive();
     else session.closeLive();
   }, [page, stage, car, connected, session]);
-  // A check made with the car goes on while its page is open on a car in hand (ADR-0055, ADR-0056, ADR-0057).
-  const tried = isTrialPage(page) && stage === 3 && connected && state.here && offerOf(page, state) === "READY" ? page : null;
+  // A check made with the car goes on while its page is open on a car in hand (ADR-0055, ADR-0056, ADR-0057); of the two on the
+  // gearbox's page, the one whose view is open.
+  const own: keyof CarSession["checks"] | null = !isTrialPage(page) ? null : page === "gearbox" && gearboxPart === "gears" && state.gearsOffer === true ? "gears" : page;
+  const tried = isTrialPage(page) && stage === 3 && connected && state.here && offerOf(page, state) === "READY" ? own : null;
   useEffect(() => {
     if (tried === null) return;
     const check = session.checks[tried];
@@ -237,6 +242,12 @@ export function App({ session }: { session: CarSession }) {
     go.within(W("Повернутися до самотестів і скидань"), () => setServiceTab("run"));
     setWholeRow(key);
     setServiceTab("whole");
+  };
+
+  /** From the gearbox's clutches to its gears, the other view of the same page. */
+  const showGears = () => {
+    go.within(W("Повернутися до фрикціонів коробки"), () => setGearboxPart("clutches"));
+    setGearboxPart("gears");
   };
 
   /** From the list of sessions to two of them side by side, and back by the cross beside them. */
@@ -538,8 +549,14 @@ export function App({ session }: { session: CarSession }) {
                 <Gearbox
                   state={state}
                   go={go}
-                  onBegin={() => void session.checks.gearbox.begin()}
-                  onStop={() => void session.checks.gearbox.end()}
+                  part={gearboxPart}
+                  onPart={(next) => {
+                    setGearboxPart(next);
+                    setTrail(trail.filter((one) => one.within === undefined));
+                  }}
+                  onGears={showGears}
+                  onBegin={() => void session.checks[own === "gears" ? own : "gearbox"].begin()}
+                  onStop={() => void session.checks[own === "gears" ? own : "gearbox"].end()}
                   onReport={report}
                 />
               ) : page === "fueltrim" ? (
@@ -549,6 +566,15 @@ export function App({ session }: { session: CarSession }) {
                   go={go}
                   onBegin={() => void session.checks.fueltrim.begin()}
                   onStop={() => void session.checks.fueltrim.end()}
+                  onReport={report}
+                />
+              ) : page === "adblue" ? (
+                <AdBlue
+                  state={state}
+                  go={go}
+                  onBegin={() => void session.checks.adblue.begin()}
+                  onDrive={() => void session.driveAdBlue()}
+                  onStop={() => void session.checks.adblue.end()}
                   onReport={report}
                 />
               ) : page === "tests" ? (

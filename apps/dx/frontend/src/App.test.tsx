@@ -616,7 +616,7 @@ describe("the window", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, fuelTrim: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
@@ -751,6 +751,15 @@ describe("the window", () => {
     fireEvent.click(key("← Повернутися до мережі"));
     expect(screen.queryByText(/не ваше авто/)).toBeNull();
     expect(screen.getByRole("heading", { name: "Спершу зробіть це" })).toBeVisible();
+  });
+
+  it("offers what this car can show first, and what it cannot after it, each with its reason (2026-12-29)", async () => {
+    open(fake());
+    await onModel();
+    await waitFor(() => expect(screen.getByRole("radio", { name: /Мовчить лінія MS-CAN.*не для цього авто/ })).toBeDisabled());
+    const closed = within(screen.getByRole("radiogroup", { name: "Що з авто" })).getAllByRole("radio").map((one) => (one as HTMLInputElement).disabled);
+    expect(new Set(closed)).toEqual(new Set([false, true]));
+    expect(closed.indexOf(true)).toBeGreaterThan(closed.lastIndexOf(false));
   });
 
   it("does not leave the car on the cable for a digital model without a word (2026-12-28)", async () => {
@@ -919,7 +928,7 @@ describe("the cable taken out of the car (2026-12-25)", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, fuelTrim: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [kept], unreadable: 0 } });
@@ -1070,7 +1079,7 @@ describe("what came of an operation (2026-12-22)", () => {
     gateways: [],
     liveRead: false,
     mayBeGateway: [],
-    stopStart: null, misfire: null, gearbox: null, fuelTrim: null,
+    stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
     writtenBy: null,
     ...more,
   });
@@ -1296,7 +1305,7 @@ describe("the session's file (2026-12-26)", () => {
             gateways: [],
             liveRead: false,
             mayBeGateway: [],
-            stopStart: null, misfire: null, gearbox: null, fuelTrim: null,
+            stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
             writtenBy: null,
           },
         ],

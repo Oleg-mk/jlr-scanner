@@ -94,6 +94,13 @@ const SHAPES: Record<PageId, React.ReactNode> = {
       <path d="M12 11.4v5.6M9.2 14.2h5.6" />
     </>
   ),
+  // A can of the fluid, and how much of it there is.
+  adblue: (
+    <>
+      <path d="M9.5 3.5h5v3.2L17 9.3v10.2a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V9.3l2.5-2.6z" />
+      <path d="M7 14.2c1.7-1.2 3.3-1.2 5 0s3.3 1.2 5 0" />
+    </>
+  ),
   // A car seen from its side.
   model: (
     <>

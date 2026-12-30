@@ -1,15 +1,28 @@
 import type { GearboxSnapshot } from "./contracts.generated";
 import { isGoing } from "./course";
+import { Gears } from "./Gears";
 import { axesOf, factsOf, orderOf, rowsOf, tilesOf, type Axis, type Cell, type Row } from "./gearboxView";
+import { orderOfGears, tilesOfGears } from "./gearsView";
 import { Head, type Go } from "./parts";
 import type { SessionState } from "./session";
 import { Facts, Mark, Quarter, Tiles } from "./Trial";
 import { NONE, type MarkId } from "./trialView";
 import { T, W } from "./words";
 
+/** What the page shows: what the clutches have learned, or, where the gearbox has that check too, whether its gears engage. */
+export type GearboxPart = "clutches" | "gears";
+const PARTS: ReadonlyArray<readonly [part: GearboxPart, name: string]> = [
+  ["clutches", W("Фрикціони")],
+  ["gears", W("Передачі")],
+];
+
 export interface GearboxProps {
   state: SessionState;
   go: Go;
+  part: GearboxPart;
+  onPart: (part: GearboxPart) => void;
+  /** From the clutches on to the gears, by the page's own key. */
+  onGears: () => void;
   onBegin: () => void;
   onStop: () => void;
   onReport: (opener: HTMLElement) => void;
@@ -19,38 +32,57 @@ export interface GearboxProps {
  * «Коробка передач» (ADR-0057, the owner's «Так, будуємо» of 2026-12-28): how far the gearbox's own block has had to correct
  * each of its clutches, on SDD's scales with SDD's limits. Where a clutch has still to learn the page leads the drive that
  * teaches it: what to do now stands in one box, and nothing else on the page moves. An older gearbox is checked for the wear of
- * one of them («Так, будуємо», 2026-12-29), and beside its one scale stands when each takes hold.
+ * one of them («Так, будуємо», 2026-12-29), and beside its one scale stands when each takes hold. SDD checks the nine-speed's
+ * gears as well («Так, будуємо», 2026-12-30): that is the page's other view, and each view makes its own check while it is open.
  */
-export function Gearbox({ state, go, onBegin, onStop, onReport }: GearboxProps) {
-  const { gearbox, model, saveFailed } = state;
+export function Gearbox({ state, go, part, onPart, onGears, onBegin, onStop, onReport }: GearboxProps) {
+  const { gearbox, gears, gearsOffer, model, saveFailed } = state;
+  const hasGears = gearsOffer === true;
+  const isGears = hasGears && part === "gears";
+  const isOn = isGears ? gears === null || isGoing(gears) : gearbox === null || isGoing(gearbox);
   const seen = gearbox === "failed" ? null : gearbox;
-  const isOn = gearbox === null || isGoing(gearbox);
+  const driven = gears === "failed" ? null : gears;
+  const isKept = model === null && !saveFailed;
   return (
     <>
       <Head page="gearbox" go={go} />
-      <Tiles tiles={tilesOf(seen)} />
+      <Tiles tiles={isGears ? tilesOfGears(driven) : tilesOf(seen)} />
       <div className="split rtsplit spsplit">
         <div className="panel mfpanel gbpanel">
           <div className="panelhead">
-            <h3>{T("Фрикціони коробки")}</h3>
-            <p className="mfsay">
-              <span className="gbkey" aria-hidden="true" />
-              {T("норма")}
-              <span className="gbsay">{T("0 — без поправки. Що далі від нуля, то більше блок коробки підлаштувався.")}</span>
-            </p>
+            <h3>{isGears ? T("Передачі коробки") : T("Фрикціони коробки")}</h3>
+            {isGears ? null : (
+              <p className="mfsay">
+                <span className="gbkey" aria-hidden="true" />
+                {T("норма")}
+                <span className="gbsay">{T("0 — без поправки. Що далі від нуля, то більше блок коробки підлаштувався.")}</span>
+              </p>
+            )}
+            {hasGears ? (
+              <div className="seg gkseg" role="group" aria-label={T("Що перевірити в коробці")}>
+                {PARTS.map(([id, name]) => (
+                  <button className="secondary" type="button" aria-pressed={part === id} onClick={() => onPart(id)} key={id}>
+                    {T(name)}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
-          {seen === null || seen.clutches.length === 0 ? (
-            <div className="empty">{isOn ? T("Зчитую…") : T("Чисел не зчитано.")}</div>
-          ) : (
+          {isGears && driven !== null && driven.gears.length > 0 ? (
+            <Gears seen={driven} />
+          ) : !isGears && seen !== null && seen.clutches.length > 0 ? (
             <Clutches check={seen} />
+          ) : (
+            <div className="empty">{isOn ? T("Зчитую…") : T("Чисел не зчитано.")}</div>
           )}
         </div>
         <Quarter
-          order={orderOf(gearbox, model === null && !saveFailed)}
+          order={isGears ? orderOfGears(gears, isKept) : orderOf(gearbox, isKept, hasGears)}
           go={go}
           isGoing={isOn}
           isReady={state.connected && state.here}
           onBegin={onBegin}
+          onStart={onGears}
           onStop={onStop}
           onReport={onReport}
         />

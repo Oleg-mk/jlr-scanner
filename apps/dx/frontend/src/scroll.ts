@@ -32,12 +32,12 @@ const FADE = 24;
 
 const BIG = ".panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
 const PLAIN =
-  ".sidemid, .picklist, .mlist, .lvlist, .dialog, .rtsplit > .panel:last-child, .netsplit > .panel:last-child, .faultlist > .scroll";
+  ".sidemid, .picklist, .mlist, .mopts, .lvlist, .dialog, .rtsplit > .panel:last-child, .netsplit > .panel:last-child, .faultlist > .scroll";
 const LISTS =
-  ".sidemid, .picklist, .mlist, .lvlist, .faultlist > .scroll, .panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
+  ".sidemid, .picklist, .mlist, .mopts, .lvlist, .faultlist > .scroll, .panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
 const BODIES = ".panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain, .faultlist > .scroll";
 const SNAP_AT =
-  ".navlabel, .nav button, .pickmake > .eyebrow, .pickmodel, .pickopt, .picknone, .mlist > .eyebrow, .mcar, .lvlist > *, .faultlist > .scroll > *";
+  ".navlabel, .nav button, .pickmake > .eyebrow, .pickmodel, .pickopt, .picknone, .mlist > .eyebrow, .mcar, .mopts > *, .lvlist > *, .faultlist > .scroll > *";
 const CUT = ".screen.visible :is(.panel, .stat, .vehicle, .car, .tile, .cluster):not(.cluster *)";
 const BLOCKS = ".screen.visible :is(.hero, .stats, .cluster, .tiles, .panel, .notice):not(.panel *, .cluster *)";
 

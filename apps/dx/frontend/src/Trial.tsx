@@ -60,6 +60,8 @@ export interface QuarterProps {
   /** The car is in hand: the check can be made anew. */
   isReady: boolean;
   onBegin: () => void;
+  /** Where one of its steps begins something of its own. */
+  onStart?: () => void;
   onStop: () => void;
   /** Where one of its steps asks for the report. */
   onReport?: (opener: HTMLElement) => void;
@@ -67,7 +69,7 @@ export interface QuarterProps {
 }
 
 /** The quarter beside the page's own panels: what to do now or what came of it, and the key that ends the check or begins it anew. */
-export function Quarter({ order, go, isGoing, isReady, onBegin, onStop, onReport, children }: QuarterProps) {
+export function Quarter({ order, go, isGoing, isReady, onBegin, onStart, onStop, onReport, children }: QuarterProps) {
   return (
     <div className="panel rtpanel spdo">
       <div className="panelhead">
@@ -109,7 +111,8 @@ export function Quarter({ order, go, isGoing, isReady, onBegin, onStop, onReport
       )}
       {order.todo.map((one, at) => {
         const pages = [one.page, one.also].flatMap((id) => PAGES.find((each) => each.id === id) ?? []);
-        const { rest } = one;
+        const { rest, start } = one;
+        const hasReport = one.hasReport === true || one.hasReport === "BRIEF";
         return (
           <div className="sptodo" key={one.title ?? at}>
             {one.title === null ? null : <h4>{one.title}</h4>}
@@ -128,11 +131,16 @@ export function Quarter({ order, go, isGoing, isReady, onBegin, onStop, onReport
                 </button>
               )}
             </CauseLines>
-            {pages.length === 0 && one.hasReport !== true ? null : (
+            {pages.length === 0 && !hasReport && start === undefined ? null : (
               <div className="spkeys">
-                {one.hasReport !== true || onReport === undefined ? null : (
-                  <button className="secondary" type="button" onClick={(event) => onReport(event.currentTarget)}>
-                    {T("Звіт перевірки")}
+                {start === undefined || onStart === undefined ? null : (
+                  <button className={start.isMain ? "primary" : "secondary"} type="button" onClick={onStart} disabled={!isReady}>
+                    {start.words}
+                  </button>
+                )}
+                {!hasReport || onReport === undefined ? null : (
+                  <button className="secondary" type="button" aria-label={T("Звіт перевірки")} onClick={(event) => onReport(event.currentTarget)}>
+                    {one.hasReport === "BRIEF" ? T("Звіт") : T("Звіт перевірки")}
                   </button>
                 )}
                 {pages.map((page) => (

@@ -79,8 +79,8 @@ built window.
   lighter ground, and its words say what to do. The words of such a row change while it is looked at,
   so the page keeps the room for them (`steady`) and the row never steps down a size; under 1700
   points a step's name has the whole of its line, and two lines are kept for its words. **T** The four
-  values of «Пропуски запалювання», of «Коробка передач» and of «Паливна суміш» keep one line for
-  theirs, and under 1366 points the figure has a line of its own. The longest word has its room beside
+  values of «Пропуски запалювання», of «Коробка передач», of «Паливна суміш» and of «AdBlue» keep one
+  line for theirs, and under 1366 points the figure has a line of its own. The longest word has its room beside
   the figure in every language: the space round them gives way, and the two do not touch.
 - A tile whose figure is asked for says before its words whether it is as it should be, a tick or a cross,
   and not by its colour alone; its words then say how much is asked for. One cross at a time, on what the
@@ -93,11 +93,12 @@ built window.
 ## Keys and plates
 
 - What is pressed is 44 px high on a page, the key on the model's plate with it. A page's name in the
-  side column is 34, and in a window under 936 px high less, down to 28, and under 765 px to 26; what
-  stands round the names draws closer below 982, 846 and 765 px, each where one of them would no longer
-  go in whole with a car's plate over them, which is higher than the empty one. So all fourteen are in
-  sight from 696 px, what a laptop of 768 lines leaves to a window; a page that is added has to find
-  its 26 px there, and is measured with a car connected. The switch of day and night is drawn 36 and
+  side column is 34, and in a window under 970 px high less, down to 28, and under 793 px to 24; what
+  stands round the names draws closer below 1018, 880 and 793 px, each where one of them would no longer
+  go in whole with a car's plate over them, which is higher than the empty one, and below 736 px the
+  first group's own name gives way. So all fifteen are in sight from 696 px, what a laptop of 768 lines
+  leaves to a window. A sixteenth would not go in there: before it is added the names are to be grouped
+  anew. It is measured with a car connected. The switch of day and night is drawn 36 and
   pressed on 44. Agreed exceptions, in windows up to 1100 px high: the overview's links, 28 and 40; the
   engines on the car's own plate share the height it has; on «Цифрова модель» the fields 40, what is
   wrong with the car 36 a row and the keys beside a number 28, and up to 800 px high 34 and 30, so that
@@ -140,10 +141,17 @@ built window.
   height of the panel, which is as large before the engine has said which it counts. So does «Коробка
   передач» through the whole of its drive: what to do at this moment stands in a box of its own in the
   quarter beside the clutches, 78 px high whatever it says, with its mark before it. **T** It stands
-  where it stood while the names over it grow fewer: two lines are kept for them. And «Паливна
+  where it stood while the names over it grow fewer: two lines are kept for them. The page's other view,
+  the gears, is the same frame: the keys between the two stand in the head of its panel and move nothing,
+  the ring fills by a mark a second, and the rows change their marks and words alone. Both keys under a
+  gear that does not engage are in sight on a laptop: the report's says one word there, and its whole
+  name to one who hears it. And «Паливна
   суміш»: its columns, or its table, stand whole before the first number has come, and what is not
   measured yet has a mark in its place. **T** The key that ends a check and begins it anew keeps its
-  width under either word.
+  width under either word. On the drive of «AdBlue» the point on its map moves, and the figures over
+  it; the map, its zone and the tank beside it stand. **T** The point is hollow while the car stands,
+  gold while it is where it is wanted or on its way there, and has a cross's colour together with the
+  cross on the tile that says what is off.
 - The details beside a list keep the room for their bar as the list does: nothing in them shifts when
   another row, or another step, makes them longer than the page.
 - The engine of macOS 12 (Safari 15) draws this window too. What it does not know - container queries,
@@ -168,6 +176,12 @@ built window.
 - The wheel moves what is under the pointer. A list rests on a whole row and ends on one, and its
   lower edge fades over 24 px while more lies below.
 - One bar, 6 px, everywhere; none inside another. A window opens at its title.
+- What a page is for stays in sight where a list beside it grows: on «Цифрова модель» what may be wrong with
+  the car scrolls between its fields and its keys, what the chosen car can show first, and the plate itself
+  does not. **T**
+- While the car is driven the names of what is looked at stand, and only their marks and states change: a name
+  that says its state as well («... ще холодні», «... працюють») breaks in a laptop's window and moves the rows
+  under it. **T**
 
 ## The windows it is seen in
 

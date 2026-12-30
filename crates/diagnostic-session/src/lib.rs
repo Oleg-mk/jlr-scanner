@@ -10,6 +10,7 @@
 //! directory of their choosing. Only the two documented manifests in this
 //! repository are built in.
 
+pub mod adblue;
 pub mod archive;
 pub mod car_number;
 mod causes;
@@ -23,6 +24,7 @@ mod fault_causes;
 pub mod fault_records;
 pub mod fuel_trim;
 pub mod gearbox;
+pub mod gears;
 pub mod issue;
 pub mod manifest_stream;
 pub mod mileage;
@@ -1720,6 +1722,10 @@ impl KnowledgeLibrary {
                 fuel_trim::of_car(&self.store, &context, &car),
                 fuel_trim::FuelTrimOffer::NoCheck | fuel_trim::FuelTrimOffer::NotInData
             ),
+            CheckPage::AdBlue => !matches!(
+                self.adblue(&request.context, request.vin.as_deref(), configuration),
+                adblue::AdBlueOffer::NoCheck | adblue::AdBlueOffer::NotInData
+            ),
             CheckPage::StopStart => {
                 let request = StopStartRequest {
                     context: request.context.clone(),
@@ -1785,11 +1791,42 @@ impl KnowledgeLibrary {
         gearbox::of_car(&self.store, &context, car, number.as_ref())
     }
 
+    /// SDD's check of whether every gear of this car's gearbox engages and
+    /// holds (`ADR-0057`); none where it has none for it. `configuration` is as
+    /// [`Self::survey_configured`] takes it.
+    pub fn gears(
+        &self,
+        input: &VehicleContextInput,
+        vin: Option<&str>,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> Option<gears::CarGears> {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, configuration);
+        let number = vin.map(|vin| self.decode_vin(vin));
+        gears::of_car(&self.store, &context, car, number.as_ref())
+    }
+
     /// SDD's check of the mixture this car's engine burns (`ADR-0058`), or why
     /// there is none to begin.
     pub fn fuel_trim(&self, input: &VehicleContextInput) -> fuel_trim::FuelTrimOffer {
         let context = vehicle_context(input);
         fuel_trim::of_car(&self.store, &context, &self.car_qualifiers(&context, None))
+    }
+
+    /// SDD's two checks of the fluid this car's exhaust is cleaned with
+    /// (`ADR-0059`), or why there is none to begin. `configuration` is as
+    /// [`Self::survey_configured`] takes it.
+    pub fn adblue(
+        &self,
+        input: &VehicleContextInput,
+        vin: Option<&str>,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> adblue::AdBlueOffer {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, configuration);
+        let number = vin.map(|vin| self.decode_vin(vin));
+        let identifiers = self.engine_identifiers(&context);
+        adblue::of_car(&self.store, &context, car, number.as_ref(), identifiers)
     }
 
     /// How the cylinders of this car stand, and what counts the misfires of

@@ -185,6 +185,7 @@
     ],
     "L538JV MY16": [
       ["204PT", "204PT", "GTDI", 2.0, "I4", "P", null, "T"],
+      ["AJ200D", "AJ200D", "I4DIESEL", 2.0, "I4", "D", null, "T"],
       ["AJ200P", "AJ200P", "GTDI", 2.0, "I4", "P", null, "T"]
     ],
     "L550 MY15": [
