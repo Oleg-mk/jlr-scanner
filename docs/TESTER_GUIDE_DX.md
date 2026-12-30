@@ -76,9 +76,12 @@ later opens as it came.
    - **Misfires**: which cylinder of a petrol engine misfires. An old engine may not count
      them by cylinder; the page says so then.
    - **Gearbox**: whether a clutch of an automatic gearbox with eight or nine speeds is past
-     its limit; whether a bush inside the older one with six speeds is worn; and how to teach a
-     gearbox that has still to learn.
+     its limit; whether every gear of the one with nine engages; whether a bush inside the older
+     one with six speeds is worn; and how to teach a gearbox that has still to learn.
    - **Fuel mixture**: whether a petrol engine sucks in air or is short of fuel.
+   - **AdBlue**: how much of this fluid is in a diesel's tank and how much to add. Where there is
+     enough of it and the warning stays, the page leads the drive on which the engine tests its
+     catalyst.
 
    Where one of them needs a drive, the page says what to do at every moment. Go with two
    people: the passenger holds the computer. A car for which there is no such check has the
