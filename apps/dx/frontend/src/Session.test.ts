@@ -682,7 +682,7 @@ describe("a kept session", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
       writtenBy: null,
     });
     expect(x.answered).toBe(2);

@@ -14,7 +14,8 @@ export { grouped } from "./numbers";
  * three the battery card already read, and the two the core gives a battery
  * value by JLR's own description of it (ADR-0030, amended 2026-12-15): `Day`,
  * the modules' documents' own word, and `x90Ah`, a multiple of 90 A·h - the
- * number and the unit read together as the product they are.
+ * number and the unit read together as the product they are. Since ADR-0061 the
+ * library also says `kPa`, `ms`, `mm` and `N`.
  */
 const SYMBOLS: Record<string, Record<Language, string>> = {
   int: { en: "", uk: "", ru: "" },
@@ -30,15 +31,19 @@ const SYMBOLS: Record<string, Record<Language, string>> = {
   degF: { en: "°F", uk: "°F", ru: "°F" },
   km: { en: "km", uk: "км", ru: "км" },
   m: { en: "m", uk: "м", ru: "м" },
+  mm: { en: "mm", uk: "мм", ru: "мм" },
   kph: { en: "km/h", uk: "км/год", ru: "км/ч" },
   rpm: { en: "rpm", uk: "об/хв", ru: "об/мин" },
   s: { en: "s", uk: "с", ru: "с" },
+  ms: { en: "ms", uk: "мс", ru: "мс" },
+  N: { en: "N", uk: "Н", ru: "Н" },
   Nm: { en: "N·m", uk: "Н·м", ru: "Н·м" },
   deg: { en: "°", uk: "°", ru: "°" },
   "deg/s": { en: "°/s", uk: "°/с", ru: "°/с" },
   "kg/h": { en: "kg/h", uk: "кг/год", ru: "кг/ч" },
   "g/s": { en: "g/s", uk: "г/с", ru: "г/с" },
   Pa: { en: "Pa", uk: "Па", ru: "Па" },
+  kPa: { en: "kPa", uk: "кПа", ru: "кПа" },
   bar: { en: "bar", uk: "бар", ru: "бар" },
   Hz: { en: "Hz", uk: "Гц", ru: "Гц" },
   // Resistance: the library's "R" stands on damper-solenoid and sensor-element resistances.

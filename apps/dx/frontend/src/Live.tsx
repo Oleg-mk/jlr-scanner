@@ -1,30 +1,40 @@
-import { memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { CauseLines } from "./CauseLines";
 import type { ModuleSurveyEntry, ReadableIdentifierSummary } from "./contracts.generated";
+import { firstTime, lastTime, type InShort } from "./faultTimes";
 import {
   blockOffers,
   ENGINE_BLOCKS,
+  isSet,
   MARKS,
   missingText,
   MOST,
   numberOf,
   numberText,
   offersOf,
+  onTiles,
   parameterName,
   partsOf,
   readableOf,
+  roomFor,
+  roomIn,
+  sectionsOf,
   titlesOf,
   unitWord,
+  valuesOf,
   valueText,
+  widened,
   WINDOW,
   type LiveState,
   type NameTables,
   type Offer,
+  type Section,
 } from "./liveView";
 import { mileageOf } from "./mileageTable";
 import { Empty, Head, type Go } from "./parts";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
-import { ANSWERED, type View } from "./view";
+import { ANSWERED, type Fault, type View } from "./view";
 import { counts, fixed, language, T, whole, type Language } from "./words";
 
 export interface LiveProps {
@@ -39,6 +49,8 @@ export interface LiveProps {
   onChoose: (key: string, on: boolean) => void;
   onMark: (kind: "tiles" | "chart", key: string, on: boolean) => void;
   onToggle: () => void;
+  /** The code is put away, and the usual values are back. */
+  onPutAway: () => void;
 }
 
 type Namer = (key: string) => string;
@@ -234,32 +246,32 @@ function shownOf(live: LiveState, key: string): string {
 }
 
 function Tiles({ live, titles }: { live: LiveState; titles: Record<string, string> }) {
+  const shown = live.tiles.filter((key) => live.set.includes(key));
+  const names = onTiles(shown, titles);
   return (
     <>
-      {live.tiles
-        .filter((key) => live.set.includes(key))
-        .map((key) => {
-          const kept = live.kept[key];
-          const value = kept?.value ?? null;
-          const small =
-            numberOf(value) !== null && value !== null
-              ? [
-                  kept.min !== null ? T("мін {v}", { v: numberText(kept.min, value) }) : "",
-                  kept.max !== null ? T("макс {v}", { v: numberText(kept.max, value) }) : "",
-                ]
-                  .filter(Boolean)
-                  .join(" · ")
-              : partsOf(key).block;
-          return (
-            <div className="stat lvtile" key={key}>
-              <div className="eyebrow" title={titles[key]}>
-                {titles[key]}
-              </div>
-              <strong>{shownOf(live, key)}</strong>
-              <small>{small}</small>
+      {shown.map((key) => {
+        const kept = live.kept[key];
+        const value = kept?.value ?? null;
+        const small =
+          numberOf(value) !== null && value !== null
+            ? [
+                kept.min !== null ? T("мін {v}", { v: numberText(kept.min, value) }) : "",
+                kept.max !== null ? T("макс {v}", { v: numberText(kept.max, value) }) : "",
+              ]
+                .filter(Boolean)
+                .join(" · ")
+            : partsOf(key).block;
+        return (
+          <div className="stat lvtile" key={key}>
+            <div className="eyebrow" title={titles[key]}>
+              {names[key]}
             </div>
-          );
-        })}
+            <strong>{shownOf(live, key)}</strong>
+            <small>{small}</small>
+          </div>
+        );
+      })}
     </>
   );
 }
@@ -418,7 +430,7 @@ function Chart({ live, titles }: { live: LiveState; titles: Record<string, strin
 
 // ------------------------------------------------------------------ the table
 
-function Table({ live, titles, mute, onMark, onChoose }: { live: LiveState; titles: Record<string, string>; mute: boolean } & Pick<LiveProps, "onMark" | "onChoose">) {
+function Table({ live, sections, mute, onMark, onChoose }: { live: LiveState; sections: Section[]; mute: boolean } & Pick<LiveProps, "onMark" | "onChoose">) {
   const body = useRef<HTMLTableSectionElement>(null);
   if (live.set.length === 0) {
     return (
@@ -432,8 +444,10 @@ function Table({ live, titles, mute, onMark, onChoose }: { live: LiveState; titl
   const full = (list: string[]) => list.filter((key) => live.set.includes(key)).length >= MARKS;
   const tilesFull = full(live.tiles);
   const chartFull = full(live.chart);
+  const keys = sections.flatMap(({ rows }) => rows.map(({ key }) => key));
   // Taken out: the focus goes to the next row's cross, or to the search where none is left.
-  const drop = (key: string, at: number) => {
+  const drop = (key: string) => {
+    const at = keys.indexOf(key);
     onChoose(key, false);
     requestAnimationFrame(() => {
       const crosses = body.current?.querySelectorAll<HTMLButtonElement>(".rm") ?? [];
@@ -441,6 +455,60 @@ function Table({ live, titles, mute, onMark, onChoose }: { live: LiveState; titl
       if (next !== undefined) next.focus();
       else document.querySelector<HTMLInputElement>("#lvq")?.focus();
     });
+  };
+  const row = ({ key, name }: Section["rows"][number]) => {
+    const kept = live.kept[key];
+    const value = kept?.value ?? null;
+    const number = numberOf(value);
+    const tile = live.tiles.includes(key);
+    const drawn = live.chart.includes(key);
+    const edge = (x: number | null | undefined) => (number !== null && value !== null && x !== null && x !== undefined ? numberText(x, value) : "—");
+    return (
+      <tr key={key} className={live.code !== null && isSet(value) ? "lvon" : undefined}>
+        <td data-l={T("Параметр")} data-b={partsOf(key).block}>
+          {name}
+        </td>
+        <td data-l={T("Блок")}>{partsOf(key).block}</td>
+        <td className="num val" data-l={T("Значення")}>
+          {shownOf(live, key)}
+        </td>
+        <td className="num" data-l={T("Мін")}>
+          {edge(kept?.min)}
+        </td>
+        <td className="num" data-l={T("Макс")}>
+          {edge(kept?.max)}
+        </td>
+        <td className="mark" data-l={T("Плитка")}>
+          <label className="pickwrap">
+            <input
+              type="checkbox"
+              className="lvmark"
+              checked={tile}
+              disabled={!tile && tilesFull}
+              aria-label={T("Плитка: {name}", { name })}
+              onChange={(event) => onMark("tiles", key, event.target.checked)}
+            />
+          </label>
+        </td>
+        <td className="mark" data-l={T("Графік")}>
+          <label className="pickwrap">
+            <input
+              type="checkbox"
+              className="lvmark"
+              checked={drawn}
+              disabled={!drawn && (chartFull || (value !== null && number === null))}
+              aria-label={T("Графік: {name}", { name })}
+              onChange={(event) => onMark("chart", key, event.target.checked)}
+            />
+          </label>
+        </td>
+        <td className="mark" data-l="">
+          <button className="rm" type="button" aria-label={T("Прибрати: {name}", { name })} onClick={() => drop(key)}>
+            ×
+          </button>
+        </td>
+      </tr>
+    );
   };
   return (
     <div className="tablewrap">
@@ -460,59 +528,18 @@ function Table({ live, titles, mute, onMark, onChoose }: { live: LiveState; titl
           </tr>
         </thead>
         <tbody ref={body}>
-          {live.set.map((key, at) => {
-            const kept = live.kept[key];
-            const value = kept?.value ?? null;
-            const number = numberOf(value);
-            const name = titles[key];
-            const tile = live.tiles.includes(key);
-            const drawn = live.chart.includes(key);
-            const edge = (x: number | null | undefined) => (number !== null && value !== null && x !== null && x !== undefined ? numberText(x, value) : "—");
-            return (
-              <tr key={key}>
-                <td data-l={T("Параметр")}>{name}</td>
-                <td data-l={T("Блок")}>{partsOf(key).block}</td>
-                <td className="num val" data-l={T("Значення")}>
-                  {shownOf(live, key)}
-                </td>
-                <td className="num" data-l={T("Мін")}>
-                  {edge(kept?.min)}
-                </td>
-                <td className="num" data-l={T("Макс")}>
-                  {edge(kept?.max)}
-                </td>
-                <td className="mark" data-l={T("Плитка")}>
-                  <label className="pickwrap">
-                    <input
-                      type="checkbox"
-                      className="lvmark"
-                      checked={tile}
-                      disabled={!tile && tilesFull}
-                      aria-label={T("Плитка: {name}", { name })}
-                      onChange={(event) => onMark("tiles", key, event.target.checked)}
-                    />
-                  </label>
-                </td>
-                <td className="mark" data-l={T("Графік")}>
-                  <label className="pickwrap">
-                    <input
-                      type="checkbox"
-                      className="lvmark"
-                      checked={drawn}
-                      disabled={!drawn && (chartFull || (value !== null && number === null))}
-                      aria-label={T("Графік: {name}", { name })}
-                      onChange={(event) => onMark("chart", key, event.target.checked)}
-                    />
-                  </label>
-                </td>
-                <td className="mark" data-l="">
-                  <button className="rm" type="button" aria-label={T("Прибрати: {name}", { name })} onClick={() => drop(key, at)}>
-                    ×
-                  </button>
-                </td>
-              </tr>
-            );
-          })}
+          {sections.map(({ title, rows }) => (
+            <Fragment key={title ?? ""}>
+              {title === null ? null : (
+                <tr className="grp">
+                  <th colSpan={8} scope="colgroup">
+                    {title}
+                  </th>
+                </tr>
+              )}
+              {rows.map(row)}
+            </Fragment>
+          ))}
         </tbody>
       </table>
     </div>
@@ -544,12 +571,58 @@ function Status({ live, onToggle }: { live: LiveState; onToggle: () => void }) {
 
 // ------------------------------------------------------------------ the quarter beside
 
+/** The code whose own values are watched: what it says, what may be wrong, when it came, and the way to other parameters. */
+function CodeCard({ code, fault, onAdd, onPutAway }: { code: string; fault: Fault | undefined; onAdd: () => void; onPutAway: () => void }) {
+  const times: Array<[string, InShort | null]> = fault === undefined ? [] : [[T("Вперше"), firstTime(fault)], [T("Востаннє"), lastTime(fault)]];
+  const told = times.filter((one): one is [string, InShort] => one[1] !== null);
+  return (
+    <div className="panel lvpick lvcode" id="lvpick">
+      <div className="panelhead">
+        <h3>{code}</h3>
+        <button className="pickclose" type="button" aria-label={T("Прибрати код {code}", { code })} onClick={onPutAway}>
+          ×
+        </button>
+      </div>
+      <div className="lvsay">
+        {fault === undefined ? null : <p className="lvbig">{fault.text}</p>}
+        {fault === undefined || fault.causes.length > 0 || fault.means === null ? null : <p>{fault.means}</p>}
+        {fault === undefined || fault.causes.length === 0 ? null : (
+          <>
+            <h4>{T("Можливі причини")}</h4>
+            <CauseLines causes={fault.causes} />
+          </>
+        )}
+        {told.length === 0 ? null : (
+          <>
+            <h4>{T("Коли виник")}</h4>
+            <dl>
+              {told.map(([label, { main, small }]) => (
+                <Fragment key={label}>
+                  <dt>{label}</dt>
+                  <dd>
+                    {main}
+                    {small === null ? null : <small>{small}</small>}
+                  </dd>
+                </Fragment>
+              ))}
+            </dl>
+          </>
+        )}
+      </div>
+      <button className="secondary lvturn" type="button" onClick={onAdd}>
+        {T("Додати інші параметри")}
+      </button>
+    </div>
+  );
+}
+
 interface PickProps {
   readable: ModuleSurveyEntry[];
   /** The blocks' names, by block. */
   named: Record<string, string>;
   general: readonly ReadableIdentifierSummary[];
   set: string[];
+  code: LiveState["code"];
   block: string;
   query: string;
   names: NameTables;
@@ -557,6 +630,8 @@ interface PickProps {
   onBlock: (block: string) => void;
   onQuery: (query: string) => void;
   onChoose: (key: string, on: boolean) => void;
+  /** The way back to the code whose values are watched; without one the list stands by itself. */
+  onBack: (() => void) | null;
 }
 
 /** SDD's general list behind the search; the first sixty found are shown. */
@@ -567,7 +642,7 @@ const SHOWN = 60;
  * once: what the block has is not found again in the general list under the same words and unit,
  * and one the panel opened with from that list stands ticked in the block's own.
  */
-const Pick = memo(function Pick({ readable, named, general, set, block, query, names, lang, onBlock, onQuery, onChoose }: PickProps) {
+const Pick = memo(function Pick({ readable, named, general, set, code, block, query, names, lang, onBlock, onQuery, onChoose, onBack }: PickProps) {
   const entry = readable.find((one) => one.ecuFamily === block) ?? readable[0];
   const fam = entry.ecuFamily;
   const all = useMemo(() => offersOf(fam, general), [fam, general]);
@@ -609,10 +684,10 @@ const Pick = memo(function Pick({ readable, named, general, set, block, query, n
     const offer = listed.get(key);
     return offer === undefined ? partsOf(key).name : view.nameOf(offer);
   });
-  const full = set.length >= MOST;
+  const fits = roomFor({ set, code });
   const option = (offer: Offer) => {
     const on = set.includes(offer.key);
-    const off = !on && full;
+    const off = !on && !fits(offer.key);
     const unit = unitWord(offer.unit);
     return (
       <label className={off ? "lvopt off" : "lvopt"} key={offer.key}>
@@ -689,18 +764,30 @@ const Pick = memo(function Pick({ readable, named, general, set, block, query, n
           )}
         </div>
       </div>
-      <div className="lvcount">{T("Вибрано {n} з {max}", { n: set.length, max: MOST })}</div>
+      <div className="lvcount">{code === null ? T("Вибрано {n} з {max}", { n: set.length, max: MOST }) : T("Можна додати ще {n}", { n: roomIn(set) })}</div>
+      {onBack === null ? null : (
+        <button className="secondary lvturn" type="button" onClick={onBack}>
+          ← {T("Повернутися до коду")}
+        </button>
+      )}
     </div>
   );
 });
 
 // ------------------------------------------------------------------ the page
 
-export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose, onMark, onToggle }: LiveProps) {
-  const { live, names, order, answers } = state;
-  const answered = useMemo(() => order.filter((entry) => answers.get(entry.ecuFamily)?.state === "SUCCEEDED"), [order, answers]);
+export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose, onMark, onToggle, onPutAway }: LiveProps) {
+  const { live, names, order, answers, lists } = state;
+  const answered = useMemo(() => widened(order.filter((entry) => answers.get(entry.ecuFamily)?.state === "SUCCEEDED"), lists), [order, answers, lists]);
   const readable = useMemo(() => readableOf(answered), [answered]);
   const named = useMemo(() => Object.fromEntries(view.blocks.map((one) => [one.id, one.name])), [view]);
+  // The data's own words for a parameter: it is called by them before its first reading is there.
+  const texts = useMemo(() => {
+    const offers = readable.map(blockOffers).flatMap(({ own, type }) => [...own, ...type]);
+    return new Map(offers.map((offer) => [offer.key, offer.texts]));
+  }, [readable]);
+  // The code to whose values others are being added: the list stands in place of its card.
+  const [adding, setAdding] = useState<LiveState["code"]>(null);
   const lang = language();
   if (readable.length === 0) {
     const silent = view.blocks.every((one) => one.state === "notread");
@@ -730,22 +817,36 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
     );
   }
 
-  const nameOf: Namer = (key) => parameterName(partsOf(key).name, live.kept[key]?.value?.nameTexts ?? {}, names);
+  const { code } = live;
+  const nameOf: Namer = (key) => parameterName(partsOf(key).name, texts.get(key) ?? live.kept[key]?.value?.nameTexts ?? {}, names);
   const titles = titlesOf(live.set, true, nameOf);
-  const tableTitles = titlesOf(live.set, false, nameOf);
+  const values = code === null ? [] : valuesOf(lists, code);
+  const states = new Set(values.filter((one) => !one.isMeasured).map((one) => one.key));
+  const sections = sectionsOf(live.set, states, titlesOf(live.set, false, nameOf));
+  const left = roomIn(live.set) > 0 ? 0 : values.filter((one) => !live.set.includes(one.key)).length;
   const dials = live.dial.speed !== null || live.dial.rpm !== null;
   // The engine's own block is known and gave no answer: the page says whose figures are not there.
   const mute = view.blocks.some((one) => ENGINE_BLOCKS.includes(one.id) && !ANSWERED.has(one.state));
   const shownTiles = live.tiles.filter((key) => live.set.includes(key));
   const mileage = mileageOf(view.blocks, state.mileage);
   const charted = live.chart.some((key) => live.set.includes(key));
-  const beside = readable.some((one) => one.ecuFamily === block) ? (block as string) : (live.first ?? readable[0].ecuFamily);
+  const beside = [block, code?.block, live.first].find((id) => readable.some((one) => one.ecuFamily === id)) ?? readable[0].ecuFamily;
+  // From the code's card to the list of parameters, and back: the focus goes along.
+  const turn = (to: LiveState["code"], focus: string) => {
+    setAdding(to);
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(focus)?.focus());
+  };
   return (
     <>
       <Head page="live" go={go} />
+      {code === null ? null : (
+        <div className="stats lvcodes">
+          <Tiles live={live} titles={titles} />
+        </div>
+      )}
       <div className="split lvsplit">
         <div className="lvmain">
-          {dials ? (
+          {code !== null ? null : dials ? (
             <div className="cluster by-night" id="lvtiles">
               <Landscape />
               <Dial kind="speed" live={live} />
@@ -779,28 +880,50 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
             ) : null}
             <div className="panel">
               <div className="panelhead">
-                <h3>{T("Параметри")}</h3>
+                <h3>{code === null ? T("Параметри") : T("Параметри до коду {code}", { code: code.code })}</h3>
                 <div className="lvstatus">
                   <Status live={live} onToggle={onToggle} />
                 </div>
               </div>
-              <Table live={live} titles={tableTitles} mute={mute} onMark={onMark} onChoose={onChoose} />
+              <Table live={live} sections={sections} mute={mute} onMark={onMark} onChoose={onChoose} />
+              {left === 0 ? null : (
+                <p className="muted gatenote">
+                  {T("Разом читаються не всі: щоб додати ще {n} {w} до цього коду, приберіть зайві рядки.", {
+                    n: left,
+                    w: counts(left, "параметр", "параметри", "параметрів"),
+                  })}
+                </p>
+              )}
             </div>
           </div>
         </div>
-        <Pick
-          readable={readable}
-          named={named}
-          general={state.general ?? NONE}
-          set={live.set}
-          block={beside}
-          query={query}
-          names={names}
-          lang={lang}
-          onBlock={onBlock}
-          onQuery={onQuery}
-          onChoose={onChoose}
-        />
+        {code !== null && adding !== code ? (
+          <CodeCard
+            code={code.code}
+            fault={view.faults.find((one) => one.block === code.block && one.code === code.code)}
+            onAdd={() => turn(code, "#lvq")}
+            onPutAway={() => {
+              onPutAway();
+              turn(null, ".screen h2");
+            }}
+          />
+        ) : (
+          <Pick
+            readable={readable}
+            named={named}
+            general={state.general ?? NONE}
+            set={live.set}
+            code={code}
+            block={beside}
+            query={query}
+            names={names}
+            lang={lang}
+            onBlock={onBlock}
+            onQuery={onQuery}
+            onChoose={onChoose}
+            onBack={code === null ? null : () => turn(null, ".lvturn")}
+          />
+        )}
       </div>
     </>
   );

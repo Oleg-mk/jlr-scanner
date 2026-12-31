@@ -12,6 +12,9 @@ import type {
   CauseRequest,
   CcfReadSnapshot,
   ComplaintChoice,
+  CrashRecordOffer,
+  CrashRecordRequest,
+  CrashRecordSnapshot,
   DtcClearSnapshot,
   FaultCausesList,
   FaultCausesRequest,
@@ -24,6 +27,8 @@ import type {
   GearsSnapshot,
   LibraryPart,
   LibrarySnapshot,
+  LiveLists,
+  LiveListsRequest,
   LiveReadEntryRequest,
   LiveReadSnapshot,
   MileageSurveySnapshot,
@@ -121,6 +126,11 @@ export interface Core {
   startAdBlue(request: AdBlueRequest, drives: boolean): Promise<AdBlueSnapshot>;
   adblue(): Promise<AdBlueSnapshot>;
   stopAdBlue(): Promise<AdBlueSnapshot>;
+  /** What the airbags' block remembers of crashes (ADR-0060): whether this car has such a record, by the data and by what the block has said. */
+  crashOffer(request: CrashRecordRequest): Promise<CrashRecordOffer>;
+  /** The core asks the block for its records, one after another, and the window looks. */
+  startCrashes(request: CrashRecordRequest): Promise<CrashRecordSnapshot>;
+  crashes(): Promise<CrashRecordSnapshot>;
   /** What these blocks say they are, against JLR's catalogue (ADR-0027, ADR-0033). */
   startPassports(car: VehicleContextInput, blocks: string[]): Promise<ModulePassportSnapshot>;
   passports(): Promise<ModulePassportSnapshot>;
@@ -142,6 +152,8 @@ export interface Core {
   causes(request: CauseRequest): Promise<CauseList>;
   /** What may be wrong where the car keeps these codes (ADR-0054): nothing is asked of the car. */
   faultCauses(request: FaultCausesRequest): Promise<FaultCausesList>;
+  /** What may be read of these blocks on this car, and what of it goes with each of their codes (ADR-0061). Nothing is asked of the car. */
+  liveLists(request: LiveListsRequest): Promise<LiveLists>;
 
   /** The consent of ADR-0036: on for one operation a person has confirmed. */
   consent(given: boolean): Promise<SessionReportSnapshot>;
@@ -161,8 +173,11 @@ export interface Core {
   beginSessionForNamedCar(): Promise<void>;
   /** The session's own copy on this computer; nothing for the model. */
   keepSession(): Promise<string | null>;
-  /** The session's file where the person chooses, to be sent to us: its path, or nothing where the choice was cancelled. */
-  saveSession(label: string): Promise<string | null>;
+  /**
+   * The session's file where the person chooses, to be sent to us: its path, or nothing where the choice was cancelled. A crash
+   * the airbags' block remembers goes along only where the person says so (ADR-0060).
+   */
+  saveSession(label: string, withCrashes: boolean): Promise<string | null>;
 }
 
 export const core: Core = {
@@ -217,6 +232,9 @@ export const core: Core = {
   startAdBlue: (request, drives) => invoke("start_adblue_check", { request, drives }),
   adblue: () => invoke("get_adblue_state"),
   stopAdBlue: () => invoke("stop_adblue_check"),
+  crashOffer: (request) => invoke("crash_record_offer", { request }),
+  startCrashes: (request) => invoke("start_crash_record_read", { request }),
+  crashes: () => invoke("get_crash_record_state"),
   startPassports: (context, ecuFamilies) => invoke("start_module_passport", { request: { context, ecuFamilies } }),
   passports: () => invoke("get_passport_state"),
   startLive: (context, entries) => invoke("start_live_read", { request: { entries, context } }),
@@ -229,6 +247,7 @@ export const core: Core = {
   complaints: (request) => invoke("complaints", { request }),
   causes: (request) => invoke("causes", { request }),
   faultCauses: (request) => invoke("fault_causes", { request }),
+  liveLists: (request) => invoke("live_lists", { request }),
   consent: (on) => invoke("set_service_mode", { on }),
   clearCodes: (ecuFamily, context, link) => invoke("clear_dtcs", { request: { ecuFamily, context, link } }),
   startRoutine: (request) => invoke("start_routine_run", { request }),
@@ -240,5 +259,5 @@ export const core: Core = {
   beginSession: () => invoke("begin_session"),
   beginSessionForNamedCar: () => invoke("begin_session_for_named_car"),
   keepSession: () => invoke("autosave_session_report"),
-  saveSession: (label) => invoke("save_session_file", { label }),
+  saveSession: (label, withCrashes) => invoke("save_session_file", { label, withCrashes }),
 };

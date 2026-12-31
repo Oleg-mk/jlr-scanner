@@ -10,7 +10,7 @@ use app_contracts::{
     DiagnosticExecutionStage, DtcSummary, ModuleReadKind, ModuleReadReport, ModuleReadRequest,
     ModuleReadSnapshot, ModuleReadState, VehicleContextInput,
 };
-use diagnostic_environment::{DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver};
+use diagnostic_environment::DiagnosticEnvironmentResolution;
 use diagnostic_session::decode::decode_parameters;
 use diagnostic_session::{validation_label, vehicle_context, KnowledgeLibrary};
 use mongoose_jlr::{ExchangeTrace, MongooseDiagnosticError, MongooseUdsReadResult};
@@ -126,16 +126,16 @@ impl ModuleReadService {
     }
 }
 
-/// What a module may be read by on this car: its own list, then SDD's
-/// generic identifiers it does not already hold (ADR-0044) - offered as SDD
-/// offers them, and declined by the module at read time when it lacks one.
+/// What a module may be read by on this car: the catalogue's list of it and
+/// what SDD draws live of it (ADR-0061), then SDD's generic identifiers it
+/// does not already hold (ADR-0044) - offered as SDD offers them, and
+/// declined by the module at read time when it lacks one.
 pub(crate) fn readable_for(
     library: &KnowledgeLibrary,
     context: &diagnostic_session::VehicleContext,
     ecu_family: &str,
 ) -> Vec<diagnostic_environment::ReadableIdentifier> {
-    let mut readable =
-        DiagnosticEnvironmentResolver::readable_identifiers(library.store(), context, ecu_family);
+    let mut readable = library.read_by(context, ecu_family).identifiers.clone();
     let own: std::collections::BTreeSet<u16> =
         readable.iter().map(|entry| entry.identifier).collect();
     readable.extend(

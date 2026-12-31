@@ -6,11 +6,12 @@
 use crate::misfire_service::responder_of;
 use app_contracts::{
     AdBlueRequest, CauseList, CauseRequest, ComplaintChoice, ConfiguredModuleRoutines,
-    ConfiguredRoutines, FaultCausesList, FaultCausesRequest, GearboxRequest, LibrarySnapshot,
-    ServiceProcedureList, StopStartRequest, VehicleCatalogueSnapshot, VehicleContextInput,
-    VehicleSurveySnapshot, VinDecodeSnapshot,
+    ConfiguredRoutines, CrashRecordRequest, FaultCausesList, FaultCausesRequest, GearboxRequest,
+    LibrarySnapshot, LiveLists, LiveListsRequest, ServiceProcedureList, StopStartRequest,
+    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use diagnostic_session::adblue::AdBlueOffer;
+use diagnostic_session::crash_record::CrashRecordOffer;
 use diagnostic_session::fuel_trim::FuelTrimOffer;
 use diagnostic_session::gearbox::GearboxOffer;
 use diagnostic_session::gears::CarGears;
@@ -211,6 +212,14 @@ impl SessionService {
         self.library.fault_causes(request)
     }
 
+    /// What is drawn live of the car's modules, and what of it goes with each
+    /// of their fault codes (ADR-0061).
+    pub fn live_lists(&mut self, request: &LiveListsRequest) -> LiveLists {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        self.library.live_lists(request)
+    }
+
     /// How the cylinders of the car described stand (ADR-0056). An engine is
     /// asked for them only where it hears the standard's request.
     pub fn cylinders(&mut self, context: &VehicleContextInput) -> CylinderOffer {
@@ -245,6 +254,16 @@ impl SessionService {
         let configuration = self.configuration_of(&request.context);
         self.library
             .adblue(&request.context, request.vin.as_deref(), configuration)
+    }
+
+    /// What the airbags' module of the car described remembers of a crash
+    /// (ADR-0060).
+    pub fn crash_record(&mut self, request: &CrashRecordRequest) -> CrashRecordOffer {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        let configuration = self.configuration_of(&request.context);
+        self.library
+            .crash_record(&request.context, request.vin.as_deref(), configuration)
     }
 
     /// What SDD checks of the automatic gearbox of the car described

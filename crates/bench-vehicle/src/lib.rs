@@ -30,6 +30,7 @@
 //! holds any: those its model is known for.
 
 mod adblue;
+mod crash_record;
 mod fuel_trim;
 mod gearbox;
 mod gears;
@@ -188,6 +189,8 @@ pub struct BenchMood {
     /// Its tank of exhaust fluid and the catalyst, where SDD has its checks of
     /// them.
     pub adblue: BenchAdBlue,
+    /// What its airbags' module remembers, where SDD reads that.
+    pub crashes: BenchCrashes,
 }
 
 /// How far the bench's gearbox has got (`ADR-0057`).
@@ -226,6 +229,22 @@ pub enum BenchAdBlue {
     Warns,
     /// The tank is filled farther than its sensor sees.
     Overfull,
+}
+
+/// What the airbags' module of the bench's car remembers (`ADR-0060`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BenchCrashes {
+    /// Nothing: it has never been hit.
+    #[default]
+    None,
+    /// It hit something, and the airbags went off.
+    Fired,
+    /// It was hit from behind, too lightly for them.
+    Struck,
+    /// The one after the other, years apart: there is room for no more.
+    Both,
+    /// The module is out of another car.
+    AnotherCars,
 }
 
 impl BenchMood {
@@ -317,6 +336,9 @@ struct ModuleResponder {
     answered: u32,
     /// What it wrote down when its faults came, and its clock (ADR-0052).
     kept: kept::Kept,
+    /// What the airbags' module says for itself, by the identifier; nothing
+    /// where it refuses, having nothing to give (`ADR-0060`).
+    remembers: BTreeMap<u16, Option<Vec<u8>>>,
 }
 
 /// How a routine is started on a bench module.
@@ -511,30 +533,35 @@ impl BenchVehicle {
         } else {
             BTreeMap::new()
         };
-        let known_for = |family: &str| -> Vec<&str> {
-            let names = store.names_of_module(family);
-            let its = names.iter().filter_map(|name| by_the_rules.get(name));
-            its.flatten().map(String::as_str).collect()
+        let known_faults = |family: &str| {
+            if mood.ordinary && scenario != SCENARIO_HEALTHY {
+                KnownFaults::of(library, &context, family, &by_the_rules)
+            } else {
+                KnownFaults::default()
+            }
         };
         let responder = |entry: &ModuleSurveyEntry,
                          request: u32,
                          response: u32,
                          route: BenchRoute|
          -> ModuleResponder {
-            let mut readable = DiagnosticEnvironmentResolver::readable_identifiers(
+            let generic = library.generic_identifiers();
+            let kilometres = mood.ordinary.then_some(ORDINARY_KILOMETRES);
+            let described = DiagnosticEnvironmentResolver::readable_identifiers(
                 store,
                 &context,
                 &entry.ecu_family,
             );
-            // A seeded few of SDD's generic identifiers (ADR-0044) - the
-            // lowest, and one in forty of the rest - so asking a bench module
-            // finds something, as asking a car's does; the same few every
-            // time for the same module. The engine block holds the standard
-            // engine parameters among them as well (`holds_engine_standard`).
+            let kept = kept::Kept::of(&described, generic, scenario, kilometres);
+            // It answers all it may be read by on this car, and a seeded few
+            // of SDD's generic identifiers (ADR-0044) - the lowest, and one in
+            // forty of the rest - so asking a bench module finds something, as
+            // asking a car's does; the same few every time for the same
+            // module. The engine block holds the standard engine parameters
+            // among them as well (`holds_engine_standard`).
+            let read_by = library.read_by(&context, &entry.ecu_family);
+            let mut readable = read_by.identifiers.clone();
             let own: BTreeSet<u16> = readable.iter().map(|item| item.identifier).collect();
-            let generic = library.generic_identifiers();
-            let kilometres = mood.ordinary.then_some(ORDINARY_KILOMETRES);
-            let kept = kept::Kept::of(&readable, generic, scenario, kilometres);
             let first = generic.iter().map(|item| item.identifier).min();
             readable.extend(
                 generic
@@ -622,13 +649,14 @@ impl BenchVehicle {
                 faults: choose_faults(
                     library,
                     &entry.ecu_family,
-                    &known_for(&entry.ecu_family),
+                    known_faults(&entry.ecu_family).codes,
                     scenario,
                 ),
                 session: DEFAULT_SESSION,
                 pending: Vec::new(),
                 answered: 0,
                 kept,
+                remembers: BTreeMap::new(),
             }
         };
         let mut modules = Vec::new();
@@ -645,9 +673,7 @@ impl BenchVehicle {
             }
         }
         if mood.ordinary {
-            keep_few_faults(&mut modules, scenario, |family| {
-                !known_for(family).is_empty()
-            });
+            keep_few_faults(&mut modules, scenario, known_faults);
         }
         let engine = misfire::Engine::of(library, input, mood.misfire);
         let mixture = fuel_trim::Mixture::of(library, input, mood.mixture);
@@ -656,6 +682,21 @@ impl BenchVehicle {
         let gears = gears::Gears::of(library, input, bench_vin, equipped.as_ref(), mood.gearbox);
         let mut exhaust =
             adblue::Exhaust::of(library, input, bench_vin, equipped.as_ref(), mood.adblue);
+        let airbags = crash_record::Airbags::of(
+            library,
+            input,
+            bench_vin,
+            equipped.as_ref(),
+            mood.crashes,
+            ORDINARY_KILOMETRES,
+        );
+        if let Some(airbags) = airbags {
+            let its = |module: &&mut ModuleResponder| module.family == airbags.family;
+            if let Some(module) = modules.iter_mut().find(its) {
+                module.faults.extend(airbags.codes);
+                module.remembers = airbags.answers;
+            }
+        }
         let of_a_cylinder = engine.as_ref().and_then(misfire::Engine::code);
         let of_the_mixture = mixture.as_ref().map(fuel_trim::Mixture::codes);
         for module in &mut modules {
@@ -876,6 +917,17 @@ impl BenchVehicle {
         Some(match service {
             0x22 => {
                 let identifier = u16::from_be_bytes([*request.get(1)?, *request.get(2)?]);
+                if let Some(record) = module.remembers.get(&identifier) {
+                    let [_, asked @ ..] = request else {
+                        return None;
+                    };
+                    return Some(match record {
+                        Some(bytes) => [&[0x62], asked, bytes].concat(),
+                        // SDD takes conditions not correct for "nothing is
+                        // recorded".
+                        None => vec![0x7F, 0x22, 0x22],
+                    });
+                }
                 // A clock is asked to tell the time.
                 if let Some(ticks) = (identifier == CLOCK)
                     .then(|| module.kept.clock(0.0))
@@ -1666,13 +1718,71 @@ fn failure_type_for(code: &str) -> u8 {
     }
 }
 
+/// The faults a module of an ordinary car may have, and what a person can do
+/// with them: come to them from a complaint, by the rules of the car's
+/// diagnosis (ADR-0053), and look at the live values SDD has for them
+/// (ADR-0061). Who has no car goes the whole way with those that lead to both.
+#[derive(Default)]
+struct KnownFaults {
+    codes: Vec<(String, u8)>,
+    by_the_rules: bool,
+    looked_at: bool,
+}
+
+impl KnownFaults {
+    /// The codes that lead to both, or else those of the rules, or else those
+    /// with live values. A code nothing is written of is not among them.
+    fn of(
+        library: &KnowledgeLibrary,
+        context: &VehicleContext,
+        family: &str,
+        by_the_rules: &BTreeMap<String, BTreeSet<String>>,
+    ) -> Self {
+        let told = |written: &str| -> Option<(String, u8)> {
+            let (code, of) = match written.split_once('-') {
+                Some((code, of)) => (code, u8::from_str_radix(of, 16).ok()?),
+                None => (written, failure_type_for(written)),
+            };
+            let said = library.describe_dtc(code, of, family);
+            said.description.map(|_| (code.to_string(), of))
+        };
+        let live = &library.read_by(context, family).codes;
+        let names = library.store().names_of_module(family);
+        let ruled: Vec<(String, u8)> = names
+            .iter()
+            .filter_map(|name| by_the_rules.get(name))
+            .flatten()
+            .filter_map(|code| told(code))
+            .collect();
+        let both: Vec<(String, u8)> = ruled
+            .iter()
+            .filter(|(code, _)| live.contains_key(code))
+            .cloned()
+            .collect();
+        if ruled.is_empty() {
+            let codes: Vec<(String, u8)> = live.keys().filter_map(|code| told(code)).collect();
+            return Self {
+                looked_at: !codes.is_empty(),
+                codes,
+                by_the_rules: false,
+            };
+        }
+        Self {
+            by_the_rules: true,
+            looked_at: !both.is_empty(),
+            codes: if both.is_empty() { ruled } else { both },
+        }
+    }
+}
+
 /// An ordinary car's faults: one to three of the modules the scenario gave
 /// any keep them, the same ones for the same number. One the car's rules have
-/// a word on is among them, where there is any.
+/// a word on is among them and one with live values to look at, where there is
+/// any: the same one, if it can be.
 fn keep_few_faults(
     modules: &mut [ModuleResponder],
     scenario: u32,
-    is_known_for: impl Fn(&str) -> bool,
+    known: impl Fn(&str) -> KnownFaults,
 ) {
     let mut seed = scenario_seed(scenario, "an ordinary car");
     let kept = 1 + next_draw(&mut seed) as usize % ORDINARY_FAULTS;
@@ -1686,14 +1796,26 @@ fn keep_few_faults(
         })
         .collect();
     drawn.sort_unstable();
-    let first = drawn
+    let leads: Vec<(bool, bool)> = drawn
         .iter()
-        .position(|(_, at)| is_known_for(&modules[*at].family));
-    if let Some(first) = first {
-        drawn[..=first].rotate_right(1);
-    }
-    for (_, at) in drawn.into_iter().skip(kept) {
-        modules[at].faults.clear();
+        .map(|(_, at)| known(&modules[*at].family))
+        .map(|known| (known.by_the_rules, known.looked_at))
+        .collect();
+    let first: Vec<usize> = match leads.iter().position(|lead| *lead == (true, true)) {
+        Some(both) => vec![both],
+        None => [
+            leads.iter().position(|(_, looked_at)| *looked_at),
+            leads.iter().position(|(by_the_rules, _)| *by_the_rules),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+    };
+    let kept = kept.max(first.len());
+    let others = (0..drawn.len()).filter(|place| !first.contains(place));
+    let left: Vec<usize> = first.iter().copied().chain(others).skip(kept).collect();
+    for place in left {
+        modules[drawn[place].1].faults.clear();
     }
 }
 
@@ -1702,11 +1824,12 @@ fn keep_few_faults(
 /// codes drawn from those the library describes for its family — so every
 /// code reported has wording, that being what it was drawn from — and the
 /// same number always draws the same ones. Where the car is known for some of
-/// them, they are drawn from those, by the failure type they are known with.
+/// them, they are drawn from those, by the failure type they are known with,
+/// and there is one at least.
 fn choose_faults(
     library: &KnowledgeLibrary,
     family: &str,
-    known_for: &[&str],
+    known: Vec<(String, u8)>,
     scenario: u32,
 ) -> Vec<[u8; 3]> {
     if scenario == SCENARIO_HEALTHY {
@@ -1714,24 +1837,15 @@ fn choose_faults(
     }
     let mut seed = scenario_seed(scenario, family);
     let wanted = next_draw(&mut seed) as usize % (FAULTS_PER_MODULE + 1);
+    let wanted = wanted.max(usize::from(!known.is_empty()));
     if wanted == 0 {
         return Vec::new();
     }
-    let mut codes: Vec<(&str, u8)> = known_for
-        .iter()
-        .filter_map(|code| match code.split_once('-') {
-            Some((code, of)) => Some((code, u8::from_str_radix(of, 16).ok()?)),
-            None => Some((*code, failure_type_for(code))),
-        })
-        .filter(|(code, of)| {
-            let said = library.describe_dtc(code, *of, family);
-            said.description.is_some()
-        })
-        .collect();
+    let mut codes = known;
     if codes.is_empty() {
         let described = library.dtc_codes_for(family).into_iter();
         codes = described
-            .map(|code| (code, failure_type_for(code)))
+            .map(|code| (code.to_string(), failure_type_for(code)))
             .collect();
     }
     let mut drawn: BTreeSet<usize> = BTreeSet::new();
@@ -1744,8 +1858,8 @@ fn choose_faults(
         if !drawn.insert(index) {
             continue;
         }
-        let (code, failure_type) = codes[index];
-        faults.extend(fault_bytes(code, failure_type));
+        let (code, failure_type) = &codes[index];
+        faults.extend(fault_bytes(code, *failure_type));
     }
     // A library that describes nothing for this family still has to show that
     // the read path works, so the fixed list answers for it.
@@ -2333,9 +2447,7 @@ fn battery_bytes(value: f64, parameters: &[ReadableParameter], length: usize) ->
     let mut bytes = vec![0u8; length.max(1)];
     let described = parameters.iter().find_map(|parameter| {
         let encoding = parse_encoding(parameter.encoding.as_deref()?);
-        let scale = encoding
-            .scale
-            .filter(|scale| *scale > 0.0 && !encoding.has_map)?;
+        let scale = encoding.scale.filter(|scale| *scale > 0.0)?;
         let (from, to) = placed_span(&encoding, bytes.len())?;
         (from <= to && to < bytes.len()).then_some((from, to, scale, encoding))
     });
@@ -2537,10 +2649,7 @@ fn synthetic_reading(
         let raw = if !encoding.states.is_empty() {
             let pick = (fnv(&parameter.name) as usize) % encoding.states.len().min(2);
             encoding.states[pick].0.min(capacity)
-        } else if let Some(scale) = encoding
-            .scale
-            .filter(|scale| *scale > 0.0 && !encoding.has_map)
-        {
+        } else if let Some(scale) = encoding.scale.filter(|scale| *scale > 0.0) {
             let offset = encoding.offset.unwrap_or(0.0);
             let top = converted(capacity as f64, scale, offset, encoding.offset_first);
             match band_for(parameter.unit.as_deref(), scale, top, low_battery) {
@@ -2564,13 +2673,17 @@ fn synthetic_reading(
     Some(bytes)
 }
 
-/// The largest count the parameter's own bits can hold, as the decoder
-/// reads them.
+/// The largest number the parameter's own bits can hold, as the decoder
+/// reads them: with a sign, the half of them above nought.
 fn capacity_of(encoding: &Encoding, width: usize) -> u64 {
     let room = full_width(width)
         .checked_shr(encoding.shift.unwrap_or(0))
         .unwrap_or(0);
-    encoding.mask.map_or(room, |mask| mask & room)
+    let room = encoding.mask.map_or(room, |mask| mask & room);
+    match encoding.signed {
+        Some(bits) => room.min((1u64 << (bits.clamp(1, 63) - 1)) - 1),
+        None => room,
+    }
 }
 
 /// The converter applied as the decoder applies it.
@@ -2618,16 +2731,19 @@ fn band_for(unit: Option<&str>, scale: f64, top: f64, low_battery: bool) -> Opti
         "rpm" => (750.0, 2600.0),
         "kph" => (30.0, 90.0),
         "A" => (1.0, 12.0),
-        "uA" => (20.0, 300.0),
+        "mA" => (2.0, 30.0),
         "Nm" => (40.0, 160.0),
         "deg" => (3.0, 25.0),
         "deg/s" => (0.5, 6.0),
         "kg/h" => (15.0, 90.0),
         "g/s" => (4.0, 25.0),
-        "Pa" => (35_000.0, 100_000.0),
+        "kPa" => (35.0, 100.0),
+        // A rail's field reaches into the thousands.
+        "bar" if top > 1_000.0 => (280.0, 420.0),
         "bar" => (0.8, 2.5),
         "Hz" => (10.0, 60.0),
         "m" => (5.0, 50.0),
+        "mm" => (5.0, 60.0),
         "R" => (2.0, 12.0),
         "m/s^2" => (0.2, 1.5),
         "W" => (5.0, 80.0),
@@ -2640,6 +2756,7 @@ fn band_for(unit: Option<&str>, scale: f64, top: f64, low_battery: bool) -> Opti
         "kg/m^3" => (720.0, 850.0),
         "km" => (95_000.0, 140_000.0),
         "s" => (120.0, 900.0),
+        "ms" => (0.6, 4.0),
         _ => return None,
     };
     if top <= 0.0 {

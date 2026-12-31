@@ -1,7 +1,7 @@
-import { Fragment, type ReactNode } from "react";
+import { Fragment, useMemo, type ReactNode } from "react";
 import { CauseLines } from "./CauseLines";
 import { countersOf, eventsOf, firstTime, isTold, lastTime, momentsOf, type InShort } from "./faultTimes";
-import type { NameTables } from "./liveView";
+import { parameterName, titlesOf, unitWord, valuesOf, type CodeValue, type NameTables } from "./liveView";
 import { Empty, FaultPill, Head, type Go } from "./parts";
 import { noCodes } from "./sayings";
 import { readOver, type SessionState } from "./session";
@@ -26,6 +26,8 @@ export interface FaultsProps {
   onClear: (opener: HTMLElement, blocks: string[], chosen: boolean) => void;
   /** Read these blocks' codes again over the link in hand (2026-12-22). */
   onRefresh: (blocks: string[]) => void;
+  /** The live values that go with the code (ADR-0061). */
+  onLive: (fault: Fault) => void;
 }
 
 interface Group {
@@ -71,8 +73,10 @@ function ReadAgain({ state, stale, onRefresh }: { stale: string[] } & Pick<Fault
   );
 }
 
-export function Faults({ state, view, go, ticked, onTick, open, onOpen, by, onBy, onClear, onRefresh }: FaultsProps) {
+export function Faults({ state, view, go, ticked, onTick, open, onOpen, by, onBy, onClear, onRefresh, onLive }: FaultsProps) {
   const groups = grouped(view);
+  const { lists } = state;
+  const looks = useMemo(() => new Map(view.faults.map((fault) => [fault, valuesOf(lists, fault)] as const)), [view, lists]);
   const able = state.stage === 3 && state.connected && state.here;
   if (groups.length === 0) {
     return (
@@ -111,7 +115,7 @@ export function Faults({ state, view, go, ticked, onTick, open, onOpen, by, onBy
     />
   );
   const firstCell = (told: InShort | null, rows?: number) => <TimeCell key="first" label={T("Вперше")} told={told} rows={rows} />;
-  const rest = { view, open, onOpen, ticked, names: state.names, lasts };
+  const rest = { view, open, onOpen, ticked, names: state.names, lasts, looks, onLive };
   return (
     <>
       <Head page="faults" go={go} />
@@ -249,7 +253,7 @@ function BlockCell({
   );
 }
 
-interface CodeRowsProps extends Pick<FaultsProps, "open" | "onOpen" | "ticked"> {
+interface CodeRowsProps extends Pick<FaultsProps, "open" | "onOpen" | "ticked" | "onLive"> {
   view: View;
   faults: readonly Fault[];
   /** What the codes are gathered by: one cell over all of their rows. */
@@ -259,18 +263,21 @@ interface CodeRowsProps extends Pick<FaultsProps, "open" | "onOpen" | "ticked"> 
   /** Whether any code of the car says when it was there last. */
   lasts: boolean;
   names: NameTables;
+  /** What there is to look at live for each code. */
+  looks: ReadonlyMap<Fault, readonly CodeValue[]>;
 }
 
 /** The codes gathered by one block or by one distance, each with its words under it when it is open. */
-function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, names }: CodeRowsProps) {
+function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, names, looks, onLive }: CodeRowsProps) {
   const rows = faults.map((fault) => {
     const key = keyOfFault(fault, view.faults);
-    const told = isExplained(fault);
-    return { fault, key, told, isOpen: told && open === key };
+    const values = looks.get(fault) ?? [];
+    const told = isExplained(fault) || values.length > 0;
+    return { fault, key, values, told, isOpen: told && open === key };
   });
   const height = rows.length + rows.filter(({ isOpen }) => isOpen).length;
   const columns = 3 + Number(beside !== null) + Number(lasts);
-  return rows.map(({ fault, key, told, isOpen }, at) => {
+  return rows.map(({ fault, key, values, told, isOpen }, at) => {
     const on = ticked.has(fault.block);
     return (
       <Fragment key={key}>
@@ -297,31 +304,82 @@ function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, nam
         {isOpen ? (
           <tr className={on ? "explain sel" : "explain"}>
             <td colSpan={columns} data-l="">
-              {fault.means !== null ? (
-                <>
-                  <h4>{T("Що це означає")}</h4>
-                  <p>{fault.means}</p>
-                </>
-              ) : null}
-              {fault.causes.length > 0 ? (
-                <>
-                  <h4>{T("Можливі причини")}</h4>
-                  <CauseLines causes={fault.causes} />
-                </>
-              ) : null}
-              {fault.todo !== null ? (
-                <>
-                  <h4>{T("Що робити")}</h4>
-                  <p>{fault.todo}</p>
-                </>
-              ) : null}
-              <When fault={fault} names={names} />
+              {values.length === 0 ? (
+                <Told fault={fault} names={names} />
+              ) : (
+                <div className="lvof">
+                  {isExplained(fault) ? (
+                    <div>
+                      <Told fault={fault} names={names} />
+                    </div>
+                  ) : null}
+                  <Looked values={values} names={names} onLive={() => onLive(fault)} />
+                </div>
+              )}
             </td>
           </tr>
         ) : null}
       </Fragment>
     );
   });
+}
+
+/** The words of an opened code. */
+function Told({ fault, names }: { fault: Fault; names: NameTables }) {
+  return (
+    <>
+      {fault.means !== null ? (
+        <>
+          <h4>{T("Що це означає")}</h4>
+          <p>{fault.means}</p>
+        </>
+      ) : null}
+      {fault.causes.length > 0 ? (
+        <>
+          <h4>{T("Можливі причини")}</h4>
+          <CauseLines causes={fault.causes} />
+        </>
+      ) : null}
+      {fault.todo !== null ? (
+        <>
+          <h4>{T("Що робити")}</h4>
+          <p>{fault.todo}</p>
+        </>
+      ) : null}
+      <When fault={fault} names={names} />
+    </>
+  );
+}
+
+/** So many of a code's live values are named in its box. */
+const NAMED = 6;
+
+/** What there is to look at live for the code, and the key that leads to it. */
+function Looked({ values, names, onLive }: { values: readonly CodeValue[]; names: NameTables; onLive: () => void }) {
+  // The line that says how many are left takes a place of its own.
+  const shown = values.length > NAMED ? values.slice(0, NAMED - 1) : values;
+  const offers = new Map(shown.map((one) => [one.key, one]));
+  const titles = titlesOf([...offers.keys()], true, (key) => {
+    const { name, texts } = offers.get(key) as CodeValue;
+    return parameterName(name, texts, names);
+  });
+  return (
+    <aside className="lvlook">
+      <h4>{T("Поточні дані до коду")}</h4>
+      <button className="secondary" type="button" onClick={onLive}>
+        {T("Дивитися наживо")}
+      </button>
+      <ul>
+        {shown.map(({ key, unit }) => (
+          <li key={key}>
+            <span>{titles[key]}</span>
+            {unitWord(unit) === "" ? null : <small>{unitWord(unit)}</small>}
+          </li>
+        ))}
+        {values.length > shown.length ? <li className="more">{T("і ще {n}", { n: values.length - shown.length })}</li> : null}
+      </ul>
+    </aside>
+  );
 }
 
 /** What the block wrote down with the code: the first time and the last side by side, then what it counted. */

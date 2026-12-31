@@ -15,6 +15,7 @@ describe("units", () => {
     expect(unitLabel("pct")).toBe("%");
     expect(unitLabel("kph")).toBe("km/h");
     expect(unitLabel("uA")).toBe("µA");
+    expect(unitLabel("kPa")).toBe("kPa");
     expect(unitLabel("R")).toBe("Ω");
     expect(unitLabel("m/s^2")).toBe("m/s²");
   });
@@ -24,6 +25,11 @@ describe("units", () => {
     expect(withUnit("13,6", "V")).toBe("13,6 В");
     expect(withUnit("60", "kph")).toBe("60 км/год");
     expect(withUnit("812", "rpm")).toBe("812 об/хв");
+    // The units the data have since pressures and heights are told right (ADR-0061).
+    expect(withUnit("101", "kPa")).toBe("101 кПа");
+    expect(withUnit("0.6", "ms")).toBe("0.6 мс");
+    expect(withUnit("-12", "mm")).toBe("-12 мм");
+    expect(withUnit("4", "N")).toBe("4 Н");
     setCurrentLanguage("ru");
     expect(withUnit("60", "kph")).toBe("60 км/ч");
     expect(withUnit("812", "rpm")).toBe("812 об/мин");

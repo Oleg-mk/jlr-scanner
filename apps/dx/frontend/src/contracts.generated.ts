@@ -635,6 +635,44 @@ export type FaultCausesList = {
 codes: Array<Array<ProcedureWording>>, };
 
 /**
+ * What is drawn live of a car is asked by: the car, and those of its modules
+ * that answered (`ADR-0061`). Nothing is asked of the car.
+ */
+export type LiveListsRequest = { context: VehicleContextInput, ecuFamilies: Array<string>, };
+
+/**
+ * One value to look at where the car keeps a code, by the names it is offered
+ * under in its module's list.
+ */
+export type CodeLiveValue = { ecuFamily: string, identifier: string, parameter: string, 
+/**
+ * A quantity or a count, and not one of a few states.
+ */
+isMeasured: boolean, };
+
+export type CodeLiveValues = { 
+/**
+ * Without a failure type: `P0087`.
+ */
+code: string, 
+/**
+ * What is measured first, then the states, each in SDD's order.
+ */
+values: Array<CodeLiveValue>, };
+
+/**
+ * What one module may be read by on this car, by the catalogue and by SDD's
+ * live list, and what of it is looked at with its fault codes.
+ */
+export type ModuleLiveList = { ecuFamily: string, identifiers: Array<ReadableIdentifierSummary>, codes: Array<CodeLiveValues>, };
+
+export type LiveLists = { 
+/**
+ * Those of the request that are read by identifier.
+ */
+modules: Array<ModuleLiveList>, };
+
+/**
  * One complaint SDD has something to say to on this car.
  */
 export type ComplaintSummary = { id: string, phrase: ProcedureWording, 
@@ -1131,6 +1169,11 @@ routineRuns: number,
  * (`ADR-0036`, amendment of 2026-12-17).
  */
 subNetworkReads: number, 
+/**
+ * Readings of the airbags' module that hold a crash (`ADR-0060`): the
+ * file that is sent leaves them out unless the person says otherwise.
+ */
+crashes: number, 
 /**
  * Searches for the car's number (`ADR-0049`).
  */
@@ -2287,7 +2330,7 @@ speedFrom: number | null, speedTo: number | null, hint: GearboxHint, };
 /**
  * Whether the module holds this car's number.
  */
-export type GearboxCarNumber = "WAITING" | "SAME" | "ANOTHER" | "UNTOLD" | "NOT_COMPARED";
+export type ModuleCarNumber = "WAITING" | "SAME" | "ANOTHER" | "UNTOLD" | "NOT_COMPARED";
 
 export type GearboxSnapshot = { state: GearboxState, verdict: GearboxVerdict | null, finding: GearboxFinding | null, clutches: Array<GearboxClutch>, 
 /**
@@ -2305,7 +2348,7 @@ lesson: GearboxLesson | null,
 /**
  * Of clutches that are all within the limits, the one nearest to them.
  */
-nearest: GearboxPoint | null, outside: Array<GearboxPoint>, carNumber: GearboxCarNumber, 
+nearest: GearboxPoint | null, outside: Array<GearboxPoint>, carNumber: ModuleCarNumber, 
 /**
  * How many fault codes the module holds; none where it has not said.
  */
@@ -2786,6 +2829,138 @@ export type KeptAdBlue = { finding: AdBlueFinding, level: AdBlueLevel | null, fa
  */
 drove: number | null, };
 
+export type CrashRecordRequest = { context: VehicleContextInput, 
+/**
+ * The car's own number: the module is this car's if it holds the same, and
+ * the number says on which side the driver sits.
+ */
+vin: string | null, };
+
+/**
+ * Whether the airbags' module of this car keeps such a record.
+ */
+export type CrashRecordOffer = "READY" | "NO_CHECK" | "NOT_KEPT" | "NOT_IN_DATA";
+
+export type CrashRecordState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * What has come of asking for one of the records.
+ */
+export type CrashRecordRead = "WAITING" | "NOTHING" | "READ" | "NOT_UNDERSTOOD" | "REFUSED" | "NO_ANSWER";
+
+/**
+ * What came of a hit.
+ */
+export type CrashOutcome = "AIRBAGS" | "OTHERS" | "NOTHING" | "UNTOLD";
+
+/**
+ * Where the hit came from, as the car stands.
+ */
+export type CrashFrom = "FRONT" | "FRONT_LEFT" | "LEFT" | "REAR_LEFT" | "REAR" | "REAR_RIGHT" | "RIGHT" | "FRONT_RIGHT";
+
+export type CrashSide = "LEFT" | "RIGHT";
+
+/**
+ * What was fired. The driver's is on the driver's side, whichever that is.
+ */
+export type CrashPart = "DRIVER_BELT" | "PASSENGER_BELT" | "REAR_LEFT_BELT" | "REAR_RIGHT_BELT" | "DRIVER_AIRBAG" | "PASSENGER_AIRBAG" | "DRIVER_KNEE_AIRBAG" | "LEFT_SIDE_AIRBAG" | "RIGHT_SIDE_AIRBAG" | "LEFT_CURTAIN" | "RIGHT_CURTAIN" | "STEERING_COLUMN" | "BONNET";
+
+export type CrashSeat = "DRIVER" | "PASSENGER" | "REAR_LEFT" | "REAR_MIDDLE" | "REAR_RIGHT";
+
+/**
+ * One moment of the seconds before a hit.
+ */
+export type CrashMoment = { 
+/**
+ * So many seconds before it.
+ */
+before: number, 
+/**
+ * In km/h.
+ */
+speed: number | null, 
+/**
+ * How far the accelerator was pressed, in per cent.
+ */
+pedal: number | null, brake: boolean | null, };
+
+export type CrashFired = { part: CrashPart, 
+/**
+ * In milliseconds from the beginning of the hit.
+ */
+after: number, };
+
+export type CrashBelt = { seat: CrashSeat, 
+/**
+ * Whether it was fastened; none where the record does not say.
+ */
+isOn: boolean | null, };
+
+/**
+ * One hit as the module wrote it down.
+ */
+export type Crash = { 
+/**
+ * The module got to write down all of it.
+ */
+isComplete: boolean, outcome: CrashOutcome, 
+/**
+ * None where the record's own sensors do not confirm what its numbers say.
+ */
+from: CrashFrom | null, rolledOver: boolean, 
+/**
+ * By how much the hit changed the car's speed, in km/h, and in how many
+ * milliseconds.
+ */
+change: number | null, within: number | null, 
+/**
+ * The last of them is the hit.
+ */
+moments: Array<CrashMoment>, 
+/**
+ * In the order of time; none where the record does not say what was fired.
+ */
+fired: Array<CrashFired> | null, belts: Array<CrashBelt>, 
+/**
+ * How many times the ignition has been switched on since.
+ */
+ignitions: number | null, 
+/**
+ * What the car had gone by then, in km.
+ */
+odometer: number | null, };
+
+/**
+ * What the airbags' module has told of its records.
+ */
+export type CrashRecords = { 
+/**
+ * What has come of each of them, as they were asked for.
+ */
+records: Array<CrashRecordRead>, 
+/**
+ * The newest first.
+ */
+crashes: Array<Crash>, 
+/**
+ * They are hits of one trip: the ignition was not switched on between them.
+ */
+oneTrip: boolean, carNumber: ModuleCarNumber, 
+/**
+ * How many fault codes the module holds; none until it has told them.
+ */
+faults: number | null, 
+/**
+ * Where the driver sits, by the car's number.
+ */
+driver: CrashSide | null, };
+
+export type CrashRecordSnapshot = { state: CrashRecordState, told: CrashRecords, 
+/**
+ * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
 /**
  * One code of a session kept on this computer: the block that held it, the
  * code worded as the loaded data words it, and whether the check's first
@@ -2875,6 +3050,11 @@ fuelTrim: KeptFuelTrim | null,
  * (`ADR-0059`).
  */
 adblue: KeptAdBlue | null, 
+/**
+ * What the airbags' module remembered of crashes, as it was last read
+ * (`ADR-0060`).
+ */
+crashRecords: CrashRecords | null, 
 /**
  * The blocks read through their gateway whose part number was not told
  * from the gateway's: their codes may be the gateway's own (the re-audit

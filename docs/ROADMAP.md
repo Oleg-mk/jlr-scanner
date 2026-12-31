@@ -120,7 +120,7 @@ else's — a tester's file, the owner's word — is waited for, not worked aroun
 | --- | --- | --- |
 | A signed installer | The pipeline is written; the certificate is not being sought. | The owner, once results justify the certificate. |
 | K-line on a car (`ADR-0029`) | Built; no K-line module has answered. | The first early L322 or L316 among the testers. |
-| The buses of the older Jaguars, SCP and NVJCOM | Not in the plan; the protocols are not written. | An owner's decision. |
+| The older Jaguars' own protocol (NVJCOM: X-Type, S-Type, XJ of 2003 to 2009, XK up to 2006) | Not in the plan. Read through on 2026-12-31: over the fast CAN, the engine, the gearbox and the brakes among 53 modules, it is the request and the line the product has; over SCP and a K-line it needs stacks of its own. | An owner's decision. |
 | Step 4 of stage 2, the adaptations | Not started: the named procedures are knowledge the library does not hold. | That knowledge, then its amendment to `ADR-0036`. |
 | Waking a module through another (`VIM_CONNECT_01`) | Not built: SDD opens another module's security for it (2026-12-19), and this product opens none. | An owner's decision on security access, with an ADR of its own. |
 | Correcting SDD's data where a car has shown it wrong | Not decided; the mileage survey works around one case (`ADR-0024`, decision 10). | An ADR for the knowledge base. |

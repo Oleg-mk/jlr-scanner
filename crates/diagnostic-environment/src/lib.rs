@@ -9,8 +9,8 @@ pub use knowledge::{
 };
 use knowledge::{
     ApplicabilityResolution, ClaimKey, DiagnosticSafetyClass, DimensionConstraint, EntityKind,
-    EvidenceClass, KnowledgeEntity, KnowledgeQuery, KnowledgeStore, KnowledgeValue,
-    ResolvedKnowledge, SourceLocator, SourceType, VehicleContext,
+    EvidenceClass, EvidenceTrace, KnowledgeEntity, KnowledgeQuery, KnowledgeRecord, KnowledgeStore,
+    KnowledgeValue, ResolvedKnowledge, SourceLocator, SourceType, VehicleContext,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -1007,20 +1007,31 @@ fn select_optional_field<T: CandidateValue>(
     })
 }
 
+/// What proves a record, as the plan of a read carries it.
+pub fn evidence_of(store: &KnowledgeStore, record: &KnowledgeRecord) -> Vec<PlanEvidenceTrace> {
+    let ids = record.evidence_ids.iter();
+    ids.filter_map(|id| store.trace_evidence(id))
+        .map(|trace| proof(record, trace))
+        .collect()
+}
+
+fn proof(record: &KnowledgeRecord, trace: EvidenceTrace) -> PlanEvidenceTrace {
+    PlanEvidenceTrace {
+        record_id: record.id.clone(),
+        evidence_id: trace.evidence.id.0,
+        source_id: trace.source.id.0,
+        source_type: trace.source.source_type,
+        evidence_class: trace.evidence.evidence_class,
+        locator: trace.evidence.locator,
+        validation_state: record.validation_state,
+    }
+}
+
 fn traces(records: &[ResolvedKnowledge]) -> Vec<PlanEvidenceTrace> {
     let mut traces = Vec::new();
     for record in records {
-        for trace in &record.evidence {
-            traces.push(PlanEvidenceTrace {
-                record_id: record.record.id.clone(),
-                evidence_id: trace.evidence.id.0.clone(),
-                source_id: trace.source.id.0.clone(),
-                source_type: trace.source.source_type,
-                evidence_class: trace.evidence.evidence_class,
-                locator: trace.evidence.locator.clone(),
-                validation_state: record.record.validation_state,
-            });
-        }
+        let its = record.evidence.iter().cloned();
+        traces.extend(its.map(|trace| proof(&record.record, trace)));
     }
     traces.sort_by(|left, right| {
         (

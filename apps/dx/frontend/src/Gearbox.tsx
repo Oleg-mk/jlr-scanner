@@ -3,7 +3,7 @@ import { isGoing } from "./course";
 import { Gears } from "./Gears";
 import { axesOf, factsOf, orderOf, rowsOf, tilesOf, type Axis, type Cell, type Row } from "./gearboxView";
 import { orderOfGears, tilesOfGears } from "./gearsView";
-import { Head, type Go } from "./parts";
+import { Head, Views, type Go } from "./parts";
 import type { SessionState } from "./session";
 import { Facts, Mark, Quarter, Tiles } from "./Trial";
 import { NONE, type MarkId } from "./trialView";
@@ -59,13 +59,7 @@ export function Gearbox({ state, go, part, onPart, onGears, onBegin, onStop, onR
               </p>
             )}
             {hasGears ? (
-              <div className="seg gkseg" role="group" aria-label={T("Що перевірити в коробці")}>
-                {PARTS.map(([id, name]) => (
-                  <button className="secondary" type="button" aria-pressed={part === id} onClick={() => onPart(id)} key={id}>
-                    {T(name)}
-                  </button>
-                ))}
-              </div>
+              <Views label={T("Що перевірити в коробці")} views={PARTS.map(([id, name]) => ({ id, name: T(name) }))} open={part} onOpen={onPart} />
             ) : null}
           </div>
           {isGears && driven !== null && driven.gears.length > 0 ? (

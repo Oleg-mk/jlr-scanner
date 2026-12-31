@@ -192,6 +192,7 @@ describe("«Стоп-старт»", () => {
       gears: null,
       fuelTrim: null,
       adblue: null,
+      crashRecords: null,
       mayBeGateway: [],
       writtenBy: null,
     };

@@ -1,17 +1,30 @@
+import { Crashes } from "./Crashes";
 import { CLUSTER, mileageOf, type MileageRow, type MileageTable } from "./mileageTable";
-import { Empty, Head, Stat, type Go } from "./parts";
+import { Empty, Head, Stat, Views, type Go } from "./parts";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
 import { routeName, type View } from "./view";
 import { blocks as blocksWord, counts, fixed, T, whole } from "./words";
 
+/** What the page shows: how far the car has gone by each of its blocks, or what its airbags' block remembers of crashes. */
+export type MileagePart = "mileage" | "crashes";
+
 export interface MileageProps {
   state: SessionState;
   view: View;
   go: Go;
+  part: MileagePart;
+  /** The crashes have steps of their own before them, or this car has no such record: their key says which. */
+  isCrashesClosed: boolean;
+  onPart: (part: MileagePart) => void;
   /** The block whose details are open. */
   chosen: string | null;
   onChoose: (block: string) => void;
+  /** The crash that is looked at, where there were two. */
+  crash: number | null;
+  onCrash: (at: number) => void;
+  onReadCrashes: () => void;
+  onReport: (opener: HTMLElement) => void;
 }
 
 const km = (value: number, of: string): string => `${whole(value)}\u00a0${unitText(of)}`;
@@ -145,23 +158,45 @@ function More({ table, view }: { table: MileageTable; view: View }) {
   );
 }
 
-export function Mileage({ state, view, go, chosen, onChoose }: MileageProps) {
+/** «Пробіг і аварії»: the two things a car remembers of its past, each a view of the page («Так, будуємо», 2026-12-30). */
+export function Mileage(props: MileageProps) {
+  const { part, isCrashesClosed, onPart } = props;
+  const views = (
+    <Views
+      label={T("Що показати з минулого авто")}
+      views={[
+        { id: "mileage", name: T("Пробіг") },
+        { id: "crashes", name: T("Аварії"), isClosed: isCrashesClosed },
+      ]}
+      open={part}
+      onOpen={onPart}
+    />
+  );
+  if (part === "mileage") return <Distances {...props} views={views} />;
+  const { state, go, crash, onCrash, onReadCrashes, onReport } = props;
+  return <Crashes state={state} go={go} views={views} at={crash} onAt={onCrash} onBegin={onReadCrashes} onReport={onReport} />;
+}
+
+function Distances({ state, view, go, chosen, onChoose, views }: MileageProps & { views: React.ReactNode }) {
   const table = mileageOf(view.blocks, state.mileage);
   if (table.rows.length === 0) {
     const may = counts(table.notRead, "блок, який може", "блоки, які можуть", "блоків, які можуть");
     return (
       <>
         <Head page="mileage" go={go} />
-        <div className="stats">
+        <div className="stats paired">
           <Tiles table={table} />
         </div>
-        <div className="panel">
-          <div className="panelhead">
-            <h3>{T("Пробіг у кожному блоці")}</h3>
+        <div className="split rtsplit">
+          <div className="panel alone">
+            <div className="panelhead">
+              <h3>{T("Пробіг у кожному блоці")}</h3>
+              {views}
+            </div>
+            <Empty>
+              {table.notRead ? T("{n} {w} зберігати пробіг, поки не читаємо.", { n: table.notRead, w: may }) : T("Жоден блок не повідомив пробіг.")}
+            </Empty>
           </div>
-          <Empty>
-            {table.notRead ? T("{n} {w} зберігати пробіг, поки не читаємо.", { n: table.notRead, w: may }) : T("Жоден блок не повідомив пробіг.")}
-          </Empty>
         </div>
         <Notice />
       </>
@@ -171,7 +206,7 @@ export function Mileage({ state, view, go, chosen, onChoose }: MileageProps) {
   return (
     <>
       <Head page="mileage" go={go} />
-      <div className="stats">
+      <div className="stats paired">
         <Tiles table={table} />
       </div>
       <div className="split rtsplit">
@@ -181,6 +216,7 @@ export function Mileage({ state, view, go, chosen, onChoose }: MileageProps) {
             <span className="muted" style={{ fontSize: 12 }}>
               {blocksWord(table.rows.length)}
             </span>
+            {views}
           </div>
           <div className="tablewrap">
             <table className="data stack mltable">

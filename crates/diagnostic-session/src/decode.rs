@@ -67,6 +67,9 @@ pub struct Encoding {
     pub scale: Option<f64>,
     pub offset: Option<f64>,
     pub offset_first: bool,
+    /// How many bits a number that can be below nought is counted with, the
+    /// sign among them (ADR-0061).
+    pub signed: Option<u32>,
     pub has_map: bool,
     pub states: Vec<(u64, u64, String)>,
     /// The whole payload is a text — a part number, a serial, a VIN
@@ -121,6 +124,7 @@ pub fn parse_encoding(text: &str) -> Encoding {
             "scale" => encoding.scale = value.trim().parse().ok(),
             "offset" => encoding.offset = value.trim().parse().ok(),
             "offset_first" => encoding.offset_first = value.trim() == "true",
+            "signed" => encoding.signed = value.trim().parse().ok(),
             "map" => encoding.has_map = !value.trim().is_empty(),
             "states" => {
                 encoding.states = value
@@ -303,7 +307,14 @@ fn decode_one(parameter: &ReadableParameter, data: &[u8]) -> DecodedParameter {
         }
     }
 
-    if encoding.has_map {
+    let count = match encoding.signed {
+        Some(bits) => signed_count(raw, bits),
+        None => Some(raw as f64),
+    };
+    // Points say how the counts are read only where a step is told beside
+    // them (ADR-0061); a count its bits cannot make is on no scale.
+    let established = !encoding.has_map || encoding.scale.is_some();
+    let Some(count) = count.filter(|_| established) else {
         decoded.value = Some(raw.to_string());
         decoded.unit = None;
         decoded.note = Some(
@@ -311,13 +322,13 @@ fn decode_one(parameter: &ReadableParameter, data: &[u8]) -> DecodedParameter {
                 .into(),
         );
         return decoded;
-    }
+    };
     let scaled = if let Some(scale) = encoding.scale {
         let offset = encoding.offset.unwrap_or(0.0);
         Some(if encoding.offset_first {
-            (raw as f64 + offset) * scale
+            (count + offset) * scale
         } else {
-            raw as f64 * scale + offset
+            count * scale + offset
         })
     } else {
         None
@@ -336,6 +347,18 @@ fn decode_one(parameter: &ReadableParameter, data: &[u8]) -> DecodedParameter {
         }
     }
     decoded
+}
+
+/// What a count of this many bits is with its sign: its upper half goes back
+/// to the lowest number. None for one they cannot make.
+pub fn signed_count(raw: u64, bits: u32) -> Option<f64> {
+    let whole = 1u64.checked_shl(bits)?;
+    let count = raw as f64;
+    match raw {
+        raw if raw >= whole => None,
+        raw if raw >= whole / 2 => Some(count - whole as f64),
+        _ => Some(count),
+    }
 }
 
 /// Reverse the four replacements the catalogue export applies to a state
@@ -456,6 +479,44 @@ mod tests {
         assert_eq!(read(&[0xFF, 0xFF]).as_deref(), Some("32517.5"));
         // An answer of another length is not placed.
         assert_eq!(read(&[0x02]), None);
+    }
+
+    /// A number that can be below nought is counted with its sign: the upper
+    /// half of what its bits hold goes back to the lowest number
+    /// (`ADR-0061`). The state is by the count itself, as SDD names it, and a
+    /// count its bits cannot make is shown as it is.
+    #[test]
+    fn a_number_below_nought_has_its_sign() {
+        let angle = "bytes=0..1;size=2;mask=0xffff;converter=X;\
+                     map=0:0|32767:3276700|32768:-3276800|65535:-100;\
+                     scale=0.1;offset=0;offset_first=false;signed=16;states=32768..32768=No value";
+        let read = |encoding: &str, unit: &str, data: &[u8]| {
+            let parameter = parameter("p", encoding, Some(unit));
+            decode_parameters(&[parameter], data).remove(0)
+        };
+        let told = |data: [u8; 2]| read(angle, "deg", &data).value;
+        assert_eq!(told([0xFF, 0x9C]).as_deref(), Some("-10.0"));
+        assert_eq!(told([0x00, 0x64]).as_deref(), Some("10.0"));
+        assert_eq!(told([0x80, 0x00]).as_deref(), Some("-3276.8"));
+        assert_eq!(
+            read(angle, "deg", &[0xFF, 0x9C]).unit.as_deref(),
+            Some("deg")
+        );
+        assert_eq!(
+            read(angle, "deg", &[0x80, 0x00]).state.as_deref(),
+            Some("No value")
+        );
+        assert_eq!(read(angle, "deg", &[0xFF, 0x9C]).raw, Some(0xFF9C));
+
+        let of_a_byte = "bytes=0..1;size=2;mask=0xfff;shift=0;map=0:0|127:127|128:-128|255:-1;\
+                         scale=1;offset=0;offset_first=false;signed=8";
+        assert_eq!(
+            read(of_a_byte, "degC", &[0x00, 0xF6]).value.as_deref(),
+            Some("-10")
+        );
+        let beyond = read(of_a_byte, "degC", &[0x01, 0x00]);
+        assert_eq!((beyond.value.as_deref(), beyond.unit), (Some("256"), None));
+        assert!(beyond.note.is_some());
     }
 
     #[test]

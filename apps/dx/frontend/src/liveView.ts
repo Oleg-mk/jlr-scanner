@@ -2,6 +2,7 @@ import type {
   LiveReadEntryRequest,
   LiveReadEntryStatus,
   LiveReadValue,
+  ModuleLiveList,
   ModuleSurveyEntry,
   ReadableIdentifierSummary,
 } from "./contracts.generated";
@@ -58,6 +59,36 @@ export function offersOf(block: string, summaries: readonly ReadableIdentifierSu
   return [...out.values()];
 }
 
+/** What may be read of each block on this car, by SDD's live list as well, and what of it goes with its codes (ADR-0061); by the block. */
+export type Lists = ReadonlyMap<string, ModuleLiveList>;
+
+/** The blocks that answered, each with all that may be read of it. */
+export const widened = (answered: readonly ModuleSurveyEntry[], lists: Lists | null): ModuleSurveyEntry[] =>
+  answered.map((entry) => {
+    const list = lists?.get(entry.ecuFamily);
+    return list === undefined ? entry : { ...entry, readableIdentifiers: list.identifiers };
+  });
+
+/** A code of a block as the page of faults has it: `P0087-00`. */
+export interface CodeAt {
+  block: string;
+  code: string;
+}
+export interface CodeValue extends Offer {
+  /** A quantity or a count, and not one of a few states. */
+  isMeasured: boolean;
+}
+
+/** What SDD looks at live where a block keeps this code, of the blocks that answered: what is measured first. Its lists name no failure type. */
+export function valuesOf(lists: Lists | null, { block, code }: CodeAt): CodeValue[] {
+  const told = lists?.get(block)?.codes.find((one) => one.code === code.split("-")[0]);
+  return (told?.values ?? []).flatMap(({ ecuFamily, identifier, parameter, isMeasured }) => {
+    const summary = lists?.get(ecuFamily)?.identifiers.find((one) => one.identifier === identifier);
+    const offer = summary && offersOf(ecuFamily, [summary]).find((one) => one.name === parameter);
+    return offer === undefined ? [] : [{ ...offer, isMeasured }];
+  });
+}
+
 /** What SDD names for this car first, then what it names for the block type alone. */
 export function blockOffers(entry: ModuleSurveyEntry): { own: Offer[]; type: Offer[] } {
   const by = (kind: string) => entry.readableIdentifiers.filter((summary) => (summary.qualification ?? "module") === kind);
@@ -70,6 +101,21 @@ export const readableOf = (answered: readonly ModuleSurveyEntry[]): ModuleSurvey
     const offers = blockOffers(entry);
     return offers.own.length + offers.type.length > 0;
   });
+
+/** What is asked for a parameter: its block's identifier, with all the others that stand in the same one. */
+const askedFor = (key: string): string => {
+  const { block, identifier } = partsOf(key);
+  return `${block}|${identifier}`;
+};
+
+/** As many of them, in their order, as one reading takes: sixteen identifiers. */
+export function atOnce(keys: readonly string[]): string[] {
+  const asked = new Set<string>();
+  return keys.filter((key) => {
+    if (asked.size < MOST) asked.add(askedFor(key));
+    return asked.has(askedFor(key));
+  });
+}
 
 /** The run's requests: one a block and an identifier, in the order chosen. */
 export function entriesOf(set: readonly string[]): LiveReadEntryRequest[] {
@@ -94,12 +140,18 @@ export interface Kept {
   max: number | null;
 }
 
-export interface LiveState {
-  /** The car the set was made for. */
-  car: string;
+/** What is watched: the parameters, and which of them have a tile and a line. */
+export interface Watched {
   set: string[];
   tiles: string[];
   chart: string[];
+}
+
+export interface LiveState extends Watched {
+  /** The car the set was made for. */
+  car: string;
+  /** The code whose own values stand in place of the usual ones, and those: they are back when the code is put away. */
+  code: (CodeAt & { usual: Watched }) | null;
   /** The two dials' parameters: they read while their rows are in the set. */
   dial: { speed: string | null; rpm: string | null };
   /** The person has not stopped the reading. */
@@ -130,6 +182,7 @@ export function opening(car: string, answered: readonly ModuleSurveyEntry[], gen
   const readable = readableOf(answered);
   const live: LiveState = {
     car,
+    code: null,
     set: [],
     tiles: [],
     chart: [],
@@ -164,6 +217,104 @@ export function opening(car: string, answered: readonly ModuleSurveyEntry[], gen
   return live;
 }
 
+/**
+ * A code's own values in place of the usual ones (ADR-0061), read at once whatever stood still before: four of what is
+ * measured on the tiles, and after them the engine's speed and the car's, by which the rest is judged. `null` puts the
+ * code away and brings the usual ones back.
+ */
+export function lookingAt(live: LiveState, code: CodeAt | null, values: readonly CodeValue[]): LiveState {
+  const usual: Watched = live.code?.usual ?? { set: live.set, tiles: live.tiles, chart: live.chart };
+  const on: LiveState = { ...live, run: true, halt: null, entries: [] };
+  if (code === null) return keeping({ ...on, ...usual, code: null }, live);
+  const named = new Set(values.map((one) => one.name.toLowerCase()));
+  const dials = [live.dial.rpm, live.dial.speed].filter((key): key is string => key !== null && !named.has(partsOf(key).name.toLowerCase()));
+  const set = atOnce([...values.map((one) => one.key), ...dials]);
+  const tiles = values.filter((one) => one.isMeasured && set.includes(one.key)).slice(0, MARKS);
+  return keeping({ ...on, code: { ...code, usual }, set, tiles: tiles.map((one) => one.key), chart: [] }, live);
+}
+
+/** What was read of a parameter stays with it only while it is watched: a figure of another hour is not shown for one of now. */
+const keeping = (next: LiveState, before: LiveState): LiveState => ({
+  ...next,
+  kept: Object.fromEntries(Object.entries(before.kept).filter(([key]) => before.set.includes(key) && next.set.includes(key))),
+});
+
+/** Whether one more may be watched: sixteen parameters, and with a code's own values as many as sixteen identifiers hold. */
+export function roomFor({ set, code }: Pick<LiveState, "set" | "code">): (key: string) => boolean {
+  const asked = new Set(set.map(askedFor));
+  return (key) => (code === null ? set.length < MOST : asked.size < MOST || asked.has(askedFor(key)));
+}
+/** How many identifiers more one reading takes. */
+export const roomIn = (set: readonly string[]): number => MOST - new Set(set.map(askedFor)).size;
+
+// ------------------------------------------------------------------ the table's rows
+
+/** Rows under a name they have in common, or under none. */
+export interface Section {
+  title: string | null;
+  rows: Array<{ key: string; name: string }>;
+}
+
+/** So many states of one thing are gathered under its name. */
+const GROUPED = 3;
+const DASH = " — ";
+
+/**
+ * The rows in their order, and after them the states SDD keeps by the dozen - a block's inputs, its reasons for a
+ * lesser mode - each under the name of what they are states of. The reasons are numbered in the name itself: the number
+ * goes where nothing but it tells their first words apart, and stays where it is the row's own ("Cylinder 1").
+ */
+export function sectionsOf(set: readonly string[], states: ReadonlySet<string>, titles: Record<string, string>): Section[] {
+  const split = (key: string): { of: string; own: string } | null => {
+    const at = titles[key].indexOf(DASH);
+    return at < 0 || !states.has(key) ? null : { of: titles[key].slice(0, at), own: titles[key].slice(at + DASH.length) };
+  };
+  const plain = (words: string) => words.replace(/\s*\d+/, "");
+  const gather = (nameOf: (words: string) => string): Map<string, string[]> => {
+    const groups = new Map<string, string[]>();
+    for (const key of set) {
+      const parts = split(key);
+      if (parts !== null) groups.set(nameOf(parts.of), [...(groups.get(nameOf(parts.of)) ?? []), key]);
+    }
+    return groups;
+  };
+  const loose = gather(plain);
+  const isApart = (words: string) => {
+    const own = (loose.get(plain(words)) ?? []).map((key) => split(key)?.own);
+    return new Set(own).size === own.length;
+  };
+  const groups = gather((words) => (isApart(words) ? plain(words) : words));
+  const under = new Map([...groups].filter(([, keys]) => keys.length >= GROUPED).flatMap(([title, keys]) => keys.map((key) => [key, title] as const)));
+  const first: Section = { title: null, rows: [] };
+  const sections = new Map<string, Section>();
+  for (const key of set) {
+    const title = under.get(key);
+    if (title === undefined) first.rows.push({ key, name: titles[key] });
+    else {
+      const section = sections.get(title) ?? { title, rows: [] };
+      const own = split(key)?.own ?? "";
+      section.rows.push({ key, name: own.charAt(0).toUpperCase() + own.slice(1) });
+      sections.set(title, section);
+    }
+  }
+  return [first, ...sections.values()].filter((section) => section.rows.length > 0);
+}
+
+/**
+ * What the tiles are called. Several in a row may begin with the same words ("Duty cycles - Tank sensor - Level 1"): of
+ * names in three parts and more those go, so that what tells one from the next is read at once. The table has them whole.
+ */
+export function onTiles(keys: readonly string[], titles: Record<string, string>): Record<string, string> {
+  const parts = keys.map((key) => titles[key].split(DASH)).filter((one) => one.length > 2);
+  const brief = (title: string) => {
+    const [first, ...rest] = title.split(DASH);
+    const isShared = rest.length > 1 && parts.filter((one) => one[0] === first).length > 1;
+    const own = rest.join(DASH);
+    return isShared ? own.charAt(0).toUpperCase() + own.slice(1) : title;
+  };
+  return Object.fromEntries(keys.map((key) => [key, brief(titles[key])]));
+}
+
 // ------------------------------------------------------------------ names in our words
 
 /** ProwlOne's names (ADR-0025), by SDD's code: English is the identity, and needs none. */
@@ -176,7 +327,7 @@ const EDGE = "(?![\\p{L}\\p{N}])";
 const UK: readonly Rule[] = [
   [/\bRPM двигуна/g, "оберти двигуна"],
   [/\bRPM\b/g, "оберти"],
-  [/\bECU\b/g, "блоку"],
+  [/\bECU\b/g, "блока"],
   [/^DTC зареєстровано/, "Код несправності зареєстровано"],
   [/для DTC (освітлення|самодіагностики)/g, "для кодів несправностей $1"],
   [/під час (?:спрацьовування|спрацювання) DTC/g, "під час появи коду несправності"],
@@ -190,7 +341,7 @@ const UK: readonly Rule[] = [
   [/модулів/g, "блоків"],
   [/модулями/g, "блоками"],
   [/модулем/g, "блоком"],
-  [/модуля/g, "блоку"],
+  [/модуля/g, "блока"],
   [new RegExp(`модулі${EDGE}`, "gu"), "блоці"],
   [/Модуль/g, "Блок"],
   [/модуль/g, "блок"],
@@ -209,6 +360,7 @@ const EN: readonly Rule[] = [
   [/\s{2}-\s{2}/g, " — "],
 ];
 const RU: readonly Rule[] = [
+  [/\s{2}-\s{2}/g, " — "],
   [/\bRPM двигателя/g, "обороты двигателя"],
   [/Желаемые RPM/g, "Желаемые обороты"],
   [/\bRPM\b/g, "обороты"],
@@ -236,12 +388,12 @@ const reword = (rules: readonly Rule[], text: string): string => rules.reduce((o
 /** A parameter's name in the language chosen: ProwlOne's own, then SDD's, then SDD's English. */
 export function parameterName(name: string, texts: Record<string, string>, tables: NameTables, lang: Language = language()): string {
   if (lang === "uk") {
-    const ours = tables.ukr?.[name];
-    return ours === undefined ? reword(EN, name) : reword(UK, ours);
+    const ours = tables.ukr?.[name] ?? texts.ukr;
+    return ours ? reword(UK, ours) : reword(EN, name);
   }
   if (lang === "ru") {
     const ours = tables.rus?.[name] ?? texts.rus;
-    return ours === undefined ? reword(EN, name) : reword(RU, ours);
+    return ours ? reword(RU, ours) : reword(EN, name);
   }
   return reword(EN, name);
 }
@@ -285,17 +437,20 @@ const UNITS: Record<string, Wording> = {
   degF: ["°F", "°F", "°F"],
   km: ["км", "km", "км"],
   m: ["м", "m", "м"],
+  mm: ["мм", "mm", "мм"],
   kph: ["км/год", "km/h", "км/ч"],
   rpm: ["об/хв", "rpm", "об/мин"],
   s: ["с", "s", "с"],
   ms: ["мс", "ms", "мс"],
   mbar: ["мбар", "mbar", "мбар"],
+  N: ["Н", "N", "Н"],
   Nm: ["Н·м", "N·m", "Н·м"],
   deg: ["°", "°", "°"],
   "deg/s": ["°/с", "°/s", "°/с"],
   "kg/h": ["кг/год", "kg/h", "кг/ч"],
   "g/s": ["г/с", "g/s", "г/с"],
   Pa: ["Па", "Pa", "Па"],
+  kPa: ["кПа", "kPa", "кПа"],
   bar: ["бар", "bar", "бар"],
   Hz: ["Гц", "Hz", "Гц"],
   R: ["Ом", "Ω", "Ом"],
@@ -338,10 +493,13 @@ const STATE_UK: Record<string, string> = {
 
 export function stateWord(state: string, texts: Record<string, string> | undefined): string {
   const lang = language();
-  if (lang === "uk") return STATE_UK[state] ?? state;
+  if (lang === "uk") return STATE_UK[state] ?? texts?.ukr ?? state;
   if (lang === "ru") return texts?.rus ?? state;
   return state;
 }
+
+/** A state that is set, among dozens of the same thing that are not. */
+export const isSet = (value: Reading | null | undefined): boolean => /^(?:on|yes|true|active|pressed|detected|fault|error)$/i.test(value?.state ?? "");
 
 /** A reading's decimals are its converter's own: the smallest and largest are written with them too. */
 export const decimalsOf = (text: string | null | undefined): number => /\.(\d+)$/.exec(text ?? "")?.[1].length ?? 0;

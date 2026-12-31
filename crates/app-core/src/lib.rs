@@ -8,6 +8,7 @@ mod adblue_service;
 mod battery_service;
 mod capture_service;
 mod ccf_service;
+mod crash_record_service;
 mod diagnostic_service;
 mod dtc_clear_service;
 mod fault_record_service;
@@ -41,13 +42,14 @@ use app_contracts::{
     AdBlueOffer, AdBlueRequest, AdBlueSnapshot, AdBlueState, AdBlueVerdict, AdapterSnapshot,
     AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
     BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CarIdentificationSnapshot, CauseList,
-    CauseRequest, CcfReadRequest, CcfReadSnapshot, CcfReadState, ComplaintChoice, DiagnosticError,
-    DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest,
-    DtcHelpSnapshot, FaultCausesList, FaultCausesRequest, FaultRecordsRequest,
-    FaultRecordsSnapshot, FaultRecordsState, FuelTrimOffer, FuelTrimSnapshot, FuelTrimState,
-    FuelTrimVerdict, GearboxOffer, GearboxRequest, GearboxSnapshot, GearboxState, GearboxVerdict,
-    GearsSnapshot, GearsState, GearsVerdict, LibraryPart, LibrarySnapshot, LiveReadRequest,
-    LiveReadSnapshot, LiveReadState, MileageSurveyRequest, MileageSurveySnapshot,
+    CauseRequest, CcfReadRequest, CcfReadSnapshot, CcfReadState, ComplaintChoice, CrashRecordOffer,
+    CrashRecordRequest, CrashRecordSnapshot, CrashRecordState, DiagnosticError, DiagnosticSnapshot,
+    DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest, DtcHelpSnapshot,
+    FaultCausesList, FaultCausesRequest, FaultRecordsRequest, FaultRecordsSnapshot,
+    FaultRecordsState, FuelTrimOffer, FuelTrimSnapshot, FuelTrimState, FuelTrimVerdict,
+    GearboxOffer, GearboxRequest, GearboxSnapshot, GearboxState, GearboxVerdict, GearsSnapshot,
+    GearsState, GearsVerdict, LibraryPart, LibrarySnapshot, LiveLists, LiveListsRequest,
+    LiveReadRequest, LiveReadSnapshot, LiveReadState, MileageSurveyRequest, MileageSurveySnapshot,
     MileageSurveyState, MisfireOffer, MisfireSnapshot, MisfireState, MisfireVerdict,
     ModulePassportRequest, ModulePassportSnapshot, ModulePassportState, ModuleReadKind,
     ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot, ModuleReadState, ReadTiming,
@@ -59,12 +61,14 @@ use app_contracts::{
 };
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
 use bench_vehicle::BenchVehicle;
-pub use bench_vehicle::{BenchAdBlue, BenchGearbox, BenchMixture, BenchMood};
+pub use bench_vehicle::{BenchAdBlue, BenchCrashes, BenchGearbox, BenchMixture, BenchMood};
 use capture_service::CaptureService;
 use ccf_service::{CcfService, CCF_READ_TIMEOUT};
+use crash_record_service::CrashRecordService;
 use diagnostic_execution::PreparedDiagnosticTransaction;
 use diagnostic_service::DiagnosticService;
 use diagnostic_session::adblue::AdBlueOffer as CarAdBlueOffer;
+use diagnostic_session::crash_record::CrashRecordOffer as CarCrashRecordOffer;
 use diagnostic_session::fuel_trim::FuelTrimOffer as CarFuelTrimOffer;
 use diagnostic_session::gearbox::GearboxOffer as CarGearboxOffer;
 use diagnostic_session::misfire::CylinderOffer;
@@ -147,6 +151,7 @@ type SharedGearboxService = Mutex<GearboxService>;
 type SharedGearsService = Mutex<GearsService>;
 type SharedFuelTrimService = Mutex<FuelTrimService>;
 type SharedAdBlueService = Mutex<AdBlueService>;
+type SharedCrashRecordService = Mutex<CrashRecordService>;
 
 type SharedPassportService = Mutex<PassportService>;
 
@@ -221,6 +226,14 @@ fn lock_fuel_trim<'a>(state: &'a SharedFuelTrimService) -> MutexGuard<'a, FuelTr
 }
 
 fn lock_adblue<'a>(state: &'a SharedAdBlueService) -> MutexGuard<'a, AdBlueService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_crash_record<'a>(
+    state: &'a SharedCrashRecordService,
+) -> MutexGuard<'a, CrashRecordService> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2291,6 +2304,14 @@ fn record_adblue(check_state: &SharedAdBlueService, report_state: &SharedSession
     record_check(report, report_state, SessionReportService::add_adblue_check);
 }
 
+fn record_crash_record(
+    record_state: &SharedCrashRecordService,
+    report_state: &SharedSessionReportService,
+) {
+    let report = { lock_crash_record(record_state).take_report_json() };
+    record_check(report, report_state, SessionReportService::add_crash_record);
+}
+
 /// The reads that repeat themselves: one of them at a time has the cable.
 struct Repeated<'a> {
     live: &'a SharedLiveReadService,
@@ -2643,6 +2664,69 @@ fn start_adblue_now(
         CarAdBlueOffer::EngineNotStated => "which engine the car has is not stated",
     };
     check.refuse(adblue_service::not_offered(reason))
+}
+
+fn start_crash_record_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    record_state: &SharedCrashRecordService,
+    repeated: &Repeated<'_>,
+    request: &CrashRecordRequest,
+) -> CrashRecordSnapshot {
+    let (adapter, bench, link) = {
+        let service = lock_service(adapter_state);
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
+    };
+    let Some(adapter) = adapter else {
+        return lock_crash_record(record_state).refuse(adapter_unavailable());
+    };
+    // One of its answers may have the cable for seconds.
+    repeated.give_way(bench);
+    lock_module_read(module_read_state).forget_a_silent_car(link);
+    let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
+    let offer = session.crash_record(request);
+    let mut record = lock_crash_record(record_state);
+    let reason = match offer {
+        CarCrashRecordOffer::Ready(its) => {
+            return record.start(session.library(), Some(&adapter), request, *its);
+        }
+        CarCrashRecordOffer::NoCheck => "the loaded data has no such record for this car",
+        CarCrashRecordOffer::NotInData => "the loaded data are older than the reading of it",
+    };
+    record.refuse(crash_record_service::not_offered(reason))
+}
+
+fn crash_record_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    record_state: &SharedCrashRecordService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let due = { lock_crash_record(record_state).next_due() };
+    if let Some(due) = due {
+        let asked = ask_in_a_run(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.transaction,
+            due.timeout,
+        );
+        let mut record = lock_crash_record(record_state);
+        record.record(due.index, asked.outcome, asked.trace, asked.bench);
+        // An adapter that is gone will not come back for the next of them.
+        if asked.connected {
+            return true;
+        }
+        record.finish();
+    }
+    record_crash_record(record_state, report_state);
+    false
 }
 
 fn adblue_step_now(
@@ -3234,6 +3318,7 @@ pub struct AppCore {
     gears: SharedGearsService,
     fuel_trim: SharedFuelTrimService,
     adblue: SharedAdBlueService,
+    crash_record: SharedCrashRecordService,
     passport: SharedPassportService,
     ccf: SharedCcfService,
     battery: SharedBatteryService,
@@ -3292,6 +3377,7 @@ impl AppCore {
             gears: Mutex::new(GearsService::new()),
             fuel_trim: Mutex::new(FuelTrimService::new()),
             adblue: Mutex::new(AdBlueService::new()),
+            crash_record: Mutex::new(CrashRecordService::new()),
             passport: Mutex::new(PassportService::new()),
             ccf: Mutex::new(CcfService::new()),
             battery: Mutex::new(BatteryService::new()),
@@ -3622,6 +3708,13 @@ impl AppCore {
     /// for each: something to read, from the data alone.
     pub fn fault_causes(&self, request: FaultCausesRequest) -> Result<FaultCausesList, String> {
         Ok(lock_session(&self.session).fault_causes(&request))
+    }
+
+    /// What is drawn live of the car's modules and what of it goes with each
+    /// of their fault codes (ADR-0061): the names, out of the data alone. A
+    /// value is read by the live read, and by nothing here.
+    pub fn live_lists(&self, request: LiveListsRequest) -> Result<LiveLists, String> {
+        Ok(lock_session(&self.session).live_lists(&request))
     }
 
     pub fn capture_bus(
@@ -4305,6 +4398,60 @@ impl AppCore {
     }
 
     // ---------------------------------------------------------------------------
+    // What the airbags' module remembers of a crash (ADR-0060). SDD reads the record
+    // out for the maker; here the person is told what it says. Read only.
+    // ---------------------------------------------------------------------------
+    /// Whether the module of the car described keeps such a record, by the data and
+    /// by what it has said itself.
+    pub fn crash_record_offer(
+        &self,
+        request: CrashRecordRequest,
+    ) -> Result<CrashRecordOffer, String> {
+        let link = { lock_service(&self.adapter).car_link() };
+        let has_none = { lock_crash_record(&self.crash_record).has_said_none(&request.context) };
+        let mut session = lock_session(&self.session);
+        session.forget_configuration_unless_on(link);
+        Ok(match session.crash_record(&request) {
+            CarCrashRecordOffer::Ready(_) if has_none => CrashRecordOffer::NotKept,
+            CarCrashRecordOffer::Ready(_) => CrashRecordOffer::Ready,
+            CarCrashRecordOffer::NoCheck => CrashRecordOffer::NoCheck,
+            CarCrashRecordOffer::NotInData => CrashRecordOffer::NotInData,
+        })
+    }
+
+    pub fn get_crash_record_state(&self) -> Result<CrashRecordSnapshot, String> {
+        Ok(lock_crash_record(&self.crash_record).snapshot())
+    }
+
+    pub fn start_crash_record_read(
+        self: &Arc<Self>,
+        request: CrashRecordRequest,
+    ) -> Result<CrashRecordSnapshot, String> {
+        let snapshot = start_crash_record_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.crash_record,
+            &self.repeated(),
+            &request,
+        );
+        if snapshot.state == CrashRecordState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::CrashRecord, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    crash_record_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.crash_record,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    // ---------------------------------------------------------------------------
     // SDD's two checks of the fluid a diesel's exhaust is cleaned with (ADR-0059):
     // how much is in the tank, and the drive on which the engine tries the
     // catalyst. Read only, one request at a time.
@@ -4605,20 +4752,29 @@ impl AppCore {
 
     /// The session's file where a person chooses, to be sent (ProwlOne DX, `ADR-0049`): `choose` is
     /// given the name the file goes by and asks for its place, with nothing held meanwhile; what is
-    /// written is the session as it stood when it was asked for. `None` where the choice was
+    /// written is the session as it stood when it was asked for. What the airbags' module remembers of
+    /// a crash tells how somebody drove: it is left out, and said to be, unless the person has asked
+    /// for it to go along (`with_crashes`, `ADR-0060`). `None` where the choice was
     /// cancelled. Refused before the place is asked for where there is nothing to write - an empty
     /// session, or the bench, which writes nothing to disk (ADR-0020) - and after it in the library's
     /// own folder, where a file more stops the library loading.
     pub fn save_session_report(
         &self,
+        with_crashes: bool,
         choose: impl FnOnce(&str) -> Result<Option<std::path::PathBuf>, String>,
     ) -> Result<Option<String>, String> {
         if self.is_bench_session() {
             return Err("bench session: nothing is written to disk".into());
         }
         let (adapter, library, survey) = self.around_the_report()?;
-        let bundle =
-            lock_session_report(&self.session_report).bundle(&adapter, &library, survey)?;
+        let bundle = {
+            let report = lock_session_report(&self.session_report);
+            let whole = report.bundle(&adapter, &library, survey)?;
+            match with_crashes {
+                true => whole,
+                false => report.without_crashes(whole)?,
+            }
+        };
         let Some(path) = choose(&bundle.file_name())? else {
             return Ok(None);
         };
@@ -4772,6 +4928,7 @@ impl AppCore {
         replace(&self.gears, GearsService::new());
         replace(&self.fuel_trim, FuelTrimService::new());
         replace(&self.adblue, AdBlueService::new());
+        replace(&self.crash_record, CrashRecordService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());
         // The battery read belongs to the car it was made of: the next car's

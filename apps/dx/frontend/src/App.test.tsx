@@ -472,7 +472,7 @@ describe("the window", () => {
     open(car);
     await checked();
     fireEvent.click(key(/Пробіг 150 134 км · однаковий у 2 блоках/));
-    expect(screen.getByRole("heading", { name: "Пробіг по блоках", level: 2 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Пробіг і аварії", level: 2 })).toBeVisible();
     expect(tile("Пробіг")).toHaveTextContent(/150 134 км.*найбільше число серед блоків/);
     expect(tile("Збігаються")).toHaveTextContent("2 з 2");
     expect(tile("На панелі приладів")).toHaveTextContent("пробіг панелі приладів поки не читаємо");
@@ -616,7 +616,7 @@ describe("the window", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
@@ -639,13 +639,13 @@ describe("the window", () => {
     const changes = within(screen.getByRole("table")).getAllByRole("row").slice(1).map((row) => row.textContent);
     expect(changes).toEqual([expect.stringMatching(/^PCM.*P0171-00.*змінив стан$/), expect.stringMatching(/^RLM.*B1A11-13.*зник$/)]);
     // The two side by side are a jump inside the page: the way back is at its head, as after every other (2026-12-27).
-    expect(atHead()).toEqual(["← Повернутися до переліку сесій", "Пробіг по блоках →"]);
+    expect(atHead()).toEqual(["← Повернутися до переліку сесій", "Пробіг і аварії →"]);
     fireEvent.click(key("← Повернутися до переліку сесій"));
-    expect(atHead()).toEqual(["← Конфігурація", "Пробіг по блоках →"]);
+    expect(atHead()).toEqual(["← Конфігурація", "Пробіг і аварії →"]);
     // The cross beside leads back as well, and leaves nothing to lead back to.
     fireEvent.click(key("Порівняти з попередньою"));
     fireEvent.click(key("Повернутися до переліку сесій"));
-    expect(atHead()).toEqual(["← Конфігурація", "Пробіг по блоках →"]);
+    expect(atHead()).toEqual(["← Конфігурація", "Пробіг і аварії →"]);
     fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[2]).getByRole("button", { name: "Деталі" }));
     fireEvent.click(key("Відкрити звіт"));
     const report = screen.getByRole("dialog");
@@ -928,7 +928,7 @@ describe("the cable taken out of the car (2026-12-25)", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [kept], unreadable: 0 } });
@@ -1079,7 +1079,7 @@ describe("what came of an operation (2026-12-22)", () => {
     gateways: [],
     liveRead: false,
     mayBeGateway: [],
-    stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
+    stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
     writtenBy: null,
     ...more,
   });
@@ -1305,7 +1305,7 @@ describe("the session's file (2026-12-26)", () => {
             gateways: [],
             liveRead: false,
             mayBeGateway: [],
-            stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null,
+            stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
             writtenBy: null,
           },
         ],

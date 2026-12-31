@@ -1,5 +1,5 @@
 import { enginesOf } from "./engines";
-import { isTrialPage, type PageId, type TrialPage } from "./pages";
+import { isMade, type Made, type Place } from "./pages";
 import type { Named, SessionState } from "./session";
 
 /**
@@ -15,7 +15,7 @@ export interface Step {
 }
 
 /** Nothing; the data alone; the car, whose blocks are shown as they answer; the whole check. */
-const NEEDS: Record<PageId, "nothing" | "data" | "car" | "check"> = {
+const NEEDS: Record<Place, "nothing" | "data" | "car" | "check"> = {
   overview: "nothing",
   faults: "car",
   cause: "check",
@@ -25,6 +25,7 @@ const NEEDS: Record<PageId, "nothing" | "data" | "car" | "check"> = {
   configuration: "check",
   sessions: "check",
   mileage: "check",
+  crashes: "check",
   battery: "check",
   stopstart: "check",
   misfire: "check",
@@ -42,24 +43,24 @@ const NEEDS: Record<PageId, "nothing" | "data" | "car" | "check"> = {
 export const isEngineAwaited = ({ engine, car }: Named): boolean => engine === null && enginesOf(car).length > 1;
 
 /** Whether this car has the check of that page, and what of it is still to be said where it has. */
-export const offerOf = (page: TrialPage, { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer, adblueOffer }: SessionState) =>
-  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer, fueltrim: fuelTrimOffer, adblue: adblueOffer })[page];
+export const offerOf = (place: Made, { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer, adblueOffer, crashOffer }: SessionState) =>
+  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer, fueltrim: fuelTrimOffer, adblue: adblueOffer, crashes: crashOffer })[place];
 /** That check as it was last seen. */
-const seenOf = (page: TrialPage, { stopStart, misfire, gearbox, gears, fuelTrim, adblue }: SessionState) =>
+const seenOf = (place: Made, { stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes }: SessionState) =>
   // The gearbox's page has two of them: either is something to show.
-  ({ stopstart: stopStart, misfire, gearbox: gearbox ?? gears, fueltrim: fuelTrim, adblue })[page];
+  ({ stopstart: stopStart, misfire, gearbox: gearbox ?? gears, fueltrim: fuelTrim, adblue, crashes })[place];
 
 /**
  * A page may have nothing for this car, whatever is done: SDD has no such check for it, the data of this computer are older
  * than the check, and then nothing is known of the car (2026-12-27), the block it is made with kept silent, or it has said
- * itself that the car has no such thing (2026-12-29).
+ * itself that there is no such thing (2026-12-29).
  */
 export type Lack = "car" | "data" | "silent" | "none";
-export function lackOf(page: PageId, state: SessionState): Lack | null {
-  if (!isTrialPage(page)) return null;
-  const offer = offerOf(page, state);
+export function lackOf(place: Place, state: SessionState): Lack | null {
+  if (!isMade(place)) return null;
+  const offer = offerOf(place, state);
   if (offer === "NO_ANSWER") return "silent";
-  if (offer === "NOT_FITTED") return "none";
+  if (offer === "NOT_FITTED" || offer === "NOT_KEPT") return "none";
   return offer === "NO_CHECK" ? "car" : offer === "NOT_IN_DATA" ? "data" : null;
 }
 
@@ -67,9 +68,9 @@ export function lackOf(page: PageId, state: SessionState): Lack | null {
  * The steps to a page, each as it stands; none where the page has nothing for this car, and `lackOf` says why; null where
  * the page has what it shows.
  */
-export function stepsTo(page: PageId, state: SessionState): Step[] | null {
-  if (lackOf(page, state) !== null) return [];
-  const need = NEEDS[page];
+export function stepsTo(place: Place, state: SessionState): Step[] | null {
+  if (lackOf(place, state) !== null) return [];
+  const need = NEEDS[place];
   // The digital models are made of the data: with them there is the whole catalogue, and no car is waited for.
   if (need === "data") return state.data.state === "ready" ? null : [{ id: "data", state: "now" }];
   const { stage, named, model, part, survey } = state;
@@ -77,10 +78,10 @@ export function stepsTo(page: PageId, state: SessionState): Step[] | null {
   const engine = met && !isEngineAwaited(named);
   // Its blocks are known a moment after its engine is, and only then has a page of them what to show.
   const isThere = engine && survey !== null && (need === "car" || stage === 3);
-  const trial = isTrialPage(page) && isThere;
+  const trial = isMade(place) && isThere;
   // What is shown there is made with the car: it has to be in hand, and what decides its check to be known.
-  const offer = isTrialPage(page) ? offerOf(page, state) : null;
-  const seen = isTrialPage(page) ? seenOf(page, state) : null;
+  const offer = isMade(place) ? offerOf(place, state) : null;
+  const seen = isMade(place) ? seenOf(place, state) : null;
   const inHand = state.connected && state.here;
   if (need === "nothing" || (isThere && (!trial || seen !== null || (inHand && offer === "READY")))) return null;
   const done: Record<StepId, boolean> = {

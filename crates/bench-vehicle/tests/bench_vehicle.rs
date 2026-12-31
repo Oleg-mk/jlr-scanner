@@ -6,17 +6,17 @@ use app_contracts::VehicleContextInput;
 use bench_vehicle::{BenchMood, BenchVehicle};
 use diagnostic_session::KnowledgeLibrary;
 use knowledge::{
-    sha256_bytes, AdviceKind, AdviceWay, Applicability, ClaimKey, ContentFingerprint,
+    live_list_id, sha256_bytes, AdviceKind, AdviceWay, Applicability, ClaimKey, ContentFingerprint,
     DiagnosticAdvice, DimensionConstraint, EntityKind, EvidenceClass, EvidenceId, EvidenceRecord,
-    IngestionAdapter, IngestionBatch, KnowledgeEntity, KnowledgeRecord, KnowledgeValue,
-    RedistributionStatus, SourceId, SourceLocator, SourceRecord, SourceType, ValidationState,
-    Wording, DIAGNOSTIC_ADVICE_CLAIM,
+    IngestionAdapter, IngestionBatch, KnowledgeEntity, KnowledgeRecord, KnowledgeValue, LiveList,
+    LivePlace, LiveScale, LiveValue, LiveValueOf, RedistributionStatus, SourceId, SourceLocator,
+    SourceRecord, SourceType, ValidationState, Wording, DIAGNOSTIC_ADVICE_CLAIM, LIVE_LIST_CLAIM,
 };
 use sdd_ingest::{
     ConverterCatalogue, DidFormattingAdapter, DtcDescriptionAdapter, ModelYearTimeline,
     ModuleTextAdapter, PlatformAdapter, VinDecodeAdapter,
 };
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use transport_api::{BenchBus, BenchRoute, CanFrame, CanId};
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
@@ -788,49 +788,34 @@ fn a_slow_engine_says_that_it_is_working_until_it_answers() {
     assert_eq!(other[0].data[1], 0x50);
 }
 
-/// An ordinary car has the faults its model is known for: the codes the rules
-/// of its diagnosis go by, failure type and all (ADR-0053), and not whatever
-/// the wording happens to hold.
-#[test]
-fn an_ordinary_cars_faults_are_those_its_rules_go_by() {
+/// What a made-up diagnosis of SYNTHA goes by: an advice for each of the codes.
+fn rules_by(codes: &[&str]) -> IngestionBatch {
     let id = EvidenceId::new("made-up.ev").unwrap();
     let source = synthetic_source("bench-rules", "");
-    // The second is a code no wording is held for: a car on the bench reports
-    // what can be told.
-    let codes = ["SYNTHMOD B1250-15", "SYNTHMOD C1999-15"];
-    let records = codes.map(|code| {
-        let advice = DiagnosticAdvice {
-            kind: AdviceKind::Check,
-            number: code.into(),
-            title: Wording::default(),
-            ways: vec![AdviceWay {
-                weight: 80,
-                complaints: vec![vec!["11".into()]],
-                codes: vec![vec![code.into()]],
-                when: Vec::new(),
-            }],
-        };
-        KnowledgeRecord {
-            id: format!("made-up.{}", &code[9..14]),
-            entity: KnowledgeEntity {
-                kind: EntityKind::VehicleProgram,
-                id: "SYNTHA".into(),
-            },
-            key: ClaimKey::Custom {
-                name: DIAGNOSTIC_ADVICE_CLAIM.into(),
-            },
-            value: KnowledgeValue::Text {
-                value: serde_json::to_string(&advice).unwrap(),
-            },
-            applicability: Applicability {
-                vehicle_program: DimensionConstraint::one_of(["SYNTHA".to_string()]).unwrap(),
-                ..Applicability::default()
-            },
-            evidence_ids: vec![id.clone()],
-            validation_state: ValidationState::Unverified,
-        }
-    });
-    let rules = IngestionBatch {
+    let records = codes
+        .iter()
+        .map(|code| {
+            let advice = DiagnosticAdvice {
+                kind: AdviceKind::Check,
+                number: (*code).into(),
+                title: Wording::default(),
+                ways: vec![AdviceWay {
+                    weight: 80,
+                    complaints: vec![vec!["11".into()]],
+                    codes: vec![vec![(*code).into()]],
+                    when: Vec::new(),
+                }],
+            };
+            claimed(
+                &id,
+                &code[9..14],
+                (EntityKind::VehicleProgram, "SYNTHA".into()),
+                DIAGNOSTIC_ADVICE_CLAIM,
+                serde_json::to_string(&advice).unwrap(),
+            )
+        })
+        .collect();
+    IngestionBatch {
         schema_version: knowledge::KNOWLEDGE_SCHEMA_VERSION,
         evidence: vec![EvidenceRecord {
             id: id.clone(),
@@ -847,23 +832,104 @@ fn an_ordinary_cars_faults_are_those_its_rules_go_by() {
             notes: None,
         }],
         source,
-        records: records.to_vec(),
-    };
-    let library = library_with(PLATFORM, Some(rules));
+        records,
+    }
+}
+
+fn claimed(
+    evidence: &EvidenceId,
+    name: &str,
+    (kind, id): (EntityKind, String),
+    claim: &str,
+    value: String,
+) -> KnowledgeRecord {
+    KnowledgeRecord {
+        id: format!("made-up.{name}"),
+        entity: KnowledgeEntity { kind, id },
+        key: ClaimKey::Custom { name: claim.into() },
+        value: KnowledgeValue::Text { value },
+        applicability: Applicability {
+            vehicle_program: DimensionConstraint::one_of(["SYNTHA".to_string()]).unwrap(),
+            ..Applicability::default()
+        },
+        evidence_ids: vec![evidence.clone()],
+        validation_state: ValidationState::Unverified,
+    }
+}
+
+/// The faults of forty ordinary cars, as their engine module tells them.
+fn faults_of_ordinary_cars(library: &KnowledgeLibrary) -> BTreeSet<Vec<u8>> {
     let ordinary = BenchMood {
         ordinary: true,
         ..BenchMood::default()
     };
     let route = BenchRoute::HsCan;
-    let told: BTreeSet<Vec<u8>> = (1..40)
+    (1..40)
         .map(|scenario| {
-            let mut bench = BenchVehicle::in_a_mood(&library, &vehicle(), None, scenario, ordinary);
+            let mut bench = BenchVehicle::in_a_mood(library, &vehicle(), None, scenario, ordinary);
             bench.on_frame(route, &request(route, 0x7E0, &[0x03, 0x19, 0x02, 0xFF]))[0]
                 .data
                 .clone()
         })
         .filter(|answer| answer[0] > 3)
         .map(|answer| answer[4..7].to_vec())
-        .collect();
+        .collect()
+}
+
+/// An ordinary car has the faults its model is known for: the codes the rules
+/// of its diagnosis go by, failure type and all (ADR-0053), and not whatever
+/// the wording happens to hold.
+#[test]
+fn an_ordinary_cars_faults_are_those_its_rules_go_by() {
+    // The second is a code no wording is held for: a car on the bench reports
+    // what can be told.
+    let rules = rules_by(&["SYNTHMOD B1250-15", "SYNTHMOD C1999-15"]);
+    let library = library_with(PLATFORM, Some(rules));
+    let told = faults_of_ordinary_cars(&library);
     assert_eq!(told, BTreeSet::from([vec![0x92, 0x50, 0x15]]));
+}
+
+/// Of those the ones come first that something can be looked at with: a
+/// person without a car goes the whole way, from a code to its live values
+/// (ADR-0061). Where the rules have no word on any, it is still such a code.
+#[test]
+fn an_ordinary_cars_faults_lead_to_what_can_be_looked_at() {
+    let mut rules = rules_by(&["SYNTHMOD B1250-15", "SYNTHMOD P0100-15"]);
+    let list = LiveList {
+        cars: vec![String::new()],
+        scales: vec![LiveScale {
+            encoding: "scale=1;offset=0".into(),
+            ..LiveScale::default()
+        }],
+        values: vec![LiveValue {
+            name: Wording {
+                eng: "Air flow".into(),
+                ..Wording::default()
+            },
+            places: vec![LivePlace {
+                cars: 0,
+                identifier: 0x0324,
+                place: "bytes=0..1;size=2;mask=0xffff".into(),
+                scale: 0,
+            }],
+        }],
+        codes: BTreeMap::from([("P0100".to_string(), vec![LiveValueOf::Own(0)])]),
+    };
+    let of_the_module = claimed(
+        &rules.evidence[0].id,
+        "list",
+        (EntityKind::DiagnosticCapability, live_list_id("SYNTHMOD")),
+        LIVE_LIST_CLAIM,
+        serde_json::to_string(&list).unwrap(),
+    );
+    let list_alone = IngestionBatch {
+        records: vec![of_the_module.clone()],
+        ..rules.clone()
+    };
+    rules.records.push(of_the_module);
+    let told = faults_of_ordinary_cars(&library_with(PLATFORM, Some(rules)));
+    assert_eq!(told, BTreeSet::from([vec![0x01, 0x00, 0x15]]));
+    let told = faults_of_ordinary_cars(&library_with(PLATFORM, Some(list_alone)));
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert!(told.iter().all(|fault| fault[..2] == [0x01, 0x00]));
 }

@@ -18,6 +18,11 @@ import type {
   ComplaintChoice,
   ComplaintSummary,
   ConfigurationPresence,
+  Crash,
+  CrashRecordOffer,
+  CrashRecordRequest,
+  CrashRecords,
+  CrashRecordSnapshot,
   CylinderReading,
   DtcClearSnapshot,
   DtcSummary,
@@ -42,6 +47,8 @@ import type {
   GearsSnapshot,
   LibraryPart,
   LibrarySnapshot,
+  LiveLists,
+  LiveListsRequest,
   LiveReadEntryRequest,
   LiveReadSnapshot,
   LiveReadState,
@@ -503,6 +510,9 @@ export const READINGS: Record<string, Reading[]> = {
   "0xDD01": [{ name: "Total distance", unit: "km", value: () => "150134" }],
   "0x1E1C": [{ name: "Engine control module voltage", unit: "V", value: () => "13.90" }],
   "0x0301": [{ name: "Ambient air temperature", unit: "degC", value: () => "1", state: "On" }],
+  // Made up here: a pressure, and the inputs of a switch in one answer.
+  "0x0A01": [{ name: "Rail pressure", unit: "kPa", value: (step) => (182 + step / 10).toFixed(1) }],
+  "0x0A02": ["Apply", "Release", "Hold"].map((name, at) => ({ name: `Switch inputs  -  ${name}`, unit: null, value: () => String(at === 0 ? 1 : 0), state: at === 0 ? "Yes" : "No" })),
 };
 
 export const behind = (ecuFamily: string, outcome: SubNetworkModuleRead["outcome"], dtcs: DtcSummary[] = []): SubNetworkModuleRead => ({
@@ -929,6 +939,57 @@ export const driving = (road: Partial<AdBlueRoad> = {}, more: Partial<AdBlueSnap
     ...more,
   });
 
+/** A hit from the front left at 54 km/h in which the airbags went off, as its block wrote it down (ADR-0060). */
+export const crashed = (more: Partial<Crash> = {}): Crash => ({
+  isComplete: true,
+  outcome: "AIRBAGS",
+  from: "FRONT_LEFT",
+  rolledOver: false,
+  change: 31,
+  within: 120,
+  moments: [72, 72, 73, 72, 72, 71, 71, 70, 66, 60, 54].map((speed, at) => ({ before: 5 - at / 2, speed, pedal: at < 7 ? 18 : 0, brake: at > 7 })),
+  fired: [
+    { part: "DRIVER_BELT", after: 14 },
+    { part: "PASSENGER_BELT", after: 14 },
+    { part: "DRIVER_AIRBAG", after: 18 },
+    { part: "DRIVER_KNEE_AIRBAG", after: 22 },
+    { part: "LEFT_CURTAIN", after: 26 },
+  ],
+  belts: [
+    { seat: "DRIVER", isOn: true },
+    { seat: "PASSENGER", isOn: true },
+    { seat: "REAR_LEFT", isOn: false },
+  ],
+  ignitions: 412,
+  odometer: null,
+  ...more,
+});
+/** Another, from behind while the car stood on its brake: the airbags were not needed. */
+export const struck = (more: Partial<Crash> = {}): Crash =>
+  crashed({
+    outcome: "NOTHING",
+    from: "REAR",
+    change: 11,
+    within: 90,
+    moments: [14, 11, 7, 3, 0, 0, 0, 0, 0, 0, 0].map((speed, at) => ({ before: 5 - at / 2, speed, pedal: 0, brake: true })),
+    fired: [],
+    belts: [
+      { seat: "DRIVER", isOn: true },
+      { seat: "PASSENGER", isOn: false },
+    ],
+    ignitions: 1206,
+    ...more,
+  });
+/** What the airbags' block has told: nothing of a crash, unless a test says otherwise. */
+export const crashesTold = (told: Partial<CrashRecords> = {}, more: Partial<CrashRecordSnapshot> = {}): CrashRecordSnapshot => ({
+  state: "FINISHED",
+  told: { records: ["NOTHING", "NOTHING"], crashes: [], oneTrip: false, carNumber: "SAME", faults: 0, driver: "LEFT", ...told },
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
+
 /** What the fake car is, and what was asked of it. */
 export interface Fake {
   core: Core;
@@ -966,6 +1027,8 @@ interface Car {
   causes: (request: CauseRequest) => CauseList | null;
   /** What may be wrong where it keeps these codes. */
   faultCauses: (request: FaultCausesRequest) => FaultCausesList;
+  /** What SDD's live list adds to what may be read of its blocks, and what goes with their codes; nothing where a test does not say. */
+  liveLists: (request: LiveListsRequest) => LiveLists;
   /** Whether it has SDD's check of the engine's own stops and starts, and what the next look at that check shows. */
   stopStartOffer: (request: StopStartRequest) => StopStartOffer;
   stopStart: StopStartSnapshot;
@@ -983,6 +1046,9 @@ interface Car {
   /** And of its checks of the exhaust fluid. */
   adblueOffer: (request: AdBlueRequest) => AdBlueOffer;
   adblue: AdBlueSnapshot;
+  /** What the airbags' block remembers of crashes (ADR-0060): a car without such a record, unless a test gives it one. */
+  crashOffer: (request: CrashRecordRequest) => CrashRecordOffer;
+  crashes: CrashRecordSnapshot;
   /** The car's sessions this computer kept. */
   history: SessionHistorySnapshot;
   /** Reading them fails, or writing the session's own copy does. */
@@ -1028,6 +1094,7 @@ export function fake(more: Partial<Car> = {}): Fake {
     complaints: () => ({ groups: [] }),
     causes: () => causes([]),
     faultCauses: ({ codes }) => ({ codes: codes.map(() => []) }),
+    liveLists: () => ({ modules: [] }),
     stopStartOffer: () => "READY",
     stopStart: trial(),
     misfireOffer: () => "READY",
@@ -1040,6 +1107,8 @@ export function fake(more: Partial<Car> = {}): Fake {
     fuelTrim: mixture(),
     adblueOffer: () => "READY",
     adblue: exhaust(),
+    crashOffer: () => "READY",
+    crashes: crashesTold(),
     ...more,
   };
   // What the window asked the core to do to the car, with the link it named.
@@ -1285,6 +1354,9 @@ export function fake(more: Partial<Car> = {}): Fake {
     fuelTrim: () => Promise.resolve().then(() => car.fuelTrim),
     stopFuelTrim: () =>
       did("mixture stop", (): FuelTrimSnapshot => (car.fuelTrim.state === "RUNNING" ? { ...car.fuelTrim, state: "FINISHED", verdict: "ENDED", lead: null } : car.fuelTrim)),
+    crashOffer: (request) => Promise.resolve().then(() => car.crashOffer(request)),
+    startCrashes: () => did("crashes", () => car.crashes),
+    crashes: () => Promise.resolve().then(() => car.crashes),
     adblueOffer: (request) => Promise.resolve().then(() => car.adblueOffer(request)),
     startAdBlue: (_, drives) => did(drives ? "adblue drive" : "adblue", () => car.adblue),
     adblue: () => Promise.resolve().then(() => car.adblue),
@@ -1354,6 +1426,7 @@ export function fake(more: Partial<Car> = {}): Fake {
         return list;
       }),
     faultCauses: (request) => did(`possible causes of ${request.codes.map((one) => one.code).join(",")}`, () => car.faultCauses(request)),
+    liveLists: (request) => did(`lists of ${request.ecuFamilies.join(",")}`, () => car.liveLists(request)),
     names: (language) =>
       did(`names ${language}`, (): Record<string, string> =>
         language === "ukr"
@@ -1401,8 +1474,8 @@ export function fake(more: Partial<Car> = {}): Fake {
         if (car.keepFails) throw new Error("the disk is full");
         return null;
       }),
-    saveSession: (label) =>
-      did(`save ${label}`, () => {
+    saveSession: (label, withCrashes) =>
+      did(`save ${label}${withCrashes ? " with the crash" : ""}`, () => {
         if (car.saveFails) throw new Error("the folder is the library's");
         return car.savedAt ?? null;
       }),

@@ -4,6 +4,7 @@ import { browserDemoEnabled } from "./adapter";
 import { t } from "./i18n";
 import type {
   LibrarySnapshot,
+  LiveLists,
   ReadableIdentifierSummary,
   VehicleCatalogueSnapshot,
   VehicleContextInput,
@@ -89,8 +90,16 @@ class TauriLibraryClient implements LibraryClient {
     return invoke<VehicleCatalogueSnapshot>("get_vehicle_catalogue");
   }
 
-  surveyVehicle(vehicle: VehicleDescription) {
-    return invoke<VehicleSurveySnapshot>("survey_vehicle", { context: vehicle });
+  /** Each module with all that may be read of it: by SDD's live list as well as by its catalogue (ADR-0061). */
+  async surveyVehicle(vehicle: VehicleDescription) {
+    const survey = await invoke<VehicleSurveySnapshot>("survey_vehicle", { context: vehicle });
+    const ecuFamilies = survey.modules.map((module) => module.ecuFamily);
+    const lists = await invoke<LiveLists>("live_lists", { request: { context: vehicle, ecuFamilies } }).catch(() => ({ modules: [] }));
+    const listed = new Map(lists.modules.map((module) => [module.ecuFamily, module.identifiers]));
+    return {
+      ...survey,
+      modules: survey.modules.map((module) => ({ ...module, readableIdentifiers: listed.get(module.ecuFamily) ?? module.readableIdentifiers })),
+    };
   }
 
   decodeVin(vin: string) {

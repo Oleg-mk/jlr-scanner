@@ -1,0 +1,278 @@
+//! What a module may be read by on this car, and what of it is looked at with
+//! each of its fault codes (`ADR-0061`).
+//!
+//! The catalogue lists a module's identifiers and the numbers in them. SDD's
+//! live screen draws more: its list has every number once, with each of the
+//! places it is read from on one car or another. The two are put together
+//! here. Where both tell the same bits, the catalogue's word stays.
+//!
+//! A number of the list is offered where one of its places is this car's. A
+//! condition that turns on what is not known leaves the place open, and the
+//! module itself says whether it has it; of two open places that are not the
+//! same nobody can say which is right, and the number is not offered.
+
+use crate::causes::stated;
+use crate::conditions::{parse_ways, CarQualifiers, Offer};
+use crate::decode::{parse_encoding, placed_span, Encoding};
+use crate::dtc_text::{RUSSIAN, UKRAINIAN};
+use crate::identifier_summary;
+use app_contracts::{CodeLiveValue, CodeLiveValues, ModuleLiveList};
+use diagnostic_environment::{
+    evidence_of, DiagnosticEnvironmentResolver, PlanEvidenceTrace, ReadableIdentifier,
+    ReadableParameter, ReadableQualification,
+};
+use knowledge::{
+    live_list_id, ApplicabilityResolution, EntityKind, KnowledgeEntity, KnowledgeStore, LiveList,
+    LivePlace, LiveScale, LiveValue, LiveValueOf, ValidationState, VehicleContext, LIVE_LIST_CLAIM,
+};
+use std::collections::BTreeMap;
+
+/// What a module may be read by on this car.
+#[derive(Clone, Debug, Default)]
+pub struct ReadBy {
+    pub identifiers: Vec<ReadableIdentifier>,
+    /// `P0087` -> what is looked at with it: the numbers, then what is one of
+    /// a few states, each in SDD's order.
+    pub codes: BTreeMap<String, Vec<LookedAt>>,
+}
+
+/// A number looked at with a fault code, by the names it is read under.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LookedAt {
+    pub ecu_family: String,
+    pub identifier: u16,
+    pub parameter: String,
+    /// A quantity or a count, and not one of a few states.
+    pub is_measured: bool,
+}
+
+pub(crate) fn of_module(
+    store: &KnowledgeStore,
+    context: &VehicleContext,
+    car: &CarQualifiers,
+    ecu_family: &str,
+) -> ReadBy {
+    let module = Module::of(store, context, car, ecu_family);
+    let mut others: BTreeMap<String, Module> = BTreeMap::new();
+    let mut codes = BTreeMap::new();
+    for (list, places) in &module.lists {
+        for (code, values) in &list.codes {
+            let mut looked_at: Vec<LookedAt> = Vec::new();
+            for value in values {
+                let found = match value {
+                    LiveValueOf::Own(at) => module.looked_at(places.get(*at as usize)),
+                    LiveValueOf::Another(name, at) => {
+                        let other = others
+                            .entry(name.clone())
+                            .or_insert_with(|| Module::of(store, context, car, name));
+                        let places = other.lists.first().map(|(_, places)| places);
+                        other.looked_at(places.and_then(|places| places.get(*at as usize)))
+                    }
+                };
+                looked_at.extend(found.filter(|found| !looked_at.contains(found)));
+            }
+            if looked_at.is_empty() {
+                continue;
+            }
+            looked_at.sort_by_key(|found| !found.is_measured);
+            // What the module's own name says goes before the second one's.
+            codes.entry(code.clone()).or_insert(looked_at);
+        }
+    }
+    ReadBy {
+        identifiers: module.identifiers.into_values().collect(),
+        codes,
+    }
+}
+
+/// The same in a window's words.
+pub(crate) fn told(ecu_family: &str, read_by: &ReadBy) -> ModuleLiveList {
+    let value = |one: &LookedAt| CodeLiveValue {
+        ecu_family: one.ecu_family.clone(),
+        identifier: format!("0x{:04X}", one.identifier),
+        parameter: one.parameter.clone(),
+        is_measured: one.is_measured,
+    };
+    let codes = read_by.codes.iter().map(|(code, values)| CodeLiveValues {
+        code: code.clone(),
+        values: values.iter().map(value).collect(),
+    });
+    let identifiers = read_by.identifiers.iter().cloned();
+    ModuleLiveList {
+        ecu_family: ecu_family.to_string(),
+        identifiers: identifiers.map(identifier_summary).collect(),
+        codes: codes.collect(),
+    }
+}
+
+/// Where a number of a list ended up: the identifier, and the name it has
+/// there.
+type Stands = Option<(u16, String)>;
+
+struct Module {
+    ecu_family: String,
+    identifiers: BTreeMap<u16, ReadableIdentifier>,
+    /// SDD's lists of the module, under each name it has, with where each of
+    /// their numbers stands.
+    lists: Vec<(LiveList, Vec<Stands>)>,
+}
+
+impl Module {
+    fn of(
+        store: &KnowledgeStore,
+        context: &VehicleContext,
+        car: &CarQualifiers,
+        ecu_family: &str,
+    ) -> Self {
+        let own = DiagnosticEnvironmentResolver::readable_identifiers(store, context, ecu_family);
+        let mut module = Self {
+            ecu_family: ecu_family.to_string(),
+            identifiers: own.into_iter().map(|one| (one.identifier, one)).collect(),
+            lists: Vec::new(),
+        };
+        for name in store.names_of_module(ecu_family) {
+            let about = KnowledgeEntity {
+                kind: EntityKind::DiagnosticCapability,
+                id: live_list_id(&name),
+            };
+            for record in store.records_about(&about) {
+                if record.applicability.resolve(context) == ApplicabilityResolution::NotApplicable {
+                    continue;
+                }
+                let Some(list) = stated::<LiveList>(record, LIVE_LIST_CLAIM) else {
+                    continue;
+                };
+                let worth = (evidence_of(store, record), record.validation_state);
+                let places = module.take(&list, car, &worth);
+                module.lists.push((list, places));
+            }
+        }
+        module
+    }
+
+    /// The numbers of a list put beside what the module has already.
+    fn take(
+        &mut self,
+        list: &LiveList,
+        car: &CarQualifiers,
+        worth: &(Vec<PlanEvidenceTrace>, ValidationState),
+    ) -> Vec<Stands> {
+        let offers: Vec<Offer> = list
+            .cars
+            .iter()
+            .map(|ways| car.offer(&parse_ways(ways)))
+            .collect();
+        list.values
+            .iter()
+            .map(|value| {
+                let place = place_of(value, &offers)?;
+                let scale = list.scales.get(place.scale as usize)?;
+                let name = self.put(value, place, scale, worth)?;
+                Some((place.identifier, name))
+            })
+            .collect()
+    }
+
+    /// One number: under the name the same bits have already, or as it is.
+    /// None where its name is that of other bits of the identifier.
+    fn put(
+        &mut self,
+        value: &LiveValue,
+        place: &LivePlace,
+        scale: &LiveScale,
+        (evidence, validation_state): &(Vec<PlanEvidenceTrace>, ValidationState),
+    ) -> Option<String> {
+        let encoding = format!("{};{}", place.place, scale.encoding);
+        let its = parse_encoding(&encoding);
+        let bits = bits_of(&its);
+        let identifier =
+            self.identifiers
+                .entry(place.identifier)
+                .or_insert_with(|| ReadableIdentifier {
+                    identifier: place.identifier,
+                    parameters: Vec::new(),
+                    evidence: evidence.clone(),
+                    validation_state: *validation_state,
+                    // SDD names this very car.
+                    qualification: ReadableQualification::Vehicle,
+                });
+        for told in &mut identifier.parameters {
+            let theirs = told.encoding.as_deref().map(parse_encoding);
+            let theirs = theirs.unwrap_or_default();
+            if bits.is_some() && bits_of(&theirs) == bits {
+                // The states have our words in the list alone.
+                if let (true, Some(ours)) = (
+                    theirs.states == its.states,
+                    scale.states.get(UKRAINIAN).cloned(),
+                ) {
+                    told.encoding_texts
+                        .entry(UKRAINIAN.to_string())
+                        .or_insert(ours);
+                }
+                return Some(told.name.clone());
+            }
+            if told.name == value.name.eng {
+                return None;
+            }
+        }
+        let named = [(RUSSIAN, &value.name.rus), (UKRAINIAN, &value.name.ukr)];
+        identifier.parameters.push(ReadableParameter {
+            name: value.name.eng.clone(),
+            encoding: Some(encoding),
+            unit: scale.unit.clone(),
+            name_texts: named
+                .into_iter()
+                .filter(|(_, name)| !name.is_empty())
+                .map(|(language, name)| (language.to_string(), name.clone()))
+                .collect(),
+            encoding_texts: scale.states.clone(),
+        });
+        Some(value.name.eng.clone())
+    }
+
+    fn looked_at(&self, stands: Option<&Stands>) -> Option<LookedAt> {
+        let (identifier, name) = stands?.as_ref()?;
+        let parameters = &self.identifiers.get(identifier)?.parameters;
+        let parameter = parameters.iter().find(|one| one.name == *name)?;
+        let states = parameter.encoding.as_deref().map(parse_encoding);
+        let has_states = states.is_some_and(|its| !its.states.is_empty());
+        let is_a_quantity = parameter.unit.as_deref().is_some_and(|unit| unit != "int");
+        Some(LookedAt {
+            ecu_family: self.ecu_family.clone(),
+            identifier: *identifier,
+            parameter: name.clone(),
+            is_measured: is_a_quantity || !has_states,
+        })
+    }
+}
+
+/// The place a number stands in on this car: the first that is its own, or
+/// the only one that may be.
+fn place_of<'a>(value: &'a LiveValue, offers: &[Offer]) -> Option<&'a LivePlace> {
+    let offer = |place: &LivePlace| offers.get(place.cars as usize);
+    let places = || value.places.iter();
+    if let Some(own) = places().find(|place| offer(place) == Some(&Offer::Holds)) {
+        return Some(own);
+    }
+    let mut open = places().filter(|place| matches!(offer(place), Some(Offer::Open(_))));
+    let first = open.next()?;
+    let same = |other: &LivePlace| {
+        (other.identifier, &other.place, other.scale)
+            == (first.identifier, &first.place, first.scale)
+    };
+    open.all(same).then_some(first)
+}
+
+/// The bits of the answer a parameter is told by: where the last of them is,
+/// counted from the first bit of the answer, and how many they are. Where no
+/// byte is named, they are where the reader takes them from.
+fn bits_of(encoding: &Encoding) -> Option<(usize, usize)> {
+    let (from, to) = placed_span(encoding, encoding.size.unwrap_or(0))?;
+    let room = 8 * (to + 1).checked_sub(from)?;
+    let many = match encoding.mask {
+        Some(mask) => room.min(64 - mask.leading_zeros() as usize),
+        None => room,
+    };
+    let last = (8 * to + 7).checked_sub(encoding.shift.unwrap_or(0) as usize)?;
+    Some((last, many))
+}

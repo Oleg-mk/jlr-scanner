@@ -27,9 +27,9 @@ use crate::read_record::{read_record, ReadIdentity, ReadOutcome};
 use crate::stop_start_service::prepare;
 use app_contracts::{
     AdapterInfo, CheckReading, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage,
-    GearboxCarNumber, GearboxClutch, GearboxEnd, GearboxFinding, GearboxHint, GearboxLesson,
-    GearboxMark, GearboxMeasured, GearboxMoment, GearboxPoint, GearboxScale, GearboxShift,
-    GearboxSnapshot, GearboxState, GearboxValue, GearboxVerdict, GearboxWay, GearboxWear,
+    GearboxClutch, GearboxEnd, GearboxFinding, GearboxHint, GearboxLesson, GearboxMark,
+    GearboxMeasured, GearboxMoment, GearboxPoint, GearboxScale, GearboxShift, GearboxSnapshot,
+    GearboxState, GearboxValue, GearboxVerdict, GearboxWay, GearboxWear, ModuleCarNumber,
     ModuleReadKind, ModuleReadReport, ModuleReadRequest, VehicleContextInput,
 };
 use diagnostic_session::car_number::CAR_NUMBER_IDENTIFIER;
@@ -860,7 +860,7 @@ impl Run {
     /// SDD's order: whose module it is; then, of the time and after it of the
     /// pressure, whether every clutch has learned and is within the limits.
     fn judge(&self) -> GearboxFinding {
-        if self.its_number() == GearboxCarNumber::Another {
+        if self.its_number() == ModuleCarNumber::Another {
             return GearboxFinding::AnotherCar;
         }
         if let Some(wear) = &self.kind.wear {
@@ -904,18 +904,15 @@ impl Run {
         }
     }
 
-    fn its_number(&self) -> GearboxCarNumber {
+    fn its_number(&self) -> ModuleCarNumber {
         let is_asked = !self.due.iter().any(|at| {
             let entry = &self.entries[*at];
             entry.asks == Asks::CarNumber && entry.answer.is_none()
         });
         let its = self.answer(Asks::CarNumber).and_then(number_in);
-        match (its, &self.car_number) {
-            (Some(its), Some(own)) if its == *own => GearboxCarNumber::Same,
-            (Some(_), Some(_)) => GearboxCarNumber::Another,
-            (Some(_), None) => GearboxCarNumber::NotCompared,
-            (None, _) if is_asked => GearboxCarNumber::Untold,
-            (None, _) => GearboxCarNumber::Waiting,
+        match its.is_none() && !is_asked {
+            true => ModuleCarNumber::Waiting,
+            false => compared(its.as_ref(), self.car_number.as_ref()),
         }
     }
 
@@ -1199,8 +1196,18 @@ fn corrections(answer: &[u8], clutch: &data::GearboxClutch) -> Option<i32> {
     Some(i32::from(i16::from_be_bytes([bytes[0], bytes[1]])))
 }
 
+/// Whether the number a module holds is the car's own.
+pub(crate) fn compared(its: Option<&String>, own: Option<&String>) -> ModuleCarNumber {
+    match (its, own) {
+        (Some(its), Some(own)) if its == own => ModuleCarNumber::Same,
+        (Some(_), Some(_)) => ModuleCarNumber::Another,
+        (Some(_), None) => ModuleCarNumber::NotCompared,
+        (None, _) => ModuleCarNumber::Untold,
+    }
+}
+
 /// A car's number, where these bytes are one.
-fn number_in(bytes: &[u8]) -> Option<String> {
+pub(crate) fn number_in(bytes: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(bytes).ok()?;
     let text = text.trim_matches(|one: char| one.is_whitespace() || one == '\0');
     let is_one = text.len() == 17 && text.bytes().all(|one| one.is_ascii_alphanumeric());
@@ -1266,7 +1273,7 @@ fn idle() -> GearboxSnapshot {
         lesson: None,
         nearest: None,
         outside: Vec::new(),
-        car_number: GearboxCarNumber::Waiting,
+        car_number: ModuleCarNumber::Waiting,
         codes: None,
         wear_codes: Vec::new(),
         lever_after: false,

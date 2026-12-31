@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { ReadableIdentifierSummary } from "./contracts.generated";
-import { missingText, offersOf, opening, parameterName, titlesOf, valueText } from "./liveView";
+import { missingText, offersOf, onTiles, opening, parameterName, titlesOf, valueText } from "./liveView";
 import { block, GENERAL } from "./test/fake";
 import { setLanguage } from "./words";
 
@@ -47,7 +47,7 @@ describe("what a block offers", () => {
 
 describe("the words of a parameter", () => {
   it("are the owner's: no module, ECU or DTC, in each language", () => {
-    expect(parameterName("x", {}, { ukr: { x: "Напруга модуля керування" } })).toBe("Напруга блоку керування");
+    expect(parameterName("x", {}, { ukr: { x: "Напруга модуля керування" } })).toBe("Напруга блока керування");
     expect(parameterName("x", {}, { ukr: { x: "Стан модулі" } })).toBe("Стан блоці");
     // A name our table lacks is SDD's English, in the same words.
     expect(parameterName("ECU temperature", {}, {})).toBe("Module temperature");
@@ -71,6 +71,16 @@ describe("the words of a parameter", () => {
       "TCM|0xF40C|Engine speed": "Оберти · TCM",
     });
   });
+
+  it("leave out on a tile the words that several of them begin with alike, and keep them where one alone does", () => {
+    const told = (...titles: string[]) => Object.values(onTiles(titles, Object.fromEntries(titles.map((title) => [title, title]))));
+    expect(told("Робочі цикли — сигнал бака — Рівень 1", "Робочі цикли — сигнал бака — Рівень 2", "Напруга")).toEqual([
+      "Сигнал бака — Рівень 1",
+      "Сигнал бака — Рівень 2",
+      "Напруга",
+    ]);
+    expect(told("Робочі цикли — сигнал бака — Рівень 1", "Робочі цикли — Стан")).toEqual(["Робочі цикли — сигнал бака — Рівень 1", "Робочі цикли — Стан"]);
+  });
 });
 
 describe("a reading", () => {
@@ -92,6 +102,10 @@ describe("a reading", () => {
   it("is written with its converter's decimals and its unit, a state in words", () => {
     expect(valueText(value("89.5", "degC"))).toBe("89,5 °C");
     expect(valueText(value("150134", "km"))).toBe("150 134 км");
+    // The units the data have since pressures and heights are told right (ADR-0061).
+    expect(valueText(value("101", "kPa"))).toBe("101 кПа");
+    expect(valueText(value("-12", "mm"))).toBe("−12 мм");
+    expect(valueText(value("4", "N"))).toBe("4 Н");
     expect(valueText(value("1", "int", "On"))).toBe("увімкнено");
     expect(valueText(null)).toBe("—");
     setLanguage("en");

@@ -17,10 +17,10 @@ use crate::module_read_service::{
 };
 use crate::session_report_service::autosave_folder;
 use app_contracts::{
-    AdBlueFinding, CylinderMark, DtcSummary, FaultRecords, FuelTrimFinding, FuelTrimVerdict,
-    GearboxFinding, GearsMark, KeptAdBlue, KeptCode, KeptFuelTrim, KeptGearbox, KeptGears,
-    KeptMisfire, KeptSession, KeptStopStart, MileageKind, MileageReading, SessionHistorySnapshot,
-    StopStartVerdict, VehicleContextInput,
+    AdBlueFinding, CrashRecordRead, CrashRecords, CylinderMark, DtcSummary, FaultRecords,
+    FuelTrimFinding, FuelTrimVerdict, GearboxFinding, GearsMark, KeptAdBlue, KeptCode,
+    KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageKind,
+    MileageReading, SessionHistorySnapshot, StopStartVerdict, VehicleContextInput,
 };
 use diagnostic_session::KnowledgeLibrary;
 use serde::de::DeserializeOwned;
@@ -56,6 +56,13 @@ struct Bundle {
     gears_checks: Vec<serde_json::Value>,
     fuel_trim_checks: Vec<serde_json::Value>,
     adblue_checks: Vec<serde_json::Value>,
+    crash_records: Vec<serde_json::Value>,
+}
+
+/// A reading of what the airbags' module remembers, as the session kept it.
+#[derive(Deserialize)]
+struct CrashReading {
+    told: CrashRecords,
 }
 
 #[derive(Default, Deserialize)]
@@ -635,6 +642,16 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             adblue: last_end(&bundle.adblue_checks, |one: &KeptAdBlue| {
                 one.finding != AdBlueFinding::NotTold
             }),
+            // One with a crash in it, or one that has told all: what is not
+            // answered may be the crash.
+            crash_records: last_end(&bundle.crash_records, |one: &CrashReading| {
+                let told = &one.told;
+                let is = |read| told.records.contains(&read);
+                !told.crashes.is_empty()
+                    || is(CrashRecordRead::NotUnderstood)
+                    || !(is(CrashRecordRead::NoAnswer) || is(CrashRecordRead::Waiting))
+            })
+            .map(|one| one.told),
             may_be_gateway,
             written_by: bundle.application_version.as_ref().map(|version| {
                 match &bundle.application {
@@ -733,7 +750,7 @@ mod tests {
         // ABS answers with one code, then with a second before its codes are cleared, and once more after;
         // PCM is silent; IPC refuses; KMOD answers over a K-line; TEL is read through its gateway with a
         // code, RSE behind the same gateway is not seen by it, and VIM is on no line the check reads.
-        json!({
+        let mut whole = json!({
             "session_mode": mode,
             "session_started_unix_ms": started,
             "survey": { "modules": [
@@ -836,7 +853,18 @@ mod tests {
                 { "finding": "CATALYST_GOOD", "level": { "litres": 15.2, "full": 16.0, "orFull": null, "room": 0.8, "settlesIn": 0, "isFromBefore": true }, "faults": [{ "code": "P2BAF", "says": "WARNING", "inForce": false }], "drove": 1100 },
                 { "finding": null, "level": null, "faults": null, "drove": null }
             ]
-        })
+        });
+        // The second reading was cut short: what it did not bring may be the crash.
+        whole["crash_records"] = json!([
+            { "told": { "records": ["READ", "NOTHING"], "oneTrip": false, "carNumber": "SAME", "faults": 1, "driver": "RIGHT", "crashes": [
+                { "isComplete": true, "outcome": "AIRBAGS", "from": "FRONT_LEFT", "rolledOver": false, "change": 31.0, "within": 120.0,
+                  "moments": [{ "before": 0.5, "speed": 60.0, "pedal": 0.0, "brake": true }, { "before": 0.0, "speed": 54.0, "pedal": 0.0, "brake": true }],
+                  "fired": [{ "part": "DRIVER_AIRBAG", "after": 18.0 }], "belts": [{ "seat": "DRIVER", "isOn": true }],
+                  "ignitions": 412, "odometer": null }
+            ] } },
+            { "told": { "records": ["NOTHING", "NO_ANSWER"], "oneTrip": false, "carNumber": "NOT_COMPARED", "faults": null, "driver": null, "crashes": [] } }
+        ]);
+        whole
     }
 
     /// The car's own sessions, newest first, as the prototype reads a session (2026-12-15): a block's codes from
@@ -859,6 +887,7 @@ mod tests {
             json!([{ "finding": "A_NEWER_WORD", "outside": [], "clutches": [] }]);
         newer["gears_checks"] = json!([{ "finding": "A_NEWER_WORD", "gears": [] }]);
         newer["adblue_checks"] = json!([{ "finding": "A_NEWER_WORD" }]);
+        newer["crash_records"] = json!([{ "told": { "records": ["A_NEWER_WORD"] } }]);
         newer["fuel_trim_checks"] = json!([{ "verdict": "DONE", "finding": "A_NEWER_WORD", "loads": 1, "speeds": [], "rows": [] }]);
         write("prowlone-session-100.json", &newer);
         write("prowlone-session-200.json", &session(VIN, 200, "real"));
@@ -970,6 +999,10 @@ mod tests {
         assert_eq!(fluid.level.as_ref().unwrap().litres, Some(15.2));
         assert_eq!(fluid.drove, Some(1_100));
         assert_eq!(history.sessions[1].adblue, None);
+        let crashes = one.crash_records.as_ref().unwrap();
+        assert_eq!(crashes.records[0], CrashRecordRead::Read, "{crashes:?}");
+        assert_eq!(crashes.crashes[0].ignitions, Some(412));
+        assert_eq!(history.sessions[1].crash_records, None);
     }
 
     /// Finding 10 of the re-audit of 2026-12-22: a block read through its gateway whose part number was not told

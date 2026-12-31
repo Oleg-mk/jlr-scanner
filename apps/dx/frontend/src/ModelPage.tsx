@@ -5,7 +5,9 @@ import { carFits, pictureOf, yearsOf, type Car } from "./cars";
 import { engineRows, type Engine } from "./engines";
 import {
   ADBLUE_OVERFULL,
+  ANOTHERS_AIRBAGS,
   canShow,
+  CRASHED,
   HEALTHY,
   isFaults,
   LAST_FAULTS,
@@ -14,7 +16,9 @@ import {
   SILENT_LINE,
   SLIPPING_GEARBOX,
   SLOW_ENGINE,
+  STRUCK,
   SUCKS_AIR,
+  TWICE_CRASHED,
   WARNS_OF_ADBLUE,
   WORN_GEARBOX,
   YOUNG_GEARBOX,
@@ -159,7 +163,7 @@ function Catalogue({ cars, chosen, onCar }: { cars: Car[]; chosen: Car | null; o
   );
 }
 
-/** Why a trouble is not for the car chosen: it has no such line, or SDD has no check for that of its engine or its gearbox. */
+/** Why a trouble is not for the car chosen: it has no such line or record, or SDD has no check for that of its engine or its gearbox. */
 const NOT_THIS_CAR = W("не для цього авто");
 const NOT_THIS_ENGINE = W("не для цього двигуна");
 const NOT_THIS_GEARBOX = W("не для цієї коробки");
@@ -172,6 +176,10 @@ const TROUBLES: ReadonlyArray<{ scenario: number; name: string; why: string }> =
   { scenario: SLIPPING_GEARBOX, name: W("Четверта передача не вмикається"), why: NOT_THIS_GEARBOX },
   { scenario: WARNS_OF_ADBLUE, name: W("Попередження про AdBlue"), why: NOT_THIS_ENGINE },
   { scenario: ADBLUE_OVERFULL, name: W("Переповнений бак AdBlue"), why: NOT_THIS_ENGINE },
+  { scenario: CRASHED, name: W("Аварія з подушками"), why: NOT_THIS_CAR },
+  { scenario: STRUCK, name: W("Удар без подушок"), why: NOT_THIS_CAR },
+  { scenario: TWICE_CRASHED, name: W("Дві аварії"), why: NOT_THIS_CAR },
+  { scenario: ANOTHERS_AIRBAGS, name: W("Блок подушок від іншого авто"), why: NOT_THIS_CAR },
   { scenario: SLOW_ENGINE, name: W("Двигун відповідає довго"), why: NOT_THIS_CAR },
   { scenario: SILENT_LINE, name: W("Мовчить лінія {line}"), why: NOT_THIS_CAR },
 ];

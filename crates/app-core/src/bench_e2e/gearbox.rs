@@ -9,9 +9,9 @@ use crate::adapter_unavailable;
 use crate::gearbox_service::{GearboxService, GearboxStep};
 use crate::live_read_service::LIVE_READ_FLOOR;
 use app_contracts::{
-    GearboxCarNumber, GearboxClutch, GearboxEnd, GearboxFinding, GearboxHint, GearboxMark,
-    GearboxMeasured, GearboxOffer, GearboxPoint, GearboxRequest, GearboxShift, GearboxSnapshot,
-    GearboxState, GearboxVerdict, GearboxWay, GearboxWear,
+    GearboxClutch, GearboxEnd, GearboxFinding, GearboxHint, GearboxMark, GearboxMeasured,
+    GearboxOffer, GearboxPoint, GearboxRequest, GearboxShift, GearboxSnapshot, GearboxState,
+    GearboxVerdict, GearboxWay, GearboxWear, ModuleCarNumber,
 };
 use bench_vehicle::BenchGearbox;
 use diagnostic_session::gearbox::GearboxOffer as CarGearboxOffer;
@@ -311,7 +311,7 @@ fn a_sound_gearbox_is_told_so_by_reading_everything_once() {
     let end = shown.last().unwrap();
     assert_eq!(end.verdict, Some(GearboxVerdict::Done));
     assert_eq!(end.finding, Some(GearboxFinding::Good));
-    assert_eq!(end.car_number, GearboxCarNumber::Same);
+    assert_eq!(end.car_number, ModuleCarNumber::Same);
     assert_eq!(end.codes, Some(1));
     // C has -120 of 400 and 18 of 100, and nobody is nearer to a limit.
     let nearest = point("C", GearboxMeasured::Pressure, -120, -400);
@@ -485,7 +485,7 @@ fn what_the_module_does_not_say_is_not_made_up() {
     assert_eq!(another.finding, Some(GearboxFinding::AnotherCar));
     let blank = [&[0x62, 0xF1, 0x90], &[0xFF; 17][..]].concat();
     let blank = end(&answers([0xF1, 0x90], blank));
-    assert_eq!(blank.car_number, GearboxCarNumber::Untold);
+    assert_eq!(blank.car_number, ModuleCarNumber::Untold);
     assert_eq!(blank.finding, Some(GearboxFinding::Outside));
 
     let untold = end(&answers([0x0B, 0x01], vec![0x7F, 0x22, 0x31]));
@@ -725,7 +725,7 @@ fn a_check_of_the_gearbox_is_kept_in_the_session() {
         |seen| seen.state == GearboxState::Running,
     );
     assert_eq!(end.finding, Some(GearboxFinding::Good), "{end:?}");
-    assert_eq!(end.car_number, GearboxCarNumber::Same);
+    assert_eq!(end.car_number, ModuleCarNumber::Same);
     assert_eq!(end.route_validation, "SYNTHETIC");
     let session: Value = serde_json::from_str(&core.get_session_report_json().unwrap()).unwrap();
     let kept = session["gearbox_checks"].as_array().unwrap();

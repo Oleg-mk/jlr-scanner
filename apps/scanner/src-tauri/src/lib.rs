@@ -68,6 +68,16 @@ async fn get_vehicle_catalogue(
     at_work(&core, move |core| core.get_vehicle_catalogue()).await
 }
 
+/// What is drawn live of the car's modules (ADR-0061), with nothing asked of
+/// the car.
+#[tauri::command]
+async fn live_lists(
+    core: State<'_, Arc<AppCore>>,
+    request: app_contracts::LiveListsRequest,
+) -> Result<app_contracts::LiveLists, String> {
+    at_work(&core, move |core| core.live_lists(request)).await
+}
+
 #[tauri::command]
 async fn get_generic_identifiers(
     core: State<'_, Arc<AppCore>>,
@@ -577,6 +587,7 @@ pub fn run() {
             survey_vehicle,
             get_vehicle_catalogue,
             decode_vin,
+            live_lists,
             get_generic_identifiers,
             get_capture_state,
             capture_bus,

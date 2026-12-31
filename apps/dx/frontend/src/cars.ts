@@ -72,6 +72,9 @@ export function yearsOf(car: Car): string {
   return car.to === car.from ? String(car.from) : `${car.from}–${car.to}`;
 }
 
+/** A car of two seats: whoever draws its cabin draws none behind them. Of the cars in the list it is the F-Type alone. */
+export const isTwoSeater = ({ programme }: Pick<Car, "programme">): boolean => programme === "X152";
+
 /** The car as people call it: a Range Rover without its maker's name before it. */
 export const carName = ({ make, model }: Car): string => (model.startsWith("Range Rover") ? model : `${make} ${model}`);
 

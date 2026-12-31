@@ -177,6 +177,7 @@ describe("the fluid that cleans the exhaust (ADR-0059)", () => {
       gears: null,
       fuelTrim: null,
       adblue: { finding: "DRIVE_NEEDED", level: tank({}), faults: [WARNS], drove: null },
+      crashRecords: null,
       mayBeGateway: [],
       writtenBy: null,
     };

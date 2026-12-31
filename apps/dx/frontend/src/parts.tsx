@@ -1,4 +1,5 @@
 import { Fragment, useRef, useState } from "react";
+import { Lock } from "./icons";
 import { CAR_PAGES, PAGES, type PageId, type PageName } from "./pages";
 import { faultWord } from "./sayings";
 import { ANSWER, routeName, type Block, type BlockState, type Fault, type FaultState, type View } from "./view";
@@ -62,12 +63,44 @@ export function Head({ page, go, children }: { page: PageId; go: Go; children?: 
   );
 }
 
+/** One of the views of a page: its key's name, and whether it has nothing to show yet. */
+export interface ViewKey<V extends string> {
+  id: V;
+  name: string;
+  isClosed?: boolean;
+}
+
+/** The views of one page, in its panel's head: the open one is pressed in, and one that is still closed has the menu's lock. */
+export const Views = <V extends string>({ label, views, open, onOpen }: { label: string; views: ReadonlyArray<ViewKey<V>>; open: V; onOpen: (view: V) => void }) => (
+  <div className="seg views" role="group" aria-label={label}>
+    {views.map(({ id, name, isClosed }) => (
+      <button className="secondary" type="button" aria-pressed={open === id} aria-haspopup={isClosed ? "dialog" : undefined} onClick={() => onOpen(id)} key={id}>
+        {name}
+        {isClosed ? (
+          <>
+            <span className="sr">{T("ще закрита")}</span>
+            <Lock />
+          </>
+        ) : null}
+      </button>
+    ))}
+  </div>
+);
+
+export interface SaveFileProps {
+  save: (label: string, withCrash: boolean) => Promise<string | null>;
+  /** The airbags' block has told of a crash in this session. */
+  hasCrash?: boolean;
+}
+
 /**
  * The session's file where the person chooses, to be sent to us (2026-12-26): the key, and a line over the keys it stands
- * among that says where the file is and that the car's VIN may be in it, before it goes to anyone.
+ * among that says where the file is and that the car's VIN may be in it, before it goes to anyone. What the airbags' block
+ * remembers of a crash tells how somebody drove: it goes into the file only where the person has ticked it (ADR-0060).
  */
-export function SaveFile({ save }: { save: (label: string) => Promise<string | null> }) {
-  const [came, setCame] = useState<{ at: string } | "failed" | null>(null);
+export function SaveFile({ save, hasCrash = false }: SaveFileProps) {
+  const [came, setCame] = useState<{ at: string; withCrash: boolean } | "failed" | null>(null);
+  const [withCrash, setWithCrash] = useState(false);
   const choosing = useRef(false);
   const press = async () => {
     // The place is asked for in the system's own window: one at a time.
@@ -75,8 +108,8 @@ export function SaveFile({ save }: { save: (label: string) => Promise<string | n
     choosing.current = true;
     setCame(null);
     try {
-      const at = await save(T("Файл сесії ProwlOne"));
-      if (at !== null) setCame({ at });
+      const at = await save(T("Файл сесії ProwlOne"), hasCrash && withCrash);
+      if (at !== null) setCame({ at, withCrash });
     } catch {
       setCame("failed");
     }
@@ -84,6 +117,15 @@ export function SaveFile({ save }: { save: (label: string) => Promise<string | n
   };
   return (
     <>
+      {hasCrash ? (
+        <label className="filetick">
+          <input type="checkbox" checked={withCrash} onChange={(event) => setWithCrash(event.target.checked)} />
+          <span>
+            {T("Додати у файл сесії запис про аварію")}
+            <small>{T("У ньому видно, як їхав водій. Без позначки у файл він не потрапить.")}</small>
+          </span>
+        </label>
+      ) : null}
       <button className="secondary" type="button" onClick={() => void press()}>
         {T("Зберегти файл сесії")}
       </button>
@@ -95,6 +137,7 @@ export function SaveFile({ save }: { save: (label: string) => Promise<string | n
             <>
               {T("Збережено: {path}", { path: came.at })} <br />
               {T("У файлі є VIN авто, якщо авто його назвало.")}
+              {hasCrash ? ` ${came.withCrash ? T("Запис про аварію теж у ньому.") : T("Запису про аварію в ньому немає.")}` : null}
             </>
           )}
         </p>

@@ -18,28 +18,35 @@
 use app_contracts::{
     AdBlueOffer, AdBlueRequest, AdBlueSnapshot, AdapterSnapshot, AdapterVoltageSnapshot,
     BatteryReadRequest, BatteryReadSnapshot, CaptureSnapshot, CarIdentificationSnapshot, CauseList,
-    CauseRequest, CcfReadRequest, CcfReadSnapshot, ComplaintChoice, DtcClearRequest,
-    DtcClearSnapshot, FaultCausesList, FaultCausesRequest, FaultRecordsRequest,
-    FaultRecordsSnapshot, FuelTrimOffer, FuelTrimSnapshot, GearboxOffer, GearboxRequest,
-    GearboxSnapshot, GearsSnapshot, LibraryPart, LibrarySnapshot, LiveReadRequest,
-    LiveReadSnapshot, MileageSurveyRequest, MileageSurveySnapshot, MisfireOffer, MisfireSnapshot,
-    ModulePassportRequest, ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot,
-    ReadableIdentifierSummary, ServiceProcedureList, SessionReportSnapshot, StopStartOffer,
-    StopStartRequest, StopStartSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot,
-    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    CauseRequest, CcfReadRequest, CcfReadSnapshot, ComplaintChoice, CrashRecordOffer,
+    CrashRecordRequest, CrashRecordSnapshot, DtcClearRequest, DtcClearSnapshot, FaultCausesList,
+    FaultCausesRequest, FaultRecordsRequest, FaultRecordsSnapshot, FuelTrimOffer, FuelTrimSnapshot,
+    GearboxOffer, GearboxRequest, GearboxSnapshot, GearsSnapshot, LibraryPart, LibrarySnapshot,
+    LiveLists, LiveListsRequest, LiveReadRequest, LiveReadSnapshot, MileageSurveyRequest,
+    MileageSurveySnapshot, MisfireOffer, MisfireSnapshot, ModulePassportRequest,
+    ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot, ReadableIdentifierSummary,
+    ServiceProcedureList, SessionReportSnapshot, StopStartOffer, StopStartRequest,
+    StopStartSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot,
+    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
-use app_core::{AppCore, BenchAdBlue, BenchGearbox, BenchMixture, BenchMood};
+use app_core::{AppCore, BenchAdBlue, BenchCrashes, BenchGearbox, BenchMixture, BenchMood};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::State;
 
-/// The numbers under which the digital model shows more than faults: a gearbox
-/// whose fourth gear and fifth do not engage, an engine
+/// The numbers under which the digital model shows more than faults: a module
+/// of the airbags out of another car, two crashes in its memory, one the
+/// airbags stayed still in and one they went off in, a gearbox whose fourth
+/// gear and fifth do not engage, an engine
 /// that warns of its exhaust fluid and a tank of it that is too full, an engine
 /// that sucks in air and one short of fuel, a gearbox that is still learning
 /// and one that is worn, a cylinder that misfires, an engine's block that takes
 /// its time, and a line on which nobody answers.
+const ANOTHER_CARS_AIRBAGS: u32 = 986;
+const TWO_CRASHES: u32 = 987;
+const LIGHT_CRASH: u32 = 988;
+const CRASH: u32 = 989;
 const SLIPPING_GEARBOX: u32 = 990;
 const WARNS_OF_ADBLUE: u32 = 991;
 const ADBLUE_OVERFULL: u32 = 992;
@@ -77,6 +84,13 @@ fn mood_of(scenario: u32, low_battery: bool) -> BenchMood {
             WARNS_OF_ADBLUE => BenchAdBlue::Warns,
             ADBLUE_OVERFULL => BenchAdBlue::Overfull,
             _ => BenchAdBlue::Sound,
+        },
+        crashes: match scenario {
+            CRASH => BenchCrashes::Fired,
+            LIGHT_CRASH => BenchCrashes::Struck,
+            TWO_CRASHES => BenchCrashes::Both,
+            ANOTHER_CARS_AIRBAGS => BenchCrashes::AnotherCars,
+            _ => BenchCrashes::None,
         },
     }
 }
@@ -520,6 +534,29 @@ async fn stop_fuel_trim_check(core: State<'_, Arc<AppCore>>) -> Result<FuelTrimS
 /// whether it has them for this car, then how much is in the tank, and the
 /// drive on which the engine tries the catalyst. Nothing is written to the car.
 #[tauri::command]
+async fn crash_record_offer(
+    core: State<'_, Arc<AppCore>>,
+    request: CrashRecordRequest,
+) -> Result<CrashRecordOffer, String> {
+    at_work(&core, move |core| core.crash_record_offer(request)).await
+}
+
+#[tauri::command]
+async fn start_crash_record_read(
+    core: State<'_, Arc<AppCore>>,
+    request: CrashRecordRequest,
+) -> Result<CrashRecordSnapshot, String> {
+    at_work(&core, move |core| core.start_crash_record_read(request)).await
+}
+
+#[tauri::command]
+async fn get_crash_record_state(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<CrashRecordSnapshot, String> {
+    at_work(&core, move |core| core.get_crash_record_state()).await
+}
+
+#[tauri::command]
 async fn adblue_offer(
     core: State<'_, Arc<AppCore>>,
     request: AdBlueRequest,
@@ -565,6 +602,16 @@ async fn get_live_read_state(core: State<'_, Arc<AppCore>>) -> Result<LiveReadSn
 #[tauri::command]
 async fn stop_live_read(core: State<'_, Arc<AppCore>>) -> Result<LiveReadSnapshot, String> {
     at_work(&core, move |core| core.stop_live_read()).await
+}
+
+/// What is drawn live of the car's blocks and what of it goes with each of
+/// their codes (ADR-0061): the names, with nothing asked of the car.
+#[tauri::command]
+async fn live_lists(
+    core: State<'_, Arc<AppCore>>,
+    request: LiveListsRequest,
+) -> Result<LiveLists, String> {
+    at_work(&core, move |core| core.live_lists(request)).await
 }
 
 /// SDD's general list (ADR-0044), offered behind the search for every block.
@@ -714,18 +761,20 @@ async fn autosave_session_report(
 
 /// The session's file where the person chooses, to be sent to us: the name and
 /// what is in it are the core's, and so are its refusals - of the digital
-/// model's session, and of the folder the data are in. The dialog opens in
+/// model's session, and of the folder the data are in. A crash the airbags'
+/// module remembers goes along only `with_crashes`. The dialog opens in
 /// Downloads. Resolves to the path, or `None` when the choice was cancelled.
 #[tauri::command]
 async fn save_session_file(
     app: tauri::AppHandle,
     core: State<'_, Arc<AppCore>>,
     label: String,
+    with_crashes: bool,
 ) -> Result<Option<String>, String> {
     use tauri::Manager;
     use tauri_plugin_dialog::DialogExt;
     at_work(&core, move |core| {
-        core.save_session_report(|name| {
+        core.save_session_report(with_crashes, |name| {
             let mut dialog = app
                 .dialog()
                 .file()
@@ -818,6 +867,9 @@ pub fn run() {
             start_fuel_trim_check,
             get_fuel_trim_state,
             stop_fuel_trim_check,
+            crash_record_offer,
+            start_crash_record_read,
+            get_crash_record_state,
             adblue_offer,
             start_adblue_check,
             get_adblue_state,
@@ -825,6 +877,7 @@ pub fn run() {
             start_live_read,
             get_live_read_state,
             stop_live_read,
+            live_lists,
             get_generic_identifiers,
             get_parameter_names,
             start_module_passport,
@@ -851,7 +904,7 @@ pub fn run() {
 mod tests {
     use super::*;
 
-    /// A number of the model's is a set of faults; only the last ten are
+    /// A number of the model's is a set of faults; only the last fourteen are
     /// more, and none of them is a low battery.
     #[test]
     fn the_models_numbers_say_what_they_say_and_no_more() {
@@ -872,6 +925,10 @@ mod tests {
         assert_eq!(mood_of(992, false).adblue, BenchAdBlue::Overfull);
         assert_eq!(mood_of(991, false).adblue, BenchAdBlue::Warns);
         assert_eq!(mood_of(990, false).gearbox, BenchGearbox::Slipping);
-        assert_eq!(mood_of(989, false), ordinary);
+        assert_eq!(mood_of(989, false).crashes, BenchCrashes::Fired);
+        assert_eq!(mood_of(988, false).crashes, BenchCrashes::Struck);
+        assert_eq!(mood_of(987, false).crashes, BenchCrashes::Both);
+        assert_eq!(mood_of(986, false).crashes, BenchCrashes::AnotherCars);
+        assert_eq!(mood_of(985, false), ordinary);
     }
 }

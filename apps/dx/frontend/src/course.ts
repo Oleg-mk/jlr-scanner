@@ -1,6 +1,7 @@
 import type {
   AdBlueOffer,
   AdBlueSnapshot,
+  CrashRecordOffer,
   CylinderReading,
   FuelTrimOffer,
   FuelTrimSnapshot,
@@ -41,10 +42,12 @@ export interface Offers {
   gearsOffer: boolean;
   fuelTrimOffer: FuelTrimOffer;
   adblueOffer: AdBlueOffer;
+  /** No check, but asked of the car as they are: what the airbags' block remembers of crashes (ADR-0060). */
+  crashOffer: CrashRecordOffer;
 }
 
 /** Whether the core is making it, by what was last heard of it. */
-export const isGoing = <S extends Made>(seen: Seen<S>): seen is S & { state: "RUNNING" } =>
+export const isGoing = <S extends Pick<Made, "state">>(seen: S | "failed" | null): seen is S & { state: "RUNNING" } =>
   seen !== null && seen !== "failed" && seen.state === "RUNNING";
 
 /** One that lost its car has no end of its own. */

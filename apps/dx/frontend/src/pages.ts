@@ -1,4 +1,4 @@
-import { W } from "./words";
+import { T, W } from "./words";
 
 export type PageId = "overview" | "faults" | "cause" | "network" | "live" | "tests" | "configuration" | "sessions" | "mileage" | "battery" | "stopstart" | "misfire" | "gearbox" | "fueltrim" | "adblue" | "model";
 
@@ -26,7 +26,14 @@ export const WORKSPACE: readonly PageName[] = [
   { id: "sessions", label: W("Історія сесій"), over: W("08 / Історія"), title: W("Історія сесій"), back: W("Повернутися до історії сесій"), ready: true },
 ];
 export const CHECKS: readonly PageName[] = [
-  { id: "mileage", label: W("Пробіг по блоках"), over: W("09 / Перевірки"), title: W("Пробіг по блоках"), back: W("Повернутися до пробігу"), ready: true },
+  {
+    id: "mileage",
+    label: W("Пробіг і аварії"),
+    over: W("09 / Перевірки"),
+    title: W("Пробіг і аварії"),
+    back: W("Повернутися до пробігу й аварій"),
+    ready: true,
+  },
   { id: "battery", label: W("Акумулятор"), over: W("10 / Перевірки"), title: W("Акумулятор"), back: W("Повернутися до акумулятора"), ready: true },
   { id: "stopstart", label: W("Стоп-старт"), over: W("11 / Перевірки"), title: W("Стоп-старт"), back: W("Повернутися до стоп-старту"), ready: true },
   {
@@ -57,4 +64,14 @@ export const PAGES: readonly PageName[] = [...CAR_PAGES, MODEL];
 /** The checks made with the car in hand while their page is open, one car having them and another not (ADR-0055 to ADR-0059). */
 const TRIALS = ["stopstart", "misfire", "gearbox", "fueltrim", "adblue"] as const;
 export type TrialPage = (typeof TRIALS)[number];
-export const isTrialPage = (page: PageId): page is TrialPage => (TRIALS as readonly PageId[]).includes(page);
+export const isTrialPage = (page: PageId | "crashes"): page is TrialPage => (TRIALS as readonly string[]).includes(page);
+
+/**
+ * What may be asked for and has steps of its own before it: a page, or the crashes beside the mileage, which are asked of the
+ * airbags' block when they are opened, and not every car has them (ADR-0060).
+ */
+export type Place = PageId | "crashes";
+/** What is made with the car in hand, and one car has it and another not. */
+export type Made = TrialPage | "crashes";
+export const isMade = (place: Place): place is Made => place === "crashes" || isTrialPage(place);
+export const nameOfPlace = (place: Place): string => (place === "crashes" ? T("Аварії") : T(PAGES.find((one) => one.id === place)?.label ?? ""));

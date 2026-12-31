@@ -9,8 +9,8 @@
 //! been read it is gone by.
 
 use crate::causes::say_by_number;
-use crate::check_records::{module_named, of_the_programme, parts};
-use crate::conditions::{parse_ways, CarQualifiers, Condition, Offer};
+use crate::check_records::{module_named, of_the_programme, parts, say_the_year};
+use crate::conditions::{parse_ways, CarQualifiers, Offer};
 use app_contracts::VinDecodeSnapshot;
 use knowledge::{
     AdBlueCheck, KnowledgeStore, VehicleContext, ADBLUE_CLAIM, ADBLUE_PARTS_CLAIM, ADBLUE_PARTS_ID,
@@ -19,10 +19,6 @@ pub use knowledge::{
     AdBlueCode, AdBlueDrive, AdBlueExcept, AdBlueFlag, AdBlueParts, AdBlueRange, AdBlueReading,
     AdBlueSays, AdBlueStored, AdBlueTank,
 };
-
-/// How a qualifier that is the car's year is named, and how it says one.
-const A_YEAR: &str = "_YEAR";
-const THE_YEAR: &str = "VAL_";
 
 /// The checks of one car, with the module that answers for them.
 #[derive(Clone, Debug, PartialEq)]
@@ -132,22 +128,6 @@ fn is_its(car: &CarQualifiers, context: &VehicleContext, when: Option<&str>) -> 
             None => Its::HangsOnTheEngine,
         },
         Offer::Open(_) => Its::Yes,
-    }
-}
-
-/// A menu may ask for the year itself, by a word of the configuration's. The
-/// car's number says that too.
-fn say_the_year(car: &mut CarQualifiers, year: Option<u16>, when: Option<&str>) {
-    let Some(year) = year else { return };
-    let is_a_year = |one: &Condition| {
-        let said = one.value.strip_prefix(THE_YEAR);
-        one.qualifier.ends_with(A_YEAR) && said.is_some_and(|said| said.parse::<u16>().is_ok())
-    };
-    let ways = when.map(parse_ways).unwrap_or_default();
-    for asked in ways.iter().flatten().filter(|one| is_a_year(one)) {
-        if car.values(&asked.qualifier).is_empty() {
-            car.hold(&asked.qualifier, &format!("{THE_YEAR}{year}"));
-        }
     }
 }
 

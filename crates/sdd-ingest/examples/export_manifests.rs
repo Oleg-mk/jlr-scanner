@@ -15,7 +15,8 @@
 //! Usage: `cargo run -p sdd-ingest --example export_manifests --
 //! [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>]
 //! [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>]
-//! [--adblue <folder>] <out dir> <root>...`
+//! [--adblue <folder>] [--crash-record <folder>] [--live-lists <folder>]
+//! <out dir> <root>...`
 //!
 //! SDD's service procedures are told in reviewed words (`ADR-0051`), which
 //! are kept with the library and not in the tree. `--procedures` names the
@@ -51,27 +52,38 @@
 //! Its checks of the exhaust fluid (`ADR-0059`) go by a table of the tanks.
 //! `--adblue` names the folder it is in, with a `check.json` that says what is
 //! asked for and what it is held against.
+//!
+//! What the airbags' module remembers of a crash (`ADR-0060`) SDD's data
+//! describe for each model-year anew. `--crash-record` names the folder of a
+//! `check.json` with the few kinds of record there are, and which is whose.
+//!
+//! What SDD draws live, and what of it goes with each fault code (`ADR-0061`),
+//! is handed in by `--live-lists`: a folder with a file for each programme in
+//! `lists`, and `words.json` with the Ukrainian of the names and the states.
+//! How each number is read is said by the scales of the corpus.
 
 use knowledge::{
-    sha256_bytes, AdBlueParts, ContentFingerprint, DimensionConstraint, FuelTrimParts,
-    IngestionAdapter, IngestionBatch, JsonManifestAdapter, KnowledgeError, KnowledgeStore,
-    RedistributionStatus, SourceId, SourceRecord, SourceType,
+    sha256_bytes, AdBlueParts, ContentFingerprint, CrashRecordParts, DimensionConstraint,
+    FuelTrimParts, IngestionAdapter, IngestionBatch, JsonManifestAdapter, KnowledgeError,
+    KnowledgeStore, RedistributionStatus, SourceId, SourceRecord, SourceType,
 };
 use sdd_ingest::{
     ccf_document_qualification, is_text_item_id, AdBlueExcepted, AdBlueShelf, BatteryFormatting,
     CanLinkMonitorAdapter, CarList, CauseShelf, CauseWords, CcfAdapter, ComplaintListAdapter,
-    ConfigurationMenuAdapter, ConverterCatalogue, DiagnosisLeftOut, DiagnosisWords, DiagnosisYear,
-    DiagnosticAdviceAdapter, DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter,
-    DtcHelpAdapter, FuelTrimMemory, FuelTrimShelf, GearboxShelf, GearboxWearShelf, GearsShelf,
-    IvsLineageAdapter, LeftOut, ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter,
+    ConfigurationMenuAdapter, ConverterCatalogue, CrashRecordKind, CrashRecordShelf,
+    DiagnosisLeftOut, DiagnosisWords, DiagnosisYear, DiagnosticAdviceAdapter, DidFormattingAdapter,
+    DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, FuelTrimMemory, FuelTrimShelf,
+    GearboxShelf, GearboxWearShelf, GearsShelf, IvsLineageAdapter, LeftOut, LiveLeftOut,
+    LiveListAdapter, LiveWords, ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter,
     ModuleLayouts, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
     ProcedureWords, RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter,
     StopStartAdapter, StopStartWords, TextLookup, VariantQualifiersAdapter, VinDecodeAdapter,
-    ADBLUE_PARSER_ID, ADBLUE_PARSER_VERSION, CLUSTER_ODOMETER, DIAGNOSIS_PARSER_ID,
-    DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN, FAULT_CAUSES_PARSER_ID,
-    FAULT_CAUSES_PARSER_VERSION, FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION, GEARBOX_PARSER_ID,
-    GEARBOX_PARSER_VERSION, GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION, GEARS_PARSER_ID,
-    GEARS_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE, STOP_START_PARSER_ID,
+    ADBLUE_PARSER_ID, ADBLUE_PARSER_VERSION, CLUSTER_ODOMETER, CRASH_RECORD_PARSER_ID,
+    CRASH_RECORD_PARSER_VERSION, DIAGNOSIS_PARSER_ID, DIAGNOSIS_PARSER_VERSION,
+    DTC_HELP_LANGUAGE_RUSSIAN, FAULT_CAUSES_PARSER_ID, FAULT_CAUSES_PARSER_VERSION,
+    FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION, GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION,
+    GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION, GEARS_PARSER_ID, GEARS_PARSER_VERSION,
+    LIVE_LIST_PARSER_ID, LIVE_LIST_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE, STOP_START_PARSER_ID,
     STOP_START_PARSER_VERSION, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
@@ -1175,6 +1187,59 @@ fn export_fault_causes(
     Ok(bundle.finish()?)
 }
 
+/// What SDD draws live out of the modules of each programme, and what of it
+/// goes with each of their codes (`ADR-0061`).
+fn export_live_lists(
+    folder: &Path,
+    out: &Path,
+    [scales, russian]: [&ConverterCatalogue; 2],
+    store: &mut KnowledgeStore,
+) -> Result<(String, usize, usize), Box<dyn std::error::Error>> {
+    let words: LiveWords =
+        serde_json::from_str(&std::fs::read_to_string(folder.join("words.json"))?)?;
+    let adapter = LiveListAdapter {
+        scales,
+        russian,
+        words: &words,
+    };
+    let mut files: Vec<_> = std::fs::read_dir(folder.join("lists"))?
+        .map(|entry| entry.map(|entry| entry.path()))
+        .collect::<Result<_, _>>()?;
+    files.sort();
+    let mut left_out = LiveLeftOut::default();
+    let mut bundle = Bundle::create(out, "live_list.json")?;
+    for file in files {
+        let gathered = std::fs::read_to_string(&file)?;
+        let program = file.file_stem().and_then(|name| name.to_str());
+        let program = program.ok_or("a list with no name")?;
+        let source = source_record(
+            format!("sdd-169-{}-live-list", slug(program)),
+            format!("SDD list of what is drawn live ({program})"),
+            "the list, and the lists of the fault codes".into(),
+            gathered.as_bytes(),
+        )?;
+        let batch = adapter.batch(&source, &gathered, &mut left_out)?;
+        store.ingest_batch(LIVE_LIST_PARSER_ID, LIVE_LIST_PARSER_VERSION, batch.clone())?;
+        bundle.push(&batch)?;
+    }
+    println!(
+        "  drawn live and left out: {} numbers, {} codes with nothing else; scales that say nothing: {:?}",
+        left_out.numbers, left_out.lists, left_out.scales
+    );
+    println!(
+        "  drawn live with no reviewed words: {} names, {} states",
+        left_out.names.len(),
+        left_out.states.len()
+    );
+    for (name, unwritten) in [
+        ("names-to-write.json", &left_out.names),
+        ("states-to-write.json", &left_out.states),
+    ] {
+        std::fs::write(folder.join(name), serde_json::to_string_pretty(unwritten)?)?;
+    }
+    Ok(bundle.finish()?)
+}
+
 /// SDD's check of the stop-start system (`ADR-0055`): its two tables and the
 /// reviewed words, all three in `folder`.
 fn export_stop_start(
@@ -1258,7 +1323,8 @@ struct OfMenus {
 
 /// SDD's checks of what an automatic gearbox has learned, of an older one's wear
 /// and of whether every gear engages (`ADR-0057`), of the mixture an engine burns (`ADR-0058`) and of
-/// the fluid a diesel's exhaust is cleaned with (`ADR-0059`).
+/// the fluid a diesel's exhaust is cleaned with (`ADR-0059`); and what the airbags'
+/// module remembers of a crash (`ADR-0060`).
 const GEARBOX: OfMenus = OfMenus {
     file: "gearbox.json",
     source: [
@@ -1304,6 +1370,15 @@ const ADBLUE: OfMenus = OfMenus {
     ],
     parser: (ADBLUE_PARSER_ID, ADBLUE_PARSER_VERSION),
 };
+const CRASH_RECORD: OfMenus = OfMenus {
+    file: "crash_record.json",
+    source: [
+        "sdd-169-crash-record",
+        "SDD reading of what the airbags' module remembers of a crash",
+        "its descriptions of the record and the menus that read it",
+    ],
+    parser: (CRASH_RECORD_PARSER_ID, CRASH_RECORD_PARSER_VERSION),
+};
 
 /// What `check.json` of the mixture's check holds.
 #[derive(serde::Deserialize)]
@@ -1317,6 +1392,13 @@ struct FuelTrimWritten {
 struct AdBlueWritten {
     parts: AdBlueParts,
     excepted: Vec<AdBlueExcepted>,
+}
+
+/// And that of the record of a crash.
+#[derive(serde::Deserialize)]
+struct CrashRecordWritten {
+    parts: CrashRecordParts,
+    cars: Vec<CrashRecordKind>,
 }
 
 /// One such check as its shelf has it, with the cars whose menus have it.
@@ -1364,11 +1446,11 @@ fn read(found: &Found) -> std::io::Result<String> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str =
-        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>] [--adblue <folder>] <out dir> <root>...";
+        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>] [--adblue <folder>] [--crash-record <folder>] [--live-lists <folder>] <out dir> <root>...";
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut procedures, mut diagnosis, mut causes) = (None, None, None);
     let (mut stop_start, mut gearbox, mut fuel_trims) = (None, None, None);
-    let mut adblue = None;
+    let (mut adblue, mut crash_record, mut live_lists) = (None, None, None);
     let mut args = &args[..];
     while let [option, folder, rest @ ..] = args {
         match option.as_str() {
@@ -1379,6 +1461,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--gearbox" => gearbox = Some(Path::new(folder)),
             "--fuel-trims" => fuel_trims = Some(Path::new(folder)),
             "--adblue" => adblue = Some(Path::new(folder)),
+            "--crash-record" => crash_record = Some(Path::new(folder)),
+            "--live-lists" => live_lists = Some(Path::new(folder)),
             _ => break,
         }
         args = rest;
@@ -1922,6 +2006,33 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             summary.push(export_of_menus(&ADBLUE, &prints, batch, out, &mut store)?);
         }
         None => println!("  no numbers of the exhaust fluid given: its checks are not exported"),
+    }
+    match crash_record {
+        Some(folder) => {
+            let written = std::fs::read_to_string(folder.join("check.json"))?;
+            let CrashRecordWritten { parts, cars } = serde_json::from_str(&written)?;
+            let mut shelf = CrashRecordShelf::new(parts, cars, timeline.clone())?;
+            let prints = sha256_bytes(written.as_bytes())
+                + &menus.each(|menu, program, marker| shelf.insert(menu, program, marker))?;
+            let batch = |source: &SourceRecord| shelf.batch(source);
+            summary.push(export_of_menus(
+                &CRASH_RECORD,
+                &prints,
+                batch,
+                out,
+                &mut store,
+            )?);
+        }
+        None => println!("  no kinds of a crash's record given: it is not exported"),
+    }
+    match live_lists {
+        Some(folder) => summary.push(export_live_lists(
+            folder,
+            out,
+            [&converters, &converters_rus],
+            &mut store,
+        )?),
+        None => println!("  no lists of what is drawn live given: they are not exported"),
     }
 
     let mut bundle = Bundle::create(out, "did_catalogue.json")?;

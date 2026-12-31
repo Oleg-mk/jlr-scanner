@@ -17,6 +17,7 @@ mod causes;
 pub mod ccf;
 mod check_records;
 pub mod conditions;
+pub mod crash_record;
 pub mod decode;
 pub mod dtc_text;
 pub mod engine_suggestion;
@@ -26,6 +27,7 @@ pub mod fuel_trim;
 pub mod gearbox;
 pub mod gears;
 pub mod issue;
+pub mod live_list;
 pub mod manifest_stream;
 pub mod mileage;
 pub mod misfire;
@@ -60,10 +62,10 @@ pub use knowledge::battery::{
 use app_contracts::{
     AcceptedOperationSummary, CatalogueComparison, CauseList, CauseRequest, CauseSelfTest,
     CheckPage, ComplaintChoice, FaultCausesList, FaultCausesRequest, GatewaySummary, LibraryIssue,
-    LibraryIssueIntegrity, LibraryPart, LibrarySnapshot, LibraryState, ManifestFailure,
-    MarkerEntry, ModuleApplicability, ModuleSurveyEntry, PassportReading, PowertrainVariants,
-    ProgrammeEntry, ReadableIdentifierSummary, RouteStatus, RouteSummary, RoutineRunPlan,
-    RoutineWithheld, SelfTestSummary, ServiceProcedureList, StopStartRequest,
+    LibraryIssueIntegrity, LibraryPart, LibrarySnapshot, LibraryState, LiveLists, LiveListsRequest,
+    ManifestFailure, MarkerEntry, ModuleApplicability, ModuleSurveyEntry, PassportReading,
+    PowertrainVariants, ProgrammeEntry, ReadableIdentifierSummary, RouteStatus, RouteSummary,
+    RoutineRunPlan, RoutineWithheld, SelfTestSummary, ServiceProcedureList, StopStartRequest,
     VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
     WakeSummary,
 };
@@ -81,7 +83,7 @@ use knowledge::{
 use routine_runs::{routine_number, routine_ways, RoutineWays};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use uds_execution::{
     READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY, UDS_PROTOCOL_FAMILY,
 };
@@ -424,6 +426,10 @@ struct KnownRoutes {
     car: VehicleContext,
     /// By module, then by capability.
     routes: BTreeMap<String, BTreeMap<String, Route>>,
+    /// What is known of the car in the words SDD's lists ask by, and what
+    /// each of its modules may be read by.
+    qualifiers: Option<conditions::CarQualifiers>,
+    read_by: BTreeMap<String, Arc<live_list::ReadBy>>,
 }
 
 /// A module's route for one capability: what the resolver made of it.
@@ -1755,6 +1761,24 @@ impl KnowledgeLibrary {
         }
     }
 
+    /// What is drawn live of these modules of the car and what of it goes with
+    /// each of their fault codes (`ADR-0061`): those of them that are read by
+    /// identifier. Nothing is asked of the car.
+    pub fn live_lists(&self, request: &LiveListsRequest) -> LiveLists {
+        let context = vehicle_context(&request.context);
+        let is_read_so = |family: &&String| {
+            let route = self.route(&context, family, READ_DATA_BY_IDENTIFIER_CAPABILITY);
+            let route = route.as_deref();
+            matches!(route, Ok(DiagnosticEnvironmentResolution::Resolved(_)))
+        };
+        let modules = request.ecu_families.iter().filter(is_read_so);
+        LiveLists {
+            modules: modules
+                .map(|family| live_list::told(family, &self.read_by(&context, family)))
+                .collect(),
+        }
+    }
+
     /// SDD's check of the stop-start system for this car (`ADR-0055`), or why
     /// there is none to begin. `configuration` is as
     /// [`Self::survey_configured`] takes it.
@@ -1811,6 +1835,21 @@ impl KnowledgeLibrary {
     pub fn fuel_trim(&self, input: &VehicleContextInput) -> fuel_trim::FuelTrimOffer {
         let context = vehicle_context(input);
         fuel_trim::of_car(&self.store, &context, &self.car_qualifiers(&context, None))
+    }
+
+    /// What this car's airbags' module remembers of a crash (`ADR-0060`), or
+    /// why it cannot be asked. `configuration` is as
+    /// [`Self::survey_configured`] takes it.
+    pub fn crash_record(
+        &self,
+        input: &VehicleContextInput,
+        vin: Option<&str>,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> crash_record::CrashRecordOffer {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, configuration);
+        let number = vin.map(|vin| self.decode_vin(vin));
+        crash_record::of_car(&self.store, &context, car, number.as_ref())
     }
 
     /// SDD's two checks of the fluid this car's exhaust is cleaned with
@@ -2420,6 +2459,44 @@ impl KnowledgeLibrary {
         survey
     }
 
+    /// What is kept of this car, which is another where the car is.
+    fn known_of(&self, car: VehicleContext) -> MutexGuard<'_, KnownRoutes> {
+        let mut known = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
+        if known.car != car {
+            *known = KnownRoutes {
+                car,
+                ..KnownRoutes::default()
+            };
+        }
+        known
+    }
+
+    /// What a module may be read by on this car, by the catalogue and by
+    /// SDD's live list, and what of it is looked at with each of its fault
+    /// codes (`ADR-0061`): worked out once, then kept with the routes.
+    pub fn read_by(&self, context: &VehicleContext, ecu_family: &str) -> Arc<live_list::ReadBy> {
+        let car = VehicleContext {
+            ecu_family: None,
+            ..context.clone()
+        };
+        let mut known = self.known_of(car);
+        if let Some(read_by) = known.read_by.get(ecu_family) {
+            return Arc::clone(read_by);
+        }
+        // Without the car's configuration: a number whose module has it not
+        // is declined by the module.
+        let car = known.car.clone();
+        let qualifiers = known
+            .qualifiers
+            .get_or_insert_with(|| self.car_qualifiers(&car, None));
+        let read_by = live_list::of_module(&self.store, &car, qualifiers, ecu_family);
+        let read_by = Arc::new(read_by);
+        known
+            .read_by
+            .insert(ecu_family.to_string(), Arc::clone(&read_by));
+        read_by
+    }
+
     /// The route to a module for one capability on this car: worked out the
     /// first time it is asked for, then kept (`KnownRoutes`).
     pub fn route(&self, context: &VehicleContext, ecu_family: &str, capability: &str) -> Route {
@@ -2428,13 +2505,7 @@ impl KnowledgeLibrary {
             ecu_family: None,
             ..context.clone()
         };
-        let mut known = self.routes.lock().unwrap_or_else(PoisonError::into_inner);
-        if known.car != car {
-            *known = KnownRoutes {
-                car,
-                routes: BTreeMap::new(),
-            };
-        }
+        let mut known = self.known_of(car);
         if let Some(route) = known
             .routes
             .get(ecu_family)

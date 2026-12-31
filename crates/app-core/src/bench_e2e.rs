@@ -3099,7 +3099,7 @@ fn a_sessions_file_is_saved_where_a_person_chooses() {
     let unasked = |_: &str| -> Result<Option<std::path::PathBuf>, String> {
         panic!("no place is asked for where there is nothing to save")
     };
-    assert!(core.save_session_report(unasked).is_err());
+    assert!(core.save_session_report(false, unasked).is_err());
     {
         let mut report = lock_session_report(&core.session_report);
         report.set_mode(SESSION_MODE_REAL);
@@ -3108,10 +3108,10 @@ fn a_sessions_file_is_saved_where_a_person_chooses() {
     let base = std::env::temp_dir().join(format!("prowlone-saved-{}", std::process::id()));
     let library = base.join("library");
     std::fs::create_dir_all(&library).unwrap();
-    assert_eq!(core.save_session_report(|_| Ok(None)), Ok(None));
+    assert_eq!(core.save_session_report(false, |_| Ok(None)), Ok(None));
 
     let saved = core
-        .save_session_report(|name| {
+        .save_session_report(false, |name| {
             assert!(core.adapter.try_lock().is_ok());
             assert!(core.session.try_lock().is_ok());
             core.session_report
@@ -3138,12 +3138,12 @@ fn a_sessions_file_is_saved_where_a_person_chooses() {
     core.load_data_library(library.display().to_string())
         .unwrap();
     assert!(core.is_library_folder(&library));
-    let refused = core.save_session_report(|name| Ok(Some(library.join(name))));
+    let refused = core.save_session_report(false, |name| Ok(Some(library.join(name))));
     assert!(refused.is_err(), "{refused:?}");
     assert_eq!(std::fs::read_dir(&library).unwrap().count(), 0);
 
     lock_session_report(&core.session_report).set_mode(SESSION_MODE_BENCH);
-    assert!(core.save_session_report(unasked).is_err());
+    assert!(core.save_session_report(false, unasked).is_err());
     std::fs::remove_dir_all(&base).ok();
 }
 
@@ -4576,6 +4576,7 @@ fn a_module_that_is_still_working_is_waited_for() {
 }
 
 mod adblue;
+mod crash_record;
 mod fuel_trim;
 mod gearbox;
 mod gears;

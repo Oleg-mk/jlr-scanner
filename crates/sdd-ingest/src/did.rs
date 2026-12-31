@@ -1,4 +1,5 @@
 use crate::dtc::iso_code_for;
+use crate::scales::told;
 use crate::{
     child_element, child_text, evidence_class_for, qualified_applicability, require_attribute,
     slugify, validation_state_for, ConverterCatalogue, ConverterInfo, ModelYearTimeline,
@@ -269,13 +270,14 @@ impl DidFormattingAdapter {
             let evidence_id = format!("{}.ev.{record_id}", self.source.id.0);
 
             let converter = converter_id.and_then(|id| self.converters.get(id));
-            let unit = converter.and_then(|info| info.out_unit.clone());
-            let encoding = encoding_descriptor(parameter, data_size, converter_id, converter)
-                .map_err(|reason| {
-                    KnowledgeError::Parse(format!(
-                        "ReadParameter {parameter_id} of '{keyed_id}' {reason}"
-                    ))
-                })?;
+            let (encoding, unit) =
+                encoding_descriptor(parameter, data_size, converter_id, converter).map_err(
+                    |reason| {
+                        KnowledgeError::Parse(format!(
+                            "ReadParameter {parameter_id} of '{keyed_id}' {reason}"
+                        ))
+                    },
+                )?;
 
             insert_unique(
                 evidence,
@@ -345,13 +347,14 @@ impl DidFormattingAdapter {
     }
 }
 
-/// Compact, deterministic description of where a parameter sits in the payload.
+/// Compact, deterministic description of where a parameter sits in the payload
+/// and how it is read, and the unit it is told in.
 fn encoding_descriptor(
     parameter: roxmltree::Node<'_, '_>,
     data_size: Option<i64>,
     converter_id: Option<&str>,
     converter: Option<&ConverterInfo>,
-) -> Result<String, String> {
+) -> Result<(String, Option<String>), String> {
     let mut parts = Vec::new();
     let mut width = data_size;
     if let (Some(lsb), Some(msb)) = (
@@ -398,42 +401,25 @@ fn encoding_descriptor(
     if let Some(converter) = converter_id {
         parts.push(format!("converter={converter}"));
     }
-    // The converter's arithmetic, verbatim, so a value can be presented as
-    // SDD presents it (ADR-0014 M1). Nothing is derived here.
-    if let Some(info) = converter {
-        if !info.map_points.is_empty() {
-            let points: Vec<String> = info
-                .map_points
-                .iter()
-                .map(|(x, y)| format!("{x}:{y}"))
-                .collect();
-            parts.push(format!("map={}", points.join("|")));
-        } else if let Some(multiplier) = &info.multiplier {
-            parts.push(format!("scale={multiplier}"));
-            if let Some(offset) = &info.offset {
-                parts.push(format!("offset={offset}"));
-            }
-            if let Some(offset_first) = info.offset_first {
-                parts.push(format!("offset_first={offset_first}"));
-            }
-        }
-        if !info.states.is_empty() {
-            let states: Vec<String> = info
-                .states
-                .iter()
-                .map(|state| {
-                    format!(
-                        "{}..{}={}",
-                        state.low,
-                        state.high,
-                        escape_state_name(&state.name)
-                    )
-                })
-                .collect();
-            parts.push(format!("states={}", states.join("|")));
-        }
+    // How the scale reads the counts, and the unit it is told in (ADR-0014
+    // M1, ADR-0061).
+    let Some(scale) = converter else {
+        return Ok((parts.join(";"), None));
+    };
+    let told = told(scale, largest(parameter.attribute("mask"), width));
+    if !told.encoding.is_empty() {
+        parts.push(told.encoding);
     }
-    Ok(parts.join(";"))
+    Ok((parts.join(";"), told.unit))
+}
+
+/// The most a value's bits can count to: its mask, or its bytes whole. One
+/// the data give neither is a byte.
+fn largest(mask: Option<&str>, bytes: Option<i64>) -> f64 {
+    match mask.and_then(|mask| mask.trim().parse::<i64>().ok()) {
+        Some(mask) if mask > 0 => mask as f64,
+        _ => 256f64.powi(bytes.unwrap_or(1).clamp(1, 8) as i32) - 1.0,
+    }
 }
 
 /// Keep a state name from breaking the descriptor's own separators. The

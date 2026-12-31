@@ -220,6 +220,7 @@ describe("the mixture the engine burns (ADR-0058)", () => {
       gears: null,
       fuelTrim: kept(leaking()),
       adblue: null,
+      crashRecords: null,
       mayBeGateway: [],
       writtenBy: null,
     };

@@ -1,7 +1,8 @@
 import codeWords from "./codes.json";
 import { endOfAdBlue, figuresOfAdBlue } from "./adblueView";
-import type { KeptAdBlue, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
+import type { CrashRecords, KeptAdBlue, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
 import { keptAdBlue, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart } from "./course";
+import { endOfCrashes, figuresOfCrashes, keptCrashes } from "./crashView";
 import { endOfFuelTrim, tableOf } from "./fuelTrimView";
 import { endOfGearbox, figuresOf } from "./gearboxView";
 import { endOfGears, figuresOfGears } from "./gearsView";
@@ -66,6 +67,8 @@ export interface Sess {
   fuelTrim: KeptFuelTrim | null;
   /** The checks of the exhaust fluid: the tank, its codes, and the drive (ADR-0059). */
   adblue: KeptAdBlue | null;
+  /** What the airbags' block remembers of crashes (ADR-0060). */
+  crashRecords: CrashRecords | null;
   /** The program and the version that read the car; none for the digital model's own past (2026-12-26). */
   writtenBy: string | null;
 }
@@ -74,10 +77,12 @@ export interface Sess {
 export interface Figures {
   head: readonly string[];
   lines: ReadonlyArray<readonly string[]>;
+  /** Its cells are sentences, which may take more than one line. */
+  isSaid?: boolean;
 }
-type Tried = Pick<Sess, "stopStart" | "misfire" | "gearbox" | "gears" | "fuelTrim" | "adblue">;
-/** The checks made with the car in hand, as the history and the report tell of them: a name, how each ended, and its numbers. */
-export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) => string | null; figures?: (x: Tried) => Figures }> = [
+type Tried = Pick<Sess, "stopStart" | "misfire" | "gearbox" | "gears" | "fuelTrim" | "adblue" | "crashRecords">;
+/** What was asked of the car on its own page, as the history and the report tell of it: a name, how it ended, and its numbers where there are any. */
+export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) => string | null; figures?: (x: Tried) => Figures | undefined }> = [
   { name: W("Стоп-старт"), did: W("стоп-старт"), end: (x) => endOfTrial(x.stopStart) },
   { name: W("Пропуски запалювання"), did: W("пропуски запалювання"), end: (x) => endOfMisfire(x.misfire) },
   {
@@ -89,6 +94,12 @@ export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) =
   { name: W("Передачі коробки"), did: W("передачі коробки"), end: (x) => endOfGears(x.gears), figures: (x) => figuresOfGears(x.gears) },
   { name: W("Паливна суміш"), did: W("паливна суміш"), end: (x) => endOfFuelTrim(x.fuelTrim), figures: (x) => tableOf(x.fuelTrim) },
   { name: W("AdBlue"), did: W("AdBlue"), end: (x) => endOfAdBlue(x.adblue), figures: (x) => figuresOfAdBlue(x.adblue) },
+  {
+    name: W("Запис про аварію"),
+    did: W("запис про аварію"),
+    end: (x) => endOfCrashes(x.crashRecords),
+    figures: (x) => figuresOfCrashes(x.crashRecords),
+  },
 ];
 /** Which of them came to an end that is told. */
 const triedIn = (x: Tried): string[] => TRIED.filter((one) => one.end(x) !== null).map((one) => T(one.did));
@@ -122,6 +133,7 @@ export function currentSession(state: SessionState, view: View): Sess {
     gears: keptGears(state.gears, state.gearsBefore),
     fuelTrim: keptFuelTrim(state.fuelTrim, state.fuelTrimBefore),
     adblue: keptAdBlue(state.adblue, state.adblueBefore),
+    crashRecords: keptCrashes(state.crashes, state.crashesBefore),
   };
   did.push(...triedIn(tried));
   return {
@@ -213,6 +225,7 @@ export function keptSession(kept: KeptSession): Sess {
     gears: kept.gears,
     fuelTrim: kept.fuelTrim,
     adblue: kept.adblue,
+    crashRecords: kept.crashRecords,
     writtenBy: kept.writtenBy,
   };
 }
@@ -293,6 +306,7 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       gears: null,
       fuelTrim: null,
       adblue: null,
+      crashRecords: null,
       writtenBy: null,
     });
   }

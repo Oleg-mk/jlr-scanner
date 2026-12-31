@@ -1,0 +1,139 @@
+{
+ "module": "SYNTHMOD",
+ "records": [2561, 2562],
+ "waits_s": 15,
+ "layouts": [
+  {
+   "length": 4092,
+   "earlier": [0, 3],
+   "words": [
+    {
+     "at": 120,
+     "is": [0, 1]
+    },
+    {
+     "at": 121,
+     "is": [0, 1]
+    }
+   ],
+   "state": {"at": 121, "complete": 1, "incomplete": 0},
+   "outcome": {"at": 122, "airbags": 8, "others": 4, "nothing": 2},
+   "lengthways": {
+    "greatest": {"at": 11, "length": 2, "low_first": true, "signed": true, "scale": 0.5},
+    "when": {"at": 13, "length": 2, "low_first": true, "signed": true, "scale": 0.5}
+   },
+   "sideways": {
+    "greatest": {"at": 15, "length": 2, "low_first": true, "signed": true, "scale": 0.5},
+    "when": {"at": 17, "length": 2, "low_first": true, "signed": true, "scale": 0.5}
+   },
+   "before": {
+    "count": 5,
+    "apart_ms": 500,
+    "ring": {"start": 123, "filled": 124},
+    "clock": {"at": 40, "length": 4, "low_first": true, "scale": 1.0, "every": 10},
+    "speed": {"at": 44, "length": 2, "scale": 0.01, "every": 10},
+    "pedal": {"at": 46, "length": 1, "scale": 0.5, "every": 10},
+    "brake": {
+     "at": 47,
+     "every": 10,
+     "pressed": [1],
+     "released": [0],
+     "untold": [2, 3]
+    }
+   },
+   "times": {
+    "length": 2,
+    "low_first": true,
+    "signed": true,
+    "scale": 0.5,
+    "lines": [
+     {"part": "DRIVER_AIRBAG", "at": 100},
+     {"part": "DRIVER_AIRBAG", "at": 102},
+     {"part": "DRIVER_BELT", "at": 104},
+     {"part": "LEFT_CURTAIN", "at": 106}
+    ],
+    "idle": [108, 110]
+   },
+   "sensors": {
+    "at": [112, 114],
+    "low_first": true,
+    "front": 6,
+    "rear": 8,
+    "left": 16,
+    "right": 32,
+    "over": 64
+   },
+   "belts": [
+    {
+     "seat": "DRIVER",
+     "at": 125,
+     "mask": 1,
+     "on": [1],
+     "off": [0]
+    },
+    {
+     "seat": "PASSENGER",
+     "at": 125,
+     "mask": 2,
+     "on": [2],
+     "off": [0]
+    }
+   ],
+   "cycle": {"at": 3, "length": 4, "low_first": true, "scale": 1.0},
+   "cycle_now": {"at": 7, "length": 4, "low_first": true, "scale": 1.0}
+  },
+  {
+   "length": 60,
+   "earlier": [0],
+   "words": [
+    {
+     "at": 0,
+     "is": [255, 165, 90]
+    }
+   ],
+   "state": {"at": 0, "complete": 90, "incomplete": 165, "empty": 255},
+   "lengthways": {
+    "greatest": {"at": 1, "length": 1, "signed": true, "scale": 1.0},
+    "when": {"at": 2, "length": 1, "scale": 2.5}
+   },
+   "sideways": {
+    "each": {"at": 3, "length": 1, "signed": true, "scale": 1.0, "every": 1, "count": 5, "apart_ms": 10}
+   },
+   "before": {
+    "count": 3,
+    "apart_ms": 500,
+    "speed": {"at": 10, "length": 1, "scale": 1.0, "every": 1},
+    "pedal": {"at": 13, "length": 1, "scale": 1.0, "every": 1},
+    "brake": {
+     "at": 16,
+     "every": 1,
+     "pressed": [1],
+     "released": [0],
+     "untold": [255]
+    }
+   },
+   "times": {
+    "length": 2,
+    "scale": 1.0,
+    "lines": [
+     {"part": "DRIVER_AIRBAG", "at": 20, "kind": 30},
+     {"part": "LEFT_SIDE_AIRBAG", "at": 22, "kind": 31},
+     {"part": "LEFT_CURTAIN", "at": 24, "kind": 32}
+    ]
+   },
+   "kinds": {"front": 0, "rear": 1, "side": 2, "over": 3, "people": 4, "others": 5},
+   "belts": [
+    {
+     "seat": "DRIVER",
+     "at": 40,
+     "mask": 15,
+     "on": [1],
+     "off": [0]
+    }
+   ],
+   "cycle": {"at": 41, "length": 2, "scale": 1.0},
+   "cycle_now": {"at": 43, "length": 2, "scale": 1.0},
+   "odometer": {"at": 45, "length": 4, "scale": 1.0}
+  }
+ ]
+}

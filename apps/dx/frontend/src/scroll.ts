@@ -32,7 +32,7 @@ const FADE = 24;
 
 const BIG = ".panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
 const PLAIN =
-  ".sidemid, .picklist, .mlist, .mopts, .lvlist, .dialog, .rtsplit > .panel:last-child, .netsplit > .panel:last-child, .faultlist > .scroll";
+  ".sidemid, .picklist, .mlist, .mopts, .lvlist, .lvsay, .dialog, .rtsplit > .panel:last-child, .netsplit > .panel:last-child, .crsplit > .crpanel, .faultlist > .scroll";
 const LISTS =
   ".sidemid, .picklist, .mlist, .mopts, .lvlist, .faultlist > .scroll, .panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
 const BODIES = ".panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain, .faultlist > .scroll";
@@ -81,19 +81,20 @@ function stopsOf(box: HTMLElement): Stop[] {
   const top = box.getBoundingClientRect().top - box.scrollTop;
   const at = (element: Element) => element.getBoundingClientRect().top - top;
   const found: Stop[] = [{ y: 0, at: 0 }];
-  if (box.matches(".tablewrap")) {
-    const head = tall(box.querySelector("thead"));
+  /** A table's rows, under its pinned names and under the name of their group. */
+  const rows = (table: Element, head: number) => {
     let group = 0;
-    for (const row of all("tbody > tr", box)) {
+    for (const row of all("tbody > tr", table)) {
       if (!shown(row)) continue;
-      if (!row.classList.contains("grp")) {
-        found.push({ y: at(row) - head - group, at: at(row) });
-        continue;
-      }
-      if (group) found.push({ y: at(row) - head - group, at: at(row) });
+      const isName = row.classList.contains("grp");
+      if (!isName || group) found.push({ y: at(row) - head - group, at: at(row) });
+      if (!isName) continue;
       group = tall(row);
       found.push({ y: at(row) - head, at: at(row) });
     }
+  };
+  if (box.matches(".tablewrap")) {
+    rows(box, tall(box.querySelector("thead")));
   } else if (box.matches(".net, .strips")) {
     const lanes = [...box.children].filter(shown);
     lanes.forEach((lane, index) => {
@@ -108,7 +109,7 @@ function stopsOf(box: HTMLElement): Stop[] {
       if (!shown(part)) continue;
       const head = tall(part.querySelector(":scope > .panelhead")) + tall(part.querySelector("thead"));
       found.push({ y: at(part), at: at(part) });
-      for (const row of all("tbody > tr", part)) if (shown(row)) found.push({ y: at(row) - head, at: at(row) });
+      rows(part, head);
     }
   }
   const by = new Map<number, Stop>();
@@ -497,11 +498,11 @@ export function startScroll(root: HTMLElement): Scroll {
 
   /**
    * A row of tiles where a caption breaks for want of room steps down a size, the whole row alike; one whose words change
-   * while it is looked at (`steady`) has its room kept by the page, and never steps.
+   * while it is looked at (`steady`), or that shares its place with another view's (`paired`), has its room kept by the page.
    */
   const fitTiles = (keepFigures: boolean) => {
     const breaks = (row: HTMLElement, part: string) => all(`.stat > ${part}`, row).some((element) => element.offsetHeight > 20);
-    for (const row of all(".screen.visible .stats:not(.steady)")) {
+    for (const row of all(".screen.visible .stats:not(.steady, .paired)")) {
       row.classList.remove("snug");
       const short = breaks(row, ".eyebrow");
       const height = row.offsetHeight;
@@ -572,10 +573,11 @@ export function startScroll(root: HTMLElement): Scroll {
    */
   let liveShape = "";
   const fitLive = () => {
-    const panel = document.querySelector<HTMLElement>("#live.visible #lvtiles");
-    const main = document.getElementById("lvmain");
+    const main = document.querySelector<HTMLElement>("#live.visible #lvmain");
+    // With a code's own values there are no dials: their tiles stand over both columns (2026-12-31).
+    const panel = document.getElementById("lvtiles");
     const pick = document.getElementById("lvpick");
-    if (panel === null || main === null || pick === null) {
+    if (main === null || pick === null) {
       liveShape = "";
       return;
     }
@@ -590,24 +592,24 @@ export function startScroll(root: HTMLElement): Scroll {
       main.querySelectorAll("tr").length,
       main.querySelectorAll(".lane").length,
       main.children.length,
-      panel.querySelectorAll(".lvtile").length,
+      panel?.querySelectorAll(".lvtile").length,
     ].join("|");
     if (shape === liveShape) return;
     liveShape = shape;
-    panel.style.removeProperty("--dcol");
-    panel.style.removeProperty("--dsz");
+    panel?.style.removeProperty("--dcol");
+    panel?.style.removeProperty("--dsz");
     main.style.removeProperty("--lvfill");
     if (!stands.matches) return;
     // The room at the parameters' end is not theirs: measured without it.
     const gap0 = pixels(main.style.getPropertyValue("--endgap"));
     const beside = pick.getBoundingClientRect();
-    const panelHeight = panel.getBoundingClientRect().height;
+    const panelHeight = tall(panel);
     const listHeight = main.scrollHeight - gap0;
     const gap = main.getBoundingClientRect().top - beside.top - panelHeight;
     if (beside.height - gap - panelHeight - listHeight < 1) return;
     const grow = (beside.height - gap) / (panelHeight + listHeight);
-    const dial = panel.querySelector(".dial");
-    if (dial !== null && panel.classList.contains("cluster")) {
+    const dial = panel?.querySelector(".dial") ?? null;
+    if (panel !== null && dial !== null && panel.classList.contains("cluster")) {
       const now = dial.getBoundingClientRect().width;
       const most = (panel.clientWidth - 32) * 0.34;
       const next = Math.min(most, now + panelHeight * (grow - 1));

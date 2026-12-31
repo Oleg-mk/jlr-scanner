@@ -19,6 +19,7 @@ mod addressing;
 mod ccf;
 mod check_menu;
 mod converters;
+mod crash_record;
 mod diagnosis;
 mod did;
 mod dtc;
@@ -31,6 +32,7 @@ mod gears;
 mod help_choice;
 mod ivs;
 mod layouts;
+mod live_list;
 mod mdx;
 mod menu_item;
 mod model_year;
@@ -39,6 +41,7 @@ mod platform;
 mod presence;
 mod procedure;
 mod routine_profile;
+mod scales;
 mod stop_start;
 mod text;
 mod variant;
@@ -52,6 +55,9 @@ pub use ccf::{
     CCF_PARAMETER_CLAIM, CCF_PARSER_ID, CCF_SCHEME_CLAIM, CCF_SOURCE_CLAIM_PREFIX,
 };
 pub use converters::{ConverterCatalogue, ConverterInfo, ConverterKind};
+pub use crash_record::{
+    CrashRecordKind, CrashRecordShelf, CRASH_RECORD_PARSER_ID, CRASH_RECORD_PARSER_VERSION,
+};
 pub use diagnosis::{
     ComplaintListAdapter, DiagnosisLeftOut, DiagnosisWords, DiagnosisYear, DiagnosticAdviceAdapter,
     RuleShelf, DIAGNOSIS_PARSER_ID, DIAGNOSIS_PARSER_VERSION,
@@ -79,6 +85,9 @@ pub use gearbox_wear::{GearboxWearShelf, GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PA
 pub use gears::{GearsShelf, GEARS_PARSER_ID, GEARS_PARSER_VERSION};
 pub use ivs::{IvsLineageAdapter, IVS_ASSEMBLY_CLAIM, IVS_PARSER_ID};
 pub use layouts::{IdentifierLayout, ModuleLayouts};
+pub use live_list::{
+    LiveLeftOut, LiveListAdapter, LiveWords, LIVE_LIST_PARSER_ID, LIVE_LIST_PARSER_VERSION,
+};
 pub use mdx::{
     ModuleAccessAdapter, CLUSTER_ODOMETER, MODULE_ACCESS_PARSER_ID, MODULE_CONTROL_NAMESPACE,
     MODULE_ROUTINE_NAMESPACE, MODULE_WRITE_NAMESPACE,

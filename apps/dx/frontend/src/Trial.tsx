@@ -62,24 +62,27 @@ export interface QuarterProps {
   onBegin: () => void;
   /** Where one of its steps begins something of its own. */
   onStart?: () => void;
-  onStop: () => void;
+  /** None where it is over by itself in a moment, and is not stopped. */
+  onStop?: () => void;
   /** Where one of its steps asks for the report. */
   onReport?: (opener: HTMLElement) => void;
+  /** Keys that choose what the words under them are of. */
+  choice?: React.ReactNode;
   children?: React.ReactNode;
 }
 
 /** The quarter beside the page's own panels: what to do now or what came of it, and the key that ends the check or begins it anew. */
-export function Quarter({ order, go, isGoing, isReady, onBegin, onStart, onStop, onReport, children }: QuarterProps) {
+export function Quarter({ order, go, isGoing, isReady, onBegin, onStart, onStop, onReport, choice, children }: QuarterProps) {
   return (
     <div className="panel rtpanel spdo">
       <div className="panelhead">
         <h3>{order.head}</h3>
-        {isGoing ? (
+        {isGoing && onStop !== undefined ? (
           <button className="lvrunbtn" type="button" onClick={onStop}>
             {T("Зупинити")}
           </button>
         ) : (
-          <button className="lvrunbtn" type="button" onClick={onBegin} disabled={!isReady}>
+          <button className="lvrunbtn" type="button" onClick={onBegin} disabled={!isReady || isGoing}>
             {T("Повторити")}
           </button>
         )}
@@ -89,6 +92,7 @@ export function Quarter({ order, go, isGoing, isReady, onBegin, onStart, onStop,
           {order.big}
         </p>
       )}
+      {choice}
       {order.text === null ? null : <p className="mlsay">{order.text}</p>}
       {order.now === null ? null : (
         <div className={order.now.mark === "BAD" ? "spnow bad" : "spnow"} role="status">

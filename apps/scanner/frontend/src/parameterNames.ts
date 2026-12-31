@@ -106,13 +106,14 @@ export function parameterName(english: string, sddTexts?: Record<string, string>
   const otherwise = saidOtherwise(english);
   if (otherwise !== null) return otherwise;
   const ours = loaded === currentLanguage() ? names[english] : undefined;
-  if (ours !== undefined) return ours;
+  return ours ?? carried(sddTexts) ?? english;
+}
+
+/** What the data say in the interface's language: our Ukrainian, which SDD has none of (ADR-0061), or SDD's own other language. */
+function carried(texts: Record<string, string> | undefined): string | undefined {
+  const ours = currentLanguage() === "uk" ? texts?.ukr : undefined;
   const choice = helpLanguageFor(currentLanguage());
-  if (choice !== "eng") {
-    const theirs = sddTexts?.[choice];
-    if (theirs !== undefined) return theirs;
-  }
-  return english;
+  return ours || (choice === "eng" ? undefined : texts?.[choice]) || undefined;
 }
 
 /**
@@ -120,13 +121,7 @@ export function parameterName(english: string, sddTexts?: Record<string, string>
  * that pack names the state, otherwise as decoded.
  */
 export function stateName(state: string | null, sddTexts?: Record<string, string>): string | null {
-  if (state === null) return null;
-  const choice = helpLanguageFor(currentLanguage());
-  if (choice !== "eng") {
-    const theirs = sddTexts?.[choice];
-    if (theirs !== undefined) return theirs;
-  }
-  return state;
+  return state === null ? null : (carried(sddTexts) ?? state);
 }
 
 /** The texts of one parameter of a readable identifier, by language, from the survey's per-language lists. */

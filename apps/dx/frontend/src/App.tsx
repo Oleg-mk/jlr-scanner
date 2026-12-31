@@ -13,12 +13,12 @@ import { Gearbox, type GearboxPart } from "./Gearbox";
 import { History } from "./History";
 import { InWork } from "./InWork";
 import { Live } from "./Live";
-import { Mileage } from "./Mileage";
+import { Mileage, type MileagePart } from "./Mileage";
 import { ModelPage } from "./ModelPage";
 import { Network } from "./Network";
 import { Overview, type EngineChoice } from "./Overview";
 import { Misfire } from "./Misfire";
-import { isTrialPage, type PageId } from "./pages";
+import { isTrialPage, type PageId, type Place } from "./pages";
 import type { Go } from "./parts";
 import { standing, startScroll, type Scroll } from "./scroll";
 import { Service, type ServiceTab } from "./Service";
@@ -38,10 +38,12 @@ export function App({ session }: { session: CarSession }) {
   const [tongue, setTongue] = useState(language);
   const [page, setPage] = useState<PageId>("overview");
   // The pages whose own keys led on to the open one, the nearest last, each with what stands it again as it was left.
-  const [trail, setTrail] = useState<ReadonlyArray<{ page: PageId; stand: () => void; within?: { label: string; undo: () => void } }>>([]);
+  const [trail, setTrail] = useState<ReadonlyArray<{ page: PageId; stand: () => void; fault: string | null; within?: { label: string; undo: () => void } }>>([]);
   const [picking, setPicking] = useState(false);
   const [block, setBlock] = useState<string | null>(null);
+  const [mileagePart, setMileagePart] = useState<MileagePart>("mileage");
   const [mileageBlock, setMileageBlock] = useState<string | null>(null);
+  const [crash, setCrash] = useState<number | null>(null);
   const [batteryValue, setBatteryValue] = useState<string | null>(null);
   const [configTab, setConfigTab] = useState<ConfigTab>("cfg");
   const [configRow, setConfigRow] = useState<string | null>(null);
@@ -65,8 +67,8 @@ export function App({ session }: { session: CarSession }) {
   const [, tick] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  /** The page a person is on the way to, while a key of its steps has led them to the code's field or to the digital model. */
-  const onWay = useRef<{ page: PageId; to: "code" | "model" } | null>(null);
+  /** What a person is on the way to, while a key of its steps has led them to the code's field or to the digital model. */
+  const onWay = useRef<{ place: Place; to: "code" | "model" } | null>(null);
   const scroll = useRef<Scroll | null>(null);
 
   const view = useMemo(() => {
@@ -97,6 +99,7 @@ export function App({ session }: { session: CarSession }) {
     if (openPage.current !== "model") setTrail([]);
     setBlock(null);
     setMileageBlock(null);
+    setCrash(null);
     setBatteryValue(null);
     setConfigRow(null);
     setLiveBlock(null);
@@ -153,6 +156,18 @@ export function App({ session }: { session: CarSession }) {
     check.open();
     return () => check.close();
   }, [tried, car, session]);
+  // What the airbags' block remembers of crashes is asked for when its view is first opened, and then stands (ADR-0060). A
+  // car read anew begins at the mileage: nothing is asked of it that a person has not opened.
+  const isCrashesClosed = stepsTo("crashes", state) !== null;
+  useEffect(() => {
+    if (!isCrashesClosed) return;
+    setMileagePart("mileage");
+    setCrash(null);
+  }, [isCrashesClosed]);
+  const isCrashesDue = page === "mileage" && mileagePart === "crashes" && !isCrashesClosed && state.crashes === null;
+  useEffect(() => {
+    if (isCrashesDue) void session.readCrashes();
+  }, [isCrashesDue, session]);
   // The service procedures are asked for when their page opens; another engine has others.
   const motor = state.named?.engine?.id ?? null;
   useEffect(() => {
@@ -167,10 +182,13 @@ export function App({ session }: { session: CarSession }) {
   useEffect(() => {
     if (page === "cause" && stage === 3) void session.readCauses(held, complaints);
   }, [page, stage, car, motor, held, complaints, session]);
-  // What may be wrong where the car keeps its codes is there before a code is opened.
+  // What may be wrong where the car keeps its codes, and what to look at live for them, are there before a code is opened.
   useEffect(() => {
     if (stage === 3) void session.readFaultCauses(held);
-  }, [stage, car, held, session]);
+  }, [stage, car, motor, held, session]);
+  useEffect(() => {
+    if (stage === 3) void session.readLists();
+  }, [stage, car, motor, session]);
   // The sessions this computer kept are read when the history's page opens.
   useEffect(() => {
     if (page === "sessions" && stage === 3) void session.readHistory();
@@ -190,11 +208,11 @@ export function App({ session }: { session: CarSession }) {
    * what is to be done first (2026-12-27).
    */
   const isRefused = useCallback(
-    (to: PageId): boolean => {
+    (to: Place): boolean => {
       if (stepsTo(to, state) === null) return false;
       opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
       onWay.current = null;
-      setDialog({ kind: "first", page: to });
+      setDialog({ kind: "first", place: to });
       return true;
     },
     [state],
@@ -202,7 +220,7 @@ export function App({ session }: { session: CarSession }) {
   const go = useMemo<Go>(() => {
     const last = trail.at(-1);
     const leave = (within?: { label: string; undo: () => void }) => {
-      if (root.current !== null) setTrail([...trail, { page, stand: standing(root.current), within }]);
+      if (root.current !== null) setTrail([...trail, { page, stand: standing(root.current), fault: openFault, within }]);
     };
     return Object.assign(
       (to: PageId) => {
@@ -231,11 +249,12 @@ export function App({ session }: { session: CarSession }) {
                   setTrail(trail.slice(0, -1));
                   last.within?.undo();
                   show(last.page, last.stand);
+                  setOpenFault(last.fault);
                 },
               },
       },
     );
-  }, [page, trail, show, isRefused, state]);
+  }, [page, trail, openFault, show, isRefused, state]);
 
   /** From a reset that is not run to the procedure it is a step of, in the other list of the same page. */
   const showWhole = (key: string) => {
@@ -293,14 +312,15 @@ export function App({ session }: { session: CarSession }) {
     setPeek(undefined);
     requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(".engbtn")?.focus());
   }, []);
-  // The page that was pressed too early opens by itself after the last step.
-  const wanted = dialog?.kind === "first" ? dialog.page : null;
+  // What was pressed too early opens by itself after the last step.
+  const wanted = dialog?.kind === "first" ? dialog.place : null;
   const isReady = wanted !== null && stepsTo(wanted, state) === null;
   useEffect(() => {
     if (!isReady || wanted === null) return;
     setDialog(null);
     setTrail([]);
-    show(wanted);
+    if (wanted === "crashes") setMileagePart("crashes");
+    show(wanted === "crashes" ? "mileage" : wanted);
   }, [isReady, wanted, show]);
 
   // A car that does not name its engine is asked about at once: nothing else is done before it is chosen.
@@ -348,11 +368,11 @@ export function App({ session }: { session: CarSession }) {
     const way = onWay.current;
     if (way?.to !== from) return;
     onWay.current = null;
-    setDialog({ kind: "first", page: way.page });
+    setDialog({ kind: "first", place: way.place });
   }, []);
   /** To the digital model, from wherever a car is wanted; on its own page the press leads to the catalogue's search. */
-  const toModel = (wanted: PageId | null) => {
-    onWay.current = wanted === null ? null : { page: wanted, to: "model" };
+  const toModel = (wanted: Place | null) => {
+    onWay.current = wanted === null ? null : { place: wanted, to: "model" };
     if (page === "model") root.current?.querySelector<HTMLElement>(".mfind")?.focus();
     else go("model");
   };
@@ -364,7 +384,7 @@ export function App({ session }: { session: CarSession }) {
   /** What the keys of the steps do, on a closed page and in the window over another one. */
   const hands: Hands = {
     onCode: () => {
-      onWay.current = wanted === null ? null : { page: wanted, to: "code" };
+      onWay.current = wanted === null ? null : { place: wanted, to: "code" };
       setDialog(null);
       setTrail([]);
       show("overview", () => root.current?.querySelector<HTMLElement>(".codeform input")?.focus());
@@ -492,6 +512,10 @@ export function App({ session }: { session: CarSession }) {
                   onBy={setFaultsBy}
                   onClear={(by, blocks, chosen) => open({ kind: "clear", blocks, chosen, basis: session.basis() }, by)}
                   onRefresh={(blocks) => void session.refreshCodes(blocks)}
+                  onLive={({ block: of, code }) => {
+                    session.lookAt({ block: of, code });
+                    go("live");
+                  }}
                 />
               ) : page === "cause" ? (
                 <Cause
@@ -517,7 +541,26 @@ export function App({ session }: { session: CarSession }) {
                   onStopBehind={() => void session.stopBehindGateway()}
                 />
               ) : page === "mileage" ? (
-                <Mileage state={state} view={view} go={go} chosen={mileageBlock} onChoose={setMileageBlock} />
+                <Mileage
+                  state={state}
+                  view={view}
+                  go={go}
+                  part={isCrashesClosed ? "mileage" : mileagePart}
+                  isCrashesClosed={isCrashesClosed}
+                  onPart={(next) => {
+                    if (next === "crashes" && isRefused(next)) return;
+                    setMileagePart(next);
+                  }}
+                  chosen={mileageBlock}
+                  onChoose={setMileageBlock}
+                  crash={crash}
+                  onCrash={setCrash}
+                  onReadCrashes={() => {
+                    setCrash(null);
+                    void session.readCrashes();
+                  }}
+                  onReport={report}
+                />
               ) : page === "configuration" ? (
                 <Configuration
                   state={state}
@@ -624,6 +667,7 @@ export function App({ session }: { session: CarSession }) {
                   onChoose={liveChoose}
                   onMark={liveMark}
                   onToggle={liveToggle}
+                  onPutAway={() => session.lookAt(null)}
                 />
               ) : (
                 <InWork page={page} go={go} />

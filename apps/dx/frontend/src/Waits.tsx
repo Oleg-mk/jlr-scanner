@@ -3,7 +3,7 @@ import { EngineRows } from "./EngineField";
 import { engineWords } from "./engines";
 import type { EngineChoice } from "./Overview";
 import { Head, type Go } from "./parts";
-import { isTrialPage, PAGES, type PageId, type TrialPage } from "./pages";
+import { isMade, nameOfPlace, type Made, type PageId, type Place } from "./pages";
 import { checkWords } from "./sayings";
 import type { SessionState } from "./session";
 import { lackOf, type Lack, type Step, type StepId } from "./steps";
@@ -30,7 +30,15 @@ const aheadWords = (id: StepId, { model }: SessionState): string => (id === "cab
 
 /** Why a page has nothing for this car: said in place of the steps, for no step leads to it. */
 const OLD_DATA = W("Дані на цьому комп’ютері старші за програму. Якщо у вас є код доступу, запустіть ProwlOne DX з інтернетом: нові дані завантажаться самі.");
-const LACK: Record<TrialPage, Partial<Record<Lack, readonly [title: string, words: string]>>> = {
+const LACK: Record<Made, Partial<Record<Lack, readonly [title: string, words: string]>>> = {
+  crashes: {
+    car: [
+      W("З цього авто запис про аварії не прочитати"),
+      W("Блок подушок зберігає удар так, що його можна прочитати, приблизно з 2010 року, і то не в усіх моделей. Цієї моделі з таким роком серед них немає."),
+    ],
+    data: [W("Читання записів про аварії в даних ще немає"), OLD_DATA],
+    none: [W("Блок подушок не дає запису про аварії"), W("На запит він відповів відмовою. Чи були в авто аварії, звідси не видно.")],
+  },
   stopstart: {
     car: [
       W("Для цього авто перевірки стоп-старту немає"),
@@ -77,9 +85,9 @@ const LACK: Record<TrialPage, Partial<Record<Lack, readonly [title: string, word
 };
 
 /** The same of the page asked for; nothing where steps lead to it. */
-function lackWords(page: PageId, state: SessionState): readonly [title: string, words: string] | null {
-  const lack = lackOf(page, state);
-  return lack === null || !isTrialPage(page) ? null : (LACK[page][lack] ?? null);
+function lackWords(place: Place, state: SessionState): readonly [title: string, words: string] | null {
+  const lack = lackOf(place, state);
+  return lack === null || !isMade(place) ? null : (LACK[place][lack] ?? null);
 }
 
 /** The same step once it is done. */
@@ -145,14 +153,13 @@ export function Closed({ page, go, ...rest }: Props & { page: PageId; go: Go }) 
  * The window that a press on a closed page opens over the page a person is on (2026-12-27): what is to be done first. It
  * follows what they do, and after the last step the page they pressed opens by itself.
  */
-export function First({ page, onClose, ...rest }: Props & { page: PageId; onClose: () => void }) {
-  const label = PAGES.find((one) => one.id === page)?.label ?? "";
-  const lack = lackWords(page, rest.state);
+export function First({ place, onClose, ...rest }: Props & { place: Place; onClose: () => void }) {
+  const lack = lackWords(place, rest.state);
   return (
     <>
       <h3 id="dlgtitle">{lack === null ? T("Спершу зробіть це") : T(lack[0])}</h3>
       <p id="dlgdesc">
-        {lack === null ? T("Сторінка «{page}» відкриється сама, щойно все буде готово.", { page: T(label) }) : T(lack[1])}
+        {lack === null ? T("Сторінка «{page}» відкриється сама, щойно все буде готово.", { page: nameOfPlace(place) }) : T(lack[1])}
       </p>
       {lack === null ? <Steps {...rest} /> : null}
       <div className="dialogbtns">

@@ -6,7 +6,9 @@
 //! Nothing is re-interpreted: each item carries its own validation state, and
 //! the bundle says so about itself.
 
-use app_contracts::{AdapterSnapshot, LibrarySnapshot, SessionReportSnapshot};
+use app_contracts::{
+    AdapterSnapshot, CrashRecordRead, CrashRecords, LibrarySnapshot, SessionReportSnapshot,
+};
 use serde::Serialize;
 use serde_json::json;
 use std::io::{BufWriter, Write};
@@ -20,6 +22,11 @@ pub const SESSION_REPORT_SCHEMA_VERSION: u32 = 1;
 /// A session is either on the bench or on a real adapter, never both.
 pub const SESSION_MODE_BENCH: &str = "bench";
 pub const SESSION_MODE_REAL: &str = "real";
+
+/// Two of the bundle's fields: the readings of what the airbags' module
+/// remembers of crashes, and how many that hold one were left out of a file.
+const CRASH_RECORDS: &str = "crash_records";
+const CRASHES_LEFT_OUT: &str = "crash_records_left_out";
 
 /// How many answers about the voltage at the connector a bundle keeps.
 pub const ADAPTER_VOLTAGE_READS_KEPT: usize = 5_000;
@@ -54,6 +61,11 @@ pub struct SessionReportService {
     fuel_trim_checks: Vec<Record>,
     /// Checks of the exhaust fluid, and the drives after them (`ADR-0059`).
     adblue_checks: Vec<Record>,
+    /// Readings of what the airbags' module remembers of crashes (`ADR-0060`).
+    crash_records: Vec<Record>,
+    /// Those of them that hold a crash: how somebody drove before it, and what
+    /// it did to them.
+    crashes: Vec<Record>,
     /// Module passports: what each module says it is (ADR-0027).
     module_passports: Vec<Record>,
     /// Configuration reads: the car's configuration as its modules hold it
@@ -117,6 +129,8 @@ impl SessionReportService {
             gears_checks: Vec::new(),
             fuel_trim_checks: Vec::new(),
             adblue_checks: Vec::new(),
+            crash_records: Vec::new(),
+            crashes: Vec::new(),
             module_passports: Vec::new(),
             ccf_reads: Vec::new(),
             battery_reads: Vec::new(),
@@ -224,6 +238,8 @@ impl SessionReportService {
             + self.gears_checks.len()
             + self.fuel_trim_checks.len()
             + self.adblue_checks.len()
+            + self.crash_records.len()
+            + self.crashes.len()
             + self.car_identifications.len();
         SessionReportSnapshot {
             captures: self.captures.len() as u32,
@@ -238,6 +254,7 @@ impl SessionReportService {
             dtc_clears: self.dtc_clears.len() as u32,
             routine_runs: self.routine_runs.len() as u32,
             sub_network_reads: self.sub_network_reads.len() as u32,
+            crashes: self.crashes.len() as u32,
             car_identifications: self.car_identifications.len() as u32,
             service_mode: self.service_mode,
             report_available: total > 0,
@@ -300,6 +317,27 @@ impl SessionReportService {
     /// One check of the exhaust fluid, or a drive after it (`ADR-0059`).
     pub fn add_adblue_check(&mut self, json: &str) -> Result<(), String> {
         self.adblue_checks.push(record(json)?);
+        Ok(())
+    }
+
+    /// One reading of what the airbags' module remembers (`ADR-0060`). It is
+    /// kept with the crashes unless it is sure to hold none.
+    pub fn add_crash_record(&mut self, json: &str) -> Result<(), String> {
+        #[derive(serde::Deserialize)]
+        struct Reading {
+            told: CrashRecords,
+        }
+        let holds_none = |read: &CrashRecordRead| {
+            matches!(
+                read,
+                CrashRecordRead::Nothing | CrashRecordRead::Refused | CrashRecordRead::NoAnswer
+            )
+        };
+        let reading = serde_json::from_str::<Reading>(json);
+        match reading.is_ok_and(|one| one.told.records.iter().all(holds_none)) {
+            true => self.crash_records.push(record(json)?),
+            false => self.crashes.push(record(json)?),
+        }
         Ok(())
     }
 
@@ -444,6 +482,11 @@ impl SessionReportService {
                 ("gears_checks", many(&self.gears_checks)),
                 ("fuel_trim_checks", many(&self.fuel_trim_checks)),
                 ("adblue_checks", many(&self.adblue_checks)),
+                (
+                    CRASH_RECORDS,
+                    many(&[&self.crash_records[..], &self.crashes].concat()),
+                ),
+                (CRASHES_LEFT_OUT, one(&0)?),
                 ("module_passports", many(&self.module_passports)),
                 ("ccf_reads", many(&self.ccf_reads)),
                 ("battery_reads", many(&self.battery_reads)),
@@ -455,6 +498,19 @@ impl SessionReportService {
                 ("adapter_voltage_reads", many(&self.adapter_voltage_reads)),
             ],
         })
+    }
+
+    /// The same without the crashes, and with how many of them are left out:
+    /// for a file that is to be sent.
+    pub fn without_crashes(&self, mut whole: SessionBundle) -> Result<SessionBundle, String> {
+        for (name, field) in &mut whole.fields {
+            match *name {
+                CRASH_RECORDS => *field = many(&self.crash_records),
+                CRASHES_LEFT_OUT => *field = one(&self.crashes.len())?,
+                _ => {}
+            }
+        }
+        Ok(whole)
     }
 }
 
@@ -794,6 +850,7 @@ mod tests {
             SessionReportService::add_gears_check,
             SessionReportService::add_fuel_trim_check,
             SessionReportService::add_adblue_check,
+            SessionReportService::add_crash_record,
             SessionReportService::add_module_passport,
             SessionReportService::add_ccf_read,
             SessionReportService::add_battery_read,
@@ -828,6 +885,7 @@ mod tests {
                 "captures",
                 "car_identifications",
                 "ccf_reads",
+                "crash_records",
                 "dtc_clears",
                 "fault_records",
                 "fuel_trim_checks",
@@ -853,6 +911,7 @@ mod tests {
                 "application_build",
                 "application_version",
                 "bench_scenario",
+                "crash_records_left_out",
                 "library",
                 "saved_unix_ms",
                 "schema",

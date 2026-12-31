@@ -1047,6 +1047,58 @@ pub struct FaultCausesList {
     pub codes: Vec<Vec<ProcedureWording>>,
 }
 
+/// What is drawn live of a car is asked by: the car, and those of its modules
+/// that answered (`ADR-0061`). Nothing is asked of the car.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LiveListsRequest {
+    pub context: VehicleContextInput,
+    pub ecu_families: Vec<String>,
+}
+
+/// One value to look at where the car keeps a code, by the names it is offered
+/// under in its module's list.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CodeLiveValue {
+    pub ecu_family: String,
+    pub identifier: String,
+    pub parameter: String,
+    /// A quantity or a count, and not one of a few states.
+    pub is_measured: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CodeLiveValues {
+    /// Without a failure type: `P0087`.
+    pub code: String,
+    /// What is measured first, then the states, each in SDD's order.
+    pub values: Vec<CodeLiveValue>,
+}
+
+/// What one module may be read by on this car, by the catalogue and by SDD's
+/// live list, and what of it is looked at with its fault codes.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct ModuleLiveList {
+    pub ecu_family: String,
+    pub identifiers: Vec<ReadableIdentifierSummary>,
+    pub codes: Vec<CodeLiveValues>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct LiveLists {
+    /// Those of the request that are read by identifier.
+    pub modules: Vec<ModuleLiveList>,
+}
+
 /// One complaint SDD has something to say to on this car.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
@@ -1700,6 +1752,10 @@ pub struct SessionReportSnapshot {
     /// (`ADR-0036`, amendment of 2026-12-17).
     #[serde(default)]
     pub sub_network_reads: u32,
+    /// Readings of the airbags' module that hold a crash (`ADR-0060`): the
+    /// file that is sent leaves them out unless the person says otherwise.
+    #[serde(default)]
+    pub crashes: u32,
     /// Searches for the car's number (`ADR-0049`).
     #[serde(default)]
     pub car_identifications: u32,
@@ -3575,7 +3631,7 @@ pub struct GearboxLesson {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum GearboxCarNumber {
+pub enum ModuleCarNumber {
     /// Not asked yet.
     Waiting,
     Same,
@@ -3606,7 +3662,7 @@ pub struct GearboxSnapshot {
     /// Of clutches that are all within the limits, the one nearest to them.
     pub nearest: Option<GearboxPoint>,
     pub outside: Vec<GearboxPoint>,
-    pub car_number: GearboxCarNumber,
+    pub car_number: ModuleCarNumber,
     /// How many fault codes the module holds; none where it has not said.
     pub codes: Option<u32>,
     /// Those of them this wear brings, of a gearbox that is checked for it.
@@ -4328,6 +4384,216 @@ pub struct KeptAdBlue {
     pub drove: Option<u32>,
 }
 
+// ---------------------------------------------------------------------------
+// What the airbags' module remembers of a crash (`ADR-0060`). SDD reads the
+// record out for the maker and shows the person nothing of it. It is read, and
+// nothing is written.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CrashRecordRequest {
+    pub context: VehicleContextInput,
+    /// The car's own number: the module is this car's if it holds the same, and
+    /// the number says on which side the driver sits.
+    #[serde(default)]
+    pub vin: Option<String>,
+}
+
+/// Whether the airbags' module of this car keeps such a record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CrashRecordOffer {
+    Ready,
+    NoCheck,
+    /// The module itself has said that it gives none.
+    NotKept,
+    /// The loaded data are older than the reading of it.
+    NotInData,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CrashRecordState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// What has come of asking for one of the records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CrashRecordRead {
+    Waiting,
+    /// The module has nothing recorded there.
+    Nothing,
+    Read,
+    /// What it gave is not of the kind this car's data describe.
+    NotUnderstood,
+    /// It does not give it.
+    Refused,
+    NoAnswer,
+}
+
+/// What came of a hit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CrashOutcome {
+    Airbags,
+    /// Something else was fired, the belts say, and no airbag.
+    Others,
+    Nothing,
+    /// The record does not say, or says two things.
+    Untold,
+}
+
+/// Where the hit came from, as the car stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CrashFrom {
+    Front,
+    FrontLeft,
+    Left,
+    RearLeft,
+    Rear,
+    RearRight,
+    Right,
+    FrontRight,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CrashSide {
+    Left,
+    Right,
+}
+
+/// What was fired. The driver's is on the driver's side, whichever that is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CrashPart {
+    DriverBelt,
+    PassengerBelt,
+    RearLeftBelt,
+    RearRightBelt,
+    DriverAirbag,
+    PassengerAirbag,
+    DriverKneeAirbag,
+    LeftSideAirbag,
+    RightSideAirbag,
+    LeftCurtain,
+    RightCurtain,
+    SteeringColumn,
+    Bonnet,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CrashSeat {
+    Driver,
+    Passenger,
+    RearLeft,
+    RearMiddle,
+    RearRight,
+}
+
+/// One moment of the seconds before a hit.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CrashMoment {
+    /// So many seconds before it.
+    pub before: f64,
+    /// In km/h.
+    pub speed: Option<f64>,
+    /// How far the accelerator was pressed, in per cent.
+    pub pedal: Option<f64>,
+    pub brake: Option<bool>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CrashFired {
+    pub part: CrashPart,
+    /// In milliseconds from the beginning of the hit.
+    pub after: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CrashBelt {
+    pub seat: CrashSeat,
+    /// Whether it was fastened; none where the record does not say.
+    pub is_on: Option<bool>,
+}
+
+/// One hit as the module wrote it down.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct Crash {
+    /// The module got to write down all of it.
+    pub is_complete: bool,
+    pub outcome: CrashOutcome,
+    /// None where the record's own sensors do not confirm what its numbers say.
+    pub from: Option<CrashFrom>,
+    pub rolled_over: bool,
+    /// By how much the hit changed the car's speed, in km/h, and in how many
+    /// milliseconds.
+    pub change: Option<f64>,
+    pub within: Option<f64>,
+    /// The last of them is the hit.
+    pub moments: Vec<CrashMoment>,
+    /// In the order of time; none where the record does not say what was fired.
+    pub fired: Option<Vec<CrashFired>>,
+    pub belts: Vec<CrashBelt>,
+    /// How many times the ignition has been switched on since.
+    pub ignitions: Option<u32>,
+    /// What the car had gone by then, in km.
+    pub odometer: Option<f64>,
+}
+
+/// What the airbags' module has told of its records.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CrashRecords {
+    /// What has come of each of them, as they were asked for.
+    pub records: Vec<CrashRecordRead>,
+    /// The newest first.
+    pub crashes: Vec<Crash>,
+    /// They are hits of one trip: the ignition was not switched on between them.
+    pub one_trip: bool,
+    pub car_number: ModuleCarNumber,
+    /// How many fault codes the module holds; none until it has told them.
+    pub faults: Option<u32>,
+    /// Where the driver sits, by the car's number.
+    pub driver: Option<CrashSide>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CrashRecordSnapshot {
+    pub state: CrashRecordState,
+    pub told: CrashRecords,
+    /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
 /// One code of a session kept on this computer: the block that held it, the
 /// code worded as the loaded data words it, and whether the check's first
 /// read of the block held it already.
@@ -4401,6 +4667,10 @@ pub struct KeptSession {
     /// (`ADR-0059`).
     #[serde(default)]
     pub adblue: Option<KeptAdBlue>,
+    /// What the airbags' module remembered of crashes, as it was last read
+    /// (`ADR-0060`).
+    #[serde(default)]
+    pub crash_records: Option<CrashRecords>,
     /// The blocks read through their gateway whose part number was not told
     /// from the gateway's: their codes may be the gateway's own (the re-audit
     /// of 2026-12-22, finding 10).

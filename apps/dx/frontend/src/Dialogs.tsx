@@ -3,7 +3,7 @@ import { KIND, outcomeOf, stepSentences, type Proc } from "./routinesView";
 import type { Car } from "./cars";
 import { modelWithEngine } from "./engines";
 import type { EngineChoice } from "./Overview";
-import type { PageId } from "./pages";
+import type { Place } from "./pages";
 import { timesOf } from "./faultTimes";
 import { SaveFile } from "./parts";
 import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
@@ -18,8 +18,8 @@ import { codes, day, inBlocks, T, W, whole } from "./words";
 /** The window that is open over the page. */
 /** A confirmation names the run it was opened on (the re-audit of 2026-12-22, finding 02). */
 export type Dialog =
-  /** A page was pressed that has nothing to show yet: what is to be done first (2026-12-27). */
-  | { kind: "first"; page: PageId }
+  /** A page was pressed, or a view of one, that has nothing to show yet: what is to be done first (2026-12-27). */
+  | { kind: "first"; place: Place }
   | { kind: "clear"; blocks: string[]; chosen: boolean; basis: Basis }
   | { kind: "behind"; line: string; basis: Basis }
   /** The document of a session as it stood when it was opened: another car put on the cable changes nothing in it (2026-12-25). */
@@ -49,7 +49,7 @@ export function DialogWindow(props: Props) {
   const box = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   // The step that waits now: when it is done, the next one's key takes the focus.
-  const steps = dialog.kind === "first" ? (stepsTo(dialog.page, props.state) ?? []) : [];
+  const steps = dialog.kind === "first" ? (stepsTo(dialog.place, props.state) ?? []) : [];
   const turn = steps.find((step) => step.state === "now")?.id;
   useLayoutEffect(() => {
     const own = FIRST_KEY[dialog.kind];
@@ -65,7 +65,7 @@ export function DialogWindow(props: Props) {
         return;
       }
       if (event.key !== "Tab" || box.current === null) return;
-      const stops = [...box.current.querySelectorAll<HTMLElement>("button")].filter((stop) => !stop.hasAttribute("disabled"));
+      const stops = [...box.current.querySelectorAll<HTMLElement>("button, input")].filter((stop) => !stop.hasAttribute("disabled"));
       const [first, last] = [stops[0], stops.at(-1)];
       if (first === undefined || last === undefined) return;
       const at = document.activeElement;
@@ -87,7 +87,7 @@ export function DialogWindow(props: Props) {
     <div className="overlay open">
       <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgtitle" aria-describedby="dlgdesc" ref={box}>
         {dialog.kind === "first" ? (
-          <First {...props.hands} page={dialog.page} steps={steps} state={props.state} view={props.view} onClose={onClose} />
+          <First {...props.hands} place={dialog.place} steps={steps} state={props.state} view={props.view} onClose={onClose} />
         ) : null}
         {dialog.kind === "clear" ? <Clear {...props} {...dialog} onBusy={setBusy} /> : null}
         {dialog.kind === "behind" ? <Behind {...props} line={dialog.line} basis={dialog.basis} /> : null}
@@ -465,8 +465,8 @@ const CodeTable = ({ faults }: { faults: Fault[] }) => (
 );
 
 /** What a block had learned, number by number: the one who judges of the gearbox, or of the engine, goes by these. */
-const FiguresTable = ({ head, lines }: Figures) => (
-  <table className="data">
+const FiguresTable = ({ head, lines, isSaid = false }: Figures) => (
+  <table className={isSaid ? "data said" : "data"}>
     <thead>
       <tr>
         {head.map((words) => (
@@ -634,7 +634,7 @@ function Report({ session, state, view, onClose, chosen, goesOn }: Props & { cho
         <button className="secondary" type="button" onClick={onClose}>
           {T("Закрити")}
         </button>
-        {state.model === null && x.current && goesOn ? <SaveFile save={(label) => session.saveFile(label)} /> : null}
+        {state.model === null && x.current && goesOn ? <SaveFile save={(label, withCrash) => session.saveFile(label, withCrash)} hasCrash={state.isCrashKept} /> : null}
         {state.model ? null : (
           <button className="primary" type="button" onClick={() => window.print()}>
             {T("Друк / зберегти")}
@@ -655,7 +655,7 @@ const EDITIONS: ReadonlyArray<readonly [what: string, free: string, pro: string]
   [W("Читання конфігурації"), "✓", "✓"],
   [W("Базовий звіт"), "✓", "✓"],
   [W("Порівняння з минулою сесією"), "✓", "✓"],
-  [W("Пробіг по блоках"), "✓", "✓"],
+  [W("Пробіг і аварії"), "✓", "✓"],
   [W("Акумулятор"), "✓", "✓"],
   [W("Сервісні процедури"), W("базові"), W("повні")],
   [W("Розширений аналіз сигналів"), "—", "✓"],

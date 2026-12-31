@@ -9,6 +9,7 @@ mod applicability;
 /// (ADR-0030).
 pub mod battery;
 mod complaint;
+mod crash_record;
 mod error;
 mod evidence;
 mod fault_causes;
@@ -16,6 +17,7 @@ mod fuel_trim;
 mod gearbox;
 mod gears;
 mod ingestion;
+mod live_list;
 /// Manifests on a disk: what counts as one, and how to read and write it
 /// whether it is packed or not (ADR-0023).
 pub mod manifest_file;
@@ -44,6 +46,12 @@ pub use complaint::{
     COMPLAINT_LIST_CLAIM, COMPLAINT_LIST_ID, DIAGNOSTIC_ADVICE_CLAIM, FULL_NUMBER_QUALIFIER,
     PART_NUMBER_QUALIFIER,
 };
+pub use crash_record::{
+    CrashBefore, CrashBelt, CrashBrake, CrashEach, CrashForce, CrashKinds, CrashLayout, CrashLine,
+    CrashNumber, CrashOutcomeBits, CrashPart, CrashRecordCheck, CrashRecordParts, CrashRing,
+    CrashSeat, CrashSensors, CrashSeries, CrashState, CrashTimes, CrashWords, CRASH_RECORD_CLAIM,
+    CRASH_RECORD_PARTS_CLAIM, CRASH_RECORD_PARTS_ID,
+};
 pub use error::KnowledgeError;
 pub use evidence::{EvidenceClass, EvidenceId, EvidenceRecord, SourceLocator};
 pub use fault_causes::{CausesOfType, FaultCauses, FAULT_CAUSES_CLAIM};
@@ -65,6 +73,9 @@ pub use gears::{
 pub use ingestion::{
     IngestionAdapter, IngestionBatch, IngestionReceipt, JsonManifestAdapter,
     KNOWLEDGE_SCHEMA_VERSION,
+};
+pub use live_list::{
+    live_list_id, LiveList, LivePlace, LiveScale, LiveValue, LiveValueOf, LIVE_LIST_CLAIM,
 };
 pub use model::{
     names_a_text, CanIdFormat, ClaimKey, DiagnosticSafetyClass, EntityKind,

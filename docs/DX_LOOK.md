@@ -82,6 +82,9 @@ built window.
   values of «Пропуски запалювання», of «Коробка передач», of «Паливна суміш» and of «AdBlue» keep one
   line for theirs, and under 1366 points the figure has a line of its own. The longest word has its room beside
   the figure in every language: the space round them gives way, and the two do not touch.
+- Two views of one page have two rows of tiles that are one to the eye (`paired`, «Пробіг і аварії»): of one
+  height, two lines kept for their words, three under 1280 points, the figure in one place, and both a size
+  smaller under 1800 points, whichever has the longer words.
 - A tile whose figure is asked for says before its words whether it is as it should be, a tick or a cross,
   and not by its colour alone; its words then say how much is asked for. One cross at a time, on what the
   person is told to do first. **T**
@@ -89,6 +92,13 @@ built window.
   the right on their line the value with its unit. **T** Between the dials of a laptop the value has
   a line of its own, and three or four tiles leave the lowest and the highest to the table under
   them, which has a column for each. The panel is as high as its dials, whatever is ticked.
+- What goes with a code has a view of its own there (`ADR-0061`): a row of four figures across the page in the
+  place of the dials, so that a laptop shows seven rows of the table and not two. A name has two lines of its
+  tile, and a third where it needs it; the words several names in three parts begin with alike stay in the table
+  alone. States, three of one thing and more, stand under its name as under a group's, and the number in it goes
+  where nothing is lost by that. **T**
+- The table of the live values under 1280 points has no column for the block: its short name stands after the
+  parameter's. Up to 1500 the cells draw closer, for a name needs the room more than what is between them.
 
 ## Keys and plates
 
@@ -128,6 +138,8 @@ built window.
 - **A key inside a page that leads elsewhere gets an evident way back**: «← Повернутися до …» at the
   head of what it led to, and the page comes back as it was left. **T** That is so of a jump inside
   one page too: from a reset to its whole procedure, from the sessions to two of them side by side.
+  What one was led there for says so at the right for as long as it is looked at, and has its own cross: a code
+  among the live data, with what may be behind it. The way back leads to the code, open. **T**
 - **A switch moves neither a key nor a column.** The lists it changes between have the same columns,
   each with a width of its own. **T** On a laptop the self tests keep three quarters and the whole
   procedures take a half; there the switch stands at the left, where it stays.
@@ -152,6 +164,15 @@ built window.
   it; the map, its zone and the tank beside it stand. **T** The point is hollow while the car stands,
   gold while it is where it is wanted or on its way there, and has a cross's colour together with the
   cross on the tile that says what is off.
+- «Пробіг і аварії» is two views of one page (2026-12-30), the switch in the head of the panel, its two keys of
+  one width. Where a car keeps no record of its crashes the second has a lock, and a press says why. **T** The
+  places of a crash are there from the first moment of the reading and are the same for a car that had none:
+  the five seconds before the hit, the car from above, what fired, two facts. They are filled when the reading
+  is over, both hits at once, and to choose between the two moves nothing.
+- The car from above is drawn as it lies, its front to the right. What fired is gold, thick, and has its number,
+  which the list under it repeats; what did not is a thin broken outline; the hit is an arrow and a thick edge
+  on its side. So nothing in it is told by colour alone. **T**
+- What says how a person drove goes into a file for others by a tick alone, and the tick is off each time. **T**
 - The details beside a list keep the room for their bar as the list does: nothing in them shifts when
   another row, or another step, makes them longer than the page.
 - The engine of macOS 12 (Safari 15) draws this window too. What it does not know - container queries,

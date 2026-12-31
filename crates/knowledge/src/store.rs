@@ -489,7 +489,8 @@ impl KnowledgeStore {
             .collect()
     }
 
-    fn trace_evidence(&self, id: &EvidenceId) -> Option<EvidenceTrace> {
+    /// A piece of evidence with the source it is from.
+    pub fn trace_evidence(&self, id: &EvidenceId) -> Option<EvidenceTrace> {
         let evidence = self.evidence.get(id)?.clone();
         let source = self.sources.get(&evidence.source_id)?.clone();
         Some(EvidenceTrace { evidence, source })

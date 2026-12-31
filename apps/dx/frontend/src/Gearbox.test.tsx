@@ -166,6 +166,7 @@ describe("what the gearbox has learned (ADR-0057)", () => {
       gears: null,
       fuelTrim: null,
       adblue: null,
+      crashRecords: null,
       mayBeGateway: [],
       writtenBy: null,
     };
