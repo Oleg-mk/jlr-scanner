@@ -44,7 +44,7 @@ const SAID: Record<string, Refusal> = {
   OTHER_EDITION: "edition",
 };
 
-/** A card is a few hundred bytes; a part is up to two megabytes, and a line in a garage may be slow. */
+/** A card is a few hundred bytes; a part is up to three megabytes, and a line in a garage may be slow. */
 const CARD_WITHIN = 30_000;
 const PART_WITHIN = 180_000;
 

@@ -33,6 +33,11 @@ They stand side by side on one computer.
   automatic gearbox is past its limit or a bush inside it is worn, whether every gear of the
   nine-speed one engages, whether the engine sucks in air or is short of fuel, and how much
   AdBlue is in the tank and why its warning stays on.
+- Leads from a fault code to the live values that concern it, and back to the code
+  (ProwlOne DX).
+- Shows a person what the airbag module wrote down of a crash: the five seconds before the
+  hit, how hard it was and from where, and what fired (ProwlOne DX, on the models whose
+  module keeps such a record).
 - Listens to a bus without sending anything, and saves the traffic (ProwlOne).
 - Saves the whole session as one report, readable on screen, printable or
   saved as PDF.
@@ -64,7 +69,7 @@ deliberate choice.
 - A personal code for the data library. The library is not in this repository and
   not on the Releases page: it is derived from SDD's own data and is given to each
   tester by name. ProwlOne DX downloads your car's part of it by the code in our
-  letter, 3 to 4 MB, and then works without the internet for a month at a time.
+  letter, 2 to 5 MB, and then works without the internet for a month at a time.
   Without it ProwlOne DX goes no further than its first page. ProwlOne opens the
   library as a file; without one it connects to the cable and listens to a bus, but
   cannot survey the car or word its fault codes.

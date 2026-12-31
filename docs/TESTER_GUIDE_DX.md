@@ -13,7 +13,7 @@ hand, listening to a bus, standard OBD-II. The two stand side by side on one com
   screen of 1024 by 768 is enough.
 - A MongoosePro JLR cable, original or a clone.
 - Your code: sixteen letters and digits in our letter, for you alone. The application
-  downloads your car's data by it, 3 to 4 MB.
+  downloads your car's data by it, 2 to 5 MB.
 - The internet for the first start. After it the car is checked without the internet too.
 - A Jaguar or Land Rover of about 2005 to 2016.
 
@@ -66,10 +66,15 @@ later opens as it came.
    and see what to do first; it opens by itself.
    In **Faults** click on a code: where the module wrote down when it
    was set, you see the mileage, the date and the readings of the first time and the last.
+   Beside the code stands **Watch it live**, where there is something to look at: it opens the live
+   values that concern this very code, and one key leads back to it.
    In **Finding the cause** tick what is wrong with the car, or type it in your own words, and
    see what to check first because of it and of the codes; nothing is sent to the car.
    **Live data** reads as soon as you open it; **Configuration** also reads the part and
    software numbers of the modules, about half a minute.
+   **Mileage and crashes** has a second view, **Crashes**: what the airbag module wrote down of a
+   hit, the five seconds before it, how hard it was and what fired. Not every model has such a
+   record, and an empty one is no proof of a clean past; the page says so.
 5. The menu's last pages are checks of one thing each. They begin when you open them, end when
    you leave them, and change nothing in the car. Have the engine running for them.
    - **Stop-start**: why the engine does not stop at the lights.
@@ -94,7 +99,8 @@ silent are not asked a second time by themselves.
 
 One file. On the **Overview** press **Report of the check**, then **Save the session file**.
 Everything read in the session is in it, the car's number (VIN) and the cable's serial number
-too: send it by e-mail, not into a public issue on GitHub.
+too: send it by e-mail, not into a public issue on GitHub. A crash record goes into it only when
+you tick it yourself, each time anew.
 
 Where the car does not answer, or is none that your data hold, the same key stands on the
 Overview itself. That file helps us most.
