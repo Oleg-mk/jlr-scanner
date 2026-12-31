@@ -62,7 +62,8 @@ deliberate choice.
   serial driver, and the
   [tester guide](docs/TESTER_GUIDE.md#if-something-goes-wrong) shows how.
   ELM327-type dongles cannot reach these modules and are not supported.
-- Windows 10 or 11, or a Mac with Apple silicon or Intel. Windows 7 and 8
+- Windows 10 or 11, or a Mac with Apple silicon or Intel. Windows 11 on an ARM
+  processor opens the `x64` build; the cable has not been tried there yet. Windows 7 and 8
   are not supported: the application's window is Microsoft's WebView2, which
   exists for Windows 10 and 11 only. 4 GB of memory is enough.
 - A Jaguar or Land Rover from about 2005 to 2016.

@@ -22,6 +22,8 @@ hand, listening to a bus, standard OBD-II. The two stand side by side on one com
 - **Windows:** run `ProwlOne-DX_<version>_x64-setup.exe`, or the `x86` one on a 32-bit
   Windows. It is not signed, so Windows asks before the first start: "More info", then "Run
   anyway". What else you may meet is in [the other guide](TESTER_GUIDE.md#installing).
+  On a computer with an ARM processor and Windows 11 take the `x64` one: it opens there and reaches
+  our server. The cable has not been tried on such a computer yet; if yours is one, tell us how it went.
 - **Mac:** open `ProwlOne-DX_<version>_universal.dmg` and drag ProwlOne DX into Applications.
   macOS refuses the first start of an application that is not signed; what to do is in
   [the other guide](TESTER_GUIDE.md#installing-on-a-mac), and in its two commands the name is
