@@ -1,0 +1,48 @@
+name: ProwlOne DX on Windows on ARM
+
+# Windows 11 on ARM runs x64 and x86 programs in emulation; a driver it does not. ProwlOne DX asks for
+# none of the cable's own, so it should work there. This takes both builds one run of "Baseline
+# validation" made, installs them on such a computer, opens the window and says what was seen. By hand,
+# when a version's installers are built, and before anything is said of these computers:
+#   gh workflow run windows-on-arm.yml -f run=<the number of that run>
+# No cable can be plugged in here: whether it answers is for the first person who has one.
+on:
+  workflow_dispatch:
+    inputs:
+      run:
+        description: The run of "Baseline validation" whose installers are opened
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  open:
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, x86]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: prowlone-dx-windows-${{ matrix.arch }}-*
+          path: got
+          run-id: ${{ inputs.run }}
+          github-token: ${{ github.token }}
+      - shell: pwsh
+        run: node scripts/open-on-arm.mjs (Get-ChildItem got -Recurse -Filter *.exe | Select-Object -First 1).FullName seen
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: seen-on-arm-${{ matrix.arch }}
+          path: seen
+          if-no-files-found: ignore
+          retention-days: 14
