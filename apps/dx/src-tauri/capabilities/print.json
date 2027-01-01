@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "print",
+  "description": "The window may ask the system to print what it shows. On a Mac window.print() goes this way, and without the permission the key did nothing there.",
+  "windows": ["main"],
+  "permissions": ["core:webview:allow-print"]
+}

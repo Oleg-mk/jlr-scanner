@@ -51,6 +51,7 @@ fn fields(bundle_text: &str, valid_until: &str) -> IssueFields {
         valid_until: valid_until.into(),
         issue_code: "AB12-CD34".into(),
         issuer: ISSUER_NAME.into(),
+        edition: None,
         bundles: BTreeMap::from([(
             "platform.json".to_string(),
             format!("{:x}", Sha256::digest(bundle_text.as_bytes())),

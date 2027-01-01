@@ -6,7 +6,7 @@ is the product"; this folder is the long one to "how did it get there".
 
 | File | Holds |
 | --- | --- |
-| `2026-12.md`, `2026-11.md`, `2026-10.md`, `2026-09.md` | The dated entries of the month, newest first. |
+| `2027-01.md`, `2026-12.md`, `2026-11.md`, `2026-10.md`, `2026-09.md` | The dated entries of the month, newest first. |
 | `phases-to-2026-09-04.md` | The records of the phases F3 to F13 and of the break of 2026-09-04. Closed. |
 | `status-lines.md` | The one-paragraph summary of each day that stood at the head of `CURRENT_STATE.md` until 2026-12-05. Closed. |
 | `roadmap-to-2026-12-05.md` | `ROADMAP.md` as it stood until it was rewritten that day: the phases F9 to F26, the milestones M1 to M6, the gates' reasoning. Closed. |

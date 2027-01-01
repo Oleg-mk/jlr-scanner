@@ -130,10 +130,16 @@ export function blockName(car: string, entry: ModuleSurveyEntry): string {
 
 /** A block's name by its letters: as the car's list has it, or ours where the car's list has no such block. */
 export function nameOfBlock(view: View, id: string): string {
-  const known = view.blocks.find((block) => block.id === id)?.name;
-  if (known !== undefined) return known;
-  const ours = NAMES_ON[view.named.car.key]?.[id] ?? NAMES[id];
-  return ours === undefined ? T("Блок {id}", { id }) : said(ours);
+  return view.blocks.find((block) => block.id === id)?.name ?? ourName(view.named.car.key, id) ?? T("Блок {id}", { id });
+}
+
+/** A block's letters with its name, for who stops over them where the name does not stand beside. */
+export const hintOf = (view: View, id: string): string => `${id} — ${nameOfBlock(view, id)}`;
+
+/** Our own name of a block of that car; none where we have none. */
+export function ourName(car: string, id: string): string | null {
+  const ours = NAMES_ON[car]?.[id] ?? NAMES[id];
+  return ours === undefined ? null : said(ours);
 }
 
 /** The status byte of a code; a K-line block has none, it says only whether the code is there. */

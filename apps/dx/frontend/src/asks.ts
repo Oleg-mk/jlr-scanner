@@ -1,5 +1,5 @@
 import type { Refusal } from "./cloud";
-import type { SessionState } from "./session";
+import type { SessionState, Trouble } from "./session";
 import { decimal, T, W } from "./words";
 
 /** What is missing now, and what the person does about it: the overview's plate and a closed page's step say the same. */
@@ -25,6 +25,29 @@ const WHY: Record<Refusal, string> = {
   edition: W("Сервер відповів не так, як мав. Спробуйте ще раз за кілька хвилин."),
   model: W("Цей код не відкриває даних для такого авто. Напишіть нам, якщо вони вам потрібні."),
 };
+
+/** A cable that is in the way: in a word on the top line, and on the plate with what the person does about it. */
+const CABLE: Record<Exclude<Trouble, "model">, { word: string; title: string; words: string }> = {
+  busy: {
+    word: W("зайнятий"),
+    title: W("Кабель зайнятий"),
+    words: W("Ним користується інша програма. Закрийте її, далі все відбудеться само."),
+  },
+  silent: {
+    word: W("не відповідає"),
+    title: W("Кабель не відповідає"),
+    words: W("Кабель є, але під’єднатися не вдалося. Вийміть його з комп’ютера і вставте знову."),
+  },
+  unseen: {
+    word: W("не знайдено"),
+    title: W("Не вдалося перевірити, чи є кабель"),
+    words: W("Перезапустіть комп’ютер і відкрийте ProwlOne DX знову."),
+  },
+};
+const inTheWay = ({ trouble }: SessionState) => (trouble === null || trouble === "model" ? null : CABLE[trouble]);
+
+/** How the cable stands, for the top line. */
+export const cableWord = (state: SessionState): string => (state.connected ? T("підключено") : T(inTheWay(state)?.word ?? W("не знайдено")));
 
 const megabytes = (bytes: number): string => T("Завантажено {n} МБ.", { n: decimal((bytes / 1_000_000).toFixed(1)) });
 
@@ -68,6 +91,8 @@ export function askOf(state: SessionState): Ask {
       : says(T("Цифрову модель не під’єднано"), T("Спробуйте ще раз або виберіть інше авто."), { key: "bring" });
   }
   if (stage === 0 || !state.connected) {
+    const cable = inTheWay(state);
+    if (cable !== null) return says(T(cable.title), T(cable.words));
     return says(
       T("Під’єднайте кабель"),
       T("MongoosePro JLR — у діагностичний роз’єм під панеллю з боку водія. Далі все відбудеться само."),

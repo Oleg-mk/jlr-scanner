@@ -22,6 +22,7 @@ const issued = {
   validUntil: "2026-10-05",
   daysLeft: 29,
   issuer: "ProwlOne",
+  edition: "PROFESSIONAL" as const,
 };
 
 describe("the issue stamp on a library copy", () => {

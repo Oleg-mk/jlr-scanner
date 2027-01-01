@@ -1,7 +1,8 @@
 # ADR-0019: Signed, expiring library issues
 
-Status: accepted, 2026-09-06; amended 2026-10-12 (the issuing service) and 2026-12-26 (`ADR-0050`: the
-application's side, and what the card carries). Gate `G4` continued.
+Status: accepted, 2026-09-06; amended 2026-10-12 (the issuing service), 2026-12-26 (`ADR-0050`: the
+application's side, and what the card carries) and 2026-12-31 (`ADR-0050`: from schema 3 the card says
+which edition it opens). Gate `G4` continued.
 
 ## Context
 

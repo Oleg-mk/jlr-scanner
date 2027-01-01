@@ -10,6 +10,9 @@
 //! condition that turns on what is not known leaves the place open, and the
 //! module itself says whether it has it; of two open places that are not the
 //! same nobody can say which is right, and the number is not offered.
+//!
+//! Beside them stands what SDD reads of the same module in other cars like
+//! this one, and not in this one (`ADR-0064`).
 
 use crate::causes::stated;
 use crate::conditions::{parse_ways, CarQualifiers, Offer};
@@ -34,6 +37,10 @@ pub struct ReadBy {
     /// `P0087` -> what is looked at with it: the numbers, then what is one of
     /// a few states, each in SDD's order.
     pub codes: BTreeMap<String, Vec<LookedAt>>,
+    /// What the module may have beyond those, for SDD reads it of the same
+    /// module in other cars like this one: none of it is among `identifiers`,
+    /// and only the module can say whether it has it.
+    pub beyond: Vec<ReadableIdentifier>,
 }
 
 /// A number looked at with a fault code, by the names it is read under.
@@ -82,6 +89,7 @@ pub(crate) fn of_module(
     ReadBy {
         identifiers: module.identifiers.into_values().collect(),
         codes,
+        beyond: module.beyond.into_values().collect(),
     }
 }
 
@@ -102,16 +110,20 @@ pub(crate) fn told(ecu_family: &str, read_by: &ReadBy) -> ModuleLiveList {
         ecu_family: ecu_family.to_string(),
         identifiers: identifiers.map(identifier_summary).collect(),
         codes: codes.collect(),
+        beyond: read_by.beyond.len() as u32,
     }
 }
 
 /// Where a number of a list ended up: the identifier, and the name it has
 /// there.
 type Stands = Option<(u16, String)>;
+/// What a list is worth as knowledge.
+type Worth = (Vec<PlanEvidenceTrace>, ValidationState);
 
 struct Module {
     ecu_family: String,
     identifiers: BTreeMap<u16, ReadableIdentifier>,
+    beyond: BTreeMap<u16, ReadableIdentifier>,
     /// SDD's lists of the module, under each name it has, with where each of
     /// their numbers stands.
     lists: Vec<(LiveList, Vec<Stands>)>,
@@ -128,8 +140,10 @@ impl Module {
         let mut module = Self {
             ecu_family: ecu_family.to_string(),
             identifiers: own.into_iter().map(|one| (one.identifier, one)).collect(),
+            beyond: BTreeMap::new(),
             lists: Vec::new(),
         };
+        let mut lists: Vec<(LiveList, Worth)> = Vec::new();
         for name in store.names_of_module(ecu_family) {
             let about = KnowledgeEntity {
                 kind: EntityKind::DiagnosticCapability,
@@ -143,91 +157,53 @@ impl Module {
                     continue;
                 };
                 let worth = (evidence_of(store, record), record.validation_state);
-                let places = module.take(&list, car, &worth);
-                module.lists.push((list, places));
+                lists.push((list, worth));
             }
         }
+        let places = lists
+            .iter()
+            .map(|(list, worth)| module.take(list, car, worth));
+        let places: Vec<Vec<Stands>> = places.collect();
+        // All of its own first, under either of its names.
+        for (list, worth) in &lists {
+            module.take_beyond(list, car, worth);
+        }
+        let lists = lists.into_iter().map(|(list, _)| list);
+        module.lists = lists.zip(places).collect();
         module
     }
 
     /// The numbers of a list put beside what the module has already.
-    fn take(
-        &mut self,
-        list: &LiveList,
-        car: &CarQualifiers,
-        worth: &(Vec<PlanEvidenceTrace>, ValidationState),
-    ) -> Vec<Stands> {
-        let offers: Vec<Offer> = list
-            .cars
-            .iter()
-            .map(|ways| car.offer(&parse_ways(ways)))
-            .collect();
+    fn take(&mut self, list: &LiveList, car: &CarQualifiers, worth: &Worth) -> Vec<Stands> {
+        let offers = offers_of(list, car);
+        // SDD names this very car.
+        let named = ReadableQualification::Vehicle;
         list.values
             .iter()
             .map(|value| {
                 let place = place_of(value, &offers)?;
                 let scale = list.scales.get(place.scale as usize)?;
-                let name = self.put(value, place, scale, worth)?;
+                let name = put(&mut self.identifiers, named, value, place, scale, worth)?;
                 Some((place.identifier, name))
             })
             .collect()
     }
 
-    /// One number: under the name the same bits have already, or as it is.
-    /// None where its name is that of other bits of the identifier.
-    fn put(
-        &mut self,
-        value: &LiveValue,
-        place: &LivePlace,
-        scale: &LiveScale,
-        (evidence, validation_state): &(Vec<PlanEvidenceTrace>, ValidationState),
-    ) -> Option<String> {
-        let encoding = format!("{};{}", place.place, scale.encoding);
-        let its = parse_encoding(&encoding);
-        let bits = bits_of(&its);
-        let identifier =
-            self.identifiers
-                .entry(place.identifier)
-                .or_insert_with(|| ReadableIdentifier {
-                    identifier: place.identifier,
-                    parameters: Vec::new(),
-                    evidence: evidence.clone(),
-                    validation_state: *validation_state,
-                    // SDD names this very car.
-                    qualification: ReadableQualification::Vehicle,
-                });
-        for told in &mut identifier.parameters {
-            let theirs = told.encoding.as_deref().map(parse_encoding);
-            let theirs = theirs.unwrap_or_default();
-            if bits.is_some() && bits_of(&theirs) == bits {
-                // The states have our words in the list alone.
-                if let (true, Some(ours)) = (
-                    theirs.states == its.states,
-                    scale.states.get(UKRAINIAN).cloned(),
-                ) {
-                    told.encoding_texts
-                        .entry(UKRAINIAN.to_string())
-                        .or_insert(ours);
-                }
-                return Some(told.name.clone());
-            }
-            if told.name == value.name.eng {
-                return None;
+    /// What the list says of other cars' modules, less what this one's has
+    /// already: SDD names the module, and not this car.
+    fn take_beyond(&mut self, list: &LiveList, car: &CarQualifiers, worth: &Worth) {
+        let offers = offers_of(list, car);
+        let named = ReadableQualification::Module;
+        for value in &list.beyond {
+            let place = place_of(value, &offers);
+            let is_new = |place: &&LivePlace| !self.identifiers.contains_key(&place.identifier);
+            let Some(place) = place.filter(is_new) else {
+                continue;
+            };
+            if let Some(scale) = list.scales.get(place.scale as usize) {
+                put(&mut self.beyond, named, value, place, scale, worth);
             }
         }
-        let named = [(RUSSIAN, &value.name.rus), (UKRAINIAN, &value.name.ukr)];
-        identifier.parameters.push(ReadableParameter {
-            name: value.name.eng.clone(),
-            encoding: Some(encoding),
-            unit: scale.unit.clone(),
-            name_texts: named
-                .into_iter()
-                .filter(|(_, name)| !name.is_empty())
-                .map(|(language, name)| (language.to_string(), name.clone()))
-                .collect(),
-            encoding_texts: scale.states.clone(),
-        });
-        Some(value.name.eng.clone())
     }
 
     fn looked_at(&self, stands: Option<&Stands>) -> Option<LookedAt> {
@@ -244,6 +220,68 @@ impl Module {
             is_measured: is_a_quantity || !has_states,
         })
     }
+}
+
+/// Whose of this car's each of the list's cars are.
+fn offers_of(list: &LiveList, car: &CarQualifiers) -> Vec<Offer> {
+    let ways = list.cars.iter().map(|ways| parse_ways(ways));
+    ways.map(|ways| car.offer(&ways)).collect()
+}
+
+/// One number put among the rest: under the name the same bits have already,
+/// or as it is. None where its name is that of other bits of the identifier.
+fn put(
+    identifiers: &mut BTreeMap<u16, ReadableIdentifier>,
+    qualification: ReadableQualification,
+    value: &LiveValue,
+    place: &LivePlace,
+    scale: &LiveScale,
+    (evidence, validation_state): &Worth,
+) -> Option<String> {
+    let encoding = format!("{};{}", place.place, scale.encoding);
+    let its = parse_encoding(&encoding);
+    let bits = bits_of(&its);
+    let identifier = identifiers
+        .entry(place.identifier)
+        .or_insert_with(|| ReadableIdentifier {
+            identifier: place.identifier,
+            parameters: Vec::new(),
+            evidence: evidence.clone(),
+            validation_state: *validation_state,
+            qualification,
+        });
+    for told in &mut identifier.parameters {
+        let theirs = told.encoding.as_deref().map(parse_encoding);
+        let theirs = theirs.unwrap_or_default();
+        if bits.is_some() && bits_of(&theirs) == bits {
+            // The states have our words in the list alone.
+            if let (true, Some(ours)) = (
+                theirs.states == its.states,
+                scale.states.get(UKRAINIAN).cloned(),
+            ) {
+                told.encoding_texts
+                    .entry(UKRAINIAN.to_string())
+                    .or_insert(ours);
+            }
+            return Some(told.name.clone());
+        }
+        if told.name == value.name.eng {
+            return None;
+        }
+    }
+    let named = [(RUSSIAN, &value.name.rus), (UKRAINIAN, &value.name.ukr)];
+    identifier.parameters.push(ReadableParameter {
+        name: value.name.eng.clone(),
+        encoding: Some(encoding),
+        unit: scale.unit.clone(),
+        name_texts: named
+            .into_iter()
+            .filter(|(_, name)| !name.is_empty())
+            .map(|(language, name)| (language.to_string(), name.clone()))
+            .collect(),
+        encoding_texts: scale.states.clone(),
+    });
+    Some(value.name.eng.clone())
 }
 
 /// The place a number stands in on this car: the first that is its own, or

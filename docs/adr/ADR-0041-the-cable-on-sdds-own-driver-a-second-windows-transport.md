@@ -121,6 +121,11 @@ not to add a step to it.
    panel says it in words: on Windows's serial driver with its COM port, or
    on SDD's driver. For an adapter on `dtmonpro` the `port` field holds the
    device path the enumeration returned; the interface treats it as opaque.
+   *Amended 2026-12-31:* neither path hides what the other has found, and a
+   path that failed is told of only when there is no cable to show. Until then
+   a failure of the serial path ended the search, and a computer without a
+   single serial port was taken for such a failure: a cable on `dtmonpro`,
+   which makes no port, was never looked for there.
 5. **The protocol layer is untouched.** `MongooseJlrDevice<T: ByteTransport>`
    is generic over the transport already; the shell's `Link` gains a third
    variant and nothing in `mongoose-jlr` changes. The frames, timeouts and

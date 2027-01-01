@@ -8,6 +8,7 @@ import {
   ANOTHERS_AIRBAGS,
   canShow,
   CRASHED,
+  DRESSED,
   HEALTHY,
   isFaults,
   LAST_FAULTS,
@@ -24,7 +25,7 @@ import {
   YOUNG_GEARBOX,
   type Model,
 } from "./model";
-import { Head, type Go } from "./parts";
+import { Head, Sign, type Go } from "./parts";
 import { checkWords } from "./sayings";
 import type { SessionState } from "./session";
 import type { View } from "./view";
@@ -180,6 +181,7 @@ const TROUBLES: ReadonlyArray<{ scenario: number; name: string; why: string }> =
   { scenario: STRUCK, name: W("Удар без подушок"), why: NOT_THIS_CAR },
   { scenario: TWICE_CRASHED, name: W("Дві аварії"), why: NOT_THIS_CAR },
   { scenario: ANOTHERS_AIRBAGS, name: W("Блок подушок від іншого авто"), why: NOT_THIS_CAR },
+  { scenario: DRESSED, name: W("Скручений пробіг"), why: NOT_THIS_CAR },
   { scenario: SLOW_ENGINE, name: W("Двигун відповідає довго"), why: NOT_THIS_CAR },
   { scenario: SILENT_LINE, name: W("Мовчить лінія {line}"), why: NOT_THIS_CAR },
 ];
@@ -276,9 +278,9 @@ function Stepper({ model, onScenario }: { model: Model; onScenario: (scenario: n
   };
   return (
     <span className="scen">
-      <button type="button" aria-label={T("Попередній набір несправностей")} disabled={model.faults <= 1} onClick={() => onScenario(model.faults - 1)}>
+      <Sign says={T("Попередній набір несправностей")} disabled={model.faults <= 1} onClick={() => onScenario(model.faults - 1)}>
         ‹
-      </button>
+      </Sign>
       <input
         type="number"
         min={1}
@@ -293,9 +295,9 @@ function Stepper({ model, onScenario }: { model: Model; onScenario: (scenario: n
           if (event.key === "Enter") settle(true);
         }}
       />
-      <button type="button" aria-label={T("Наступний набір несправностей")} disabled={model.faults >= LAST_FAULTS} onClick={() => onScenario(model.faults + 1)}>
+      <Sign says={T("Наступний набір несправностей")} disabled={model.faults >= LAST_FAULTS} onClick={() => onScenario(model.faults + 1)}>
         ›
-      </button>
+      </Sign>
     </span>
   );
 }

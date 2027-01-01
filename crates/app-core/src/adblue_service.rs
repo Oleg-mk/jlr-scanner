@@ -16,6 +16,7 @@
 //! (`ADR-0022`). This owns the plan, the judgement and the drive; the core's
 //! loop asks for one step at a time.
 
+use crate::both_ways::{EitherRequest, EitherResult};
 use crate::live_read_service::{LIVE_READ_FLOOR, LIVE_READ_TIMEOUT};
 use crate::misfire_service::exchange;
 use crate::module_read_service::{hex, ModuleReadService};
@@ -27,14 +28,12 @@ use app_contracts::{
     AdapterInfo, CheckReading, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage,
     ModuleReadKind, ModuleReadRequest, VehicleContextInput,
 };
-use diagnostic_execution::{
-    prepare_standard_obd_transaction, PreparedDiagnosticTransaction, StandardObdResponder,
-};
+use diagnostic_execution::{prepare_standard_obd_transaction, StandardObdResponder};
 use diagnostic_session::adblue::{
     self as data, is_so, read, stored_at, AdBlueFlag, AdBlueRange, AdBlueReading, CarAdBlue,
 };
 use diagnostic_session::KnowledgeLibrary;
-use mongoose_jlr::{ExchangeTrace, MongooseJ1979ReadResult, MongooseUdsReadResult};
+use mongoose_jlr::{ExchangeTrace, MongooseUdsReadResult};
 use obd_j1979::{decode_response as decode_standard, J1979Request, J1979Response, ParameterValue};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -79,22 +78,10 @@ const LASTS_AT_MOST: Duration = Duration::from_secs(2 * 3600);
 
 static RUN_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-/// A request to the engine's module, by its own protocol or by the standard's.
-#[derive(Clone)]
-pub enum AdBlueTransaction {
-    Module(PreparedUdsTransaction),
-    Standard(PreparedDiagnosticTransaction),
-}
-
-pub enum AdBlueResult {
-    Module(Result<MongooseUdsReadResult, DiagnosticError>),
-    Standard(Result<MongooseJ1979ReadResult, DiagnosticError>),
-}
-
 pub struct AdBlueDue {
     pub index: usize,
     pub ecu_family: String,
-    pub transaction: AdBlueTransaction,
+    pub transaction: EitherRequest,
 }
 
 /// The run's next step.
@@ -117,7 +104,7 @@ enum Asks {
 struct Entry {
     asks: Asks,
     route_validation: String,
-    transaction: AdBlueTransaction,
+    transaction: EitherRequest,
     is_answered: bool,
     is_dropped: bool,
     failures: u32,
@@ -294,7 +281,7 @@ impl AdBlueService {
     pub fn record(
         &mut self,
         index: usize,
-        result: AdBlueResult,
+        result: EitherResult,
         trace: Option<ExchangeTrace>,
         synthetic: bool,
         now: Instant,
@@ -369,7 +356,7 @@ impl Run {
             let asks = Asks::Identifier(identifier);
             if entries.iter().all(|one| one.asks != asks) {
                 let (transaction, route) = prepare(library, context, &its.ecu_family, identifier)?;
-                entries.push(entry(asks, AdBlueTransaction::Module(transaction), route));
+                entries.push(entry(asks, EitherRequest::Module(transaction), route));
             }
         }
         let codes = ModuleReadRequest {
@@ -379,7 +366,7 @@ impl Run {
             identifier: None,
         };
         let codes = ModuleReadService::prepare(library, &codes)?;
-        let transaction = AdBlueTransaction::Module(codes.transaction);
+        let transaction = EitherRequest::Module(codes.transaction);
         entries.push(entry(Asks::Codes, transaction, codes.route_validation));
         // Where the module is not at the standard's address for the engine it
         // is not asked by the standard, and the instruments say the end.
@@ -391,7 +378,7 @@ impl Run {
         if let (Some(responder), Ok(request)) = (responder, standard) {
             if let Ok(transaction) = prepare_standard_obd_transaction(request, responder) {
                 let route = entries[0].route_validation.clone();
-                let transaction = AdBlueTransaction::Standard(transaction);
+                let transaction = EitherRequest::Standard(transaction);
                 entries.push(entry(Asks::Standard(request), transaction, route));
             }
         }
@@ -461,13 +448,14 @@ impl Run {
     fn record(
         &mut self,
         index: usize,
-        result: AdBlueResult,
+        result: EitherResult,
         trace: Option<&ExchangeTrace>,
         now: Instant,
     ) {
         let asks = self.entries[index].asks;
+        let mut is_for_now = false;
         let (record, is_told, is_refused) = match (&self.entries[index].transaction, result) {
-            (AdBlueTransaction::Module(transaction), AdBlueResult::Module(result)) => {
+            (EitherRequest::Module(transaction), EitherResult::Module(result)) => {
                 let transaction = transaction.clone();
                 let record = self.record_of(index, &transaction, &result, trace);
                 let brought = result.ok().and_then(|raw| {
@@ -481,7 +469,7 @@ impl Run {
                 );
                 (record, self.take(brought.flatten()), is_refused)
             }
-            (AdBlueTransaction::Standard(transaction), AdBlueResult::Standard(result)) => {
+            (EitherRequest::Standard(transaction), EitherResult::Standard(result)) => {
                 let record = exchange(transaction, &result, trace);
                 let Asks::Standard(request) = asks else {
                     return;
@@ -490,6 +478,7 @@ impl Run {
                     self.heard = now;
                     decode_standard(request, &raw.raw_diagnostic_response)
                 });
+                is_for_now = matches!(&brought, Some(Err(error)) if error.is_for_now());
                 let is_refused = matches!(brought, Some(Err(_)));
                 (record, self.take_the_standards(brought), is_refused)
             }
@@ -502,6 +491,11 @@ impl Run {
             entry.failures = 0;
             self.due.remove(&index);
             self.follow(asks, now);
+            return;
+        }
+        // Not now is not never: its turn comes again on the drive.
+        if is_for_now {
+            self.due.remove(&index);
             return;
         }
         entry.failures += 1;
@@ -1012,7 +1006,7 @@ fn is_in_force(status: u8, told: u8) -> bool {
     status & FAILS != 0 || status & FAILED_IN_THIS_CYCLE_OR_THE_LAST != 0 && !has_passed
 }
 
-fn entry(asks: Asks, transaction: AdBlueTransaction, route_validation: String) -> Entry {
+fn entry(asks: Asks, transaction: EitherRequest, route_validation: String) -> Entry {
     Entry {
         asks,
         route_validation,

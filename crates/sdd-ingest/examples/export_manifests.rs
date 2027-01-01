@@ -73,7 +73,7 @@ use sdd_ingest::{
     ConfigurationMenuAdapter, ConverterCatalogue, CrashRecordKind, CrashRecordShelf,
     DiagnosisLeftOut, DiagnosisWords, DiagnosisYear, DiagnosticAdviceAdapter, DidFormattingAdapter,
     DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, FuelTrimMemory, FuelTrimShelf,
-    GearboxShelf, GearboxWearShelf, GearsShelf, IvsLineageAdapter, LeftOut, LiveLeftOut,
+    GearboxShelf, GearboxWearShelf, GearsShelf, IvsLineageAdapter, LeftOut, LiveKin, LiveLeftOut,
     LiveListAdapter, LiveWords, ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter,
     ModuleLayouts, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
     ProcedureWords, RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter,
@@ -1197,19 +1197,23 @@ fn export_live_lists(
 ) -> Result<(String, usize, usize), Box<dyn std::error::Error>> {
     let words: LiveWords =
         serde_json::from_str(&std::fs::read_to_string(folder.join("words.json"))?)?;
-    let adapter = LiveListAdapter {
-        scales,
-        russian,
-        words: &words,
-    };
     let mut files: Vec<_> = std::fs::read_dir(folder.join("lists"))?
         .map(|entry| entry.map(|entry| entry.path()))
         .collect::<Result<_, _>>()?;
     files.sort();
+    let lists: Vec<String> = files
+        .iter()
+        .map(std::fs::read_to_string)
+        .collect::<Result<_, _>>()?;
+    let adapter = LiveListAdapter {
+        scales,
+        russian,
+        words: &words,
+        kin: &LiveKin::of(lists.iter().map(String::as_str))?,
+    };
     let mut left_out = LiveLeftOut::default();
     let mut bundle = Bundle::create(out, "live_list.json")?;
-    for file in files {
-        let gathered = std::fs::read_to_string(&file)?;
+    for (file, gathered) in files.iter().zip(&lists) {
         let program = file.file_stem().and_then(|name| name.to_str());
         let program = program.ok_or("a list with no name")?;
         let source = source_record(
@@ -1218,7 +1222,7 @@ fn export_live_lists(
             "the list, and the lists of the fault codes".into(),
             gathered.as_bytes(),
         )?;
-        let batch = adapter.batch(&source, &gathered, &mut left_out)?;
+        let batch = adapter.batch(&source, gathered, &mut left_out)?;
         store.ingest_batch(LIVE_LIST_PARSER_ID, LIVE_LIST_PARSER_VERSION, batch.clone())?;
         bundle.push(&batch)?;
     }

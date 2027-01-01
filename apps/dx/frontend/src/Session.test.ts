@@ -669,6 +669,7 @@ describe("a kept session", () => {
   it("counts a block that answered without its codes among those that answered, and compares none of its codes (2026-12-22)", () => {
     const x = keptSession({
       startedUnixMs: 1,
+      car: null,
       answered: ["ABS"],
       silent: ["PCM"],
       untold: ["IPC"],

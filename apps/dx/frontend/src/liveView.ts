@@ -1,4 +1,5 @@
 import type {
+  BeyondSnapshot,
   LiveReadEntryRequest,
   LiveReadEntryStatus,
   LiveReadValue,
@@ -88,6 +89,27 @@ export function valuesOf(lists: Lists | null, { block, code }: CodeAt): CodeValu
     return offer === undefined ? [] : [{ ...offer, isMeasured }];
   });
 }
+
+/** What a block knows beyond its list, as the core last told of it (ADR-0064); or that it could not be asked. */
+export type Beyond = BeyondSnapshot | "failed";
+
+/** One thing a block has answered beyond its list, with what it said. */
+export interface Found extends Offer {
+  value: Reading;
+}
+export const foundOf = (block: string, told: Beyond | undefined): Found[] =>
+  told === undefined || told === "failed"
+    ? []
+    : told.answers.flatMap(({ identifier, values }) =>
+        offersOf(block, [identifier]).flatMap((offer) => {
+          const value = values.find((one) => one.name === offer.name);
+          return value === undefined ? [] : [{ ...offer, value }];
+        }),
+      );
+
+/** One that is being asked is asked no further: what it has answered stays. */
+export const askedNoFurther = (told: Beyond, ended: NonNullable<BeyondSnapshot["ended"]>): Beyond =>
+  told === "failed" || told.state !== "RUNNING" ? told : { ...told, state: "FINISHED", ended };
 
 /** What SDD names for this car first, then what it names for the block type alone. */
 export function blockOffers(entry: ModuleSurveyEntry): { own: Offer[]; type: Offer[] } {
@@ -255,19 +277,20 @@ export interface Section {
   rows: Array<{ key: string; name: string }>;
 }
 
-/** So many states of one thing are gathered under its name. */
+/** So many of one thing are gathered under its name. */
 const GROUPED = 3;
 const DASH = " — ";
 
 /**
- * The rows in their order, and after them the states SDD keeps by the dozen - a block's inputs, its reasons for a
- * lesser mode - each under the name of what they are states of. The reasons are numbered in the name itself: the number
- * goes where nothing but it tells their first words apart, and stays where it is the row's own ("Cylinder 1").
+ * The rows in their order, and after them what comes `by the dozen` - a block's inputs, its reasons for a lesser mode,
+ * what it has counted of every cylinder - each under the name of what they are of. The reasons are numbered in the name
+ * itself: the number goes where nothing but it tells their first words apart, and stays where it is the row's own
+ * ("Cylinder 1").
  */
-export function sectionsOf(set: readonly string[], states: ReadonlySet<string>, titles: Record<string, string>): Section[] {
+export function sectionsOf(set: readonly string[], byTheDozen: ReadonlySet<string>, titles: Record<string, string>): Section[] {
   const split = (key: string): { of: string; own: string } | null => {
     const at = titles[key].indexOf(DASH);
-    return at < 0 || !states.has(key) ? null : { of: titles[key].slice(0, at), own: titles[key].slice(at + DASH.length) };
+    return at < 0 || !byTheDozen.has(key) ? null : { of: titles[key].slice(0, at), own: titles[key].slice(at + DASH.length) };
   };
   const plain = (words: string) => words.replace(/\s*\d+/, "");
   const gather = (nameOf: (words: string) => string): Map<string, string[]> => {

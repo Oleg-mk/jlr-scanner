@@ -419,7 +419,20 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 /* «Історія сесій» (2026-12-08, the owner): the sessions on three quarters, the chosen one on one quarter */
 .sstable tr.sel td{background:var(--row-hover)}
 .sstable td:last-child{width:120px;text-align:right}
-.sstable .cur{color:var(--gold);font-size:12px;letter-spacing:1.5px;text-transform:uppercase;margin-left:8px}
+/* this car's sessions or every car's (2026-12-31): the columns are the same, whatever stands in them, and the switch keeps its place with
+   the search beside it */
+.sstable{table-layout:fixed}
+.sstable th:nth-child(1){width:21%}.sstable th:nth-child(3){width:22%}.sstable th:nth-child(4){width:14%}.sstable th:last-child{width:134px}
+@media screen and (max-width:1400px){.sstable th:nth-child(4){width:112px}}
+@media screen and (min-width:1051px) and (max-width:1279px){
+.sstable :is(td,th),.sstable tr.grp th{padding-left:8px;padding-right:8px}
+.sstable th:nth-child(4),.sstable th:last-child{width:100px}
+.sstable .detbtn{width:84px}
+}
+@media screen and (min-width:1051px) and (max-width:1151px){.sstable th:nth-child(1){width:100px}.sstable th:nth-child(3){width:106px}}
+.ssq{flex:0 1 280px;min-width:0;margin-left:auto}
+.ssq + .views{margin-left:0}
+.sstable .cur{display:block;margin-top:3px;color:var(--gold);font-size:12px;letter-spacing:1.5px;text-transform:uppercase}
 .sspanel{position:sticky;top:var(--under)}
 .sspanel .primary,.sspanel .secondary{width:100%;margin-top:8px}
 /* two sessions side by side (2026-12-15) */
@@ -438,6 +451,73 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .report .data.said{table-layout:fixed}
 .report .data.said td{white-space:normal}
 .report .data.said th:first-child{width:118px}
+/* the report's window (2026-12-31): its head and its keys stand, and only the paper between them scrolls. Both papers have
+   one window, so that nothing but the paper changes when the other is chosen */
+.dialog.paper{display:flex;flex-direction:column;width:min(880px,100%);height:100%;padding:0;overflow:hidden}
+.dialog .paperhead{flex:none;gap:16px;margin:0;padding:14px 28px;border-bottom:1px solid var(--line)}
+.dialog .paperhead h3{margin:0}
+.paperbody{flex:1 1 0;min-height:0;overflow-y:scroll;overscroll-behavior:contain;padding:20px 28px 26px}
+.dialog.paper .dialogbtns{flex:none;margin:0;padding:14px 28px;border-top:1px solid var(--line)}
+.dialog .modelnote{margin:auto auto auto 0;color:var(--ink-quiet);font-size:12px}
+.onpaper{display:none}
+/* «Перед купівлею»: what to ask, what is in order, what the car does not tell; then what that rests on */
+.buy{color:var(--ink-body);font-size:14px;line-height:1.45}
+.dialog .buy p{margin:0;color:inherit;line-height:1.45}
+.bycar{display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.bycar > div{min-width:0}
+.dialog .bycar h3{margin:4px 0 6px;color:var(--ink);font-size:28px;line-height:1.15}
+.dialog .buy .plate{margin-bottom:14px}
+.dialog .buy .byname{color:var(--ink);font-size:20px;line-height:1.3}
+.bycar img{flex:none;width:236px;height:auto;margin:0 4px -4px 0}
+.bycar dl{display:grid;grid-template-columns:auto auto;justify-content:start;gap:3px 16px;margin:10px 0 0}
+.bycar dt{color:var(--ink-quiet)}
+.bycar dd{margin:0;color:var(--ink);font-weight:600}
+.stats.bysums{grid-template-columns:repeat(3,minmax(0,1fr));margin:16px 0 0}
+.bygroup h4{margin:20px 0 2px;color:var(--gold);font-size:12px;font-weight:600;letter-spacing:1.5px;text-transform:uppercase}
+.byrow{display:grid;grid-template-columns:22px 128px minmax(0,1fr);gap:0 14px;padding:9px 0;border-bottom:1px solid var(--line)}
+.byrow:last-child{border-bottom:0}
+.byrow > b{color:var(--ink);font-weight:600;line-height:22px}
+.buy .byrow p{line-height:22px}
+.buy .byrow .todo{display:flex;gap:8px;color:var(--ink);font-weight:600}
+.bya{flex:none;width:18px;height:22px;fill:none;stroke:var(--gold);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.dialog .buy .bybeyond{margin-top:14px;padding:11px 15px;border:1px solid var(--line);border-radius:var(--corner-plate);background:var(--note)}
+.bybeyond b{color:var(--ink);font-weight:600}
+/* the car's distance from the farthest down: over the line of what the panel shows stands what it has not come to yet */
+.byline{list-style:none;margin:8px 0;padding:0}
+.byline li{position:relative;display:grid;grid-template-columns:112px 22px minmax(0,1fr);gap:0 12px;padding:7px 0}
+.byline b{color:var(--ink);font-weight:600;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.byline i{position:relative}
+.byline i::before{content:"";position:absolute;left:10px;top:-8px;bottom:-22px;border-left:2px solid var(--line-strong)}
+.byline li:first-child i::before{top:10px}
+.byline li:last-child i::before{bottom:auto;height:16px}
+.byline li:only-child i::before{display:none}
+.byline li.ahead i::before{border-left-style:dashed}
+.byline i::after{content:"";position:absolute;box-sizing:border-box;left:4px;top:3px;width:14px;height:14px;border:2px solid var(--ink-quiet);border-radius:50%;background:var(--plate)}
+.byline li.ahead i::after{border-color:var(--amber-edge);background:var(--amber-edge);border-radius:2px;transform:rotate(45deg)}
+.byline li.now{margin:5px 0;padding:9px 0;border:1px solid var(--gold);border-width:1px 0;background:var(--gold-ground)}
+.byline li.now span{color:var(--ink);font-weight:600}
+.byline li.now i::after{border-color:var(--gold);background:var(--gold)}
+.bytwo{display:grid;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr);gap:0 28px}
+.bytwo.even{grid-template-columns:repeat(2,minmax(0,1fr))}
+.buy .data{margin-top:6px}
+.buy .data th,.buy .data td{padding:7px 12px 7px 0}
+.buy .data:not(.bycodes) :is(th,td):nth-child(n+2){padding-right:0;padding-left:12px;text-align:right;white-space:nowrap}
+.bycodes td:is(:nth-child(2),:nth-child(4),:nth-child(5)){white-space:nowrap}
+.buy .bycodes th{vertical-align:bottom;white-space:normal}
+.bycodes th:first-child{width:23%}
+.dialog .buy .bysame{margin-top:6px}
+.byfacts,.bymore{margin:9px 0 0}
+.byfacts > div{display:grid;grid-template-columns:112px minmax(0,1fr);gap:0 12px;padding:3px 0}
+.byfacts dt{color:var(--ink-quiet)}
+.byfacts dd{margin:0;color:var(--ink)}
+.bymore{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;margin:4px 0 8px}
+.bymore > div{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--line)}
+.bymore dd{margin:0;color:var(--ink);font-weight:600;white-space:nowrap}
+.dialog .buy .muted{margin-top:6px;color:var(--ink-quiet);font-size:12px}
+.byfoot{margin-top:18px;padding-top:9px;border-top:1px solid var(--line);color:var(--ink-quiet);font-size:12px;line-height:1.4}
+.byreads{margin-top:22px;color:var(--ink)}
+.paperbody .notice{margin-top:22px}
+.paperbody .notice .secondary{margin-top:12px}
 /* «Конфігурація і програми блоків» («Програмування та конфігурація» from 2026-12-08 to 12-18): the configuration and the blocks' software
    on three quarters, one switch between them; the chosen item on one quarter */
 .seg{display:inline-flex;gap:8px}
@@ -876,7 +956,7 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .stats.paired > .stat{display:block}
 .stats.paired > .stat > strong{float:right;min-width:0;margin:1px 0 0 12px;font-size:20px;line-height:17px}
 }
-#mileage .views > button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:112px}
+:is(#mileage,#sessions) .views > button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:112px}
 .views .lock{margin-left:0}
 .split > .panel.alone{grid-column:span 3}
 /* «Аварії» (2026-12-30, the owner: «Так, будуємо»): the five seconds before the hit, the car from above with its dent, and what went
@@ -1010,8 +1090,35 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 @media screen and (min-width:1051px) and (max-width:1279px){.lvopt small{display:none}}
 .lvopt.off{opacity:.5;cursor:default}
 .lvopt.off input{cursor:default}
-.lvcount{font-size:12px;color:var(--ink-quiet);margin-top:10px}
 .lvmore{font-size:12px;color:var(--ink-quiet);padding:10px 6px}
+/* what the block knows beyond its list (ADR-0064, the owner's «робимо до випуску» of 2027-01-01): a switch of two halves under
+   the search, and under the list one foot of the same height in both, so that neither moves the list. What the block has said
+   stands at the name's right as the unit does there; words of a state, and all of it in a quarter that is narrow, go under the name */
+.lvseg{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px;margin:4px 0 6px}
+.lvseg button{min-width:64px;min-height:44px;padding:0 6px;border:1px solid var(--edge);border-radius:var(--corner);background:transparent;color:var(--ink-body);font-size:14px;line-height:1.2;text-wrap:balance}
+.lvseg button:hover{background:var(--row-hover)}
+.lvseg button[aria-pressed="true"]{background:var(--row-on);border-color:var(--gold);color:var(--ink)}
+.lvsaid{margin:0;padding:10px 6px 4px;color:var(--ink-quiet);font-size:12px;line-height:1.45}
+.lvsaid > span::before{content:" "}
+.lvasking{margin:0;padding:18px 6px}
+.lvopt.told small{display:block;color:var(--ink);font-size:14px;font-weight:600}
+.lvopt.told.long{flex-wrap:wrap;row-gap:2px}
+.lvopt.told.long > span{flex:1 1 0}
+.lvopt.told.long small{flex:1 0 100%;margin:0;padding:0 0 0 28px;white-space:normal}
+.lvfoot{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;margin-top:6px}
+.lvfoot button{min-height:44px;padding:0 14px}
+.lvcount{font-size:12px;color:var(--ink-quiet)}
+@media screen and (min-width:1051px) and (max-width:1500px){
+.lvopt.told{flex-wrap:wrap;row-gap:2px}
+.lvopt.told > span{flex:1 1 0}
+.lvopt.told small{flex:1 0 100%;margin:0;padding:0 0 0 26px;white-space:normal}
+}
+@media screen and (min-width:1051px) and (max-width:1700px){.lvseg{grid-template-columns:auto minmax(0,1fr)}}
+@media screen and (min-width:1051px) and (max-width:1500px){.lvseg button{font-size:12px}}
+@media screen and (min-width:1051px) and (max-width:1399px){.lvword{display:none}}
+@media screen and (min-width:1051px) and (max-width:1279px){.lvseg button{min-width:0}.lvfoot{flex-wrap:wrap}}
+/* a low window: the block's name says what its field is, and the half's that it is more than the list */
+@media screen and (min-width:1280px) and (max-height:800px){.lvpick > .lvlabel{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.lvsaid > .lvwhy{display:none}}
 /* a code's own live values (ADR-0061, the owner's «Так, будуємо» of 2026-12-31): beside an opened code what there is to look at and
    the key that leads there; on this page the four of them on tiles over both columns in place of the dials, and in the quarter
    the code itself. A name has two lines of its tile, and a third where it needs it: it is what tells one voltage from the next */
@@ -1025,6 +1132,7 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .lvlook li:first-child{border-top:0}
 .lvlook small{flex:none;color:var(--ink-quiet);font-size:12px}
 .lvlook .more{color:var(--ink-quiet)}
+.lvlook > div + div{margin-top:8px;padding-top:14px;border-top:1px solid var(--line-soft)}
 .lvcodes + .lvsplit{margin-top:0}
 .lvcodes .lvtile .eyebrow{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;min-height:34px;white-space:normal}
 @media screen and (max-width:1279px){.lvcodes .lvtile .eyebrow{-webkit-line-clamp:4}}
@@ -1047,6 +1155,12 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 @media screen and (max-width:1279px){
 .lvof{grid-template-columns:minmax(0,1fr) minmax(230px,290px);gap:12px 20px}
 .lvlook{padding-left:14px;padding-right:14px}
+}
+/* no room for the two times of a code beside it: it goes over the words, its parts side by side */
+@media screen and (max-width:1151px){
+.lvof{grid-template-columns:minmax(0,1fr)}
+.lvlook{order:-1;display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:0 24px;margin-bottom:4px}
+.lvlook > div + div{margin-top:0;padding-top:0;border-top:0}
 }
 @media screen and (max-width:1400px){.lvsay dl{grid-template-columns:minmax(0,1fr);gap:2px}.lvsay dd + dt{margin-top:8px}}
 @media screen and (max-width:1050px){.lvsay{flex:none;overflow:visible}}
@@ -1262,6 +1376,21 @@ label.blockpick{cursor:pointer}
 /* the gold, the height and the size of the buttons at the page's head, under the table's right edge (the owner, 2026-12-15) */
 .clearall{display:block;min-height:44px;margin:16px 0 0 auto;padding:10px 20px;border:1px solid var(--key-gold-edge);border-radius:var(--corner);background:var(--key-gold);box-shadow:var(--key-gold-lip);color:var(--key-gold-ink);font-weight:600}
 .blocklist{color:var(--ink)}
+/* «Історія сесій» with every car's beside this one's (2026-12-31): one of its tiles is a day and a car's name, and neither goes beside
+   the other: the day stands under its caption at the left, as a word does, and the name has the whole of the line under it. The heights
+   are what the longest words of either view need, in the language that needs the most */
+@media screen and (max-width:1919px){
+.stats.paired.dated > .stat{display:block;min-height:93px}
+.stats.paired.dated > .stat > strong{float:right;min-width:0;margin:1px 0 0 12px;font-size:20px;line-height:17px}
+.stats.paired.dated > .stat > strong.word{float:none;margin:2px 0 0;line-height:24px;text-align:left}
+}
+@media screen and (max-width:1499px) and (max-height:767px){.stats.paired.dated > .stat{min-height:104px}}
+@media screen and (max-width:1365px){.stats.paired.dated > .stat{min-height:121px}}
+@media screen and (min-width:1051px) and (max-width:1151px){
+.stats.paired.dated > .stat{min-height:138px}
+.stats.paired.dated > .stat > strong.word{font-size:16px}
+}
+@media screen and (max-width:1050px){.stats.paired.dated > .stat{min-height:96px}}
 /* three lines of words, where the tiles are at their narrowest */
 @media screen and (min-width:1051px) and (max-width:1279px){.stats.paired > .stat{min-height:104px}}
 @media(max-width:1050px){.split > .panel.alone{grid-column:auto}.app{grid-template-columns:244px 1fr}.sidetop{padding:0 10px}.sidemid{padding-left:10px;padding-right:4px}.sidebottom{margin:0 10px}.navlabel{margin-left:8px;margin-right:8px}.nav button{gap:8px;padding-left:8px;padding-right:8px}.carcard{grid-template-columns:56px minmax(0,1fr)}.carcard img{width:56px}.brand .emblem{width:48px;height:36px}.brand strong{font-size:16px;letter-spacing:0}.brand small{letter-spacing:0}.workspace{padding:20px 12px}.top{padding:8px 12px;flex-wrap:wrap;row-gap:8px}.top>div:first-child{flex:1 1 220px;min-width:0}.split{grid-template-columns:1fr}.split > .panel:first-child,.split > .panel:last-child{grid-column:auto}.faultlist{min-height:0}.faultlist > .scroll{position:static;max-height:420px}.blockpanel{position:static}.split > .lvmain{grid-column:auto}.rtpanel{position:static}.pgpanel{position:static}.sspanel{position:static}.mlpanel{position:static}.lvlistwrap{min-height:0}.lvlist{position:static;max-height:420px}.status{gap:9px}.hero{min-height:160px}.stats{grid-template-columns:1fr 1fr}}
@@ -1578,10 +1707,59 @@ html,body{height:100%;overflow:hidden}
 .split.spsplit > .spdo{overflow-y:scroll;padding-right:14px}
 .spsplit > .spdo > .panelhead{margin-right:-14px;padding-right:14px}
 }
-/* on paper the report alone, as long as it is: the page under its window stays on the screen */
+/* on paper the report alone, as long as it is: the page under its window stays on the screen. The margins are the sheets' own,
+   on every page they run on to: a browser that has none to write in adds no address and no date of its own (2026-12-31) */
+@page{margin:0}
 @media print{
+html,body{background:none}
 body:has(.overlay.open) .app{display:none}
 .overlay.open{position:static;display:block;background:none;padding:0}
-.overlay.open .dialog{width:auto;max-height:none;overflow:visible;border:0;padding:0}
-.dialogbtns{display:none}
+.overlay.open .dialog{display:block;width:auto;height:auto;max-height:none;overflow:visible;border:0;padding:0;background:none}
+.dialog .paperhead,.dialog.paper .dialogbtns{display:none}
+.paperbody{overflow:visible;padding:0}
+.onpaper{display:block}
+/* the marks and the line of the panel's number are said by their ground too, and it is not left out to save ink */
+.sheet{padding:11mm 14mm 9mm;-webkit-box-decoration-break:clone;box-decoration-break:clone;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.sheet.first{break-after:page}
+.byrow,.byline li,.bybeyond,.bysums,.byfacts > div,.bymore > div,.sheet tr,.bysign,.byfoot{break-inside:avoid}
+/* nor does the foot begin a page alone */
+.sheet h4,.sheet thead,.bybeyond,.bysign{break-after:avoid}
+.sheet .byfoot{break-before:avoid}
+.byrow{grid-template-columns:22px 120px minmax(0,1fr);padding:6px 0}
+/* a sheet has less room than a window that scrolls */
+.bygroup h4{margin-top:16px}
+.byline{margin:4px 0}
+.byline li{padding:5px 0}
+.byline li.now{margin:4px 0;padding:7px 0}
+.buy .data th,.buy .data td{padding-top:5px;padding-bottom:5px}
+.byfacts > div{padding:2px 0}
+.bymore > div{padding:5px 0}
+/* and the details have the most to hold */
+.sheet:not(.first) .bygroup h4{margin-top:12px}
+.sheet:not(.first) .bybrand{margin-bottom:12px;padding-bottom:8px}
+.sheet:not(.first) .byline li:not(.now){padding:4px 0}
+.sheet:not(.first) .data :is(th,td){padding-top:4px;padding-bottom:4px}
+.sheet:not(.first) .bymore > div{padding:4px 0}
+.buy .byrow p{line-height:20px}
+.byrow p:first-child{padding-top:1px}
+.bya{height:20px}
+.bybrand{display:flex;align-items:center;gap:12px;margin-bottom:16px;padding-bottom:10px;border-bottom:2px solid var(--gold)}
+.bybrand img{width:48px;height:36px;border-radius:var(--corner)}
+.bybrand b{color:var(--ink);font-size:16px;font-weight:600}
+.bybrand i{color:var(--gold);font-style:normal}
+.bybrand span{margin-left:auto;color:var(--ink-quiet);font-size:12px}
+.sheet .bybrand + .bygroup h4{margin-top:0}
+.bysign{display:grid;grid-template-columns:auto 1fr auto 1fr;gap:12px;align-items:end;padding-top:26px;color:var(--ink-quiet)}
+.bysign i{border-bottom:1px solid var(--line-strong)}
+.byfoot,.byfoot.onpaper{display:flex;justify-content:space-between;gap:24px;margin-top:14px}
+.byfoot span + span{flex:none;white-space:nowrap}
+}
+/* the engine of Windows breaks a sheet of this kind over the pages well: there the place for a name and the foot stand at the
+   sheet's end, whichever of the papers it is */
+@supports not (-webkit-hyphens:none){
+@media print{
+.buy.sheet{display:flex;flex-direction:column;min-height:calc(100vh - 1mm)}
+.sheet.first .bysign,.sheet:not(.first) .byfoot{margin-top:auto}
+.buy.sheet:not(.first) > :nth-last-child(2){margin-bottom:14px}
+}
 }

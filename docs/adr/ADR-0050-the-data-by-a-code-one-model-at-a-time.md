@@ -93,3 +93,27 @@ library whole and the same in parts, asked of all 58 cars of the list, say the s
 wrong code, a code for one model, another model refused, a start with the service off, a code
 for every model. The same day the service was put on its address, and the window as it goes out
 did the same there with a tester's code, a start with the internet off among it. No car yet.
+
+## Amendment, 2026-12-31: the card says which edition it opens
+
+The owner, of the report before buying (`ADR-0062`): «пропоную виключно про версію для користування цією функцією … але
+тестерам дає доступ до всього функціоналу, згоден?», and «Так, будуємо». Until 2.2.7 the locks of Professional were shut
+for everybody, a tester too, and the key beside them led to a table and no further. `ADR-0047` had said how an edition is
+opened: by the server's permit.
+
+- **The permit is the card** (item 3), and from schema 3 it has one line more, `edition=PROFESSIONAL` or `edition=FREE`,
+  under the same signature. The service keeps the edition beside the code's hash; a code with none is Free. It lies on the
+  computer with the data, so it works without the internet as long as they do.
+- **The program says that it reads schema 3**, and that is all that is added to what goes out (item 2). One of 2.2.7 and
+  before says nothing and is given a card of schema 2: it would refuse one it does not know. So the service goes first and
+  the program after, and a tester who has not updated loses nothing.
+- **A card that names no edition opens everything**: it was made for a tester or for the owner, as every one before this day
+  was, by hand or by a code. A word the program does not know opens what is free.
+- The window begins as the edition it was at its last start, and takes the card's word as soon as the card is read.
+- **It is a lock and not a wall.** The program is open (`AGPL-3.0`), and whoever changes it can open what it shuts; what
+  nobody has without a code is the data. Before anything is sold, what is sold has to be given by the service and not
+  only opened by the window: decided together with the price and a lawyer's view, none of which is taken here.
+
+`IMPLEMENTED` / `FIXTURE_TESTED`: `diagnostic-session` (a card with the edition is ours until the edition is changed; a stamp
+of before opens everything), the service (six tests of its own), `cloud.ts` and the window. The service that answers testers
+has not been changed yet: that goes with the next release.

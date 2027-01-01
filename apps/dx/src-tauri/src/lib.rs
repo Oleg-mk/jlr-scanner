@@ -13,15 +13,18 @@
 //! made: of the engine's own stops and starts (ADR-0055), of the misfires of
 //! each cylinder (ADR-0056), of what the automatic gearbox has learned and of
 //! whether its gears engage (ADR-0057), of the mixture the engine burns (ADR-0058), and of the
-//! fluid a diesel's exhaust is cleaned with (ADR-0059).
+//! fluid a diesel's exhaust is cleaned with (ADR-0059). The airbags' module is
+//! asked for its records of a crash (ADR-0060), and all of them for what they
+//! remember of the car's past (ADR-0062).
 
 use app_contracts::{
     AdBlueOffer, AdBlueRequest, AdBlueSnapshot, AdapterSnapshot, AdapterVoltageSnapshot,
-    BatteryReadRequest, BatteryReadSnapshot, CaptureSnapshot, CarIdentificationSnapshot, CauseList,
-    CauseRequest, CcfReadRequest, CcfReadSnapshot, ComplaintChoice, CrashRecordOffer,
-    CrashRecordRequest, CrashRecordSnapshot, DtcClearRequest, DtcClearSnapshot, FaultCausesList,
-    FaultCausesRequest, FaultRecordsRequest, FaultRecordsSnapshot, FuelTrimOffer, FuelTrimSnapshot,
-    GearboxOffer, GearboxRequest, GearboxSnapshot, GearsSnapshot, LibraryPart, LibrarySnapshot,
+    BatteryReadRequest, BatteryReadSnapshot, BeyondRequest, BeyondSnapshot, CaptureSnapshot,
+    CarIdentificationSnapshot, CarPastRequest, CarPastSnapshot, CauseList, CauseRequest,
+    CcfReadRequest, CcfReadSnapshot, ComplaintChoice, CrashRecordOffer, CrashRecordRequest,
+    CrashRecordSnapshot, DtcClearRequest, DtcClearSnapshot, FaultCausesList, FaultCausesRequest,
+    FaultRecordsRequest, FaultRecordsSnapshot, FuelTrimOffer, FuelTrimSnapshot, GearboxOffer,
+    GearboxRequest, GearboxSnapshot, GearsSnapshot, IgnitionSnapshot, LibraryPart, LibrarySnapshot,
     LiveLists, LiveListsRequest, LiveReadRequest, LiveReadSnapshot, MileageSurveyRequest,
     MileageSurveySnapshot, MisfireOffer, MisfireSnapshot, ModulePassportRequest,
     ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot, ReadableIdentifierSummary,
@@ -29,20 +32,24 @@ use app_contracts::{
     StopStartSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot,
     VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
-use app_core::{AppCore, BenchAdBlue, BenchCrashes, BenchGearbox, BenchMixture, BenchMood};
+use app_core::{
+    AppCore, BenchAdBlue, BenchCrashes, BenchGearbox, BenchMixture, BenchMood, BenchPast,
+};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::State;
 
-/// The numbers under which the digital model shows more than faults: a module
-/// of the airbags out of another car, two crashes in its memory, one the
+/// The numbers under which the digital model shows more than faults: a car
+/// dressed for a sale, its odometer turned back over a crash and its codes
+/// erased, a module of the airbags out of another car, two crashes in its memory, one the
 /// airbags stayed still in and one they went off in, a gearbox whose fourth
 /// gear and fifth do not engage, an engine
 /// that warns of its exhaust fluid and a tank of it that is too full, an engine
 /// that sucks in air and one short of fuel, a gearbox that is still learning
 /// and one that is worn, a cylinder that misfires, an engine's block that takes
 /// its time, and a line on which nobody answers.
+const DRESSED_FOR_A_SALE: u32 = 985;
 const ANOTHER_CARS_AIRBAGS: u32 = 986;
 const TWO_CRASHES: u32 = 987;
 const LIGHT_CRASH: u32 = 988;
@@ -86,11 +93,15 @@ fn mood_of(scenario: u32, low_battery: bool) -> BenchMood {
             _ => BenchAdBlue::Sound,
         },
         crashes: match scenario {
-            CRASH => BenchCrashes::Fired,
+            CRASH | DRESSED_FOR_A_SALE => BenchCrashes::Fired,
             LIGHT_CRASH => BenchCrashes::Struck,
             TWO_CRASHES => BenchCrashes::Both,
             ANOTHER_CARS_AIRBAGS => BenchCrashes::AnotherCars,
             _ => BenchCrashes::None,
+        },
+        past: match scenario {
+            DRESSED_FOR_A_SALE => BenchPast::Dressed,
+            _ => BenchPast::Honest,
         },
     }
 }
@@ -247,6 +258,15 @@ async fn read_adapter_voltage(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<AdapterVoltageSnapshot, String> {
     at_work(&core, move |core| core.read_adapter_voltage()).await
+}
+
+/// How the car's ignition stands, by its own word (ADR-0063).
+#[tauri::command]
+async fn read_ignition(
+    core: State<'_, Arc<AppCore>>,
+    context: VehicleContextInput,
+) -> Result<IgnitionSnapshot, String> {
+    at_work(&core, move |core| core.read_ignition(context)).await
 }
 
 // ---------------------------------------------------------------- the car
@@ -530,9 +550,23 @@ async fn stop_fuel_trim_check(core: State<'_, Arc<AppCore>>) -> Result<FuelTrimS
     at_work(&core, move |core| core.stop_fuel_trim_check()).await
 }
 
-/// SDD's two checks of the fluid a diesel's exhaust is cleaned with (ADR-0059):
-/// whether it has them for this car, then how much is in the tank, and the
-/// drive on which the engine tries the catalyst. Nothing is written to the car.
+/// What a module knows beyond its list (ADR-0064): asked once, when the person
+/// asks. Nothing is written to the car.
+#[tauri::command]
+async fn start_beyond_read(
+    core: State<'_, Arc<AppCore>>,
+    request: BeyondRequest,
+) -> Result<BeyondSnapshot, String> {
+    at_work(&core, move |core| core.start_beyond_read(request)).await
+}
+
+#[tauri::command]
+async fn get_beyond_state(core: State<'_, Arc<AppCore>>) -> Result<BeyondSnapshot, String> {
+    at_work(&core, move |core| core.get_beyond_state()).await
+}
+
+/// What the airbags' module remembers of a crash (ADR-0060): whether this car
+/// has such a record, then its few long answers. Nothing is written to the car.
 #[tauri::command]
 async fn crash_record_offer(
     core: State<'_, Arc<AppCore>>,
@@ -556,6 +590,24 @@ async fn get_crash_record_state(
     at_work(&core, move |core| core.get_crash_record_state()).await
 }
 
+/// What the car's modules remember of its past, and whose car each says it is
+/// of (ADR-0062). Nothing is written to the car.
+#[tauri::command]
+async fn start_car_past_read(
+    core: State<'_, Arc<AppCore>>,
+    request: CarPastRequest,
+) -> Result<CarPastSnapshot, String> {
+    at_work(&core, move |core| core.start_car_past_read(request)).await
+}
+
+#[tauri::command]
+async fn get_car_past_state(core: State<'_, Arc<AppCore>>) -> Result<CarPastSnapshot, String> {
+    at_work(&core, move |core| core.get_car_past_state()).await
+}
+
+/// SDD's two checks of the fluid a diesel's exhaust is cleaned with (ADR-0059):
+/// whether it has them for this car, then how much is in the tank, and the
+/// drive on which the engine tries the catalyst. Nothing is written to the car.
 #[tauri::command]
 async fn adblue_offer(
     core: State<'_, Arc<AppCore>>,
@@ -800,13 +852,50 @@ async fn get_session_history(
     core: State<'_, Arc<AppCore>>,
     vin: Option<String>,
 ) -> Result<app_contracts::SessionHistorySnapshot, String> {
-    use tauri::Manager;
     at_work(&core, move |core| {
-        core.get_session_history(vin, || {
-            app.path()
-                .app_local_data_dir()
-                .map_err(|error| format!("no folder the sessions are kept in: {error}"))
-        })
+        core.get_session_history(vin, || kept_in(&app))
+    })
+    .await
+}
+
+/// The folder the sessions are kept in.
+fn kept_in(app: &tauri::AppHandle) -> Result<std::path::PathBuf, String> {
+    use tauri::Manager;
+    app.path()
+        .app_local_data_dir()
+        .map_err(|error| format!("no folder the sessions are kept in: {error}"))
+}
+
+/// Every car's sessions kept on this computer (Professional, ADR-0049).
+#[tauri::command]
+async fn get_every_session(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<AppCore>>,
+) -> Result<app_contracts::SessionHistorySnapshot, String> {
+    at_work(&core, move |core| core.get_every_session(|| kept_in(&app))).await
+}
+
+/// One of them whole, by the moment it began; none where its file is gone.
+#[tauri::command]
+async fn get_kept_session(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<AppCore>>,
+    started: u64,
+) -> Result<Option<app_contracts::KeptSession>, String> {
+    at_work(&core, move |core| {
+        core.get_kept_session(started, || kept_in(&app))
+    })
+    .await
+}
+
+/// Whether there is one of them at all.
+#[tauri::command]
+async fn is_any_session_kept(
+    app: tauri::AppHandle,
+    core: State<'_, Arc<AppCore>>,
+) -> Result<bool, String> {
+    at_work(&core, move |core| {
+        core.is_any_session_kept(|| kept_in(&app))
     })
     .await
 }
@@ -831,6 +920,7 @@ pub fn run() {
             connect_model,
             disconnect_adapter,
             read_adapter_voltage,
+            read_ignition,
             identify_vehicle,
             survey_vehicle,
             service_procedures,
@@ -867,9 +957,13 @@ pub fn run() {
             start_fuel_trim_check,
             get_fuel_trim_state,
             stop_fuel_trim_check,
+            start_beyond_read,
+            get_beyond_state,
             crash_record_offer,
             start_crash_record_read,
             get_crash_record_state,
+            start_car_past_read,
+            get_car_past_state,
             adblue_offer,
             start_adblue_check,
             get_adblue_state,
@@ -894,7 +988,10 @@ pub fn run() {
             begin_session_for_named_car,
             autosave_session_report,
             save_session_file,
-            get_session_history
+            get_session_history,
+            get_every_session,
+            get_kept_session,
+            is_any_session_kept
         ])
         .run(tauri::generate_context!())
         .expect("failed to run ProwlOne DX");
@@ -904,7 +1001,7 @@ pub fn run() {
 mod tests {
     use super::*;
 
-    /// A number of the model's is a set of faults; only the last fourteen are
+    /// A number of the model's is a set of faults; only the last fifteen are
     /// more, and none of them is a low battery.
     #[test]
     fn the_models_numbers_say_what_they_say_and_no_more() {
@@ -929,6 +1026,9 @@ mod tests {
         assert_eq!(mood_of(988, false).crashes, BenchCrashes::Struck);
         assert_eq!(mood_of(987, false).crashes, BenchCrashes::Both);
         assert_eq!(mood_of(986, false).crashes, BenchCrashes::AnotherCars);
-        assert_eq!(mood_of(985, false), ordinary);
+        let dressed = mood_of(985, false);
+        assert_eq!(dressed.past, BenchPast::Dressed);
+        assert_eq!(dressed.crashes, BenchCrashes::Fired);
+        assert_eq!(mood_of(984, false), ordinary);
     }
 }

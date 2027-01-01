@@ -3,7 +3,7 @@ import { isWhole } from "./course";
 import { engineBlockOf, listed } from "./sayings";
 import type { SessionState } from "./session";
 import { figureOf, howOften, NONE, NOTHING, type Order, type Tile, type Todo } from "./trialView";
-import type { View } from "./view";
+import type { Fault, View } from "./view";
 import { T, whole } from "./words";
 
 /**
@@ -47,14 +47,20 @@ export const shareOf = (of: "count" | "average", one: CylinderReading, among: re
 
 // ------------------------------------------------------------------ the codes of it
 
-/** Any cylinder, one of them by its number, with little fuel, or right after the start. */
-const MISFIRES = /^P03(?:0\d|1[0-46])/;
+/**
+ * The codes of misfires, by SDD's own words of each and the same on every car (ADR-0056): of any cylinder or of one by its
+ * number, with little fuel, right after the start, with the fuel cut off, and the maker's own for what harms the catalyst or
+ * the emissions.
+ */
+const MISFIRES = /^P(?:03(?:0\d|1[0-46]|63)|131[3-6])/;
+
+/** A code of misfires kept by the engine's block: this page counts what it speaks of. */
+export const isMisfire = (state: SessionState, { block, code }: Fault): boolean => block === engineBlockOf(state)?.ecuFamily && MISFIRES.test(code);
 
 /** The codes of misfires the engine's block keeps. */
-export function heldOf(state: SessionState, view: View): string[] {
-  const block = engineBlockOf(state)?.ecuFamily;
-  return [...new Set(view.faults.filter((one) => one.block === block && MISFIRES.test(one.code)).map((one) => one.code.slice(0, 5)))];
-}
+export const heldOf = (state: SessionState, view: View): string[] => [
+  ...new Set(view.faults.filter((one) => isMisfire(state, one)).map((one) => one.code.slice(0, 5))),
+];
 
 /** The code that speaks of what misfires, of the one cylinder or of several at once: what may be behind it is asked by it. */
 export function codeOf(state: SessionState, view: View): HeldFaultCode | null {
@@ -124,6 +130,16 @@ function goodOf(all: readonly CylinderReading[], isAtRest: boolean): Pick<Order,
 export function orderOf(check: SessionState["misfire"], { held, causes, isKept }: About): Order {
   const result = (more: Partial<Order>): Order => ({ ...NOTHING, head: T("Підсумок"), ...more });
   const reading = result({ text: T("Зчитую лічильники кожного циліндра.") });
+  // It hears the check and does not tell for now: with the ignition not fully on, most often. It is asked on all the while.
+  const later = (isOn: boolean): Order =>
+    isOn
+      ? result({ big: T("Лічильників поки немає"), text: T("Блок двигуна відповідає, але лічильників ще не віддає. DX питає далі.") })
+      : result({
+          big: T("Заведіть двигун"),
+          text: T(
+            "Блок двигуна відповідає, але лічильників поки не віддає: так буває, коли запалювання увімкнене не повністю. Щойно двигун запрацює, числа з’являться самі.",
+          ),
+        });
   const again = T("Перевірте кабель і запалювання, тоді повторіть.");
   if (check === null) return reading;
   if (check === "failed" || check.error !== null || (check.verdict === null && check.state !== "RUNNING")) {
@@ -140,7 +156,7 @@ export function orderOf(check: SessionState["misfire"], { held, causes, isKept }
   const bad = told.filter(isBad);
   const isRunning = check.state === "RUNNING";
   if (told.length === 0 || (!isWhole(check.cylinders) && (isRunning || bad.length === 0))) {
-    if (isRunning) return reading;
+    if (isRunning) return check.refusesForNow ? later((check.engineSpeed ?? 0) > 0) : reading;
     // An engine that was to say itself which cylinders it counts may have no such counts at all.
     if (check.verdict === "NO_ANSWER" && check.cylinders.length === 0) {
       return result({

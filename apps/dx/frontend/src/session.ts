@@ -7,11 +7,14 @@ import type {
   AdapterSnapshot,
   AdapterVoltageState,
   BatteryReadSnapshot,
+  BeyondSnapshot,
   CaptureSnapshot,
   CarIdentificationSnapshot,
   CauseList,
   CcfReadSnapshot,
   ComplaintChoice,
+  CarPastRequest,
+  CarPastSnapshot,
   CrashRecordOffer,
   CrashRecordRequest,
   CrashRecords,
@@ -24,12 +27,14 @@ import type {
   GearboxRequest,
   GearboxSnapshot,
   GearsSnapshot,
+  IgnitionPosition,
   HeldFaultCode,
   KeptAdBlue,
   KeptFuelTrim,
   KeptGearbox,
   KeptGears,
   KeptMisfire,
+  KeptSession,
   KeptStopStart,
   LibraryPart,
   LibrarySnapshot,
@@ -57,12 +62,13 @@ import type {
   VinDecodeSnapshot,
 } from "./contracts.generated";
 import type { Core } from "./core";
-import { keptCrashes, mayTellOfCrash, unanswered } from "./crashView";
+import { keptCrashes, mayTellOfCrash, tellsOfCrash, unanswered } from "./crashView";
 import { Course, isGoing, keptAdBlue, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart, withoutItsCar, type Offers } from "./course";
 import { engineByNumber, enginesOf, variantOf, type Engine } from "./engines";
 import { LINES } from "./lines";
 import { canShow, firstEngineOf, HEALTHY, isFaults, LINE_BLOCKS, showsOf, SILENT_LINE, type Model } from "./model";
 import {
+  askedNoFurther,
   entriesOf,
   keyOf,
   lookingAt,
@@ -73,6 +79,7 @@ import {
   valuesOf,
   widened,
   WINDOW,
+  type Beyond,
   type CodeAt,
   type Kept,
   type Lists,
@@ -135,6 +142,12 @@ export interface Cleared {
 /** What the cable says of a car's battery: seen, none - the cable is in no car - or not known yet. */
 export type Supply = "battery" | "none" | null;
 
+/**
+ * What is in the way: another program holds the cable, it is there and does not answer, nobody could look whether it is
+ * there, or the model did not come in its place. A cable that is out is no trouble: it is asked for by itself.
+ */
+export type Trouble = "busy" | "silent" | "unseen" | "model";
+
 /** Once a battery was seen, this many readings under a battery's running before the cable is taken to be out of the car: starting the engine dips one. */
 export const BATTERY_GONE_AFTER = 3;
 
@@ -156,6 +169,14 @@ export interface SessionState {
   data: DataState;
   /** The last day the data on this computer open, as their card says it. */
   dataUntil: string | null;
+  /** What that card opens beside them (ADR-0050, amended 2026-12-31): the whole of Professional, or what is free. */
+  isPro: boolean;
+  /** This computer keeps a session of some car: with Professional the list of them all opens without one then. */
+  isAnyKept: boolean;
+  /** Every car's sessions this computer kept, their codes bare: asked for each time their list is opened. */
+  every: SessionHistorySnapshot | "failed" | null;
+  /** Those of them that were opened, whole, by the moment they began; null where one could not be read. */
+  whole: ReadonlyMap<number, KeptSession | null>;
   /** The car's model's own part of the data, where it has to come before the check (ADR-0050): on its way, or why not. */
   part: { named: Named; why: Refusal | null; models: string[] | null } | null;
   /** Bytes that have come from our server since they were last asked for. */
@@ -166,8 +187,8 @@ export interface SessionState {
   connected: boolean;
   /** What the cable says of a car's battery. */
   supply: Supply;
-  /** What the cable said when it could not be used, in the core's words. */
-  trouble: string | null;
+  /** What is in the way of the cable, or of the model in its place. */
+  trouble: Trouble | null;
   model: Model | null;
   stage: Stage;
   named: Named | null;
@@ -184,6 +205,8 @@ export interface SessionState {
   volts: number[];
   /** The voltage the check began with. */
   checkVolts: number | null;
+  /** How the car's ignition stands, by its own word (ADR-0063); nothing where it does not tell, or is asked no more. */
+  ignition: IgnitionPosition | null;
   survey: VehicleSurveySnapshot | null;
   /** The blocks in the order they are asked. */
   order: ModuleSurveyEntry[];
@@ -253,12 +276,19 @@ export interface SessionState {
   crashOffer: CrashRecordOffer | null;
   crashes: CrashRecordSnapshot | "failed" | null;
   crashesBefore: CrashRecords | null;
+  /**
+   * What the car's blocks remember of its past, and whose car each says it is of (ADR-0062): asked when the report before buying
+   * is first opened, once a check. One that was broken off is no answer: it is asked anew.
+   */
+  past: CarPastSnapshot | "failed" | null;
   /** This session's copy holds a record that tells of a crash, or may: a file for us takes it along only on the person's word. */
   isCrashKept: boolean;
   /** What may be read of the blocks that answered, and what of it goes with their codes (ADR-0061): asked once a car and an engine. */
   lists: Lists | null;
   /** «Поточні дані»: the set, its marks and what the reading has made of it, for this car. */
   live: LiveState | null;
+  /** What its blocks know beyond their lists (ADR-0064), by the block: each asked at the person's press, one at a time. */
+  beyond: ReadonlyMap<string, Beyond>;
   /** The car's sessions this computer kept: read when the history's page opens, once a check. */
   history: SessionHistorySnapshot | null;
   /** They could not be read: the page says so, and asks again when it is opened again (2026-12-22). */
@@ -296,6 +326,7 @@ const UNMADE = {
   adblueBefore: null,
   crashes: null,
   crashesBefore: null,
+  past: null,
 } as const;
 const UNTRIED = {
   ...UNMADE,
@@ -308,7 +339,24 @@ const UNTRIED = {
   crashOffer: null,
 } as const;
 
-const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
+/** A block whose asking has just begun. */
+const UNASKED: BeyondSnapshot = {
+  state: "RUNNING",
+  ecuFamily: "",
+  startedUnixMs: 0,
+  planned: 0,
+  asked: 0,
+  answers: [],
+  refused: 0,
+  notNow: 0,
+  otherwise: 0,
+  unanswered: 0,
+  ended: null,
+  routeValidation: "",
+  error: null,
+};
+
+const EMPTY: Omit<SessionState, "data" | "dataUntil" | "isPro" | "isAnyKept" | "every" | "whole" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
   stage: 0,
   part: null,
   came: 0,
@@ -317,6 +365,7 @@ const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "
   naming: null,
   stranger: null,
   checkVolts: null,
+  ignition: null,
   survey: null,
   order: [],
   asked: 0,
@@ -342,6 +391,7 @@ const EMPTY: Omit<SessionState, "data" | "dataUntil" | "cars" | "programmes" | "
   isCrashKept: false,
   lists: null,
   live: null,
+  beyond: new Map(),
   history: null,
   historyFailed: false,
   procedures: null,
@@ -357,6 +407,10 @@ export const FIRST_STATE: SessionState = {
   ...EMPTY,
   data: { state: "reading", message: null },
   dataUntil: null,
+  isPro: false,
+  isAnyKept: false,
+  every: null,
+  whole: new Map(),
   cars: [],
   programmes: [],
   connected: false,
@@ -423,6 +477,17 @@ const remember = (what: typeof FILE | typeof CODE, value: string): void => {
   }
 };
 
+/** What the last card opened: until this start's is read the window is the edition it was, and not another for a moment. */
+const PRO = "prowlone-dx.pro";
+const rememberPro = (isPro: boolean): void => {
+  try {
+    if (isPro) window.localStorage.setItem(PRO, "yes");
+    else window.localStorage.removeItem(PRO);
+  } catch {
+    // Known again once the card is read.
+  }
+};
+
 /** The engines a person has told, by the car's number: the check waits for one, and it is asked once for a car. */
 const ENGINES = "prowlone-dx.engines";
 const enginesTold = (): Record<string, string> => {
@@ -481,6 +546,17 @@ const alike = (a: unknown, b: unknown): boolean => JSON.stringify(a) === JSON.st
 class CableGone extends Error {}
 
 /**
+ * What is wrong with the cable, by what the core has found (2026-12-31): one that is there is said to be there, one that
+ * is out is waited for as it was at the start, and where the look itself failed neither is known.
+ */
+function wrongWith({ state, error, adapters }: AdapterSnapshot): Trouble | null {
+  if (state !== "ERROR") return null;
+  if (error?.code === "DISCOVERY_FAILED") return "unseen";
+  if (error?.code === "ADAPTER_ALREADY_IN_USE") return "busy";
+  return adapters.length > 0 ? "silent" : null;
+}
+
+/**
  * What a confirmation was given on (the re-audit of 2026-12-22, finding 02): the session's run when the window opened.
  * Every cable out, car gone, car met and car chosen moves the run; a confirmation of another run does nothing.
  */
@@ -506,8 +582,17 @@ function unsureAfter(unsure: ReadonlySet<string>, block: string, readAgain: bool
 }
 
 /** Whether the core is making a check with the car in hand, by what was last heard of it. */
-const isTried = ({ stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes }: SessionState): boolean =>
-  [stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes].some((seen) => isGoing(seen));
+const isTried = ({ stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, past }: SessionState): boolean =>
+  [stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, past].some((seen) => isGoing(seen));
+
+/**
+ * The blocks were not asked of the past, or not one of them said a word: an ignition that is off, most likely. A car the data
+ * have no way to ask is none of these: its report is made without it.
+ */
+const isUnheard = ({ state, error, readings, numbers, ownTests }: CarPastSnapshot): boolean =>
+  state === "FINISHED"
+    ? ownTests === null && readings.every(({ read }) => read === "NO_ANSWER") && numbers.every(({ carNumber }) => carNumber === "UNTOLD")
+    : state === "IDLE" && error?.category !== "UNSUPPORTED_VEHICLE_PROFILE";
 
 /** A check in which no block answered says nothing of a car at the other end of the cable (2026-12-22). */
 function anyAnswered(answers: ReadonlyMap<string, ModuleReadSnapshot>): boolean {
@@ -515,7 +600,7 @@ function anyAnswered(answers: ReadonlyMap<string, ModuleReadSnapshot>): boolean 
 }
 
 export class CarSession {
-  private state: SessionState = FIRST_STATE;
+  private state: SessionState = { ...FIRST_STATE, isPro: remembered(PRO) !== null };
   private readonly listeners = new Set<() => void>();
   /** What is running is the newest of these; an older one stops at its next step. */
   private run = 0;
@@ -535,6 +620,11 @@ export class CarSession {
   private drivesAdBlue = false;
   /** The run in which the airbags' block is being asked for its records. */
   private crashRun: number | null = null;
+  /** The run in which the blocks are being asked of the car's past. */
+  private pastRun: number | null = null;
+  /** Which asking for every car's sessions was the last, and those of them being read whole. */
+  private everyTurn = 0;
+  private readonly opening = new Set<number>();
   private liveRun = 0;
   /** The blocks and identifiers the core is reading, as one text; empty while it reads nothing. */
   private liveReading = "";
@@ -542,12 +632,18 @@ export class CarSession {
   /** The run's own time is counted from its start: its moments are placed after the reading's seconds so far. */
   private liveBase = 0;
   private readonly liveSeen = new Map<string, number>();
+  /** Which asking of a block for what else it knows was the last. */
+  private beyondTurn = 0;
   /** The one question for the lists of a car and its engine: the codes and the live page wait for the same answer. */
   private listing: { of: Named; done: Promise<void> } | null = null;
   /** A start and a stop reach the core in the order they were made. */
   private liveCalls: Promise<unknown> = Promise.resolve();
   /** Readings under a battery's, one after another. */
   private lows = 0;
+  /** Since when an ignition that is not on is asked about: its going off, or the last time the person had the car read. */
+  private unlitAt = 0;
+  /** Looks one after another at which something was wrong with the cable. */
+  private hindered = 0;
   /** The car is met as soon as the cable sees a battery. */
   private waitingForBattery = false;
   /** What the core does to its digital model, one thing after another; and what its model was last put on with. */
@@ -609,13 +705,23 @@ export class CarSession {
       return;
     }
     const catalogue = await this.core.cars();
+    const isPro = data.issue?.edition === "PROFESSIONAL";
+    rememberPro(isPro);
     this.set({
       data: { state: "ready", message: null },
       // Empty on a stamp of long ago.
       dataUntil: data.issue?.validUntil || null,
+      isPro,
       cars: carsOf(catalogue),
       programmes: catalogue.programmes,
     });
+    if (isPro) void this.lookForKept();
+  }
+
+  /** Whether this computer keeps a session of any car. */
+  private async lookForKept(): Promise<void> {
+    const isAnyKept = await this.core.isAnyKept().catch(() => false);
+    this.set({ isAnyKept });
   }
 
   /** The person shows where the data file is. */
@@ -769,12 +875,19 @@ export class CarSession {
       if (this.state.model === null) {
         try {
           await this.look(mine);
-        } catch (error) {
-          this.set({ trouble: String(error) });
+        } catch {
+          this.hinder("unseen");
         }
       }
       await wait(this.pace.watch);
     }
+  }
+
+  /** Told from the second look on: a cable that is just starting up may refuse the first one, and nobody has anything to do about that. */
+  private hinder(wrong: Trouble | null): void {
+    this.hindered = wrong === null ? 0 : this.hindered + 1;
+    const trouble = this.hindered > 1 ? wrong : null;
+    if (trouble !== this.state.trouble) this.set({ trouble });
   }
 
   private async look(mine: number): Promise<void> {
@@ -786,8 +899,7 @@ export class CarSession {
       if (nobodysNow()) return;
     }
     const connected = seen.state === "CONNECTED";
-    const trouble = seen.state === "ERROR" ? (seen.error?.message ?? null) : null;
-    if (trouble !== this.state.trouble) this.set({ trouble });
+    this.hinder(wrongWith(seen));
     if (connected && !this.state.connected) {
       this.lows = 0;
       this.set({ connected: true, supply: null, volts: [] });
@@ -829,9 +941,10 @@ export class CarSession {
 
   /** What was being read of a car that was read already: it is waited for no longer, and can be asked for again (2026-12-25). */
   private brokenOff(): Partial<SessionState> {
-    const { software, stopStart, misfire, gearbox, gears, fuelTrim, adblue } = this.state;
+    const { software, stopStart, misfire, gearbox, gears, fuelTrim, adblue, past } = this.state;
     const crashes = unanswered(this.state.crashes);
     return {
+      ignition: null,
       gateway: null,
       clearing: null,
       refreshing: null,
@@ -843,7 +956,10 @@ export class CarSession {
       fuelTrim: withoutItsCar(fuelTrim),
       adblue: withoutItsCar(adblue),
       crashes,
+      // One that failed, or was broken off, is no answer: it is asked anew when the car is back.
+      past: past === "failed" || isGoing(past) ? null : past,
       isCrashKept: this.state.isCrashKept || mayTellOfCrash(crashes),
+      beyond: this.beyondEnded("LOST"),
     };
   }
 
@@ -872,9 +988,13 @@ export class CarSession {
 
   private async watchVoltage(mine: number): Promise<void> {
     while (this.life === mine) {
+      if (this.state.stage === 2 || isTried(this.state) || this.liveReading !== "") this.unlitAt = Date.now();
       // While a check waits for the engine to be started, or to start by itself, the voltage is not read: the starter's dip
       // looks like a cable out of the car, and the core ends its link to the car at one such reading (ADR-0055).
-      if (this.state.connected && !isTried(this.state)) await this.readVoltage();
+      if (this.state.connected && !isTried(this.state)) {
+        await this.readVoltage();
+        await this.readIgnition();
+      }
       // While the cable waits for a car, the car is seen as soon as it is there.
       await wait(this.waitingForBattery ? this.pace.watch : this.pace.volts);
     }
@@ -896,6 +1016,32 @@ export class CarSession {
       if (this.waitingForBattery && answer.state !== "NO_BATTERY" && answer.state !== "BUSY") void this.meet();
     } catch {
       // The next reading comes by itself.
+    }
+  }
+
+  /**
+   * How the car's ignition stands, by its own word (ADR-0063): asked as its check begins, and then with the voltage for as
+   * long as it is on. One that is off, or does not tell, is asked for as long as a silent car is, and then left alone until
+   * the person has the car read again: requests would keep it awake.
+   */
+  private async readIgnition(): Promise<void> {
+    const { named, survey, stage, here, connected, ignition } = this.state;
+    if (!connected || named === null || survey === null || (stage === 3 && !here)) return;
+    const isOn = ignition !== null && ignition !== "OFF";
+    if (!isOn && Date.now() - this.unlitAt > this.pace.askFor) {
+      if (ignition !== null) this.set({ ignition: null });
+      return;
+    }
+    const mine = this.run;
+    try {
+      const { state, position } = await this.core.ignition(this.contextOf(named));
+      // Where something else is being read of the car, the next asking tells.
+      if (mine !== this.run || (state !== "TOLD" && state !== "NOT_TOLD")) return;
+      if (position === this.state.ignition) return;
+      this.unlitAt = Date.now();
+      this.set({ ignition: position });
+    } catch {
+      // The next asking comes by itself.
     }
   }
 
@@ -923,6 +1069,7 @@ export class CarSession {
     const named = this.nameOf(seen);
     // The same car back on the cable: what was read of it stands, and the car is in hand again.
     if (read !== null && seen.vin !== null && seen.vin === read.vin) {
+      this.unlitAt = Date.now();
       this.set({ here: true });
       return this.liveSync();
     }
@@ -1040,11 +1187,16 @@ export class CarSession {
       // choice stood in line behind it for five seconds, as if the press had not worked.
       const awaited = isEngineAwaited(named);
       this.set({ ...EMPTY, named, stage: 2, doing: awaited ? "engine" : null, checkVolts: this.state.volts.at(-1) ?? null });
+      // The session before this one, if it was the first here, is a kept one now.
+      if (this.state.isPro && !this.state.isAnyKept) void this.lookForKept();
       if (awaited) return;
       const survey = await this.core.survey(context);
       if (over()) return;
       const order = inOrder(survey.modules);
       this.set({ survey, order, doing: "configuration" });
+      this.unlitAt = Date.now();
+      await this.readIgnition();
+      if (over()) return;
       void this.askOffers(named);
       await this.readConfiguration(context, over);
       if (over()) return;
@@ -1071,7 +1223,7 @@ export class CarSession {
     } catch (error) {
       if (over()) return;
       if (error instanceof CableGone) return this.cableGone();
-      this.set({ ...EMPTY, stage: 1, naming: "silent", trouble: String(error) });
+      this.set({ ...EMPTY, stage: 1, naming: "silent" });
     }
   }
 
@@ -1254,6 +1406,33 @@ export class CarSession {
     if (mine === this.run) this.set({ history: seen, historyFailed: false });
   }
 
+  /** Every car's sessions this computer kept (Professional, ADR-0049): the list that was read stands until the new one is. */
+  async readEverySession(): Promise<void> {
+    const turn = ++this.everyTurn;
+    const every = await this.core.everySession().catch(() => "failed" as const);
+    if (turn !== this.everyTurn) return;
+    // One that could not be read is asked for again when it is next opened.
+    this.set({ every, whole: new Map([...this.state.whole].filter(([, one]) => one !== null)) });
+  }
+
+  /**
+   * One of them whole. The words of its codes are in its own car's data: where this computer has not got them, for a newer
+   * edition of them came since, they are asked of our server first, and without them its codes stay bare.
+   */
+  async readWhole({ startedUnixMs: started, car }: KeptSession): Promise<void> {
+    if (this.state.whole.has(started) || this.opening.has(started)) return;
+    this.opening.add(started);
+    try {
+      const [part, code] = [car === null ? null : await this.core.awaitedPart(car.vehicle.vehicleProgram), remembered(CODE)];
+      if (part !== null && code !== null) await this.fetchPart(code, part, false);
+    } catch {
+      // Read as it is.
+    }
+    const one = await this.core.keptSession(started).catch(() => null);
+    this.opening.delete(started);
+    this.set({ whole: new Map(this.state.whole).set(started, one) });
+  }
+
   // ---------------------------------------------------------------- the service procedures
 
   /**
@@ -1403,6 +1582,37 @@ export class CarSession {
       this.set({ live: { ...live, set: out(live.set), tiles: out(live.tiles), chart: out(live.chart), kept } });
     }
     this.liveSync();
+  }
+
+  /**
+   * The block is asked for what others like it know and its own list has not (ADR-0064), each number once; the live
+   * reading goes on meanwhile. The core asks one block at a time: the one before is asked no further.
+   */
+  async askBeyond(block: string): Promise<void> {
+    const { named, stage, here, connected, lists } = this.state;
+    const planned = lists?.get(block)?.beyond ?? 0;
+    if (named === null || stage !== 3 || !here || !connected || planned === 0) return;
+    const [mine, turn] = [this.run, ++this.beyondTurn];
+    const over = () => mine !== this.run || turn !== this.beyondTurn;
+    const tell = (told: Beyond) => this.set({ beyond: new Map(this.beyondEnded("GAVE_WAY")).set(block, told) });
+    tell({ ...UNASKED, ecuFamily: block, planned });
+    try {
+      let seen = await this.inTurn(() => this.core.startBeyond({ ecuFamily: block, context: this.contextOf(named) }));
+      while (!over()) {
+        tell(seen.error === null ? seen : "failed");
+        if (seen.state !== "RUNNING") break;
+        await wait(this.pace.follow);
+        if (over()) return;
+        seen = await this.core.beyond();
+      }
+      if (!over()) await this.keep();
+    } catch {
+      if (!over()) tell("failed");
+    }
+  }
+
+  private beyondEnded(why: "GAVE_WAY" | "LOST"): ReadonlyMap<string, Beyond> {
+    return new Map([...this.state.beyond].map(([id, told]) => [id, askedNoFurther(told, why)]));
   }
 
   /** A row marked for a tile or for the chart; four of each at most. */
@@ -1687,6 +1897,41 @@ export class CarSession {
     }
   }
 
+  /**
+   * What the car remembers of its past (ADR-0062), for the report before buying: asked when that is first opened, and again on
+   * the person's word where it failed. The report is made of the crashes too, so the airbags' block is asked first where it keeps
+   * a record and was not asked yet.
+   */
+  async readPast(): Promise<void> {
+    const { named, stage, here, connected } = this.state;
+    if (named === null || stage !== 3 || !here || !connected || this.pastRun === this.run) return;
+    const mine = this.run;
+    const over = () => mine !== this.run;
+    this.pastRun = mine;
+    this.set({ past: null });
+    try {
+      const { crashOffer, crashes, crashesBefore } = this.state;
+      if (crashOffer === "READY" && !isGoing(crashes) && keptCrashes(crashes, crashesBefore) === null) await this.readCrashes();
+      // Its own page may have begun it.
+      while (!over() && isGoing(this.state.crashes)) await wait(this.pace.follow);
+      if (over()) return;
+      const request: CarPastRequest = { context: this.contextOf(named), vin: named.vin };
+      let seen = await this.inTurn(() => this.core.startPast(request));
+      while (!over()) {
+        this.set({ past: isUnheard(seen) ? "failed" : seen, isCrashKept: this.state.isCrashKept || tellsOfCrash(seen) });
+        if (seen.state !== "RUNNING") break;
+        await wait(this.pace.follow);
+        if (over()) return;
+        seen = await this.core.past();
+      }
+      if (!over()) await this.keep();
+    } catch {
+      if (!over()) this.set({ past: "failed" });
+    } finally {
+      if (this.pastRun === mine) this.pastRun = null;
+    }
+  }
+
   /** Which of the checks this car has: by its data and what was read of its configuration; the car is asked nothing. */
   private async askOffers(named: Named): Promise<void> {
     const mine = this.run;
@@ -1773,7 +2018,7 @@ export class CarSession {
     const away = !this.state.connected || this.state.supply === "none" || (stage === 3 && !this.state.here);
     const isSame = JSON.stringify(this.contextOf(next)) === JSON.stringify(this.contextOf(named));
     // What was asked of the data for the engine before.
-    const others = isSame ? {} : { lists: null, faultCauses: new Map() };
+    const others = isSame ? {} : { lists: null, faultCauses: new Map(), beyond: new Map() };
     if (isSame || away) {
       this.set({ named: next, procedures: null, complaints: null, causes: null, ...others, ...UNTRIED });
       return this.askOffers(next);
@@ -1833,7 +2078,7 @@ export class CarSession {
     } catch (error) {
       if (over()) return;
       if (error instanceof CableGone) return this.cableGone();
-      this.set({ stage: 3, doing: null, now: null, trouble: String(error) });
+      this.set({ stage: 3, doing: null, now: null });
     }
   }
 
@@ -2098,7 +2343,7 @@ export class CarSession {
     const now = this.state.model;
     if (now === null || now.shows === null) return;
     if (connected && !alike(wanted, { scenario: now.scenario, lowBattery: now.lowBattery })) return this.putModelOn();
-    this.set({ connected, volts: [], trouble: connected ? null : (seen.error?.message ?? seen.state) });
+    this.set({ connected, volts: [], trouble: connected ? null : "model" });
     if (!connected) return;
     // A low battery is said after two readings.
     await this.readVoltage();

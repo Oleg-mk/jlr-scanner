@@ -179,7 +179,17 @@ validUntil: string,
 /**
  * Days from today to `valid_until`; negative once expired or unknown.
  */
-daysLeft: number, issuer: string, integrity: LibraryIssueIntegrity, };
+daysLeft: number, issuer: string, 
+/**
+ * The edition of the application this copy opens.
+ */
+edition: LibraryEdition, integrity: LibraryIssueIntegrity, };
+
+/**
+ * An edition of ProwlOne DX (`ADR-0047`, decision 4): what a copy of the
+ * library opens beside the data. Its card says it, under its signature.
+ */
+export type LibraryEdition = "FREE" | "PROFESSIONAL";
 
 export type LibraryIssueIntegrity = "MATCHES" | "MISMATCH" | "STAMP_REMOVED" | "NO_STAMP" | "UNSIGNED" | "BAD_SIGNATURE" | "EXPIRED";
 
@@ -664,13 +674,50 @@ values: Array<CodeLiveValue>, };
  * What one module may be read by on this car, by the catalogue and by SDD's
  * live list, and what of it is looked at with its fault codes.
  */
-export type ModuleLiveList = { ecuFamily: string, identifiers: Array<ReadableIdentifierSummary>, codes: Array<CodeLiveValues>, };
+export type ModuleLiveList = { ecuFamily: string, identifiers: Array<ReadableIdentifierSummary>, codes: Array<CodeLiveValues>, 
+/**
+ * So many numbers more it may be asked for, once (`ADR-0064`).
+ */
+beyond: number, };
 
 export type LiveLists = { 
 /**
  * Those of the request that are read by identifier.
  */
 modules: Array<ModuleLiveList>, };
+
+export type BeyondRequest = { ecuFamily: string, context: VehicleContextInput, };
+
+export type BeyondState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * Why a module was not asked to the end.
+ */
+export type BeyondEnd = "GAVE_WAY" | "SILENT" | "LOST";
+
+/**
+ * One number a module has beyond its list, with all that stands in it.
+ */
+export type BeyondAnswer = { identifier: ReadableIdentifierSummary, dataHex: string, 
+/**
+ * In the order of `identifier.parameters`.
+ */
+values: Array<DecodedParameterSummary>, };
+
+export type BeyondSnapshot = { state: BeyondState, ecuFamily: string, startedUnixMs: number, planned: number, asked: number, answers: Array<BeyondAnswer>, 
+/**
+ * It has none of so many.
+ */
+refused: number, 
+/**
+ * So many it has and does not give as the car stands.
+ */
+notNow: number, 
+/**
+ * So many it answered otherwise than SDD says: what stands in them is
+ * not known, and is not told.
+ */
+otherwise: number, unanswered: number, ended: BeyondEnd | null, routeValidation: string, error: DiagnosticError | null, };
 
 /**
  * One complaint SDD has something to say to on this car.
@@ -1710,6 +1757,31 @@ synthetic: boolean,
  */
 link: number, };
 
+/**
+ * How the ignition stands, by a module's own word.
+ */
+export type IgnitionPosition = "OFF" | "ACCESSORY" | "ON" | "RUNNING";
+
+export type IgnitionState = "NOT_ASKED" | "TOLD" | "NOT_TOLD" | "BUSY";
+
+/**
+ * What the car says of its own ignition (`ADR-0063`): one read of one
+ * module, between operations.
+ */
+export type IgnitionSnapshot = { state: IgnitionState, position: IgnitionPosition | null, 
+/**
+ * The module that told it.
+ */
+ecuFamily: string | null, readUnixMs: number, 
+/**
+ * The bench answered, not a car.
+ */
+synthetic: boolean, 
+/**
+ * The link to the car it was asked over.
+ */
+link: number, };
+
 export type BatteryReadSnapshot = { state: BatteryReadState, readings: Array<BatteryReading>, 
 /**
  * Reads planned, attempted and answered.
@@ -2191,6 +2263,11 @@ engineSpeed: number | null, coolant: number | null, roadSpeed: number | null, lo
  * that a nought is no word yet. None where it has not said.
  */
 watchComplete: boolean | null, 
+/**
+ * Its module hears the check and does not tell for now, the conditions not
+ * being right: an ignition not fully on, most likely. It is asked on.
+ */
+refusesForNow: boolean, 
 /**
  * `SOURCE_BACKED`: the standard's own request; `SYNTHETIC` on the bench.
  */
@@ -2961,6 +3038,57 @@ export type CrashRecordSnapshot = { state: CrashRecordState, told: CrashRecords,
  */
 routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
 
+export type CarPastRequest = { context: VehicleContextInput, 
+/**
+ * The car's own number: each module is this car's if it holds the same.
+ */
+vin: string | null, };
+
+export type CarPastState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * What a number tells of the car's past, by SDD's own name for it.
+ */
+export type CarPastKind = "ERASED_KILOMETRES" | "ERASED_WARM_UPS" | "LAMP_KILOMETRES" | "CRASH" | "CRASHES" | "OIL_KILOMETRES" | "SERVICE_KILOMETRES" | "HOT_COOLANT" | "HOT_OIL" | "HOT_GEARBOX" | "FILTER_KILOMETRES";
+
+/**
+ * What has come of asking for one of the numbers.
+ */
+export type CarPastRead = "WAITING" | "TOLD" | "NOTHING" | "REFUSED" | "NO_ANSWER";
+
+export type CarPastReading = { ecuFamily: string, kind: CarPastKind, read: CarPastRead, 
+/**
+ * Kilometres or a count.
+ */
+number: number | null, };
+
+/**
+ * Whose car a module says it is of.
+ */
+export type CarNumberReading = { ecuFamily: string, carNumber: ModuleCarNumber, 
+/**
+ * The number it holds, where that is another car's, or nobody can say
+ * which of them is the car's own.
+ */
+other: string | null, };
+
+/**
+ * The tests the engine makes of itself since its codes were erased: one that
+ * is not finished yet says that they were erased, or the battery taken off,
+ * not long ago.
+ */
+export type EngineOwnTests = { done: number, left: number, };
+
+export type CarPastSnapshot = { state: CarPastState, asked: number, planned: number, readings: Array<CarPastReading>, numbers: Array<CarNumberReading>, 
+/**
+ * Asked where no module has told how long ago the codes were erased.
+ */
+ownTests: EngineOwnTests | null, 
+/**
+ * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
 /**
  * One code of a session kept on this computer: the block that held it, the
  * code worded as the loaded data words it, and whether the check's first
@@ -2977,11 +3105,33 @@ late: boolean,
 kept?: FaultRecords | null, };
 
 /**
- * A session of this car kept on this computer, as its file holds it (the
- * history of ProwlOne DX, `ADR-0049`): what the check found, and what was
- * done after it. Read from the file, never written back.
+ * The car a kept session is of, as its file describes it.
+ */
+export type KeptCar = { 
+/**
+ * The number the car gave of itself, where it gave one.
+ */
+vin: string | null, 
+/**
+ * The year that number says.
+ */
+modelYear: number | null, 
+/**
+ * The car as it was described to be read: its year is its marker's first.
+ */
+vehicle: VehicleContextInput, };
+
+/**
+ * A session kept on this computer, as its file holds it (the history of
+ * ProwlOne DX, `ADR-0049`): what the check found, and what was done after it.
+ * Read from the file, never written back.
  */
 export type KeptSession = { startedUnixMs: number, 
+/**
+ * Whose it is: in the history of one car its own, in that of every car
+ * what the sessions are told apart by.
+ */
+car: KeptCar | null, 
 /**
  * The blocks the check asked, in its order: those that answered, and
  * those that did not.
@@ -3068,8 +3218,8 @@ mayBeGateway: Array<string>,
 writtenBy: string | null, };
 
 /**
- * The car's sessions kept on this computer, newest first, the one under
- * way left out: the window has it as it stands.
+ * The sessions kept on this computer, a car's or every car's, newest first,
+ * the one under way left out: the window has it as it stands.
  */
 export type SessionHistorySnapshot = { 
 /**

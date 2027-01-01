@@ -372,6 +372,39 @@ impl KnowledgeStore {
         }
     }
 
+    /// The records that are a car's, or may be, of those wanted: by reference,
+    /// each with how it applies, in the order a query gives them in.
+    ///
+    /// A query that names no module walks the whole store, and copies every
+    /// record of the car's with all the evidence it has: thirty thousand of
+    /// them, a tenth of a second on a fast computer and a whole one on an old
+    /// laptop. The check of one car asked so some thirty times over, and the
+    /// car waited for the computer (2027-01-01). Whoever looks for a few
+    /// records, and for no evidence of them, asks here.
+    pub fn of_vehicle<'a>(
+        &'a self,
+        context: &'a VehicleContext,
+        is_wanted: impl Fn(&KnowledgeRecord) -> bool + 'a,
+    ) -> impl Iterator<Item = (&'a KnowledgeRecord, ApplicabilityResolution)> + 'a {
+        self.records
+            .values()
+            .filter(move |record| is_wanted(record))
+            .map(move |record| (record, self.resolution(record, context)))
+            .filter(|(_, resolution)| *resolution != ApplicabilityResolution::NotApplicable)
+    }
+
+    /// The same of what is said of one thing: found by the thing, with no walk
+    /// of the store.
+    pub fn of_vehicle_about<'a>(
+        &'a self,
+        context: &'a VehicleContext,
+        entity: &KnowledgeEntity,
+    ) -> impl Iterator<Item = (&'a KnowledgeRecord, ApplicabilityResolution)> + 'a {
+        self.records_about(entity)
+            .map(move |record| (record, self.resolution(record, context)))
+            .filter(|(_, resolution)| *resolution != ApplicabilityResolution::NotApplicable)
+    }
+
     /// One record measured against one query, and kept if it answers it.
     fn resolve_into(
         &self,
@@ -1048,6 +1081,56 @@ mod tests {
                     .include_indeterminate(true)
             )
             .is_some_and(|candidates| candidates.len() < store.record_count()));
+    }
+
+    /// The records of a car by reference are those a query copies, in its
+    /// order and applying as they do there.
+    #[test]
+    fn a_cars_records_by_reference_are_those_of_a_query() {
+        let mut store = KnowledgeStore::new();
+        store.register_source(documented_source("source")).unwrap();
+        store.add_evidence(evidence("evidence", "source")).unwrap();
+        for (id, programme) in [
+            ("c", "CAR-A"),
+            ("a", "CAR-B"),
+            ("b", "CAR-A"),
+            ("d", "CAR-A"),
+        ] {
+            let mut of_a_car = record(id, "evidence", id);
+            of_a_car.applicability.vehicle_program = DimensionConstraint::OneOf {
+                values: vec![programme.into()],
+            };
+            if id == "d" {
+                of_a_car.applicability.powertrain = DimensionConstraint::OneOf {
+                    values: vec!["V8".into()],
+                };
+            }
+            store.add_record(of_a_car).unwrap();
+        }
+        let context = VehicleContext {
+            vehicle_program: Some("CAR-A".into()),
+            ..VehicleContext::default()
+        };
+
+        let asked =
+            store.query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
+        let copied: Vec<_> = asked
+            .records
+            .iter()
+            .map(|one| (one.record.id.as_str(), one.applicability_resolution))
+            .collect();
+        let looked_at: Vec<_> = store
+            .of_vehicle(&context, |_| true)
+            .map(|(record, resolution)| (record.id.as_str(), resolution))
+            .collect();
+        assert_eq!(looked_at, copied);
+        assert_eq!(looked_at.len(), 3);
+        assert_eq!(
+            looked_at.last(),
+            Some(&("d", ApplicabilityResolution::InsufficientContext))
+        );
+        let chosen = store.of_vehicle(&context, |record| record.id != "b");
+        assert_eq!(chosen.count(), 2);
     }
 
     #[test]

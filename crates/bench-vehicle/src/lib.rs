@@ -36,10 +36,13 @@ mod gearbox;
 mod gears;
 mod kept;
 mod misfire;
+mod past;
 mod stop_start;
 
 use app_contracts::{ModuleSurveyEntry, RoutineRunPlan, VehicleContextInput};
-use diagnostic_environment::{DiagnosticEnvironmentResolver, ReadableParameter};
+use diagnostic_environment::{
+    DiagnosticEnvironmentResolver, ReadableIdentifier, ReadableParameter,
+};
 use diagnostic_session::ccf::{
     block_bytes, decode, CcfParameter, LIST_ENTRY, LIST_HEADER, LIST_ROOM_UNIT, ROW_LENGTH,
 };
@@ -49,6 +52,7 @@ use diagnostic_session::decode::{
 use diagnostic_session::fault_records::CLOCK;
 use diagnostic_session::misfire::ENGINE_FAMILIES;
 use diagnostic_session::presence::{evaluate, Verdict};
+use diagnostic_session::stop_start::POWER_MODE;
 use diagnostic_session::{vehicle_context, CatalogueAssembly, KnowledgeLibrary, VehicleContext};
 use obd_j1979::bench::{
     current_data_response, cvn_response, dtc_list_response, ecu_name_response,
@@ -57,6 +61,7 @@ use obd_j1979::bench::{
 };
 use obd_j1979::dtc::{dtc_text, DtcKind};
 use obd_j1979::support::is_support_item;
+pub use past::BenchPast;
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 use transport_api::{BenchBus, BenchRoute, CanFrame, CanId};
@@ -70,6 +75,8 @@ const EXTENDED_SESSION: u8 = 0x03;
 const SELF_TEST_ROUTINE: u16 = 0x0202;
 /// The VIN identifier every module answers, with the described vehicle's VIN.
 const VIN_IDENTIFIER: u16 = 0xF190;
+/// "Running", and told for certain.
+const ENGINE_RUNS: u8 = 0x67;
 /// Data bytes for an identifier whose catalogue entry records no byte range.
 const UNKNOWN_IDENTIFIER_LENGTH: usize = 4;
 /// A VIN of the bench's own, when the session names none.
@@ -103,6 +110,7 @@ const OBD_CURRENT_DATA: &[(u8, &[u8])] = &[
     (0x1F, &[0x00, 0x78]),
     (0x21, &[0x00, 0x00]),
     (0x2F, &[0x80]),
+    (0x30, &[0x1E]),
     (0x31, &[0x03, 0xE8]),
     (0x33, &[0x65]),
     (0x42, &[0x36, 0xB0]),
@@ -191,6 +199,8 @@ pub struct BenchMood {
     pub adblue: BenchAdBlue,
     /// What its airbags' module remembers, where SDD reads that.
     pub crashes: BenchCrashes,
+    /// How it was treated before it was shown to a buyer.
+    pub past: BenchPast,
 }
 
 /// How far the bench's gearbox has got (`ADR-0057`).
@@ -339,6 +349,11 @@ struct ModuleResponder {
     /// What the airbags' module says for itself, by the identifier; nothing
     /// where it refuses, having nothing to give (`ADR-0060`).
     remembers: BTreeMap<u16, Option<Vec<u8>>>,
+    /// The numbers its kin know and its own list does not say (`ADR-0064`),
+    /// of those it has.
+    beyond: BTreeSet<u16>,
+    /// What it has counted of an ordinary car's past.
+    past: Option<past::Past>,
 }
 
 /// How a routine is started on a bench module.
@@ -540,19 +555,22 @@ impl BenchVehicle {
                 KnownFaults::default()
             }
         };
+        let is_automatic = survey.modules.iter().any(|one| one.ecu_family == "TCM");
         let responder = |entry: &ModuleSurveyEntry,
                          request: u32,
                          response: u32,
                          route: BenchRoute|
          -> ModuleResponder {
             let generic = library.generic_identifiers();
-            let kilometres = mood.ordinary.then_some(ORDINARY_KILOMETRES);
+            let shown = mood.ordinary.then_some(ORDINARY_KILOMETRES);
+            let kilometres = shown.map(|shown| mood.past.counted_by(&entry.ecu_family, shown));
             let described = DiagnosticEnvironmentResolver::readable_identifiers(
                 store,
                 &context,
                 &entry.ecu_family,
             );
-            let kept = kept::Kept::of(&described, generic, scenario, kilometres);
+            let erased = mood.past.erased_kilometres_ago();
+            let kept = kept::Kept::of(&described, generic, scenario, kilometres, erased);
             // It answers all it may be read by on this car, and a seeded few
             // of SDD's generic identifiers (ADR-0044) - the lowest, and one in
             // forty of the rest - so asking a bench module finds something, as
@@ -561,7 +579,20 @@ impl BenchVehicle {
             // among them as well (`holds_engine_standard`).
             let read_by = library.read_by(&context, &entry.ecu_family);
             let mut readable = read_by.identifiers.clone();
-            let own: BTreeSet<u16> = readable.iter().map(|item| item.identifier).collect();
+            // And most of what its kin know beyond its own list (ADR-0064).
+            let family = &entry.ecu_family;
+            let has = |item: &&ReadableIdentifier| {
+                bench_has(family, item.identifier) && !is_of_another_car(item, is_automatic)
+            };
+            let not_now = |item: &&ReadableIdentifier| bench_keeps_back(family, item.identifier);
+            let beyond = || read_by.beyond.iter();
+            readable.extend(beyond().filter(has).cloned());
+            let own: BTreeSet<u16> = read_by
+                .identifiers
+                .iter()
+                .chain(beyond())
+                .map(|item| item.identifier)
+                .collect();
             let first = generic.iter().map(|item| item.identifier).min();
             readable.extend(
                 generic
@@ -656,7 +687,12 @@ impl BenchVehicle {
                 pending: Vec::new(),
                 answered: 0,
                 kept,
-                remembers: BTreeMap::new(),
+                remembers: beyond()
+                    .filter(not_now)
+                    .map(|item| (item.identifier, None))
+                    .collect(),
+                beyond: beyond().filter(has).map(|item| item.identifier).collect(),
+                past: past::Past::of(&mood),
             }
         };
         let mut modules = Vec::new();
@@ -688,13 +724,13 @@ impl BenchVehicle {
             bench_vin,
             equipped.as_ref(),
             mood.crashes,
-            ORDINARY_KILOMETRES,
+            mood.past.gone(ORDINARY_KILOMETRES),
         );
         if let Some(airbags) = airbags {
             let its = |module: &&mut ModuleResponder| module.family == airbags.family;
             if let Some(module) = modules.iter_mut().find(its) {
                 module.faults.extend(airbags.codes);
-                module.remembers = airbags.answers;
+                module.remembers.extend(airbags.answers);
             }
         }
         let of_a_cylinder = engine.as_ref().and_then(misfire::Engine::code);
@@ -928,6 +964,11 @@ impl BenchVehicle {
                         None => vec![0x7F, 0x22, 0x22],
                     });
                 }
+                // Its ignition is on and its engine runs, by whichever module
+                // has a word for it.
+                if identifier == POWER_MODE && module.identifiers.contains_key(&identifier) {
+                    return Some([&[0x62], &request[1..3], &[ENGINE_RUNS]].concat());
+                }
                 // A clock is asked to tell the time.
                 if let Some(ticks) = (identifier == CLOCK)
                     .then(|| module.kept.clock(0.0))
@@ -979,7 +1020,11 @@ impl BenchVehicle {
                             // nothing in draws plain bytes.
                             module.answered = module.answered.wrapping_add(1);
                             let reading = module.readings.get(&identifier).and_then(|parameters| {
-                                synthetic_reading(
+                                let read = match module.beyond.contains(&identifier) {
+                                    true => reading_beyond,
+                                    false => synthetic_reading,
+                                };
+                                read(
                                     &module.family,
                                     parameters,
                                     *length,
@@ -989,7 +1034,13 @@ impl BenchVehicle {
                                 )
                             });
                             match reading {
-                                Some(bytes) => payload.extend_from_slice(&bytes),
+                                Some(mut bytes) => {
+                                    let its = module.readings.get(&identifier);
+                                    if let (Some(past), Some(its)) = (&module.past, its) {
+                                        past.write(its, &mut bytes);
+                                    }
+                                    payload.extend_from_slice(&bytes);
+                                }
                                 None => payload.extend(synthetic_bytes(
                                     &module.family,
                                     identifier,
@@ -1067,6 +1118,9 @@ impl BenchVehicle {
                         vec![0x7F, 0x14, 0x7F]
                     } else {
                         module.faults.clear();
+                        if let Some(past) = &mut module.past {
+                            past.erase();
+                        }
                         vec![0x54]
                     }
                 }
@@ -1230,7 +1284,9 @@ impl BenchVehicle {
                     .unwrap_or_else(|| vec![0, 0]),
             );
         }
-        obd_current_data(pid, module.low_battery)
+        let past = module.past.as_ref();
+        past.and_then(|past| past.by_the_standard(pid))
+            .or_else(|| obd_current_data(pid, module.low_battery))
     }
 
     /// The legislated services at a standard address; a refusal with the
@@ -2579,12 +2635,37 @@ const BENCH_GENERIC_ONE_IN: u64 = 40;
 /// Whether a bench module holds one of SDD's generic identifiers: a fixed
 /// hash of the module and the identifier, so the answer never changes.
 fn bench_holds_generic(family: &str, identifier: u16) -> bool {
+    drawn(family, identifier) % BENCH_GENERIC_ONE_IN == 0
+}
+
+/// Of the numbers a module's kin know and its own list does not say
+/// (ADR-0064) the model's module has fifteen in twenty-four, keeps one back as
+/// the car stands, and refuses the rest. A choice of the model, for the way to
+/// be seen; what a car's module has is the car's to show.
+fn bench_has(family: &str, identifier: u16) -> bool {
+    holds_engine_standard(family, identifier) || drawn(family, identifier) % 24 > 8
+}
+
+/// What the model's car has not, whatever its kin have: a clutch's pedal where
+/// the gearbox is an automatic, and the parts of a hybrid.
+fn is_of_another_car(item: &ReadableIdentifier, is_automatic: bool) -> bool {
+    item.parameters.iter().any(|value| {
+        let name = value.name.to_ascii_lowercase();
+        name.contains("hybrid") || (is_automatic && name.contains("clutch pedal"))
+    })
+}
+
+fn bench_keeps_back(family: &str, identifier: u16) -> bool {
+    !holds_engine_standard(family, identifier) && drawn(family, identifier) % 24 == 0
+}
+
+fn drawn(family: &str, identifier: u16) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in family.bytes().chain(identifier.to_be_bytes()) {
         hash ^= u64::from(byte);
         hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
-    hash % BENCH_GENERIC_ONE_IN == 0
+    hash
 }
 
 fn synthetic_bytes(family: &str, identifier: u16, length: usize, tick: u32) -> Vec<u8> {
@@ -2625,6 +2706,65 @@ fn synthetic_reading(
     low_battery: bool,
     kilometres: Option<f64>,
 ) -> Option<Vec<u8>> {
+    reading_counted(
+        false,
+        family,
+        parameters,
+        length,
+        tick,
+        low_battery,
+        kilometres,
+    )
+}
+
+/// The same of a number the module's own list does not say (`ADR-0064`): what
+/// stands there is for the most part what it has counted and kept.
+fn reading_beyond(
+    family: &str,
+    parameters: &[ReadableParameter],
+    length: usize,
+    tick: u32,
+    low_battery: bool,
+    kilometres: Option<f64>,
+) -> Option<Vec<u8>> {
+    reading_counted(
+        true,
+        family,
+        parameters,
+        length,
+        tick,
+        low_battery,
+        kilometres,
+    )
+}
+
+/// Words of a state that says nothing of the car.
+const SAYS_NOTHING: [&str; 6] = [
+    "invalid",
+    "unknown",
+    "reserved",
+    "not used",
+    "not defined",
+    "spare",
+];
+
+fn reading_counted(
+    is_kept: bool,
+    family: &str,
+    parameters: &[ReadableParameter],
+    length: usize,
+    tick: u32,
+    low_battery: bool,
+    kilometres: Option<f64>,
+) -> Option<Vec<u8>> {
+    let count = |name: &str, capacity: u64| match is_kept {
+        true => kept_count(name, family).min(capacity),
+        false => counts_band(name, family, tick, capacity),
+    };
+    let says = |state: &&(u64, u64, String)| {
+        let words = state.2.to_ascii_lowercase();
+        !is_kept || !SAYS_NOTHING.iter().any(|word| words.contains(word))
+    };
     let mut placed: Vec<(usize, usize, Encoding, &ReadableParameter)> = parameters
         .iter()
         .filter_map(|parameter| {
@@ -2646,9 +2786,14 @@ fn synthetic_reading(
     let mut bytes = vec![0u8; length];
     for (from, to, encoding, parameter) in placed {
         let capacity = capacity_of(&encoding, to - from + 1);
-        let raw = if !encoding.states.is_empty() {
-            let pick = (fnv(&parameter.name) as usize) % encoding.states.len().min(2);
-            encoding.states[pick].0.min(capacity)
+        let saying: Vec<_> = encoding.states.iter().filter(says).collect();
+        let raw = if let Some(first) = saying.first() {
+            // What is kept is told alike of the left and of the right.
+            let pick = match is_kept {
+                true => 0,
+                false => (fnv(&parameter.name) as usize) % saying.len().min(2),
+            };
+            saying.get(pick).unwrap_or(first).0.min(capacity)
         } else if let Some(scale) = encoding.scale.filter(|scale| *scale > 0.0) {
             let offset = encoding.offset.unwrap_or(0.0);
             let top = converted(capacity as f64, scale, offset, encoding.offset_first);
@@ -2663,10 +2808,10 @@ fn synthetic_reading(
                         .round()
                         .clamp(1.0, capacity as f64) as u64
                 }
-                None => counts_band(&parameter.name, family, tick, capacity),
+                None => count(&parameter.name, capacity),
             }
         } else {
-            counts_band(&parameter.name, family, tick, capacity)
+            count(&parameter.name, capacity)
         };
         write_count(&mut bytes[from..=to], &encoding, raw);
     }
@@ -2776,6 +2921,15 @@ fn counts_band(name: &str, family: &str, tick: u32, capacity: u64) -> u64 {
     (3.0 + wander(name, family, tick, 37.0))
         .round()
         .clamp(0.0, capacity as f64) as u64
+}
+
+/// What a module has counted of something that seldom happens: nought, and
+/// once in six a few. Of misfires it has none: the model's own engine has a
+/// word on those (`misfire`).
+fn kept_count(name: &str, family: &str) -> u64 {
+    let drawn = mixed(&format!("{family}|{name}"));
+    let is_any = drawn % 6 == 0 && !name.to_ascii_lowercase().contains("misfire");
+    u64::from(if is_any { 1 + drawn / 6 % 9 } else { 0 })
 }
 
 /// Where in its band a reading stands at this request: a triangle across

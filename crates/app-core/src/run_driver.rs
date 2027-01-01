@@ -53,9 +53,11 @@ pub enum RunKind {
     AdBlue,
     Gears,
     CrashRecord,
+    CarPast,
+    Beyond,
 }
 
-const KINDS: usize = 15;
+const KINDS: usize = 17;
 
 /// One counter per kind: a new run of a kind takes the next number, and a
 /// thread still driving the run before it sees the number has moved and

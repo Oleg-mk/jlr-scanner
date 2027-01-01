@@ -268,28 +268,22 @@ impl AdapterBackend for SystemAdapterBackend {
 
     /// The cable wherever it is: on Windows's serial driver, or on SDD's own
     /// (ADR-0041). A cable is on one driver at a time, so one adapter appears
-    /// once. The serial path is the one every build so far ran on, so its
-    /// failure is a failure; the pass-through path's failure is reported only
-    /// when there is nothing else to show.
+    /// once.
     fn discover(&self) -> Result<Vec<AdapterSummary>, BackendFailure> {
         let serial = matching_devices(
             &SystemSerialDeviceEnumerator,
             MONGOOSE_JLR_USB_VID,
             MONGOOSE_JLR_USB_PID,
-        )
-        .map_err(|error| BackendFailure::Discovery(error.to_string()))?;
-        let pass_thru = match transport_dtmonpro::matching_devices(
+        );
+        let pass_thru = transport_dtmonpro::matching_devices(
             &SystemPassThruEnumerator,
             MONGOOSE_JLR_USB_VID,
             MONGOOSE_JLR_USB_PID,
-        ) {
-            Ok(devices) => devices,
-            Err(error) if serial.is_empty() => {
-                return Err(BackendFailure::Discovery(error.to_string()))
-            }
-            Err(_) => Vec::new(),
-        };
-        Ok(merge_summaries(serial, pass_thru))
+        );
+        found_by_either(
+            serial.map_err(|error| error.to_string()),
+            pass_thru.map_err(|error| error.to_string()),
+        )
     }
 
     fn other_vendor_devices(&self) -> Result<Vec<AdapterSummary>, BackendFailure> {
@@ -782,6 +776,14 @@ impl<B: AdapterBackend> AdapterService<B> {
                 .is_some_and(|adapter| adapter.transport == BENCH_TRANSPORT)
     }
 
+    /// The bench, taken for a cable by whoever asks which of the two is in.
+    #[cfg(test)]
+    pub fn pass_for_a_cable(&mut self) {
+        if let Some(adapter) = &mut self.adapter {
+            adapter.transport = "serial".to_owned();
+        }
+    }
+
     /// Refuse a switch between the bench and an adapter while the session
     /// holds records of the other kind (ADR-0020).
     pub fn refuse_session_switch(&mut self, wanted: &str) -> AdapterSnapshot {
@@ -1256,6 +1258,20 @@ fn summary_from_pass_thru(device: PassThruDevice) -> AdapterSummary {
     }
 }
 
+/// What both searches found. A search that failed hides nothing of the other's,
+/// and is told of only when there is no cable to show.
+fn found_by_either(
+    serial: Result<Vec<SerialDevice>, String>,
+    pass_thru: Result<Vec<PassThruDevice>, String>,
+) -> Result<Vec<AdapterSummary>, BackendFailure> {
+    let failure = serial.as_ref().err().or(pass_thru.as_ref().err()).cloned();
+    let found = merge_summaries(serial.unwrap_or_default(), pass_thru.unwrap_or_default());
+    match failure {
+        Some(details) if found.is_empty() => Err(BackendFailure::Discovery(details)),
+        _ => Ok(found),
+    }
+}
+
 /// One list: the serial path first, as every build so far listed it, then
 /// the cables on SDD's driver.
 fn merge_summaries(
@@ -1587,6 +1603,36 @@ mod tests {
         assert!(merged[1].port.starts_with(r"\\?\usb#vid_18e1&pid_0104#"));
         assert_eq!(transport_name(&merged[1]), PASS_THRU_TRANSPORT_NAME);
         assert!(on_pass_thru_driver(&merged[1]) && !on_pass_thru_driver(&merged[0]));
+    }
+
+    /// 2026-12-31: a cable SDD's driver holds makes no serial port. On a
+    /// computer without a port of its own the search for one came back as a
+    /// failure, and the driver was not asked at all: such a cable was never found.
+    #[test]
+    fn neither_search_hides_the_cable_the_other_found() {
+        let on_sdds_driver = || {
+            vec![PassThruDevice {
+                device_path: "the driver's own path".to_owned(),
+                usb_vid: MONGOOSE_JLR_USB_VID,
+                usb_pid: MONGOOSE_JLR_USB_PID,
+                usb_serial_number: None,
+            }]
+        };
+        let found = found_by_either(Err("no ports to look at".to_owned()), Ok(on_sdds_driver()));
+        let found = found.unwrap_or_else(|_| panic!("the cable on SDD's driver was not looked at"));
+        assert!(found.len() == 1 && on_pass_thru_driver(&found[0]));
+
+        // With nothing found, what failed is told and not taken for "no cable".
+        for (serial, pass_thru) in [
+            (Err("the ports".to_owned()), Ok(Vec::new())),
+            (Ok(Vec::new()), Err("the driver".to_owned())),
+        ] {
+            assert!(matches!(
+                found_by_either(serial, pass_thru),
+                Err(BackendFailure::Discovery(_))
+            ));
+        }
+        assert!(found_by_either(Ok(Vec::new()), Ok(Vec::new())).is_ok_and(|found| found.is_empty()));
     }
 
     #[test]

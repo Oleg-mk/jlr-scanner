@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { engineRows, enginesOf, engineWords } from "./engines";
 import type { EngineChoice } from "./Overview";
+import { Sign } from "./parts";
 import type { Named } from "./session";
 import { T } from "./words";
 
@@ -54,9 +55,9 @@ export function EngineField({ named, choice, awaited = false }: { named: Named; 
         <div className="englist" id="englist-hero" role="group" aria-labelledby="engt-hero" ref={list}>
           <div className="pickhead">
             <h3 id="engt-hero">{T("Оберіть двигун")}</h3>
-            <button className="pickclose" type="button" aria-label={T("Закрити список")} onClick={choice.close}>
+            <Sign className="pickclose" says={T("Закрити список")} onClick={choice.close}>
               ×
-            </button>
+            </Sign>
           </div>
           <EngineRows named={named} choice={choice} />
         </div>

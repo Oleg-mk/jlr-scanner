@@ -1,7 +1,8 @@
 import { Fragment, useMemo, type ReactNode } from "react";
 import { CauseLines } from "./CauseLines";
-import { countersOf, eventsOf, firstTime, isTold, lastTime, momentsOf, type InShort } from "./faultTimes";
+import { areAtOdds, countersOf, eventsOf, firstTime, isTold, lastTime, momentsOf, type InShort } from "./faultTimes";
 import { parameterName, titlesOf, unitWord, valuesOf, type CodeValue, type NameTables } from "./liveView";
+import { isMisfire } from "./misfireView";
 import { Empty, FaultPill, Head, type Go } from "./parts";
 import { noCodes } from "./sayings";
 import { readOver, type SessionState } from "./session";
@@ -115,7 +116,8 @@ export function Faults({ state, view, go, ticked, onTick, open, onOpen, by, onBy
     />
   );
   const firstCell = (told: InShort | null, rows?: number) => <TimeCell key="first" label={T("Вперше")} told={told} rows={rows} />;
-  const rest = { view, open, onOpen, ticked, names: state.names, lasts, looks, onLive };
+  const isCounted = (fault: Fault) => isMisfire(state, fault) && !go.lacks("misfire");
+  const rest = { view, open, onOpen, ticked, names: state.names, lasts, looks, onLive, isCounted, onCounts: () => go("misfire") };
   return (
     <>
       <Head page="faults" go={go} />
@@ -265,19 +267,24 @@ interface CodeRowsProps extends Pick<FaultsProps, "open" | "onOpen" | "ticked" |
   names: NameTables;
   /** What there is to look at live for each code. */
   looks: ReadonlyMap<Fault, readonly CodeValue[]>;
+  /** Whether the code speaks of misfires and the engine counts them by cylinder (ADR-0056); the key to those counts. */
+  isCounted: (fault: Fault) => boolean;
+  onCounts: () => void;
 }
 
 /** The codes gathered by one block or by one distance, each with its words under it when it is open. */
-function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, names, looks, onLive }: CodeRowsProps) {
+function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, names, looks, onLive, isCounted, onCounts }: CodeRowsProps) {
   const rows = faults.map((fault) => {
     const key = keyOfFault(fault, view.faults);
     const values = looks.get(fault) ?? [];
-    const told = isExplained(fault) || values.length > 0;
-    return { fault, key, values, told, isOpen: told && open === key };
+    const counted = isCounted(fault);
+    const leads = counted || values.length > 0;
+    const told = isExplained(fault) || leads;
+    return { fault, key, values, counted, leads, told, isOpen: told && open === key };
   });
   const height = rows.length + rows.filter(({ isOpen }) => isOpen).length;
   const columns = 3 + Number(beside !== null) + Number(lasts);
-  return rows.map(({ fault, key, values, told, isOpen }, at) => {
+  return rows.map(({ fault, key, values, counted, leads, told, isOpen }, at) => {
     const on = ticked.has(fault.block);
     return (
       <Fragment key={key}>
@@ -304,7 +311,7 @@ function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, nam
         {isOpen ? (
           <tr className={on ? "explain sel" : "explain"}>
             <td colSpan={columns} data-l="">
-              {values.length === 0 ? (
+              {!leads ? (
                 <Told fault={fault} names={names} />
               ) : (
                 <div className="lvof">
@@ -313,7 +320,10 @@ function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, nam
                       <Told fault={fault} names={names} />
                     </div>
                   ) : null}
-                  <Looked values={values} names={names} onLive={() => onLive(fault)} />
+                  <aside className="lvlook">
+                    {counted ? <Counted onCounts={onCounts} /> : null}
+                    {values.length > 0 ? <Looked values={values} names={names} onLive={() => onLive(fault)} /> : null}
+                  </aside>
                 </div>
               )}
             </td>
@@ -351,6 +361,19 @@ function Told({ fault, names }: { fault: Fault; names: NameTables }) {
   );
 }
 
+/** The check made for a code of misfires: it stands first, for it says of every cylinder what the code says of one. */
+function Counted({ onCounts }: { onCounts: () => void }) {
+  return (
+    <div>
+      <h4>{T("Перевірка до коду")}</h4>
+      <button className="secondary" type="button" onClick={onCounts}>
+        {T("Пропуски запалювання")}
+      </button>
+      <p>{T("Покаже, який циліндр пропускає і скільки разів.")}</p>
+    </div>
+  );
+}
+
 /** So many of a code's live values are named in its box. */
 const NAMED = 6;
 
@@ -364,7 +387,7 @@ function Looked({ values, names, onLive }: { values: readonly CodeValue[]; names
     return parameterName(name, texts, names);
   });
   return (
-    <aside className="lvlook">
+    <div>
       <h4>{T("Поточні дані до коду")}</h4>
       <button className="secondary" type="button" onClick={onLive}>
         {T("Дивитися наживо")}
@@ -378,7 +401,7 @@ function Looked({ values, names, onLive }: { values: readonly CodeValue[]; names
         ))}
         {values.length > shown.length ? <li className="more">{T("і ще {n}", { n: values.length - shown.length })}</li> : null}
       </ul>
-    </aside>
+    </div>
   );
 }
 
@@ -429,6 +452,7 @@ function When({ fault, names }: { fault: Fault; names: NameTables }) {
           </tbody>
         ) : null}
       </table>
+      {areAtOdds(fault.kept.counters) ? <p>{T("Лічильники блока не сходяться між собою, тож покладатися на них не варто.")}</p> : null}
     </>
   );
 }

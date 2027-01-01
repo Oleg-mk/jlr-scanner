@@ -1,7 +1,8 @@
 # ADR-0061: From a fault code to its own live values
 
 - Status: **Accepted, 2026-12-31**, on the owner's «Так, будуємо» to the drawings of the way from a code on
-  «Несправності» to «Поточні дані» in ProwlOne DX, with the whole of SDD's live list behind it.
+  «Несправності» to «Поточні дані» in ProwlOne DX, with the whole of SDD's live list behind it. **Amended
+  2027-01-01**, on his «Так, виправляй»: the state of the fuel system was told the wrong way round (at the end).
 - Refines: `ADR-0044` and `ADR-0022` (what a module is read by, and how it is read live: neither the limits
   nor the pace change), `ADR-0025` (the names in our own words), `ADR-0054` (what stands beside a code).
   `ADR-0036` is not touched: nothing is written.
@@ -87,3 +88,17 @@ On the way two units turned out to be wrong, and with them numbers below nought.
   is the request, the frames and the line the product has already; what differs is where the answer is listened
   for, where a refusal keeps its reason, and how the codes are asked. The journal of the day has it in full; to
   build it is the owner's decision, with a record of its own.
+
+## Amended 2027-01-01: the state of the fuel system
+
+Among the conditions of a code a car said "closed loop: no" where the same answer says that the control is active.
+SDD gives the ten bits of `0xF403` a scale on which nought is "yes". It is the right one for the two numbers of
+the standard's own readiness, `0xF401` and `0xF441`, where nought is "completed", and the wrong one for this: the
+standard the number is taken from (SAE J1979, PID `0x03`) sets a bit where its state is so.
+
+1. **The ten bits of `0xF403` are read with one for "yes"**, in the snapshot of a code and in the live list alike, and
+   nothing else on that scale is touched: three more numbers stand on it, and nothing tells whether it is right there.
+2. **Seven of the ten stood under the names of other numbers** - "calculated load value", "fuel trim" - each with the
+   words of a fuel system's state behind it. They go under the name of the fuel system's state now, and the words for
+   the old names say the same, for a library made before.
+3. It is mended where the data are made, so it comes with an edition of them and to both programs.

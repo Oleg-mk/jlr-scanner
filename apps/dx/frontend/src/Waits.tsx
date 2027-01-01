@@ -159,7 +159,11 @@ export function First({ place, onClose, ...rest }: Props & { place: Place; onClo
     <>
       <h3 id="dlgtitle">{lack === null ? T("Спершу зробіть це") : T(lack[0])}</h3>
       <p id="dlgdesc">
-        {lack === null ? T("Сторінка «{page}» відкриється сама, щойно все буде готово.", { page: nameOfPlace(place) }) : T(lack[1])}
+        {lack !== null
+          ? T(lack[1])
+          : place === "own"
+            ? T("Сесії цього авто відкриються самі, щойно все буде готово.")
+            : T("Сторінка «{page}» відкриється сама, щойно все буде готово.", { page: nameOfPlace(place) })}
       </p>
       {lack === null ? <Steps {...rest} /> : null}
       <div className="dialogbtns">

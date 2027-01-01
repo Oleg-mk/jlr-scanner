@@ -10,7 +10,9 @@ use app_contracts::{
     DiagnosticExecutionStage, DtcSummary, ModuleReadKind, ModuleReadReport, ModuleReadRequest,
     ModuleReadSnapshot, ModuleReadState, VehicleContextInput,
 };
-use diagnostic_environment::DiagnosticEnvironmentResolution;
+use diagnostic_environment::{
+    DiagnosticEnvironmentResolution, ReadableIdentifier, ReadableParameter,
+};
 use diagnostic_session::decode::decode_parameters;
 use diagnostic_session::{validation_label, vehicle_context, KnowledgeLibrary};
 use mongoose_jlr::{ExchangeTrace, MongooseDiagnosticError, MongooseUdsReadResult};
@@ -127,25 +129,59 @@ impl ModuleReadService {
 }
 
 /// What a module may be read by on this car: the catalogue's list of it and
-/// what SDD draws live of it (ADR-0061), then SDD's generic identifiers it
-/// does not already hold (ADR-0044) - offered as SDD offers them, and
-/// declined by the module at read time when it lacks one.
+/// what SDD draws live of it (ADR-0061), what it may know beyond them
+/// (ADR-0064), then SDD's generic identifiers it does not already hold
+/// (ADR-0044) - offered as SDD offers them, and declined by the module at read
+/// time when it lacks one.
 pub(crate) fn readable_for(
     library: &KnowledgeLibrary,
     context: &diagnostic_session::VehicleContext,
     ecu_family: &str,
-) -> Vec<diagnostic_environment::ReadableIdentifier> {
-    let mut readable = library.read_by(context, ecu_family).identifiers.clone();
-    let own: std::collections::BTreeSet<u16> =
-        readable.iter().map(|entry| entry.identifier).collect();
-    readable.extend(
-        library
-            .generic_identifiers()
-            .iter()
-            .filter(|entry| !own.contains(&entry.identifier))
-            .cloned(),
-    );
+) -> Vec<ReadableIdentifier> {
+    let read_by = library.read_by(context, ecu_family);
+    let mut beyond: BTreeMap<u16, ReadableIdentifier> = BTreeMap::new();
+    for one in &read_by.beyond {
+        beyond.insert(one.identifier, one.clone());
+    }
+    let mut readable = read_by.identifiers.clone();
+    let own: BTreeSet<u16> = readable.iter().map(|entry| entry.identifier).collect();
+    for entry in library.generic_identifiers() {
+        if let Some(known) = beyond.get_mut(&entry.identifier) {
+            // Both lists offer it, and each by its own names.
+            let named: BTreeSet<String> = known
+                .parameters
+                .iter()
+                .map(|one| one.name.clone())
+                .collect();
+            let others = entry.parameters.iter();
+            let others = others.filter(|one| !named.contains(&one.name));
+            known.parameters.extend(others.cloned());
+        } else if !own.contains(&entry.identifier) {
+            readable.push(entry.clone());
+        }
+    }
+    readable.extend(beyond.into_values());
     readable
+}
+
+/// An answer's values, as a window is told them.
+pub(crate) fn values_of(
+    parameters: &[ReadableParameter],
+    data: &[u8],
+) -> Vec<DecodedParameterSummary> {
+    let values = decode_parameters(parameters, data).into_iter();
+    values
+        .map(|value| DecodedParameterSummary {
+            name: value.name,
+            name_texts: value.name_texts,
+            raw: value.raw,
+            value: value.value,
+            unit: value.unit,
+            state: value.state,
+            state_texts: value.state_texts,
+            note: value.note,
+        })
+        .collect()
 }
 
 /// The module's route for `capability`, resolved, with its validation
@@ -273,19 +309,7 @@ impl ModuleReadService {
                             .and_then(|value| value.transaction.readable_identifier())
                             .map(|identifier| identifier.parameters.clone())
                             .unwrap_or_default();
-                        snapshot.parameters = decode_parameters(&parameters, data)
-                            .into_iter()
-                            .map(|decoded| DecodedParameterSummary {
-                                name: decoded.name,
-                                name_texts: decoded.name_texts,
-                                raw: decoded.raw,
-                                value: decoded.value,
-                                unit: decoded.unit,
-                                state: decoded.state,
-                                state_texts: decoded.state_texts,
-                                note: decoded.note,
-                            })
-                            .collect();
+                        snapshot.parameters = values_of(&parameters, data);
                         decoded_result = Some(format!(
                             "identifier 0x{identifier:04X}: {} ({} bytes)",
                             hex(data),

@@ -24,6 +24,7 @@ const NEEDS: Record<Place, "nothing" | "data" | "car" | "check"> = {
   tests: "check",
   configuration: "check",
   sessions: "check",
+  own: "check",
   mileage: "check",
   crashes: "check",
   battery: "check",
@@ -70,6 +71,8 @@ export function lackOf(place: Place, state: SessionState): Lack | null {
  */
 export function stepsTo(place: Place, state: SessionState): Step[] | null {
   if (lackOf(place, state) !== null) return [];
+  // Professional has every car's sessions there, and no car is wanted for those.
+  if (place === "sessions" && state.isPro && state.isAnyKept) return null;
   const need = NEEDS[place];
   // The digital models are made of the data: with them there is the whole catalogue, and no car is waited for.
   if (need === "data") return state.data.state === "ready" ? null : [{ id: "data", state: "now" }];

@@ -1130,50 +1130,44 @@ impl DiagnosticEnvironmentResolver {
         store: &KnowledgeStore,
         vehicle_context: &VehicleContext,
     ) -> Vec<EcuFamilyPresence> {
-        let result = store.query(
-            &KnowledgeQuery::for_vehicle(vehicle_context.clone()).include_indeterminate(true),
-        );
-
-        let mut found: BTreeMap<String, EcuFamilyPresence> = BTreeMap::new();
-        for entry in &result.records {
-            if entry.record.entity.kind != EntityKind::EcuFamily {
-                continue;
-            }
-            // Only diagnostic claims place a family on a vehicle: how it is
-            // addressed, which bus it sits on, what it speaks and can do.
-            // A name, a wording or a recorded observation describes a family
-            // without fitting it anywhere.
-            let places_family = match &entry.record.key {
-                ClaimKey::DiagnosticAddressing
-                | ClaimKey::NetworkRoute
-                | ClaimKey::UsesProtocolFamily
-                | ClaimKey::SupportsCapability { .. } => true,
-                ClaimKey::Custom { name } => {
-                    name == SDD_NETWORK_CLAIM || name == SDD_PHYSICAL_ADDRESS_CLAIM
+        // Only diagnostic claims place a family on a vehicle: how it is
+        // addressed, which bus it sits on, what it speaks and can do.
+        // A name, a wording or a recorded observation describes a family
+        // without fitting it anywhere.
+        let places_family = |record: &KnowledgeRecord| {
+            record.entity.kind == EntityKind::EcuFamily
+                && match &record.key {
+                    ClaimKey::DiagnosticAddressing
+                    | ClaimKey::NetworkRoute
+                    | ClaimKey::UsesProtocolFamily
+                    | ClaimKey::SupportsCapability { .. } => true,
+                    ClaimKey::Custom { name } => {
+                        name == SDD_NETWORK_CLAIM || name == SDD_PHYSICAL_ADDRESS_CLAIM
+                    }
+                    _ => false,
                 }
-                _ => false,
-            };
-            if !places_family {
-                continue;
-            }
-            let presence = found
-                .entry(entry.record.entity.id.clone())
-                .or_insert_with(|| EcuFamilyPresence {
-                    ecu_family: entry.record.entity.id.clone(),
-                    resolution: entry.applicability_resolution,
-                    has_request_id: false,
-                    has_response_id: false,
-                    logical_network: None,
-                });
+        };
+        let mut found: BTreeMap<String, EcuFamilyPresence> = BTreeMap::new();
+        for (record, resolution) in store.of_vehicle(vehicle_context, places_family) {
+            let presence =
+                found
+                    .entry(record.entity.id.clone())
+                    .or_insert_with(|| EcuFamilyPresence {
+                        ecu_family: record.entity.id.clone(),
+                        resolution,
+                        has_request_id: false,
+                        has_response_id: false,
+                        logical_network: None,
+                    });
 
             // Keep the strongest applicability any claim about the family
             // reached; a single resolvable claim is what makes it worth asking
             // the resolver about.
-            if rank(entry.applicability_resolution) > rank(presence.resolution) {
-                presence.resolution = entry.applicability_resolution;
+            if rank(resolution) > rank(presence.resolution) {
+                presence.resolution = resolution;
             }
 
-            match &entry.record.value {
+            match &record.value {
                 KnowledgeValue::DiagnosticAddressing {
                     request_id,
                     response_id,
@@ -1183,7 +1177,7 @@ impl DiagnosticEnvironmentResolver {
                     presence.has_response_id |= response_id.is_some();
                 }
                 KnowledgeValue::Text { value } if presence.logical_network.is_none() => {
-                    if matches!(&entry.record.key, ClaimKey::Custom { name } if name == SDD_NETWORK_CLAIM)
+                    if matches!(&record.key, ClaimKey::Custom { name } if name == SDD_NETWORK_CLAIM)
                     {
                         presence.logical_network = Some(value.clone());
                     }
@@ -1492,23 +1486,17 @@ fn descriptor_field(text: &str, key: &str) -> Option<String> {
 
 /// Buses the family's own applicable claims place it on, deduplicated.
 fn stated_buses(store: &KnowledgeStore, context: &VehicleContext, ecu_family: &str) -> Vec<String> {
-    // Only this family's own claims are read below, and the store can drop
-    // the rest before copying them.
-    let result = store.query(
-        &KnowledgeQuery::for_vehicle(context.clone())
-            .with_ecu_family(ecu_family)
-            .include_indeterminate(true),
-    );
+    let family = KnowledgeEntity {
+        kind: EntityKind::EcuFamily,
+        id: ecu_family.to_string(),
+    };
     let mut buses = BTreeSet::new();
-    for entry in &result.records {
-        if entry.applicability_resolution != ApplicabilityResolution::Applicable
-            || entry.record.entity.kind != knowledge::EntityKind::EcuFamily
-            || entry.record.entity.id != ecu_family
-        {
+    for (record, resolution) in store.of_vehicle_about(context, &family) {
+        if resolution != ApplicabilityResolution::Applicable {
             continue;
         }
         if let (ClaimKey::Custom { name }, KnowledgeValue::Text { value }) =
-            (&entry.record.key, &entry.record.value)
+            (&record.key, &record.value)
         {
             if name == SDD_NETWORK_CLAIM {
                 buses.insert(value.clone());

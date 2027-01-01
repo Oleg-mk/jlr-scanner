@@ -6,6 +6,8 @@ mod windows_discovery;
 #[cfg(not(windows))]
 use serialport::SerialPortType;
 use serialport::{DataBits, Parity, SerialPort, StopBits};
+#[cfg(any(windows, test))]
+use std::collections::HashSet;
 use std::fmt;
 use std::time::Duration;
 use transport_api::{ByteTransport, TransportError};
@@ -91,6 +93,30 @@ impl SerialDeviceEnumerator for SystemSerialDeviceEnumerator {
             ))
         }
     }
+}
+
+/// `GetCommPorts` answers with this, `ERROR_FILE_NOT_FOUND`, where the computer
+/// has no serial port at all: a laptop with none of its own, until the cable,
+/// which is one, is plugged in.
+#[cfg(any(windows, test))]
+const NO_PORTS: u32 = 2;
+
+/// The names of the serial ports there are, by what `GetCommPorts` answered.
+#[cfg(any(windows, test))]
+fn port_names(status: u32, numbers: &[u32], found: u32) -> Result<HashSet<String>, DiscoveryError> {
+    if status == NO_PORTS {
+        return Ok(HashSet::new());
+    }
+    if status != 0 {
+        return Err(DiscoveryError::Enumeration(format!(
+            "GetCommPorts failed with Windows error {status}"
+        )));
+    }
+    let found = usize::try_from(found).map_or(numbers.len(), |found| found.min(numbers.len()));
+    Ok(numbers[..found]
+        .iter()
+        .map(|port| format!("COM{port}"))
+        .collect())
 }
 
 /// macOS names every USB serial device twice: the call-out device
@@ -284,6 +310,22 @@ mod tests {
             }
             _ => panic!("expected ambiguity"),
         }
+    }
+
+    /// 2026-12-31, the first computer without a single serial port the
+    /// application was opened on: Windows answered 2 there, which is its word
+    /// for "there are none", and the search for the cable was called a failure.
+    #[test]
+    fn a_computer_without_a_serial_port_has_none_and_that_is_no_failure() {
+        assert_eq!(port_names(2, &[0; 4], 0).unwrap(), HashSet::new());
+        assert_eq!(
+            port_names(0, &[1, 3, 0, 0], 2).unwrap(),
+            HashSet::from(["COM1".to_owned(), "COM3".to_owned()])
+        );
+        assert!(matches!(
+            port_names(5, &[0; 4], 0),
+            Err(DiscoveryError::Enumeration(_))
+        ));
     }
 
     fn names(devices: &[SerialDevice]) -> Vec<&str> {

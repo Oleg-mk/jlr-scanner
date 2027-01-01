@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { changeLook, storedLook } from "../../../look/day";
+import { cableWord } from "./asks";
 import { carName, yearsOf } from "./cars";
 import { CloudMark, Sun } from "./icons";
 import { internet, onInternet } from "./net";
 import { troubleOf, type Model } from "./model";
+import { Sign } from "./parts";
 import { voltsText } from "./sayings";
 import { LISTEN_SECONDS, type SessionState } from "./session";
 import { lowBattery, LOW_VOLTS, routeName, type View } from "./view";
@@ -20,9 +22,6 @@ export function TopBar({ state, view, onLanguage }: { state: SessionState; view:
         : stage === 2 && view !== null && state.survey !== null
           ? ` · ${T("перевірка {i} з {n}", { i: view.asked, n: view.known })}`
           : "";
-  // A car that has not answered yet, or is not at the other end now, has not said how its ignition stands.
-  const ignition =
-    !connected || (model === null && (stage < 2 || (stage === 3 && !state.here))) ? "—" : T(stage >= 2 || model?.ignition ? "увімкнено" : "вимкнено");
   return (
     <header className="top">
       <div>
@@ -37,10 +36,10 @@ export function TopBar({ state, view, onLanguage }: { state: SessionState; view:
         <span>
           <i className={connected ? "dot" : "dot off"} />
           {model === null ? T("Кабель") : T("Модель")}{" "}
-          <b>{model !== null ? T(connected ? "під’єднано" : "під’єднується") : T(connected ? "підключено" : "не знайдено")}</b>
+          <b>{model !== null ? T(connected ? "під’єднано" : "під’єднується") : cableWord(state)}</b>
         </span>
         <span>
-          {T("Запалювання")} <b>{ignition}</b>
+          {T("Запалювання")} <b>{ignitionWord(state)}</b>
         </span>
         <span>
           {T("АКБ")} <b>{voltsText(state.volts.at(-1))}</b>
@@ -51,6 +50,17 @@ export function TopBar({ state, view, onLanguage }: { state: SessionState; view:
       </div>
     </header>
   );
+}
+
+/**
+ * What the car says of its ignition (ADR-0063): a car that does not say, or is not at the other end now, has none of it told.
+ * The model's is as the person switched it, where its blocks have no word for it.
+ */
+function ignitionWord({ connected, model, stage, ignition }: SessionState): string {
+  if (!connected || (model === null && ignition === null)) return "—";
+  if (ignition === "ACCESSORY") return T("не повністю");
+  const isOn = ignition === null ? stage >= 2 || model?.ignition === true : ignition !== "OFF";
+  return T(isOn ? "увімкнено" : "вимкнено");
 }
 
 /**
@@ -76,19 +86,17 @@ function DaySwitch() {
   const [look, setLook] = useState(storedLook);
   const name = T("Денний вигляд, для яскравого світла");
   return (
-    <button
+    <Sign
       className="day-switch"
-      type="button"
+      says={name}
       aria-pressed={look === "day"}
-      aria-label={name}
-      title={name}
       onClick={() => {
         const next = look === "day" ? "night" : "day";
         changeLook(next, () => setLook(next));
       }}
     >
       <Sun />
-    </button>
+    </Sign>
   );
 }
 
@@ -175,7 +183,8 @@ export function Plates({
   const model = state.connected ? state.model : null;
   // What was read is looked at while its car is not in hand: the cable out of it, or another car on it.
   const away = state.model === null && state.stage === 3 && !state.here;
-  if (model === null && low === null && quiet.length === 0 && !away && !state.saveFailed) return null;
+  const isPartlyOn = state.ignition === "ACCESSORY";
+  if (model === null && low === null && quiet.length === 0 && !away && !state.saveFailed && !isPartlyOn) return null;
   return (
     <div className="plates" id="plates">
       {state.saveFailed ? (
@@ -215,6 +224,11 @@ export function Plates({
             volts: decimal(low.toFixed(1)),
             limit: decimal(LOW_VOLTS.toFixed(1)),
           })}
+        </div>
+      ) : null}
+      {isPartlyOn ? (
+        <div className="plate battwarn" role="status">
+          {T("Запалювання ввімкнено не повністю: частина блоків може мовчати або відмовляти. Увімкніть його повністю й перевірте авто ще раз.")}
         </div>
       ) : null}
       {quiet.length > 0 ? (

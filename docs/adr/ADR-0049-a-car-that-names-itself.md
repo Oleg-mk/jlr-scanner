@@ -457,3 +457,31 @@ keys under it, which stay where they are. The key of the ignition is in sight in
 **2026-12-30** (`ADR-0057`, amended): one more, for the gears of the nine-speed gearbox: its fourth gear does not engage, and
 the fifth does not either, for one clutch serves both. It can be chosen where SDD has that check. The sets of faults to go
 through are 989.
+
+## Amendment, 2026-12-31: what Professional opens, and every car's sessions
+
+On the owner's «Так, будуємо» to the order put to him the same day. Who has Professional is the card's word (`ADR-0050`,
+amended the same day): every tester has it.
+
+- **With it nothing is locked**: the learned values and the records are run as the counters are, the report before buying
+  (`ADR-0062`) is read, and no key leads to Pro any more. What of Pro's table is not made yet says «у планах» there, where it
+  had a tick.
+- **Every car's history is built**, the second view of «Історія сесій»: the sessions this computer kept, by the car, the one
+  read last first, this one's own among them. A car is known by its number; one that gave none is told apart by its model and
+  years alone, and says so. A word typed finds the car by its model, year or number, and a code the sessions that had it.
+- **It opens without a car**, where this computer has kept a session: a workshop looks up yesterday's car with nothing on the
+  cable. What is of the car on the cable waits for it there, closed as a page is (2026-12-27).
+- **The words of a code are its own car's data's.** The list has the codes bare; a session that is opened is read whole, with
+  its own model's part of the data beside that of the car in hand, and of a third car nothing stays (2026-12-21). Where a newer
+  edition has come since and the part is not on this computer, it is asked of our server first, and without it the code is
+  shown without words.
+- Two sessions of one car stand side by side there as they do in this car's own, and the report of another car's session is the
+  paper of its check, with that car's name over it: nothing is asked of a car for it.
+- **What is free stays free**: the check, the codes and their clearing, the mileage and the crashes, the battery, a car's own
+  history with its comparison.
+
+The core offers DX's shell three more reads of the kept files (every session, one of them whole, whether there is any), and
+the guard's list has them. Nothing is written by them, and nothing of them goes out.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the core's tests, the window's, and the built window with a code of each edition over made-up
+sessions of eight cars. Three hundred files, 571 MB, are read in 0.4 s on the owner's computer, in 1.7 s the first time.

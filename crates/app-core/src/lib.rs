@@ -6,7 +6,10 @@
 mod adapter_service;
 mod adblue_service;
 mod battery_service;
+mod beyond_service;
+mod both_ways;
 mod capture_service;
+mod car_past_service;
 mod ccf_service;
 mod crash_record_service;
 mod diagnostic_service;
@@ -17,6 +20,7 @@ mod fuel_trim_service;
 mod gearbox_service;
 mod gears_service;
 mod identification_service;
+mod ignition_service;
 mod kline_read_service;
 mod live_read_service;
 mod mileage_service;
@@ -37,32 +41,38 @@ use adapter_service::{
     lock_service, shared_service, AdapterService, NotSent, SharedAdapterService,
     SystemAdapterBackend, CONNECTOR_VOLTAGE_UNSUPPORTED, NO_BATTERY_BELOW_MILLIVOLTS,
 };
-use adblue_service::{AdBlueResult, AdBlueService, AdBlueStep, AdBlueTransaction, ADBLUE_TIMEOUT};
+use adblue_service::{AdBlueService, AdBlueStep, ADBLUE_TIMEOUT};
 use app_contracts::{
     AdBlueOffer, AdBlueRequest, AdBlueSnapshot, AdBlueState, AdBlueVerdict, AdapterSnapshot,
     AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
-    BatteryReadSnapshot, BatteryReadState, CaptureSnapshot, CarIdentificationSnapshot, CauseList,
-    CauseRequest, CcfReadRequest, CcfReadSnapshot, CcfReadState, ComplaintChoice, CrashRecordOffer,
-    CrashRecordRequest, CrashRecordSnapshot, CrashRecordState, DiagnosticError, DiagnosticSnapshot,
-    DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest, DtcHelpSnapshot,
-    FaultCausesList, FaultCausesRequest, FaultRecordsRequest, FaultRecordsSnapshot,
-    FaultRecordsState, FuelTrimOffer, FuelTrimSnapshot, FuelTrimState, FuelTrimVerdict,
-    GearboxOffer, GearboxRequest, GearboxSnapshot, GearboxState, GearboxVerdict, GearsSnapshot,
-    GearsState, GearsVerdict, LibraryPart, LibrarySnapshot, LiveLists, LiveListsRequest,
-    LiveReadRequest, LiveReadSnapshot, LiveReadState, MileageSurveyRequest, MileageSurveySnapshot,
-    MileageSurveyState, MisfireOffer, MisfireSnapshot, MisfireState, MisfireVerdict,
-    ModulePassportRequest, ModulePassportSnapshot, ModulePassportState, ModuleReadKind,
-    ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot, ModuleReadState, ReadTiming,
-    RoutineRunRequest, RoutineRunSnapshot, RoutineRunState, ServiceProcedureList,
-    SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot, StopStartOffer,
-    StopStartRequest, StopStartSnapshot, StopStartState, StopStartVerdict, SubNetworkReadRequest,
-    SubNetworkReadSnapshot, SubNetworkReadState, VehicleCatalogueSnapshot, VehicleContextInput,
-    VehicleSurveySnapshot, VinDecodeSnapshot,
+    BatteryReadSnapshot, BatteryReadState, BeyondEnd, BeyondRequest, BeyondSnapshot, BeyondState,
+    CaptureSnapshot, CarIdentificationSnapshot, CarPastRequest, CarPastSnapshot, CarPastState,
+    CauseList, CauseRequest, CcfReadRequest, CcfReadSnapshot, CcfReadState, ComplaintChoice,
+    CrashRecordOffer, CrashRecordRequest, CrashRecordSnapshot, CrashRecordState, DiagnosticError,
+    DiagnosticSnapshot, DtcClearRequest, DtcClearSnapshot, DtcClearState, DtcHelpRequest,
+    DtcHelpSnapshot, FaultCausesList, FaultCausesRequest, FaultRecordsRequest,
+    FaultRecordsSnapshot, FaultRecordsState, FuelTrimOffer, FuelTrimSnapshot, FuelTrimState,
+    FuelTrimVerdict, GearboxOffer, GearboxRequest, GearboxSnapshot, GearboxState, GearboxVerdict,
+    GearsSnapshot, GearsState, GearsVerdict, IgnitionSnapshot, IgnitionState, LibraryPart,
+    LibrarySnapshot, LiveLists, LiveListsRequest, LiveReadRequest, LiveReadSnapshot, LiveReadState,
+    MileageSurveyRequest, MileageSurveySnapshot, MileageSurveyState, MisfireOffer, MisfireSnapshot,
+    MisfireState, MisfireVerdict, ModulePassportRequest, ModulePassportSnapshot,
+    ModulePassportState, ModuleReadKind, ModuleReadReport, ModuleReadRequest, ModuleReadSnapshot,
+    ModuleReadState, ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState,
+    ServiceProcedureList, SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot,
+    StopStartOffer, StopStartRequest, StopStartSnapshot, StopStartState, StopStartVerdict,
+    SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState, VehicleCatalogueSnapshot,
+    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
 use bench_vehicle::BenchVehicle;
-pub use bench_vehicle::{BenchAdBlue, BenchCrashes, BenchGearbox, BenchMixture, BenchMood};
+pub use bench_vehicle::{
+    BenchAdBlue, BenchCrashes, BenchGearbox, BenchMixture, BenchMood, BenchPast,
+};
+use beyond_service::{BeyondService, BEYOND_TIMEOUT};
+use both_ways::{EitherRequest, EitherResult};
 use capture_service::CaptureService;
+use car_past_service::{CarPastService, CAR_PAST_TIMEOUT};
 use ccf_service::{CcfService, CCF_READ_TIMEOUT};
 use crash_record_service::CrashRecordService;
 use diagnostic_execution::PreparedDiagnosticTransaction;
@@ -83,6 +93,7 @@ use fuel_trim_service::{FuelTrimService, FuelTrimStep, FUEL_TRIM_TIMEOUT};
 use gearbox_service::{GearboxService, GearboxStep, GEARBOX_TIMEOUT};
 use gears_service::{GearsService, GearsStep, GEARS_TIMEOUT};
 use identification_service::{IdentificationService, CAR_NUMBER_TIMEOUT};
+use ignition_service::{IgnitionService, IGNITION_TIMEOUT};
 use kline_read_service::{KlineReadService, PreparedKlineRead, KLINE_READ_TIMEOUT};
 use live_read_service::{LiveReadService, LIVE_READ_TIMEOUT};
 use mileage_service::{MileageService, MILEAGE_READ_TIMEOUT};
@@ -146,12 +157,15 @@ type SharedMileageService = Mutex<MileageService>;
 type SharedFaultRecordService = Mutex<FaultRecordService>;
 
 type SharedStopStartService = Mutex<StopStartService>;
+type SharedIgnitionService = Mutex<IgnitionService>;
 type SharedMisfireService = Mutex<MisfireService>;
 type SharedGearboxService = Mutex<GearboxService>;
 type SharedGearsService = Mutex<GearsService>;
 type SharedFuelTrimService = Mutex<FuelTrimService>;
 type SharedAdBlueService = Mutex<AdBlueService>;
 type SharedCrashRecordService = Mutex<CrashRecordService>;
+type SharedBeyondService = Mutex<BeyondService>;
+type SharedCarPastService = Mutex<CarPastService>;
 
 type SharedPassportService = Mutex<PassportService>;
 
@@ -231,6 +245,12 @@ fn lock_adblue<'a>(state: &'a SharedAdBlueService) -> MutexGuard<'a, AdBlueServi
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+fn lock_beyond<'a>(state: &'a SharedBeyondService) -> MutexGuard<'a, BeyondService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn lock_crash_record<'a>(
     state: &'a SharedCrashRecordService,
 ) -> MutexGuard<'a, CrashRecordService> {
@@ -239,7 +259,19 @@ fn lock_crash_record<'a>(
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+fn lock_car_past<'a>(state: &'a SharedCarPastService) -> MutexGuard<'a, CarPastService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn lock_stop_start<'a>(state: &'a SharedStopStartService) -> MutexGuard<'a, StopStartService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_ignition<'a>(state: &'a SharedIgnitionService) -> MutexGuard<'a, IgnitionService> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -533,9 +565,7 @@ fn load_data_library_now(
 
 fn survey_vehicle_now(
     state: &SharedSessionService,
-    bench: &SharedBench,
-    build_state: &BenchBuild,
-    scenario_state: &BenchScenario,
+    model: Option<(&SharedBench, &BenchBuild, &BenchScenario)>,
     context: VehicleContextInput,
     link: u64,
 ) -> VehicleSurveySnapshot {
@@ -544,7 +574,9 @@ fn survey_vehicle_now(
     session.forget_configuration_unless_on(link);
     let survey = session.survey(&context);
     // The bench follows the session: it answers for the vehicle just described.
-    let _ = refresh_bench(bench, build_state, &session, bench_scenario(scenario_state));
+    if let Some((bench, build_state, scenario_state)) = model {
+        let _ = refresh_bench(bench, build_state, &session, bench_scenario(scenario_state));
+    }
     survey
 }
 
@@ -2304,6 +2336,24 @@ fn record_adblue(check_state: &SharedAdBlueService, report_state: &SharedSession
     record_check(report, report_state, SessionReportService::add_adblue_check);
 }
 
+fn record_car_past(past_state: &SharedCarPastService, report_state: &SharedSessionReportService) {
+    let report = { lock_car_past(past_state).take_report() };
+    if let Some(report) = report {
+        let mut session_report = lock_session_report(report_state);
+        session_report.set_mode(if report.synthetic {
+            SESSION_MODE_BENCH
+        } else {
+            SESSION_MODE_REAL
+        });
+        let _ = session_report.add_car_past(&report.whole, &report.without_crashes);
+    }
+}
+
+fn record_beyond(beyond_state: &SharedBeyondService, report_state: &SharedSessionReportService) {
+    let report = { lock_beyond(beyond_state).take_report_json() };
+    record_check(report, report_state, SessionReportService::add_beyond_read);
+}
+
 fn record_crash_record(
     record_state: &SharedCrashRecordService,
     report_state: &SharedSessionReportService,
@@ -2312,9 +2362,11 @@ fn record_crash_record(
     record_check(report, report_state, SessionReportService::add_crash_record);
 }
 
-/// The reads that repeat themselves: one of them at a time has the cable.
+/// The reads that repeat themselves: one of them at a time has the cable. And
+/// what a module is being asked beside one of them.
 struct Repeated<'a> {
     live: &'a SharedLiveReadService,
+    beyond: &'a SharedBeyondService,
     stop_start: &'a SharedStopStartService,
     misfire: &'a SharedMisfireService,
     gearbox: &'a SharedGearboxService,
@@ -2344,6 +2396,8 @@ impl Repeated<'_> {
             lock_live_read(self.live).stop("a check of the car took its place");
             record_live_run(self.live, self.report, bench);
         }
+        lock_beyond(self.beyond).finish(BeyondEnd::GaveWay);
+        record_beyond(self.beyond, self.report);
     }
 }
 
@@ -2365,6 +2419,54 @@ fn ask_by_the_standard(
     let result = result
         .map(|result| result.map_err(|error| map_live_error_with_trace(error, trace.as_ref())));
     (result, trace, service.is_bench())
+}
+
+/// What came of a request made in either of the two ways.
+struct AskedEitherWay {
+    result: EitherResult,
+    trace: Option<ExchangeTrace>,
+    bench: bool,
+    /// False where the adapter is gone: it will not come back for the next.
+    connected: bool,
+}
+
+/// One request of a run that asks by a module's own protocol and by the
+/// standard's.
+fn ask_either_way(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    ecu_family: &str,
+    request: &EitherRequest,
+    timeout: Duration,
+) -> AskedEitherWay {
+    match request {
+        EitherRequest::Module(transaction) => {
+            let asked = ask_in_a_run(
+                adapter_state,
+                module_read_state,
+                ecu_family,
+                transaction,
+                timeout,
+            );
+            AskedEitherWay {
+                result: EitherResult::Module(asked.outcome),
+                trace: asked.trace,
+                bench: asked.bench,
+                connected: asked.connected,
+            }
+        }
+        EitherRequest::Standard(transaction) => {
+            let (result, trace, bench) = ask_by_the_standard(adapter_state, transaction, timeout);
+            let connected = result.is_some();
+            let result = result.unwrap_or_else(|| Err(adapter_unavailable()));
+            AskedEitherWay {
+                result: EitherResult::Standard(result),
+                trace,
+                bench,
+                connected,
+            }
+        }
+    }
 }
 
 fn start_misfire_now(
@@ -2666,6 +2768,54 @@ fn start_adblue_now(
     check.refuse(adblue_service::not_offered(reason))
 }
 
+fn start_beyond_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    beyond_state: &SharedBeyondService,
+    report_state: &SharedSessionReportService,
+    request: &BeyondRequest,
+) -> BeyondSnapshot {
+    let adapter = { lock_service(adapter_state).connected_adapter() };
+    let Some(adapter) = adapter else {
+        return lock_beyond(beyond_state).refuse(adapter_unavailable());
+    };
+    // One module at a time: what the one before has answered is kept.
+    lock_beyond(beyond_state).finish(BeyondEnd::GaveWay);
+    record_beyond(beyond_state, report_state);
+    let mut session = lock_session(session_state);
+    let mut beyond = lock_beyond(beyond_state);
+    beyond.start(session.library_for(&request.context), &adapter, request)
+}
+
+fn beyond_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    beyond_state: &SharedBeyondService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let due = { lock_beyond(beyond_state).next_due() };
+    if let Some(due) = due {
+        let asked = ask_in_a_run(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.transaction,
+            BEYOND_TIMEOUT,
+        );
+        let mut beyond = lock_beyond(beyond_state);
+        beyond.record(due.index, asked.outcome, asked.trace, asked.bench);
+        // An adapter that is gone will not come back for the next of them.
+        if !asked.connected {
+            beyond.finish(BeyondEnd::Lost);
+        }
+    }
+    let is_running = { lock_beyond(beyond_state).is_running() };
+    if !is_running {
+        record_beyond(beyond_state, report_state);
+    }
+    is_running
+}
+
 fn start_crash_record_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
@@ -2729,6 +2879,66 @@ fn crash_record_step_now(
     false
 }
 
+fn start_car_past_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    past_state: &SharedCarPastService,
+    repeated: &Repeated<'_>,
+    request: &CarPastRequest,
+) -> CarPastSnapshot {
+    let (adapter, bench, link) = {
+        let service = lock_service(adapter_state);
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
+    };
+    let Some(adapter) = adapter else {
+        return lock_car_past(past_state).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    lock_module_read(module_read_state).forget_a_silent_car(link);
+    let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
+    let survey = session.survey(&request.context);
+    let families = survey.modules.iter().map(|one| one.ecu_family.clone());
+    let families: Vec<String> = families.collect();
+    lock_car_past(past_state).start(session.library(), Some(&adapter), request, &families)
+}
+
+fn car_past_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    past_state: &SharedCarPastService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let silent = silent_now(adapter_state, module_read_state);
+    let due = {
+        let mut past = lock_car_past(past_state);
+        past.pass_over(&silent);
+        past.next_due()
+    };
+    if let Some(due) = due {
+        let asked = ask_either_way(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.request,
+            CAR_PAST_TIMEOUT,
+        );
+        let mut past = lock_car_past(past_state);
+        past.record(due.index, asked.result, asked.trace.as_ref(), asked.bench);
+        if asked.connected {
+            return true;
+        }
+        past.finish();
+    }
+    record_car_past(past_state, report_state);
+    false
+}
+
 fn adblue_step_now(
     adapter_state: &SharedAdapterService,
     module_read_state: &SharedModuleReadService,
@@ -2737,30 +2947,17 @@ fn adblue_step_now(
 ) -> bool {
     let step = { lock_adblue(check_state).next_step(Instant::now()) };
     if let AdBlueStep::Ask(due) = step {
-        let (result, trace, bench, is_connected) = match &due.transaction {
-            AdBlueTransaction::Module(transaction) => {
-                let asked = ask_in_a_run(
-                    adapter_state,
-                    module_read_state,
-                    &due.ecu_family,
-                    transaction,
-                    ADBLUE_TIMEOUT,
-                );
-                let result = AdBlueResult::Module(asked.outcome);
-                (result, asked.trace, asked.bench, asked.connected)
-            }
-            AdBlueTransaction::Standard(transaction) => {
-                let asked = ask_by_the_standard(adapter_state, transaction, ADBLUE_TIMEOUT);
-                let (result, trace, bench) = asked;
-                let is_connected = result.is_some();
-                let result = result.unwrap_or_else(|| Err(adapter_unavailable()));
-                (AdBlueResult::Standard(result), trace, bench, is_connected)
-            }
-        };
+        let asked = ask_either_way(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.transaction,
+            ADBLUE_TIMEOUT,
+        );
         let mut check = lock_adblue(check_state);
         let now = Instant::now();
-        check.record(due.index, result, trace, bench, now);
-        if !is_connected {
+        check.record(due.index, asked.result, asked.trace, asked.bench, now);
+        if !asked.connected {
             check.finish(AdBlueVerdict::NoAnswer, now);
         }
     }
@@ -3097,6 +3294,73 @@ fn ccf_read_step_now(
     lock_ccf(ccf_state).snapshot()
 }
 
+/// Ask the car how its ignition stands (`ADR-0063`): one module after another
+/// of those known to tell it, until one does. It waits for no other operation
+/// and opens no link of its own: nobody is at the keys when it asks.
+fn read_ignition_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    ignition_state: &SharedIgnitionService,
+    report_state: &SharedSessionReportService,
+    context: &VehicleContextInput,
+) -> IgnitionSnapshot {
+    let busy = || IgnitionSnapshot {
+        state: IgnitionState::Busy,
+        ..IgnitionSnapshot::default()
+    };
+    let free = || match adapter_state.try_lock() {
+        Ok(service) => Some(service),
+        Err(std::sync::TryLockError::WouldBlock) => None,
+        Err(std::sync::TryLockError::Poisoned(poisoned)) => Some(poisoned.into_inner()),
+    };
+    let (adapter, link, bench) = {
+        let Some(service) = free() else { return busy() };
+        let Some(adapter) = service.connected_adapter() else {
+            return IgnitionSnapshot::default();
+        };
+        (adapter, service.car_link(), service.is_bench())
+    };
+    if !lock_ignition(ignition_state).is_of(context, link) {
+        let mut session = lock_session(session_state);
+        let library = session.library_for(context);
+        lock_ignition(ignition_state).plan(library, context, link);
+    }
+    let silent = { lock_module_read(module_read_state).silent_on(link) };
+    lock_ignition(ignition_state).begin(silent);
+    loop {
+        let due = { lock_ignition(ignition_state).next_due() };
+        let Some(due) = due else {
+            return ignition_service::not_told(link, bench);
+        };
+        let (result, trace) = {
+            let Some(mut service) = free() else {
+                return busy();
+            };
+            let sent = service.execute_uds_read_over(link, &due.transaction, IGNITION_TIMEOUT);
+            let trace = service.last_exchange_trace();
+            let Ok(result) = sent else {
+                return IgnitionSnapshot::default();
+            };
+            (result, trace)
+        };
+        let result = result.map_err(|error| map_live_error_with_trace(error, trace.as_ref()));
+        let told = lock_ignition(ignition_state).record(
+            due.index,
+            result,
+            trace.as_ref(),
+            Some(&adapter),
+            bench,
+        );
+        if let Some((snapshot, report)) = told {
+            if let Some(report) = report {
+                let _ = lock_session_report(report_state).add_ignition_read(&report);
+            }
+            return snapshot;
+        }
+    }
+}
+
 fn read_adapter_voltage_now(adapter: &SharedAdapterService) -> AdapterVoltageSnapshot {
     let mut service = match adapter.try_lock() {
         Ok(service) => service,
@@ -3310,6 +3574,7 @@ pub struct AppCore {
     module_read: SharedModuleReadService,
     standard_obd: SharedStandardObdService,
     live_read: SharedLiveReadService,
+    beyond: SharedBeyondService,
     mileage: SharedMileageService,
     fault_records: SharedFaultRecordService,
     stop_start: SharedStopStartService,
@@ -3319,10 +3584,12 @@ pub struct AppCore {
     fuel_trim: SharedFuelTrimService,
     adblue: SharedAdBlueService,
     crash_record: SharedCrashRecordService,
+    car_past: SharedCarPastService,
     passport: SharedPassportService,
     ccf: SharedCcfService,
     battery: SharedBatteryService,
     identification: SharedIdentificationService,
+    ignition: SharedIgnitionService,
     dtc_clear: SharedDtcClearService,
     routine_run: SharedRoutineRunService,
     sub_network: SharedSubNetworkService,
@@ -3369,6 +3636,7 @@ impl AppCore {
             module_read: Mutex::new(ModuleReadService::new()),
             standard_obd: Mutex::new(StandardObdService::new()),
             live_read: Mutex::new(LiveReadService::new()),
+            beyond: Mutex::new(BeyondService::new()),
             mileage: Mutex::new(MileageService::new()),
             fault_records: Mutex::new(FaultRecordService::new()),
             stop_start: Mutex::new(StopStartService::new()),
@@ -3378,10 +3646,12 @@ impl AppCore {
             fuel_trim: Mutex::new(FuelTrimService::new()),
             adblue: Mutex::new(AdBlueService::new()),
             crash_record: Mutex::new(CrashRecordService::new()),
+            car_past: Mutex::new(CarPastService::new()),
             passport: Mutex::new(PassportService::new()),
             ccf: Mutex::new(CcfService::new()),
             battery: Mutex::new(BatteryService::new()),
             identification: Mutex::new(IdentificationService::new()),
+            ignition: Mutex::new(IgnitionService::new()),
             dtc_clear: Mutex::new(DtcClearService::new()),
             routine_run: Mutex::new(RoutineRunService::new()),
             sub_network: Mutex::new(SubNetworkService::new()),
@@ -3667,17 +3937,17 @@ impl AppCore {
         &self,
         context: VehicleContextInput,
     ) -> Result<VehicleSurveySnapshot, String> {
-        let state = &self.session;
-        let bench = &self.bench;
-        let build_state = &self.bench_build;
-        let scenario_state = &self.bench_scenario;
-        let link = lock_service(&self.adapter).car_link();
-
+        // With a cable in nobody asks the digital model: it is built when it
+        // is put on, and the car on the cable does not wait for it.
+        let (link, is_on_a_cable) = {
+            let service = lock_service(&self.adapter);
+            let is_connected = service.connected_adapter().is_some();
+            (service.car_link(), is_connected && !service.is_bench())
+        };
+        let model = (&self.bench, &self.bench_build, &self.bench_scenario);
         Ok(survey_vehicle_now(
-            state,
-            bench,
-            build_state,
-            scenario_state,
+            &self.session,
+            (!is_on_a_cable).then_some(model),
             context,
             link,
         ))
@@ -4036,8 +4306,16 @@ impl AppCore {
             self.drivers
                 .drive(RunKind::LiveRead, LIVE_READ_STEP_EVERY, move || {
                     let _reading = core.reading();
-                    live_read_step_now(&core.adapter, &core.live_read, &core.session_report).state
-                        == LiveReadState::Running
+                    let live =
+                        live_read_step_now(&core.adapter, &core.live_read, &core.session_report);
+                    let is_running = live.state == LiveReadState::Running;
+                    // A module being asked what else it knows has every second
+                    // turn: the reading leaves the cable for no longer than it
+                    // takes to ask again, and nobody else would come to it.
+                    if is_running {
+                        core.beyond_step();
+                    }
+                    is_running
                 });
         }
         Ok(snapshot)
@@ -4051,6 +4329,49 @@ impl AppCore {
 
         Ok(stop_live_read_now(adapter_state, live_state, report_state))
     }
+    // ---------------------------------------------------------------------------
+    // What a module knows beyond its list (ADR-0064): asked once, when the person
+    // asks, while a live reading may go on. Read only.
+    // ---------------------------------------------------------------------------
+    pub fn get_beyond_state(&self) -> Result<BeyondSnapshot, String> {
+        Ok(lock_beyond(&self.beyond).snapshot())
+    }
+
+    pub fn start_beyond_read(
+        self: &Arc<Self>,
+        request: BeyondRequest,
+    ) -> Result<BeyondSnapshot, String> {
+        let snapshot = start_beyond_now(
+            &self.adapter,
+            &self.session,
+            &self.beyond,
+            &self.session_report,
+            &request,
+        );
+        if snapshot.state == BeyondState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::Beyond, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    // A live reading asks in turn with it: see `start_live_read`.
+                    if lock_live_read(&core.live_read).is_running() {
+                        return lock_beyond(&core.beyond).is_running();
+                    }
+                    core.beyond_step()
+                });
+        }
+        Ok(snapshot)
+    }
+
+    fn beyond_step(&self) -> bool {
+        beyond_step_now(
+            &self.adapter,
+            &self.module_read,
+            &self.beyond,
+            &self.session_report,
+        )
+    }
+
     // ---------------------------------------------------------------------------
     // The odometer read from every module (ADR-0024). One request per module,
     // once; readings side by side with the arithmetic done; no verdict drawn.
@@ -4188,6 +4509,7 @@ impl AppCore {
     fn repeated(&self) -> Repeated<'_> {
         Repeated {
             live: &self.live_read,
+            beyond: &self.beyond,
             stop_start: &self.stop_start,
             misfire: &self.misfire,
             gearbox: &self.gearbox,
@@ -4452,6 +4774,43 @@ impl AppCore {
     }
 
     // ---------------------------------------------------------------------------
+    // What the car remembers of its past (ADR-0062), for the report a person takes
+    // along before buying it: the few numbers SDD lists of it, and whose car every
+    // module says it is of. Read only.
+    // ---------------------------------------------------------------------------
+    pub fn get_car_past_state(&self) -> Result<CarPastSnapshot, String> {
+        Ok(lock_car_past(&self.car_past).snapshot())
+    }
+
+    pub fn start_car_past_read(
+        self: &Arc<Self>,
+        request: CarPastRequest,
+    ) -> Result<CarPastSnapshot, String> {
+        let snapshot = start_car_past_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.car_past,
+            &self.repeated(),
+            &request,
+        );
+        if snapshot.state == CarPastState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::CarPast, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    car_past_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.car_past,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    // ---------------------------------------------------------------------------
     // SDD's two checks of the fluid a diesel's exhaust is cleaned with (ADR-0059):
     // how much is in the tank, and the drive on which the engine tries the
     // catalyst. Read only, one request at a time.
@@ -4672,6 +5031,20 @@ impl AppCore {
         Ok(snapshot)
     }
 
+    /// How the ignition stands, by the car's own word (`ADR-0063`). Between
+    /// operations, as the voltage is read, and never in their way.
+    pub fn read_ignition(&self, context: VehicleContextInput) -> Result<IgnitionSnapshot, String> {
+        let _reading = self.reading();
+        Ok(read_ignition_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.ignition,
+            &self.session_report,
+            &context,
+        ))
+    }
+
     pub fn get_battery_state(&self) -> Result<BatteryReadSnapshot, String> {
         let state = &self.battery;
 
@@ -4822,6 +5195,45 @@ impl AppCore {
         Ok(session_history::worded(raw, library, &car, unreadable))
     }
 
+    /// Every car's sessions kept on this computer, newest first, the one under way left out
+    /// (Professional; ADR-0049, amended 2026-12-31), whatever is on the cable. Their codes are bare:
+    /// `get_kept_session` has the words of the one that is opened.
+    pub fn get_every_session(
+        &self,
+        folder: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    ) -> Result<app_contracts::SessionHistorySnapshot, String> {
+        let under_way = lock_session_report(&self.session_report).started_unix_ms();
+        let (raw, unreadable) = session_history::every_session(&folder()?, under_way)?;
+        let session = lock_session(&self.session);
+        Ok(session_history::listed(raw, session.library(), unreadable))
+    }
+
+    /// One of them whole, its codes in the words of its own car's data; none where its file is gone.
+    pub fn get_kept_session(
+        &self,
+        started_unix_ms: u64,
+        folder: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    ) -> Result<Option<app_contracts::KeptSession>, String> {
+        let Some(raw) = session_history::one_session(&folder()?, started_unix_ms) else {
+            return Ok(None);
+        };
+        let mut session = lock_session(&self.session);
+        let library = match raw.vehicle() {
+            Some(car) => session.library_beside(car),
+            None => session.library(),
+        };
+        Ok(Some(session_history::whole(raw, library)))
+    }
+
+    /// Whether this computer keeps a session of any car: the page of them all opens without a car then.
+    pub fn is_any_session_kept(
+        &self,
+        folder: impl FnOnce() -> Result<std::path::PathBuf, String>,
+    ) -> Result<bool, String> {
+        let under_way = lock_session_report(&self.session_report).started_unix_ms();
+        session_history::is_any_session(&folder()?, under_way)
+    }
+
     /// Whether this session is the bench's (ADR-0020): nothing is written to disk then.
     pub fn is_bench_session(&self) -> bool {
         lock_session_report(&self.session_report).is_bench()
@@ -4920,6 +5332,7 @@ impl AppCore {
         replace(&self.standard_obd, StandardObdService::new());
         // A live read never survives a new session (ADR-0022, decision 4).
         replace(&self.live_read, LiveReadService::new());
+        replace(&self.beyond, BeyondService::new());
         replace(&self.mileage, MileageService::new());
         replace(&self.fault_records, FaultRecordService::new());
         replace(&self.stop_start, StopStartService::new());
@@ -4929,6 +5342,7 @@ impl AppCore {
         replace(&self.fuel_trim, FuelTrimService::new());
         replace(&self.adblue, AdBlueService::new());
         replace(&self.crash_record, CrashRecordService::new());
+        replace(&self.car_past, CarPastService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());
         // The battery read belongs to the car it was made of: the next car's
@@ -4936,6 +5350,7 @@ impl AppCore {
         replace(&self.battery, BatteryService::new());
         // The next car is asked anew (ADR-0049).
         replace(&self.identification, IdentificationService::new());
+        replace(&self.ignition, IgnitionService::new());
         // A clear belongs to the session it was made in; the service mode is
         // off in the new one until the person turns it on again (ADR-0036).
         replace(&self.dtc_clear, DtcClearService::new());

@@ -315,6 +315,15 @@ pub enum J1979Error {
     },
 }
 
+impl J1979Error {
+    /// The module refused, and may answer the same request later: it is busy,
+    /// or the conditions are not right, as with an ignition not fully on. That
+    /// says nothing of whether it has what was asked for.
+    pub fn is_for_now(&self) -> bool {
+        matches!(self, Self::NegativeResponse { code, .. } if [0x21, 0x22].contains(code))
+    }
+}
+
 impl fmt::Display for J1979Error {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

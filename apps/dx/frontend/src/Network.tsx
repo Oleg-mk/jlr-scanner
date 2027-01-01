@@ -1,5 +1,5 @@
 import { LineSays } from "./Overview";
-import { Empty, FaultCard, Head, Legend, type Go } from "./parts";
+import { Empty, FaultCard, Head, Legend, Sign, type Go } from "./parts";
 import { gatewaysOf, unitText } from "./sayings";
 import { isConfigurationTold, type SessionState } from "./session";
 import { ANSWERED, answerText, blockTitleOf, lineName, linesOf, presenceText, type Block, type BlockState, type View } from "./view";
@@ -122,9 +122,9 @@ function Details({ block, state, go, onClose }: { block: Block | undefined; stat
     <>
       <div className="panelhead">
         <h3>{block.id}</h3>
-        <button className="pickclose" type="button" aria-label={T("Зняти вибір блоку")} onClick={onClose}>
+        <Sign className="pickclose" says={T("Зняти вибір блоку")} onClick={onClose}>
           ×
-        </button>
+        </Sign>
       </div>
       <div className="bname">{block.name}</div>
       <dl className="bfacts">

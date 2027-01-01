@@ -981,7 +981,7 @@ const dxCommands = (/generate_handler!\[([\s\S]*?)\]/.exec(dxShell)?.[1] ?? "").
 const DX_COMMANDS = [
   "get_data_library", "load_data_library", "pick_library", "get_vehicle_catalogue",
   "take_library_card", "take_library_part", "open_library_copy", "awaited_library_part", "decode_vin",
-  "discover_adapters", "connect_adapter", "connect_model", "disconnect_adapter", "read_adapter_voltage",
+  "discover_adapters", "connect_adapter", "connect_model", "disconnect_adapter", "read_adapter_voltage", "read_ignition",
   "identify_vehicle", "survey_vehicle", "service_procedures", "complaints", "causes", "fault_causes", "start_ccf_read", "get_ccf_state", "read_module", "capture_bus",
   "start_mileage_survey", "get_mileage_state", "start_fault_records", "get_fault_records_state", "start_battery_read", "get_battery_state", "start_module_passport", "get_passport_state",
   "stop_start_offer", "start_stop_start", "get_stop_start_state", "stop_stop_start",
@@ -990,10 +990,12 @@ const DX_COMMANDS = [
   "gears_offer", "start_gears_check", "get_gears_state", "stop_gears_check",
   "fuel_trim_offer", "start_fuel_trim_check", "get_fuel_trim_state", "stop_fuel_trim_check",
   "adblue_offer", "start_adblue_check", "get_adblue_state", "stop_adblue_check",
+  "start_beyond_read", "get_beyond_state",
   "crash_record_offer", "start_crash_record_read", "get_crash_record_state",
+  "start_car_past_read", "get_car_past_state",
   "start_live_read", "get_live_read_state", "stop_live_read", "live_lists", "get_generic_identifiers", "get_parameter_names",
   "set_service_mode", "clear_dtcs", "start_routine_run", "get_routine_run_state", "stop_routine_run", "start_sub_network_read", "get_sub_network_state", "finish_sub_network_read",
-  "begin_session", "begin_session_for_named_car", "autosave_session_report", "save_session_file", "get_session_history",
+  "begin_session", "begin_session_for_named_car", "autosave_session_report", "save_session_file", "get_session_history", "get_every_session", "get_kept_session", "is_any_session_kept",
 ];
 const dxOther = dxCommands.filter((name) => !DX_COMMANDS.includes(name));
 if (dxCommands.length === 0 || dxOther.length > 0) {

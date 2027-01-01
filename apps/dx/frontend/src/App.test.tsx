@@ -50,6 +50,27 @@ describe("the overview", () => {
     expect(screen.getByText("підключено")).toBeVisible();
   });
 
+  it("says of the cable what the core has found, and of none that it is there (2026-12-31)", async () => {
+    // Pulled out before the car was read: to the core that is an error until the cable is back.
+    const car = fake({ cable: "ERROR", trouble: "ADAPTER_DISCONNECTED" });
+    open(car);
+    await waitFor(() => expect(car.asked.filter((one) => one === "look").length).toBeGreaterThan(3));
+    expect(screen.getByRole("heading", { name: "Під’єднайте кабель" })).toBeVisible();
+    expect(screen.queryByText(/^Кабель є/)).toBeNull();
+    car.set({ trouble: "DISCOVERY_FAILED" });
+    expect(await screen.findByRole("heading", { name: "Не вдалося перевірити, чи є кабель" })).toBeVisible();
+    expect(screen.queryByText(/^Кабель є/)).toBeNull();
+    car.set({ trouble: "ADAPTER_ALREADY_IN_USE" });
+    expect(await screen.findByRole("heading", { name: "Кабель зайнятий" })).toBeVisible();
+    expect(screen.getByText("зайнятий")).toBeVisible();
+    car.set({ trouble: "UNABLE_TO_OPEN_ADAPTER" });
+    expect(await screen.findByRole("heading", { name: "Кабель не відповідає" })).toBeVisible();
+    expect(screen.getByText("Кабель є, але під’єднатися не вдалося. Вийміть його з комп’ютера і вставте знову.")).toBeVisible();
+    // And a page that waits for the cable says the same.
+    fireEvent.click(await screen.findByRole("button", { name: /^Несправності/ }));
+    expect(within(await screen.findByRole("dialog")).getByText("Кабель не відповідає")).toBeVisible();
+  });
+
   it("shows the car that named itself, its blocks, its codes and its kilometres", async () => {
     const car = fake({ cable: "ADAPTER_DETECTED" });
     open(car);
@@ -96,6 +117,31 @@ describe("the overview", () => {
     await checked();
     expect(car.asked).toContain("identify");
     expect(screen.getByRole("heading", { name: "Discovery 4 5,0 V8" })).toBeVisible();
+  });
+
+  it("says of the ignition what the car says of it, and leaves a car alone whose ignition stays off (2027-01-01)", async () => {
+    const car = fake({ cable: "ADAPTER_DETECTED", ignition: "ACCESSORY" });
+    open(car);
+    await checked();
+    const bar = () => document.querySelector(".status");
+    await waitFor(() => expect(bar()).toHaveTextContent("Запалювання не повністю"));
+    expect(screen.getByText(/^Запалювання ввімкнено не повністю/)).toBeVisible();
+    car.set({ ignition: "RUNNING" });
+    await waitFor(() => expect(bar()).toHaveTextContent("Запалювання увімкнено"));
+    expect(screen.queryByText(/^Запалювання ввімкнено не повністю/)).toBeNull();
+    car.set({ ignition: "OFF" });
+    await waitFor(() => expect(bar()).toHaveTextContent("Запалювання вимкнено"));
+    // Requests would keep it awake: after a while it is asked no more, and what is not asked is not known.
+    await waitFor(() => expect(bar()).toHaveTextContent("Запалювання —"));
+    const then = car.ignitions();
+    await act(() => new Promise((over) => setTimeout(over, 60)));
+    expect(car.ignitions()).toBe(then);
+    // A check made anew asks anew; and a car that does not tell is not said to have it on.
+    car.set({ ignition: null });
+    fireEvent.click(screen.getByRole("button", { name: "Перевірити ще раз" }));
+    await waitFor(() => expect(car.ignitions()).toBeGreaterThan(then));
+    await checked();
+    expect(bar()).toHaveTextContent("Запалювання —");
   });
 
   it("keeps what was read when the cable leaves the car, does nothing with the car meanwhile, and meets the same car when it is back", async () => {
@@ -270,7 +316,7 @@ describe("the faults", () => {
         answers: { PCM: read("PCM", { dtcs: [code("P0171-00"), code("U0100-00", "08")] }), ABS: read("ABS", { dtcs: [code("C0040-00", "08"), code("U0121-00", "08")] }) },
         records: [
           kept("PCM", "P0171-00", null, null, { first, last, counters, event: 2 }),
-          kept("PCM", "U0100-00", 20_134, 20_134, { event: 1 }),
+          kept("PCM", "U0100-00", 20_134, 20_134, { event: 1, counters: { ...counters, cyclesSinceLast: 9, passedSinceLast: 0, cyclesSinceFirst: 1, occurrences: 5 } }),
           kept("ABS", "C0040-00", 1_133.6, 0.4, { event: 2 }),
           // A block that keeps nothing with a code: nothing is said of it.
           kept("ABS", "U0121-00", null, null),
@@ -306,6 +352,12 @@ describe("the faults", () => {
       ["Робочих циклів від першого разу", "200"],
       ["Перевірка блока зараз", "несправності не бачить"],
     ]);
+    const atOdds = "Лічильники блока не сходяться між собою, тож покладатися на них не варто.";
+    expect(screen.queryByText(atOdds)).toBeNull();
+    // Nine cycles since the last time and one since the first: both cannot be.
+    fireEvent.click(within(row("U0100-00")).getByRole("button"));
+    expect(screen.getByText(atOdds)).toBeVisible();
+    fireEvent.click(within(row("P0171-00")).getByRole("button"));
     // One moment is one column.
     fireEvent.click(within(row("U0100-00")).getByRole("button"));
     expect(document.querySelector(".whens thead")).toHaveTextContent(/^Вперше і востаннє$/);
@@ -600,6 +652,7 @@ describe("the window", () => {
     // The session before: the engine's code and a lamp's, the gateway's blocks not read, 1 134 km fewer.
     const earlier = {
       startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+      car: null,
       answered: ["ABS", "PCM", "RLM"],
       silent: [],
       untold: [],
@@ -915,6 +968,7 @@ describe("the cable taken out of the car (2026-12-25)", () => {
   it("leaves an open report of the past the report of its own car, whatever car is put on after it", async () => {
     const kept = {
       startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+      car: null,
       answered: ["PCM"],
       silent: [],
       untold: [],
@@ -1066,6 +1120,7 @@ describe("the cable taken out of the car (2026-12-25)", () => {
 describe("what came of an operation (2026-12-22)", () => {
   const earlierWith = (more: object) => ({
     startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+    car: null,
     answered: ["ABS", "PCM", "RLM"],
     silent: [],
     untold: [],
@@ -1292,6 +1347,7 @@ describe("the session's file (2026-12-26)", () => {
         sessions: [
           {
             startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+            car: null,
             answered: ["ABS", "PCM", "RLM"],
             silent: [],
             untold: [],

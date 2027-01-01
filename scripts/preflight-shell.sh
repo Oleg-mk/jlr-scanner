@@ -1,7 +1,8 @@
 # The two Tauri shell crates, ProwlOne's and ProwlOne DX's: those that need GTK
 # and WebKit, which the slim image has not got, and the application core they
-# hold (ADR-0047), which reaches the serial transport and so needs libudev. Run inside
-# rust:1.98-bookworm; see scripts/preflight.ps1.
+# hold (ADR-0047), which reaches the serial transport and so needs libudev, with
+# that transport's own tests (2026-12-31). Run inside rust:1.98-bookworm; see
+# scripts/preflight.ps1.
 # `cargo fmt` is not repeated here: the workspace pass covers these crates too.
 set -e
 echo "--- system libraries for the shell crates ---"
@@ -12,8 +13,8 @@ apt-get install -y -qq libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicato
 . /w/scripts/preflight-tree.sh
 export CARGO_TARGET_DIR=/w/target/linux-shell$PREFLIGHT_BUILD
 
-echo "--- cargo clippy -D warnings (the shells and the application core) ---"
-cargo clippy -p prowlone-shell -p prowlone-dx-shell -p app-core --all-targets -- -D warnings
+echo "--- cargo clippy -D warnings (the shells, the application core, the serial transport) ---"
+cargo clippy -p prowlone-shell -p prowlone-dx-shell -p app-core -p transport-serial --all-targets -- -D warnings
 
 echo "--- cargo test (the core's include the end-to-end bench test) ---"
-cargo test -p prowlone-shell -p prowlone-dx-shell -p app-core
+cargo test -p prowlone-shell -p prowlone-dx-shell -p app-core -p transport-serial

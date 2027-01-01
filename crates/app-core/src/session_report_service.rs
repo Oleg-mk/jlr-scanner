@@ -23,13 +23,17 @@ pub const SESSION_REPORT_SCHEMA_VERSION: u32 = 1;
 pub const SESSION_MODE_BENCH: &str = "bench";
 pub const SESSION_MODE_REAL: &str = "real";
 
-/// Two of the bundle's fields: the readings of what the airbags' module
-/// remembers of crashes, and how many that hold one were left out of a file.
+/// Three of the bundle's fields: what the car remembers of its past, the
+/// readings of what the airbags' module remembers of crashes, and how many of
+/// these that hold one were left out of a file.
+const CAR_PASTS: &str = "car_pasts";
 const CRASH_RECORDS: &str = "crash_records";
 const CRASHES_LEFT_OUT: &str = "crash_records_left_out";
 
 /// How many answers about the voltage at the connector a bundle keeps.
 pub const ADAPTER_VOLTAGE_READS_KEPT: usize = 5_000;
+/// Each is another word than the one before it: no session has so many.
+const IGNITION_READS_KEPT: usize = 500;
 
 /// One thing the session recorded: its own JSON, on one line. It is kept as
 /// text because it never changes again, and the session is written to its file
@@ -66,6 +70,12 @@ pub struct SessionReportService {
     /// Those of them that hold a crash: how somebody drove before it, and what
     /// it did to them.
     crashes: Vec<Record>,
+    /// What the car remembers of its past (`ADR-0062`), and the same without
+    /// what a module says of a crash.
+    car_pasts: Vec<Record>,
+    pasts_without_crashes: Vec<Record>,
+    /// What modules answered beyond SDD's list for the car (`ADR-0064`).
+    beyond_reads: Vec<Record>,
     /// Module passports: what each module says it is (ADR-0027).
     module_passports: Vec<Record>,
     /// Configuration reads: the car's configuration as its modules hold it
@@ -88,6 +98,9 @@ pub struct SessionReportService {
     /// (ADR-0030, amended 2026-11-15). Not a record of the car: it never
     /// makes a report available by itself, and the intake ignores it.
     adapter_voltage_reads: Vec<Record>,
+    /// How the car's ignition stood, each time it was another than before
+    /// (`ADR-0063`). It makes no report available by itself either.
+    ignition_reads: Vec<Record>,
     /// The service mode switched on and off, and every start or clear that
     /// was refused before anything was sent, with the reason: a tester's
     /// file of 2026-12-10 held no self test and could not say whether one
@@ -131,6 +144,9 @@ impl SessionReportService {
             adblue_checks: Vec::new(),
             crash_records: Vec::new(),
             crashes: Vec::new(),
+            car_pasts: Vec::new(),
+            pasts_without_crashes: Vec::new(),
+            beyond_reads: Vec::new(),
             module_passports: Vec::new(),
             ccf_reads: Vec::new(),
             battery_reads: Vec::new(),
@@ -139,6 +155,7 @@ impl SessionReportService {
             sub_network_reads: Vec::new(),
             car_identifications: Vec::new(),
             adapter_voltage_reads: Vec::new(),
+            ignition_reads: Vec::new(),
             service_events: Vec::new(),
             service_mode: false,
             mode: None,
@@ -240,6 +257,8 @@ impl SessionReportService {
             + self.adblue_checks.len()
             + self.crash_records.len()
             + self.crashes.len()
+            + self.car_pasts.len()
+            + self.beyond_reads.len()
             + self.car_identifications.len();
         SessionReportSnapshot {
             captures: self.captures.len() as u32,
@@ -341,6 +360,15 @@ impl SessionReportService {
         Ok(())
     }
 
+    /// One asking of the car's past (`ADR-0062`): as it was, and as it goes
+    /// into a file that is sent without a word on crashes.
+    pub fn add_car_past(&mut self, whole: &str, without_crashes: &str) -> Result<(), String> {
+        let without_crashes = record(without_crashes)?;
+        self.car_pasts.push(record(whole)?);
+        self.pasts_without_crashes.push(without_crashes);
+        Ok(())
+    }
+
     /// One check for misfires by cylinder (`ADR-0056`).
     pub fn add_misfire_check(&mut self, json: &str) -> Result<(), String> {
         self.misfire_checks.push(record(json)?);
@@ -351,6 +379,13 @@ impl SessionReportService {
     /// it follows the reading of the codes, and is never alone.
     pub fn add_stop_start_check(&mut self, json: &str) -> Result<(), String> {
         self.stop_start_checks.push(record(json)?);
+        Ok(())
+    }
+
+    /// What one module answered beyond its list, every question with it
+    /// (`ADR-0064`).
+    pub fn add_beyond_read(&mut self, json: &str) -> Result<(), String> {
+        self.beyond_reads.push(record(json)?);
         Ok(())
     }
 
@@ -413,6 +448,13 @@ impl SessionReportService {
         if self.adapter_voltage_reads.len() > ADAPTER_VOLTAGE_READS_KEPT {
             let excess = self.adapter_voltage_reads.len() - ADAPTER_VOLTAGE_READS_KEPT;
             self.adapter_voltage_reads.drain(..excess);
+        }
+        Ok(())
+    }
+
+    pub fn add_ignition_read(&mut self, json: &str) -> Result<(), String> {
+        if self.ignition_reads.len() < IGNITION_READS_KEPT {
+            self.ignition_reads.push(record(json)?);
         }
         Ok(())
     }
@@ -487,6 +529,8 @@ impl SessionReportService {
                     many(&[&self.crash_records[..], &self.crashes].concat()),
                 ),
                 (CRASHES_LEFT_OUT, one(&0)?),
+                (CAR_PASTS, many(&self.car_pasts)),
+                ("beyond_reads", many(&self.beyond_reads)),
                 ("module_passports", many(&self.module_passports)),
                 ("ccf_reads", many(&self.ccf_reads)),
                 ("battery_reads", many(&self.battery_reads)),
@@ -496,6 +540,7 @@ impl SessionReportService {
                 ("service_mode", one(&self.service_mode)?),
                 ("service_events", many(&self.service_events)),
                 ("adapter_voltage_reads", many(&self.adapter_voltage_reads)),
+                ("ignition_reads", many(&self.ignition_reads)),
             ],
         })
     }
@@ -507,6 +552,7 @@ impl SessionReportService {
             match *name {
                 CRASH_RECORDS => *field = many(&self.crash_records),
                 CRASHES_LEFT_OUT => *field = one(&self.crashes.len())?,
+                CAR_PASTS => *field = many(&self.pasts_without_crashes),
                 _ => {}
             }
         }
@@ -851,6 +897,7 @@ mod tests {
             SessionReportService::add_fuel_trim_check,
             SessionReportService::add_adblue_check,
             SessionReportService::add_crash_record,
+            SessionReportService::add_beyond_read,
             SessionReportService::add_module_passport,
             SessionReportService::add_ccf_read,
             SessionReportService::add_battery_read,
@@ -859,9 +906,11 @@ mod tests {
             SessionReportService::add_sub_network_read,
             SessionReportService::add_car_identification,
             SessionReportService::add_adapter_voltage_read,
+            SessionReportService::add_ignition_read,
         ] {
             add(&mut service, "{ \"one\": 1 }").unwrap();
         }
+        service.add_car_past("{}", "{}").unwrap();
         service.set_service_mode(true);
         let written: Value = serde_json::from_str(&bundle_of(&service).to_json().unwrap()).unwrap();
         let mut lists = Vec::new();
@@ -881,9 +930,11 @@ mod tests {
                 "adapter_voltage_reads",
                 "adblue_checks",
                 "battery_reads",
+                "beyond_reads",
                 "calibration_reads",
                 "captures",
                 "car_identifications",
+                "car_pasts",
                 "ccf_reads",
                 "crash_records",
                 "dtc_clears",
@@ -891,6 +942,7 @@ mod tests {
                 "fuel_trim_checks",
                 "gearbox_checks",
                 "gears_checks",
+                "ignition_reads",
                 "live_read_runs",
                 "mileage_surveys",
                 "misfire_checks",

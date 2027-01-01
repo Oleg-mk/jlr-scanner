@@ -72,6 +72,8 @@ export const NOTHING: Order = { head: "", big: null, text: null, now: null, fact
 export const NONE = "—";
 /** A figure and its unit go to the next line together. */
 export const unbroken = (text: string): string => text.trim().replaceAll(" ", "\u00a0");
+/** A unit of two words is not torn at its slash: 31 км/год. For words that run on to a next line. */
+export const wholeUnits = (text: string): string => text.replace(/(\p{L})\/(?=\p{L})/gu, "$1/\u2060");
 /** 706 rpm; a dash where the car has not said it. */
 export const figureOf = (value: number | null, unit: string): string => (value === null ? NONE : unbroken(`${fixed(value, 0)} ${unitWord(unit)}`));
 /** "214 times". */

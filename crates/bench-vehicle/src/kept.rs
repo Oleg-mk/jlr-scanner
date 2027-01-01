@@ -59,11 +59,12 @@ pub(super) struct Kept {
 }
 
 /// The two moments of a scenario: one of a tired battery some time ago, and
-/// one on the road not long ago.
-fn past_of(scenario: u32) -> [Moment; 2] {
+/// one on the road not long ago; both since the codes were last erased, so
+/// many kilometres ago.
+fn past_of(scenario: u32, erased: f64) -> [Moment; 2] {
     let draw = |what: &str, span: u32| f64::from(mixed(&format!("{scenario}|past|{what}")) % span);
-    let long_ago = 300.0 + draw("long ago", 5_000);
-    let lately = 2.0 + draw("lately", 150);
+    let long_ago = (300.0 + draw("long ago", 5_000)).min(erased - 1.0);
+    let lately = (2.0 + draw("lately", 150)).min(erased - 5.0);
     [
         Moment {
             kilometres_ago: long_ago,
@@ -91,6 +92,7 @@ impl Kept {
         generic: &[ReadableIdentifier],
         scenario: u32,
         kilometres: Option<f64>,
+        erased: f64,
     ) -> Self {
         let described = |identifier: u16| {
             own.iter()
@@ -107,7 +109,7 @@ impl Kept {
                 })
                 .collect(),
             clock_from: Instant::now(),
-            past: past_of(scenario),
+            past: past_of(scenario, erased),
             ordinary: kilometres.is_some(),
             kilometres: kilometres.unwrap_or(TEST_PIECE_KILOMETRES),
             known: BTreeMap::new(),
@@ -286,7 +288,8 @@ mod tests {
         ];
         let mut failing = 0;
         for scenario in 1..40u32 {
-            let kept = Kept::of(&definitions, &[], scenario, Some(ORDINARY_KILOMETRES));
+            let kilometres = Some(ORDINARY_KILOMETRES);
+            let kept = Kept::of(&definitions, &[], scenario, kilometres, 21_460.0);
             let fault = [0xC1, scenario as u8, 0x87];
             let answer = kept.snapshot("SYNTHMOD", fault);
             assert_eq!(answer[..2], [0x59, 0x04]);

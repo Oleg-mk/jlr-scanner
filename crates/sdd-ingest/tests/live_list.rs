@@ -4,7 +4,7 @@
 use knowledge::{
     KnowledgeValue, LiveList, LiveValueOf, RedistributionStatus, SourceId, SourceRecord, SourceType,
 };
-use sdd_ingest::{ConverterCatalogue, LiveLeftOut, LiveListAdapter, LiveWords};
+use sdd_ingest::{ConverterCatalogue, LiveKin, LiveLeftOut, LiveListAdapter, LiveWords};
 use std::collections::BTreeMap;
 
 fn scale(id: &str, unit: &str, step: &str, states: &[(&str, &str)]) -> String {
@@ -97,6 +97,7 @@ fn a_modules_list_and_what_goes_with_its_codes() {
         scales: &scales,
         russian: &russian,
         words: &words,
+        kin: &LiveKin::default(),
     };
     let mut left_out = LiveLeftOut::default();
     let batch = adapter.batch(&source(), GATHERED, &mut left_out).unwrap();
@@ -153,4 +154,78 @@ fn a_modules_list_and_what_goes_with_its_codes() {
     assert_eq!(left_out.scales["CVT_UNSAID"], 1);
     assert_eq!(left_out.names["Fuel rail pressure"], "Давление");
     assert!(left_out.states.contains_key("On; at work"));
+}
+
+/// The scale that calls nought a yes is right for a monitor's readiness and
+/// the wrong way round for the fuel system's state, whose bits are also under
+/// the names of other numbers. The second is set right, the first is left.
+#[test]
+fn the_fuel_systems_state_is_told_the_right_way_round() {
+    let mut scales = ConverterCatalogue::new();
+    let mut russian = ConverterCatalogue::new();
+    for (catalogue, yes, no) in [(&mut scales, "Yes", "No"), (&mut russian, "Да", "Нет")] {
+        catalogue
+            .insert_from_xml(&scale("CVT_S_YES_NO", "int", "1", &[("0", yes), ("1", no)]))
+            .unwrap();
+    }
+    let own = "Fuel system status  -  (Parameter 2)  Closed loop";
+    let words = LiveWords {
+        names: BTreeMap::from([(own.into(), "Стан паливної системи".into())]),
+        states: BTreeMap::from([("Yes".into(), "так".into()), ("No".into(), "ні".into())]),
+        ..LiveWords::default()
+    };
+    let adapter = LiveListAdapter {
+        scales: &scales,
+        russian: &russian,
+        words: &words,
+        kin: &LiveKin::default(),
+    };
+    let place = |id: &str| {
+        serde_json::json!([{"id": id, "size": 4, "bytes": "1..1", "mask": "0x1", "shift": 1,
+            "scale": "CVT_S_YES_NO", "cars": 0}])
+    };
+    let gathered = serde_json::json!({"programme": "X100", "cars": ["CM_YEAR_BREAKPOINT=MY10"],
+        "modules": {"PCM": {"values": [
+            {"name": "Misfire monitoring  -  Completed", "rus": "", "at": place("0xF441")},
+            {"name": "Long term fuel trim  -  bank 1  -  (Parameter 2)  Closed loop",
+             "rus": "Расчетная нагрузка  -  (Параметр 2)  Со связью", "at": place("0xF403")}]}}});
+    let mut left_out = LiveLeftOut::default();
+    let batch = adapter
+        .batch(&source(), &gathered.to_string(), &mut left_out)
+        .unwrap();
+    let KnowledgeValue::Text { value } = &batch.records[0].value else {
+        panic!("expected a list");
+    };
+    let list: LiveList = serde_json::from_str(value).unwrap();
+    let told = |at: usize| {
+        let scale = &list.scales[list.values[at].places[0].scale as usize];
+        let states = scale.encoding.split_once("states=").unwrap().1;
+        let of = |language: &str| scale.states[language].clone();
+        [states.to_string(), of("rus"), of("ukr")]
+    };
+    assert_eq!(
+        told(0),
+        [
+            "0..0=Yes|1..1=No",
+            "states=0..0=Да|1..1=Нет",
+            "states=0..0=так|1..1=ні"
+        ]
+    );
+    assert_eq!(
+        told(1),
+        [
+            "0..0=No|1..1=Yes",
+            "states=0..0=Нет|1..1=Да",
+            "states=0..0=ні|1..1=так"
+        ]
+    );
+    let name = &list.values[1].name;
+    assert_eq!(
+        [&name.eng, &name.rus, &name.ukr],
+        [
+            own,
+            "Состояние топливной системы  -  (Параметр 2)  Со связью",
+            "Стан паливної системи"
+        ]
+    );
 }

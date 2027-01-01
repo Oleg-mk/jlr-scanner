@@ -102,8 +102,11 @@ try {
     tell("the window", `open after ${((Date.now() - began) / 1000).toFixed(1)} s: ${flat(await page(`return document.querySelector(".hero").innerText;`)).slice(0, 160)}`);
     tell("its version", flat(await page(`return [...document.querySelectorAll(".side *")].filter((e) => !e.children.length && /\\d\\.\\d+\\.\\d+/.test(e.textContent)).map((e) => e.textContent).join(" ");`)));
     tell("its browser", await page(`return navigator.userAgent;`));
-    // The look for a cable goes through Windows's list of devices: an empty list is an answer, a refusal is not.
-    tell("cables found", await page(`return JSON.stringify(await window.__TAURI_INTERNALS__.invoke("discover_adapters"));`));
+    // The look for a cable goes through Windows's list of ports, and these computers have none (2026-12-31): an empty list
+    // is an answer, a refusal is not, and it was printed here and not judged while the page said that a cable is there.
+    const { state, error } = await page(`return await window.__TAURI_INTERNALS__.invoke("discover_adapters");`);
+    tell("the look for a cable", error ? `${state}: ${error.code}, ${error.technicalDetails}` : state, state !== "ERROR");
+    tell("the window says at its top", flat(await page(`return document.querySelector(".top .status").innerText;`)));
     // Sixteen letters nobody was given: only our server can say that there is no such code.
     const before = await page(`return document.querySelector(".hero").innerText;`);
     await page(`const field = document.querySelector(".codeform input"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(field, "AAAA-AAAA-AAAA-AAAA"); field.dispatchEvent(new Event("input", { bubbles: true })); document.querySelector(".codeform .primary").click();`);

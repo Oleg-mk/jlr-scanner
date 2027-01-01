@@ -4,6 +4,7 @@ import emblemTwice from "../../../look/brand/prowlone-dx-corner-2x.webp";
 import { carFits, carName, pictureOf, yearsOf, type Car } from "./cars";
 import { Lock, PageIcon } from "./icons";
 import { CHECKS, MODEL, WORKSPACE, type PageId, type PageName } from "./pages";
+import { Sign } from "./parts";
 import type { SessionState } from "./session";
 import { BUILT, VERSION } from "./version";
 import type { View } from "./view";
@@ -42,7 +43,7 @@ export function Side(props: SideProps) {
           <div>
             <strong>
               ProwlOne<b>DX</b>
-              <span className="ed">FREE</span>
+              <span className={state.isPro ? "ed pro" : "ed"}>{state.isPro ? "PRO" : "FREE"}</span>
             </strong>
             <small>ENGINEERED TO DISCOVER</small>
           </div>
@@ -72,9 +73,11 @@ export function Side(props: SideProps) {
       <div className="sidebottom">
         <Pages title={T("Без авто")} pages={[MODEL]} {...rows} />
         <div className="sidefoot">
-          <button className="primary" type="button" onClick={(event) => onPro(event.currentTarget)}>
-            {T("Перейти на Pro")}
-          </button>
+          {state.isPro ? null : (
+            <button className="primary" type="button" onClick={(event) => onPro(event.currentTarget)}>
+              {T("Перейти на Pro")}
+            </button>
+          )}
           <div>{T("ProwlOne DX · Незалежний діагностичний інтерфейс")}</div>
           <small className="build">{`${T("Версія {n}", { n: VERSION })} · ${dayShort(BUILT)}`}</small>
         </div>
@@ -203,9 +206,9 @@ function Picker({ state, onCar, onClose }: { state: SessionState; onCar: (car: C
     >
       <div className="pickhead">
         <h2 id="pickt">{T("Оберіть модель")}</h2>
-        <button className="pickclose" type="button" aria-label={T("Закрити список")} onClick={onClose}>
+        <Sign className="pickclose" says={T("Закрити список")} onClick={onClose}>
           ×
-        </button>
+        </Sign>
       </div>
       <input
         className="pickq"

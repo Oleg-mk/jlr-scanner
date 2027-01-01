@@ -1,9 +1,9 @@
-import type { Crash, CrashFired, CrashFrom, CrashMoment, CrashPart, CrashRecords, CrashRecordSnapshot, CrashSeat } from "./contracts.generated";
+import type { CarPastSnapshot, Crash, CrashFired, CrashFrom, CrashMoment, CrashPart, CrashRecords, CrashRecordSnapshot, CrashSeat } from "./contracts.generated";
 import { unitWord } from "./liveView";
 import { listed } from "./sayings";
 import type { Figures } from "./sessionsView";
 import { NONE, NOTHING, unbroken, type Fact, type Order, type Tile, type Todo } from "./trialView";
-import { counts, fixed, raised, T, unit, W, whole } from "./words";
+import { counts, fixed, raised, small, T, unit, W, whole } from "./words";
 
 /** What «Аварії» say of the hits the airbags' block remembers (ADR-0060). */
 
@@ -34,6 +34,9 @@ export const keptCrashes = (seen: Seen, before: CrashRecords | null): CrashRecor
   seen === null || seen === "failed" || ["reading", "failed", "silent"].includes(stateOf(seen)) ? before : seen.told;
 /** Whether what it has brought tells how somebody drove, or may: what cannot be read may be a crash too. */
 export const mayTellOfCrash = (seen: Seen): boolean => ["crash", "unclear"].includes(stateOf(seen));
+
+/** Whether another block has said, asked of the car's past, that there was a crash (ADR-0062). */
+export const tellsOfCrash = ({ readings }: CarPastSnapshot): boolean => readings.some(({ kind, number }) => (kind === "CRASH" || kind === "CRASHES") && (number ?? 0) > 0);
 
 /**
  * The hits as they are chosen between: the older one first; the last one is open until another is pressed. None before the
@@ -512,3 +515,54 @@ export function figuresOfCrashes(kept: CrashRecords | null): Figures | undefined
 
 /** 14 мс: from the beginning of the hit. */
 export const millisText = (after: number): string => unbroken(`${whole(after)} ${T("мс")}`);
+
+// ------------------------------------------------------------------ what the report before buying says of it (ADR-0062)
+
+const atKilometres = ({ odometer }: Crash): string | null => (odometer === null ? null : T("на {km}", { km: unbroken(`${whole(odometer)} ${unit("km")}`) }));
+/** What went off, in small letters. */
+function firedWords(crash: Crash): string {
+  if (crash.outcome !== "AIRBAGS") return outcomeText(crash);
+  return crash.fired?.some(({ part }) => isBelt(part)) ? T("спрацювали подушки й паски") : T("спрацювали подушки");
+}
+const hitWord = (crash: Crash): string => (crash.from === null ? T("Удар") : sideText(crash));
+
+/** The hit as one event among others: whence it came, and what went off. */
+export const hitInShort = (crash: Crash): string => `${hitWord(crash)}, ${firedWords(crash)}`;
+
+/** The hit in a sentence. */
+export function hitSentence(crash: Crash): string {
+  const { change, ignitions, rolledOver } = crash;
+  const at = atKilometres(crash);
+  const rest = [
+    at === null && ignitions !== null ? agoText(ignitions) : null,
+    change === null ? null : forceText(crash),
+    rolledOver ? T("авто перевернулося") : null,
+    firedWords(crash),
+  ];
+  return `${[hitWord(crash), at].filter(Boolean).join(" ")}: ${rest.filter(Boolean).join(", ")}.`;
+}
+
+/** What a buyer looks at because of the hits. */
+export function lookAfterHits(crashes: readonly Crash[]): string {
+  if (crashes.some(({ outcome }) => outcome === "AIRBAGS")) return T("Перевірте, чи замінено подушки, паски й сам блок подушок.");
+  if (crashes.some(({ fired }) => (fired?.length ?? 0) > 0)) return T("Перевірте, чи замінено те, що спрацювало, і огляньте кузов.");
+  return crashes.some(({ from }) => from === null) ? T("Огляньте кузов з усіх боків і спитайте про ремонт.") : T("Огляньте кузов із боку удару й спитайте про ремонт.");
+}
+
+/** Everything the record says of a hit, name by name. */
+export function factsOfHit(crash: Crash): Array<[name: string, value: string]> {
+  const { change, from, within, moments, fired, ignitions } = crash;
+  const all = (words: Array<string | null>, between: string): string => words.filter(Boolean).join(between) || T("не вказано");
+  const speed = atTheHit(crash)?.speed ?? null;
+  const force = change === null ? null : within === null || within === 0 ? speedText(change) : T("{v} за {s}", { v: speedText(change), s: secondsText(within / 1000, 2) });
+  return [
+    [T("Коли"), all([atKilometres(crash), ignitions === null ? null : unbroken(agoText(ignitions))], ", ")],
+    [T("Удар"), all([from === null ? null : T(SIDES[from]), force], ", ")],
+    [T("Перед ударом"), all([speed === null ? null : speedText(speed), brakeText(moments)], ". ")],
+    [T("Що спрацювало"), fired === null ? T("не вказано") : fired.map(({ part }) => small(partName(part))).join(", ") || T("нічого")],
+    [T("Паски"), small(beltsText(crash)) || T("не вказано")],
+  ];
+}
+
+/** Whether the airbags' block has told of its records, and what it came to. */
+export const cameOfCrashes = (kept: CrashRecords | null): "none" | "crash" | "silent" | "refused" | "unclear" => (kept === null ? "silent" : cameOf(kept));

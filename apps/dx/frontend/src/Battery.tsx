@@ -14,7 +14,7 @@ import {
 } from "./batteryView";
 import { Head, Stat, type Go } from "./parts";
 import type { SessionState } from "./session";
-import type { View } from "./view";
+import { hintOf, type View } from "./view";
 import { T, W } from "./words";
 
 export interface BatteryProps {
@@ -170,7 +170,7 @@ export function Battery({ state, view, go, chosen, onChoose }: BatteryProps) {
                         <tr key={row.id} className={row === selected ? "sel" : undefined}>
                           <td data-l={T("Показник")}>
                             {row.name}
-                            <small>{row.block ?? T("кабель")}</small>
+                            <small title={row.block === null ? undefined : hintOf(view, row.block)}>{row.block ?? T("кабель")}</small>
                           </td>
                           <td className="num" data-l={T("Значення")}>
                             {row.value}
@@ -202,7 +202,7 @@ export function Battery({ state, view, go, chosen, onChoose }: BatteryProps) {
             <dt>{T("Значення")}</dt>
             <dd>{selected.value}</dd>
             <dt>{T("Звідки")}</dt>
-            <dd>{selected.block ?? T("кабель")}</dd>
+            <dd title={selected.block === null ? undefined : hintOf(view, selected.block)}>{selected.block ?? T("кабель")}</dd>
           </dl>
           <p className="mlsay">{selected.what}</p>
           {selected.id === "4027" && selected.n === FULL_COUNT ? (

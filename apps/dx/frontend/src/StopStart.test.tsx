@@ -174,6 +174,7 @@ describe("«Стоп-старт»", () => {
   it("is told of in the session's history and in its report, with what was in the way", async () => {
     const earlier: KeptSession = {
       startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+      car: null,
       answered: ["PCM"],
       silent: [],
       untold: [],

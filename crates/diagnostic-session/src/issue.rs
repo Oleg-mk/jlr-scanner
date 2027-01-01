@@ -8,7 +8,7 @@
 //! or past its date. Tools that hold the owner's private key sign with
 //! [`sign`]; nothing in this module can produce a valid stamp without it.
 
-use app_contracts::{LibraryIssue, LibraryIssueIntegrity};
+use app_contracts::{LibraryEdition, LibraryIssue, LibraryIssueIntegrity};
 use ed25519_dalek::{Signature, Signer, SigningKey, VerifyingKey};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -17,6 +17,11 @@ use std::collections::BTreeMap;
 pub const ISSUE_STAMP_FILE: &str = "issued_to.json";
 /// The first stamp version that carries a signature.
 pub const ISSUE_SCHEMA_VERSION: u64 = 2;
+/// The first that says which edition of the application the copy opens
+/// (`ADR-0050`, amended 2026-12-31).
+pub const EDITION_SCHEMA_VERSION: u64 = 3;
+/// Such a stamp's word for a copy that opens everything.
+pub const PROFESSIONAL: &str = "PROFESSIONAL";
 /// How long a tester's copy lives unless the issuer says otherwise.
 pub const DEFAULT_VALIDITY_DAYS: i64 = 30;
 /// The marker the stamping tool writes into every manifest's source notes.
@@ -46,6 +51,9 @@ pub struct IssueFields {
     pub valid_until: String,
     pub issue_code: String,
     pub issuer: String,
+    /// The edition the copy opens, in the stamp's own word: said from schema 3
+    /// on, and nothing on a stamp from before.
+    pub edition: Option<String>,
     /// Bundle file name to the SHA-256 (lowercase hex) of its bytes.
     pub bundles: BTreeMap<String, String>,
 }
@@ -56,13 +64,35 @@ impl IssueFields {
     /// from the fields, never from the JSON's own layout.
     pub fn canonical_text(&self) -> String {
         let mut text = format!(
-            "jlr-scanner library issue v{ISSUE_SCHEMA_VERSION}\nissued_to={}\nissued_on={}\nvalid_until={}\nissue_code={}\nissuer={}\n",
-            self.issued_to, self.issued_on, self.valid_until, self.issue_code, self.issuer
+            "jlr-scanner library issue v{}\nissued_to={}\nissued_on={}\nvalid_until={}\nissue_code={}\nissuer={}\n",
+            self.schema(), self.issued_to, self.issued_on, self.valid_until, self.issue_code, self.issuer
         );
+        if let Some(edition) = &self.edition {
+            text.push_str(&format!("edition={edition}\n"));
+        }
         for (name, hash) in &self.bundles {
             text.push_str(&format!("bundle={name} {hash}\n"));
         }
         text
+    }
+
+    /// The version of a stamp with these fields.
+    fn schema(&self) -> u64 {
+        match self.edition {
+            Some(_) => EDITION_SCHEMA_VERSION,
+            None => ISSUE_SCHEMA_VERSION,
+        }
+    }
+
+    /// The edition this copy opens. One that says none is from before there
+    /// were editions, a tester's or the owner's own, and opens everything (the
+    /// owner, 2026-12-31); a word this program does not know opens what is
+    /// free.
+    fn opens(&self) -> LibraryEdition {
+        match self.edition.as_deref() {
+            None | Some(PROFESSIONAL) => LibraryEdition::Professional,
+            Some(_) => LibraryEdition::Free,
+        }
     }
 
     /// The fields as a stamp file holds them; absent ones are empty.
@@ -95,14 +125,19 @@ impl IssueFields {
             valid_until: field("valid_until"),
             issue_code: field("issue_code"),
             issuer: field("issuer"),
+            edition: stamp
+                .get("edition")
+                .and_then(Value::as_str)
+                .filter(|_| schema_of(stamp) >= EDITION_SCHEMA_VERSION)
+                .map(str::to_string),
             bundles,
         }
     }
 
     /// The stamp file's content for these fields and their signature.
     pub fn to_stamp(&self, key_id: &str, signature_hex: &str) -> Value {
-        json!({
-            "schema_version": ISSUE_SCHEMA_VERSION,
+        let mut stamp = json!({
+            "schema_version": self.schema(),
             "issued_to": self.issued_to,
             "issued_on": self.issued_on,
             "valid_until": self.valid_until,
@@ -111,8 +146,20 @@ impl IssueFields {
             "bundles": self.bundles,
             "key_id": key_id,
             "signature": signature_hex,
-        })
+        });
+        if let Some(edition) = &self.edition {
+            stamp["edition"] = json!(edition);
+        }
+        stamp
     }
+}
+
+/// The version a stamp file says it is of; the first ones said none.
+fn schema_of(stamp: &Value) -> u64 {
+    stamp
+        .get("schema_version")
+        .and_then(Value::as_u64)
+        .unwrap_or(0)
 }
 
 /// Sign the fields with the issuer's private key; hex of the 64 signature bytes.
@@ -201,14 +248,12 @@ pub fn verify_digests(
                 valid_until: String::new(),
                 days_left: -1,
                 issuer: String::new(),
+                edition: LibraryEdition::Free,
                 integrity: LibraryIssueIntegrity::StampRemoved,
             });
     };
     let fields = IssueFields::from_stamp(stamp);
-    let schema = stamp
-        .get("schema_version")
-        .and_then(Value::as_u64)
-        .unwrap_or(0);
+    let schema = schema_of(stamp);
     let signature = stamp.get("signature").and_then(Value::as_str);
     let key_id = stamp.get("key_id").and_then(Value::as_str).unwrap_or("");
     let days_left = days_between(today, &fields.valid_until);
@@ -231,6 +276,7 @@ pub fn verify_digests(
         Some(_) => LibraryIssueIntegrity::Matches,
     };
     Some(LibraryIssue {
+        edition: fields.opens(),
         issued_to: fields.issued_to,
         issued_on: fields.issued_on,
         issue_code: fields.issue_code,
@@ -385,6 +431,7 @@ mod tests {
             valid_until: "2026-10-06".into(),
             issue_code: "AB12-CD34".into(),
             issuer: ISSUER_NAME.into(),
+            edition: None,
             bundles: BTreeMap::from([("platform.json".to_string(), "00".repeat(32))]),
         };
         let signature = sign(&fields, &key);
@@ -409,6 +456,33 @@ mod tests {
             &signature,
             &[&public]
         ));
+    }
+
+    /// A stamp says its edition from schema 3 on; one from before was a
+    /// tester's or the owner's own, and opens everything; a word of a later
+    /// program is still under its signature, and opens what is free.
+    #[test]
+    fn a_stamp_opens_the_edition_it_says_and_one_from_before_opens_everything() {
+        let key = signing_key_from_hex(&"11".repeat(32)).unwrap();
+        let public = public_key_hex(&key);
+        for (said, schema, opens) in [
+            (None, 2, LibraryEdition::Professional),
+            (Some(PROFESSIONAL), 3, LibraryEdition::Professional),
+            (Some("FREE"), 3, LibraryEdition::Free),
+            (Some("WORKSHOP"), 3, LibraryEdition::Free),
+        ] {
+            let fields = IssueFields {
+                valid_until: "2026-10-06".into(),
+                edition: said.map(str::to_string),
+                ..IssueFields::default()
+            };
+            let stamp = fields.to_stamp(&key_id(&public), &sign(&fields, &key));
+            assert_eq!(stamp["schema_version"], schema);
+            assert_eq!(IssueFields::from_stamp(&stamp), fields);
+            let read = verify(Some(&stamp), &[], &[&public], "2026-09-06").unwrap();
+            assert_eq!(read.integrity, LibraryIssueIntegrity::Matches, "{said:?}");
+            assert_eq!(read.edition, opens, "{said:?}");
+        }
     }
 
     #[test]

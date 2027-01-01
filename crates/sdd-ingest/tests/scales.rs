@@ -5,7 +5,8 @@
 //! SDD's, because the step of a scale by points stands in its name.
 
 use knowledge::{
-    IngestionAdapter, KnowledgeValue, RedistributionStatus, SourceId, SourceRecord, SourceType,
+    ClaimKey, IngestionAdapter, KnowledgeValue, RedistributionStatus, SourceId, SourceRecord,
+    SourceType,
 };
 use sdd_ingest::{ConverterCatalogue, DidFormattingAdapter};
 
@@ -33,17 +34,8 @@ fn read(converter: &str) -> (String, Option<String>) {
     read_as(converter, 2, "65535")
 }
 
-fn read_as(converter: &str, size: u32, mask: &str) -> (String, Option<String>) {
-    let mut catalogue = ConverterCatalogue::new();
-    let id = catalogue.insert_from_xml(converter).unwrap().id.clone();
-    let document = format!(
-        "<COMPONENT langcode=\"en\"><KeyedDataRecordContainer id=\"DIDs\"><KeyedData \
-         id=\"DID 0x0301\"><Properties><keySize>769</keySize><dataSize>{size}</dataSize>\
-         </Properties><ReadParameter id=\"1\" mask=\"{mask}\"><Properties><name>A value</name>\
-         </Properties><SHORTCUT id=\"{id}\"/></ReadParameter></KeyedData>\
-         </KeyedDataRecordContainer></COMPONENT>"
-    );
-    let source = SourceRecord {
+fn source() -> SourceRecord {
+    SourceRecord {
         id: SourceId::new("scales").unwrap(),
         title: "scales".into(),
         source_type: SourceType::Synthetic,
@@ -55,8 +47,20 @@ fn read_as(converter: &str, size: u32, mask: &str) -> (String, Option<String>) {
         provenance: "synthetic".into(),
         redistribution_status: RedistributionStatus::Permitted,
         notes: None,
-    };
-    let batch = DidFormattingAdapter::new(source, catalogue)
+    }
+}
+
+fn read_as(converter: &str, size: u32, mask: &str) -> (String, Option<String>) {
+    let mut catalogue = ConverterCatalogue::new();
+    let id = catalogue.insert_from_xml(converter).unwrap().id.clone();
+    let document = format!(
+        "<COMPONENT langcode=\"en\"><KeyedDataRecordContainer id=\"DIDs\"><KeyedData \
+         id=\"DID 0x0301\"><Properties><keySize>769</keySize><dataSize>{size}</dataSize>\
+         </Properties><ReadParameter id=\"1\" mask=\"{mask}\"><Properties><name>A value</name>\
+         </Properties><SHORTCUT id=\"{id}\"/></ReadParameter></KeyedData>\
+         </KeyedDataRecordContainer></COMPONENT>"
+    );
+    let batch = DidFormattingAdapter::new(source(), catalogue)
         .unwrap()
         .parse(&document)
         .unwrap();
@@ -266,4 +270,90 @@ fn points_that_do_not_bear_the_name_out_are_left_as_they_are() {
             "{id}: {encoding}"
         );
     }
+}
+
+/// Two bits of the fuel system's state, as SDD's file has them: what each is
+/// called and what nought and one of it are.
+fn fuel_system(language: Option<&str>, yes: &str, names: [&str; 2], no: &str) -> [String; 2] {
+    let state = |count: u8, name: &str| {
+        format!(
+            "<quantityState id=\"State {count}\"><Properties><range><quantity lowValue=\"{count}\" \
+             highValue=\"{count}\"/></range><name>{name}</name></Properties></quantityState>"
+        )
+    };
+    let scale = format!(
+        "<COMPONENT id=\"CVT_S_YES_NO Component\"><LinearConverter offsetFirst=\"true\" \
+         id=\"CVT_S_YES_NO\" multiplier=\"1\" offset=\"0\"><Properties><outType \
+         quantity=\"Dimensionless\" unit=\"int\"/></Properties>{}{}</LinearConverter></COMPONENT>",
+        state(0, yes),
+        state(1, no)
+    );
+    let bit = |place: usize| {
+        format!(
+            "<ReadParameter id=\"{place}\" mask=\"1\" shift=\"{place}\"><Properties><name>{}</name>\
+             </Properties><SHORTCUT id=\"CVT_S_YES_NO\"/></ReadParameter>",
+            names[place]
+        )
+    };
+    let document = format!(
+        "<COMPONENT langcode=\"{}\"><KeyedDataRecordContainer id=\"DIDs\"><KeyedData \
+         id=\"DID 0xF403\"><Properties><keySize>62467</keySize><dataSize>2</dataSize>\
+         </Properties>{}{}</KeyedData></KeyedDataRecordContainer></COMPONENT>",
+        language.map_or("en", |_| "ru"),
+        bit(0),
+        bit(1)
+    );
+    let mut catalogue = ConverterCatalogue::new();
+    catalogue.insert_from_xml(&scale).unwrap();
+    let mut adapter = DidFormattingAdapter::new(source(), catalogue).unwrap();
+    if let Some(language) = language {
+        adapter = adapter.with_language(language).unwrap();
+    }
+    let mut told = adapter.parse(&document).unwrap().records.into_iter();
+    [(); 2].map(|()| {
+        let record = told.next().unwrap();
+        let KnowledgeValue::IdentifierDefinition { encoding, .. } = record.value else {
+            panic!("expected an identifier definition");
+        };
+        let encoding = encoding.unwrap();
+        let its = |what: &str| {
+            let mut parts = encoding.split(';');
+            parts.find_map(|part| part.strip_prefix(what)).unwrap()
+        };
+        let name = match record.key {
+            ClaimKey::ParameterDefinition { parameter } => parameter,
+            _ => its("name=").to_string(),
+        };
+        format!("{name}: {}", its("states="))
+    })
+}
+
+/// The standard sets a bit of the fuel system's state where it is so. SDD's
+/// one scale of yes and no calls nought a yes, and gives most of the bits the
+/// name of the identifiers after theirs: both are set right, in its Russian
+/// too.
+#[test]
+fn the_fuel_systems_state_is_told_the_right_way_round() {
+    let names = [
+        "Fuel system status  -  (Parameter 1)  Open loop",
+        "Short term fuel trim - bank 1  -  (Parameter 2)  Closed loop",
+    ];
+    assert_eq!(
+        fuel_system(None, "Yes", names, "No"),
+        [
+            "Fuel system status  -  (Parameter 1)  Open loop: 0..0=No|1..1=Yes",
+            "Fuel system status  -  (Parameter 2)  Closed loop: 0..0=No|1..1=Yes",
+        ]
+    );
+    let names = [
+        "Состояние топливной системы  -  (Параметр 1)  Без связи",
+        "Расчетная нагрузка  -  (Параметр 2)  Со связью",
+    ];
+    assert_eq!(
+        fuel_system(Some("rus"), "Да", names, "Нет"),
+        [
+            "Состояние топливной системы  -  (Параметр 1)  Без связи: 0..0=Нет|1..1=Да",
+            "Состояние топливной системы  -  (Параметр 2)  Со связью: 0..0=Нет|1..1=Да",
+        ]
+    );
 }

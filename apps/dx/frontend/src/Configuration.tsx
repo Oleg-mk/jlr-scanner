@@ -1,6 +1,6 @@
 import { Fragment, useEffect } from "react";
 import { configOf, softwareOf, type ConfigGroup, type SoftwareRow } from "./configView";
-import { Empty, Head, Stat, type Go } from "./parts";
+import { Empty, Head, Sign, Stat, type Go } from "./parts";
 import type { SessionState } from "./session";
 import { ANSWERED, type View } from "./view";
 import { counts, T, W } from "./words";
@@ -139,9 +139,9 @@ function SoftwareTable({ rows, view, chosen, onChoose }: { rows: SoftwareRow[]; 
 
 function Details({ chosen, groups, rows, view, onChoose }: { chosen: string | null; groups: ConfigGroup[]; rows: SoftwareRow[]; view: View; onChoose: (key: string | null) => void }) {
   const close = (
-    <button className="pickclose" type="button" aria-label={T("Зняти вибір")} onClick={() => onChoose(null)}>
+    <Sign className="pickclose" says={T("Зняти вибір")} onClick={() => onChoose(null)}>
       ×
-    </button>
+    </Sign>
   );
   const nothing = (
     <>

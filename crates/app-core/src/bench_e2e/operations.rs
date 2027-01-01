@@ -8,6 +8,7 @@ use super::*;
 use crate::{lock_dtc_clear, lock_routine_run, lock_service, Pause};
 use app_contracts::{DiagnosticError, DtcClearSnapshot, ModuleReadSnapshot, RoutineRunSnapshot};
 use mongoose_jlr::bench::BenchFaults;
+use sdd_ingest::DtcDescriptionAdapter;
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Barrier;
@@ -996,6 +997,82 @@ fn a_sessions_file_names_its_application_and_the_history_says_which_read_the_car
         .collect();
     let this = format!("ProwlOne DX {}", env!("CARGO_PKG_VERSION"));
     assert_eq!(written, [Some(this), Some("1.2.27".to_string())]);
+}
+
+/// The list of every car's sessions has a code by its number; the session that
+/// is opened has it in the words of its own car's data, whatever car is in
+/// hand, or none (2026-12-31).
+#[test]
+fn a_kept_session_of_any_car_is_worded_when_it_is_opened() {
+    const WORDS: &str =
+        include_str!("../../../../fixtures/knowledge/synthetic/f9_dtc_descriptions.xml");
+    let adapter = DtcDescriptionAdapter::new(synthetic_source("bench-dtc", WORDS)).unwrap();
+    let words = serde_json::to_string(&adapter.parse(WORDS).unwrap()).unwrap();
+    let mut all = manifests(PLATFORM, RUN_PROFILE, "", CCF, DIDS);
+    all.push(("dtc.json".into(), words));
+    let (kept, read) = (1..60)
+        .find_map(|scenario| {
+            let core = AppCore {
+                session: Mutex::new(SessionService::with_library(library_from(&all))),
+                ..AppCore::new()
+            };
+            core.survey_vehicle(vehicle()).unwrap();
+            core.connect_bench(Some(scenario)).unwrap();
+            let read = core
+                .read_module(ModuleReadRequest {
+                    ecu_family: "SYNTHMOD".into(),
+                    kind: ModuleReadKind::FaultCodes,
+                    identifier: None,
+                    context: vehicle(),
+                })
+                .unwrap();
+            let file = core.get_session_report_json().unwrap();
+            let kept: serde_json::Value = serde_json::from_str(&file).unwrap();
+            let is_worded = read.dtcs.iter().any(|dtc| dtc.description.is_some());
+            is_worded.then_some((kept, read))
+        })
+        .expect("some scenario has a fault the data have a word for");
+    let base = std::env::temp_dir().join(format!("prowlone-kept-one-{}", std::process::id()));
+    let folder = crate::session_report_service::autosave_folder(&base);
+    std::fs::create_dir_all(&folder).unwrap();
+    // The history leaves the bench's sessions out: this one stands for a car's.
+    let mut kept = kept;
+    kept["session_mode"] = serde_json::json!("real");
+    kept["session_started_unix_ms"] = serde_json::json!(1);
+    std::fs::write(folder.join("prowlone-session-1.json"), kept.to_string()).unwrap();
+    // No car was described to this one.
+    let reader = AppCore {
+        session: Mutex::new(SessionService::with_library(library_from(&all))),
+        ..AppCore::new()
+    };
+    let is_any = reader.is_any_session_kept(|| Ok(base.clone()));
+    let every = reader.get_every_session(|| Ok(base.clone()));
+    let one = reader.get_kept_session(1, || Ok(base.clone()));
+    let gone = reader.get_kept_session(2, || Ok(base.clone()));
+    std::fs::remove_dir_all(&base).ok();
+    assert_eq!(is_any, Ok(true));
+    let every = every.unwrap();
+    let [bare] = every.sessions.as_slice() else {
+        panic!("{every:?}");
+    };
+    let one = one.unwrap().expect("its file is there");
+    assert_eq!(gone, Ok(None));
+    let car = one.car.as_ref().expect("its file says whose it is");
+    assert_eq!(car.vehicle, vehicle());
+    let codes = |of: &app_contracts::KeptSession| -> Vec<(String, Option<String>)> {
+        let its = of.codes.iter();
+        its.map(|code| (code.dtc.code.clone(), code.dtc.description.clone()))
+            .collect()
+    };
+    let said: Vec<(String, Option<String>)> = read
+        .dtcs
+        .iter()
+        .map(|dtc| (dtc.code.clone(), dtc.description.clone()))
+        .collect();
+    assert_eq!(codes(&one), said);
+    let numbers: Vec<(String, Option<String>)> =
+        said.into_iter().map(|(code, _)| (code, None)).collect();
+    assert_eq!(codes(bare), numbers);
 }
 
 /// Finding 11: a folder of sessions that cannot be read is said so, and not

@@ -1,19 +1,16 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { KIND, outcomeOf, stepSentences, type Proc } from "./routinesView";
 import type { Car } from "./cars";
-import { modelWithEngine } from "./engines";
 import type { EngineChoice } from "./Overview";
 import type { Place } from "./pages";
-import { timesOf } from "./faultTimes";
-import { SaveFile } from "./parts";
-import { faultWord, gatewaysOf, noCodesIn, remain, unitText } from "./sayings";
+import { KeptReport, Report } from "./Report";
+import { gatewaysOf, remain } from "./sayings";
 import type { Basis, CarSession, NotDone, SessionState } from "./session";
+import type { Sess, Who } from "./sessionsView";
 import { stepsTo } from "./steps";
-import { ModelPlate } from "./TopBar";
-import { currentSession, sessBlocks, sessVolts, TRIED, type Figures, type Sess } from "./sessionsView";
-import { ANSWERED, blockTitleOf, faultsOf, type Fault, type View } from "./view";
+import { blockTitleOf, faultsOf, type Fault, type View } from "./view";
 import { First, type Hands } from "./Waits";
-import { codes, day, inBlocks, T, W, whole } from "./words";
+import { codes, T, W } from "./words";
 
 /** The window that is open over the page. */
 /** A confirmation names the run it was opened on (the re-audit of 2026-12-22, finding 02). */
@@ -23,11 +20,14 @@ export type Dialog =
   | { kind: "clear"; blocks: string[]; chosen: boolean; basis: Basis }
   | { kind: "behind"; line: string; basis: Basis }
   /** The document of a session as it stood when it was opened: another car put on the cable changes nothing in it (2026-12-25). */
-  | { kind: "report"; state: SessionState; view: View; session?: Sess }
+  | { kind: "report"; state: SessionState; view: View; session?: Sess; isAtBuying?: boolean }
+  /** A session of another car, out of every car's list (Professional). */
+  | { kind: "kept"; session: Sess; who: Who }
   | { kind: "routine"; proc: Proc; name: string; basis: Basis }
   /** A digital model was pressed while the car on the cable is being checked, or was read (2026-12-28). */
   | { kind: "model"; car: Car }
-  | { kind: "pro" };
+  /** What Professional gives; `back`: the window it was asked for in. */
+  | { kind: "pro"; back?: Dialog };
 
 interface Props {
   dialog: Dialog;
@@ -38,6 +38,7 @@ interface Props {
   hands: Hands & { engine: EngineChoice };
   onClose: () => void;
   onReport: () => void;
+  onPro: (back: Dialog) => void;
 }
 
 /** What takes the focus when a window opens: the step that waits, the main key of the plan, else the key that only closes. */
@@ -85,15 +86,24 @@ export function DialogWindow(props: Props) {
   }, [busy, onClose]);
   return (
     <div className="overlay open">
-      <div className="dialog" role="dialog" aria-modal="true" aria-labelledby="dlgtitle" aria-describedby="dlgdesc" ref={box}>
+      <div className={dialog.kind === "report" || dialog.kind === "kept" ? "dialog paper" : "dialog"} role="dialog" aria-modal="true" aria-labelledby="dlgtitle" aria-describedby="dlgdesc" ref={box}>
         {dialog.kind === "first" ? (
           <First {...props.hands} place={dialog.place} steps={steps} state={props.state} view={props.view} onClose={onClose} />
         ) : null}
         {dialog.kind === "clear" ? <Clear {...props} {...dialog} onBusy={setBusy} /> : null}
         {dialog.kind === "behind" ? <Behind {...props} line={dialog.line} basis={dialog.basis} /> : null}
         {dialog.kind === "report" ? (
-          <Report {...props} state={dialog.state} view={dialog.view} chosen={dialog.session} goesOn={props.state.named === dialog.state.named} />
+          <Report
+            session={props.session}
+            opened={dialog}
+            live={{ state: props.state, view: props.view }}
+            chosen={dialog.session}
+            isAtBuying={dialog.isAtBuying}
+            onPro={() => props.onPro({ ...dialog, isAtBuying: true })}
+            onClose={onClose}
+          />
         ) : null}
+        {dialog.kind === "kept" ? <KeptReport x={dialog.session} who={dialog.who} onClose={onClose} /> : null}
         {dialog.kind === "routine" ? <Routine {...props} proc={dialog.proc} name={dialog.name} basis={dialog.basis} onBusy={setBusy} /> : null}
         {dialog.kind === "model" ? <FromCar {...props} car={dialog.car} /> : null}
         {dialog.kind === "pro" ? <Pro onClose={onClose} /> : null}
@@ -436,216 +446,7 @@ function Behind({ session, view, line, basis, onClose }: Props & { line: string;
   );
 }
 
-const CodeTable = ({ faults }: { faults: Fault[] }) => (
-  <table className="data">
-    <thead>
-      <tr>
-        <th>{T("Блок")}</th>
-        <th>{T("Код")}</th>
-        <th>{T("Стан")}</th>
-        <th>{T("Опис")}</th>
-      </tr>
-    </thead>
-    <tbody>
-      {faults.map((fault, at) => (
-        <tr key={`${fault.block} ${fault.code} ${at}`}>
-          <td>{fault.block}</td>
-          <td>{fault.code}</td>
-          <td>{faultWord(fault.state)}</td>
-          <td>
-            {fault.text}
-            {timesOf(fault).map((time) => (
-              <small key={time}>{time}</small>
-            ))}
-          </td>
-        </tr>
-      ))}
-    </tbody>
-  </table>
-);
-
-/** What a block had learned, number by number: the one who judges of the gearbox, or of the engine, goes by these. */
-const FiguresTable = ({ head, lines, isSaid = false }: Figures) => (
-  <table className={isSaid ? "data said" : "data"}>
-    <thead>
-      <tr>
-        {head.map((words) => (
-          <th key={words}>{words}</th>
-        ))}
-      </tr>
-    </thead>
-    <tbody>
-      {lines.map((row) => (
-        <tr key={row[0]}>
-          {row.map((words, at) => (
-            <td key={at}>{words}</td>
-          ))}
-        </tr>
-      ))}
-    </tbody>
-  </table>
-);
-
-/**
- * What a session's check came to: what was asked, what came back, and what was
- * done after it - this session's, or one the history holds. The codes are those
- * the check found, not what is left of them: that is what a person takes to a
- * mechanic. The file for us is the session's under way: not an earlier one's,
- * nor this one's once another car has begun its own (`goesOn`).
- */
-function Report({ session, state, view, onClose, chosen, goesOn }: Props & { chosen?: Sess; goesOn: boolean }) {
-  if (view === null) return null;
-  const { car, year, vin } = view.named;
-  const x = chosen ?? currentSession(state, view);
-  const { blocks } = view;
-  const failed = x.current ? blocks.filter((block) => block.state === "fail").map((block) => block.id) : [];
-  const lists: Array<[text: string, list: string[]]> = [
-    [W("Не відповіли: {list}."), x.mute],
-    [W("Не вдалося прочитати: {list}."), failed],
-    [W("Шлюз не бачить: {list}."), x.unseen],
-    [W("Поки не читаємо: {list}."), x.unread],
-    [W("За шлюзом, не прочитано: {list}."), x.gateLeft],
-  ];
-  const found = x.found ?? [];
-  const all = x.answered === null ? 0 : x.answered + x.silent + x.notRead + x.gate + x.unseen.length;
-  const every = x.cleared?.has("*") ?? false;
-  // Read again after the clear, or not: only a read says what is there now (2026-12-22).
-  const readAgain = x.cleared === null ? [] : [...x.cleared].filter((block) => block !== "*" && !x.unreadAfterClear.includes(block));
-  const left = x.current && x.cleared !== null ? (x.faults ?? []).filter((fault) => readAgain.includes(fault.block)) : [];
-  // Blocks that gave their codes, apart from those that refused them (2026-12-22).
-  const gave = x.heard === null ? (x.answered ?? 0) : x.heard.size;
-  const nothing =
-    gave > 0
-      ? noCodesIn(gave, all) + (x.refused.length ? ` ${T("Відмовили дати коди: {n}.", { n: x.refused.length })}` : "")
-      : x.refused.length
-        ? T("Жоден блок не дав своїх кодів: відмовили {n}.", { n: x.refused.length })
-        : "—";
-  const behind = x.current ? blocks.filter((block) => block.viaGateway) : [];
-  // What an earlier session did beyond the check, where nothing more of it is kept.
-  const more = x.current
-    ? x.did.filter((one) => one === T("поточні дані"))
-    : x.did
-        .slice(1)
-        .filter((one) => !TRIED.some(({ did }) => T(did) === one) && (x.cleared === null || !one.startsWith(T("стерто коди").slice(0, 6))));
-  const tried = TRIED.flatMap(({ name, end, figures }) => {
-    const said = end(x);
-    return said === null ? [] : [{ name, said, figures: figures?.(x) }];
-  });
-  const runs = x.current ? state.done : [];
-  const done = x.cleared !== null || behind.length > 0 || more.length > 0 || runs.length > 0 || tried.length > 0;
-  return (
-    <>
-      <div className="report">
-        <h3 id="dlgtitle">
-          {T("Звіт сесії")} · {day(x.date)}
-        </h3>
-        {state.model ? (
-          <p className="plate">
-            <ModelPlate model={state.model} />
-          </p>
-        ) : null}
-        <p id="dlgdesc">
-          {`${car.make} ${modelWithEngine(view.named)} · ${year} · ${car.programme}`}
-          <br />
-          VIN: {vin ?? "—"}
-        </p>
-        <h4>{T("Що опитано")}</h4>
-        <p>{sessBlocks(x)}</p>
-        {lists.map(([text, list]) =>
-          list.length ? (
-            <p className="muted" key={text}>
-              {T(text, { list: list.join(", ") })}
-            </p>
-          ) : null,
-        )}
-        <h4>{T("Що отримано")}</h4>
-        {found.length ? <CodeTable faults={found} /> : <p>{nothing}</p>}
-        {x.mayBeGateway.length ? (
-          <p className="muted">
-            {T("Коди {list} могли прийти від самого шлюзу: номер деталі блока не вдалося відрізнити від шлюзового.", {
-              list: x.mayBeGateway.join(", "),
-            })}
-          </p>
-        ) : null}
-        <dl className="bfacts">
-          <dt>{T("Пробіг")}</dt>
-          <dd>
-            {x.km === null
-              ? "—"
-              : `${whole(x.km)} ${unitText(x.kmUnit)}${
-                  x.same ? ` · ${T("однаковий у {n} {where}", { n: x.same, where: inBlocks(x.same) })}` : ""
-                }`}
-          </dd>
-          <dt>{T("АКБ")}</dt>
-          <dd>{sessVolts(x)}</dd>
-        </dl>
-        {done ? <h4>{T("Що зроблено")}</h4> : null}
-        {x.cleared !== null ? (
-          <>
-            <p>
-              {every
-                ? T("Стерто коди в усіх блоках, що відповіли.")
-                : T("Стерто коди: {list}.", { list: [...x.cleared].join(", ") })}
-            </p>
-            {x.current ? (
-              left.length ? (
-                <>
-                  <p>{T("Після повторного читання:")}</p>
-                  <CodeTable faults={left} />
-                </>
-              ) : readAgain.length ? (
-                <p>
-                  {x.unreadAfterClear.length
-                    ? T("Після повторного читання кодів не лишилося: {list}.", { list: readAgain.join(", ") })
-                    : T("Після повторного читання кодів не лишилося.")}
-                </p>
-              ) : null
-            ) : null}
-            {x.current && x.unreadAfterClear.length ? (
-              <p>{T("Після стирання не прочитано знову: {list}. Що там зараз, невідомо.", { list: x.unreadAfterClear.join(", ") })}</p>
-            ) : null}
-          </>
-        ) : null}
-        {behind.length ? (
-          <p>
-            {T("Прочитано блоки за {gateway}: відповіли {answered} з {asked}.", {
-              gateway: gatewaysOf(behind),
-              answered: behind.filter((block) => ANSWERED.has(block.state)).length,
-              asked: behind.length,
-            })}
-          </p>
-        ) : null}
-        {runs.map((one, at) => (
-          <p key={`run-${at}`}>{`${T(one.name)} · ${one.block}: ${outcomeOf(one, one.run).text}`}</p>
-        ))}
-        {more.map((one) => (
-          <p key={one}>{`${one.charAt(0).toUpperCase()}${one.slice(1)}.`}</p>
-        ))}
-        {tried.map(({ name, said, figures }) => (
-          <Fragment key={name}>
-            <p>{`${T(name)}: ${said}.`}</p>
-            {figures === undefined ? null : <FiguresTable {...figures} />}
-          </Fragment>
-        ))}
-        {x.writtenBy !== null ? <p className="muted">{T("Версія програми: {n}.", { n: x.writtenBy })}</p> : null}
-      </div>
-      {state.model ? <p className="modelnote">{T("Звіт цифрової моделі не зберігається.")}</p> : null}
-      <div className="dialogbtns">
-        <button className="secondary" type="button" onClick={onClose}>
-          {T("Закрити")}
-        </button>
-        {state.model === null && x.current && goesOn ? <SaveFile save={(label, withCrash) => session.saveFile(label, withCrash)} hasCrash={state.isCrashKept} /> : null}
-        {state.model ? null : (
-          <button className="primary" type="button" onClick={() => window.print()}>
-            {T("Друк / зберегти")}
-          </button>
-        )}
-      </div>
-    </>
-  );
-}
-
-/** The owner's split of 2026-12-07; the way on comes later. */
+/** The owner's split of 2026-12-07, with the report before buying of 2026-12-31; what is not made yet says so. The way on comes later. */
 const EDITIONS: ReadonlyArray<readonly [what: string, free: string, pro: string]> = [
   [W("Ідентифікація автомобіля"), "✓", "✓"],
   [W("Повна перевірка всіх блоків"), "✓", "✓"],
@@ -653,16 +454,17 @@ const EDITIONS: ReadonlyArray<readonly [what: string, free: string, pro: string]
   [W("Поточні параметри"), "✓", "✓"],
   [W("Паспорт блоку"), "✓", "✓"],
   [W("Читання конфігурації"), "✓", "✓"],
-  [W("Базовий звіт"), "✓", "✓"],
+  [W("Звіт перевірки"), "✓", "✓"],
   [W("Порівняння з минулою сесією"), "✓", "✓"],
   [W("Пробіг і аварії"), "✓", "✓"],
   [W("Акумулятор"), "✓", "✓"],
   [W("Сервісні процедури"), W("базові"), W("повні")],
-  [W("Розширений аналіз сигналів"), "—", "✓"],
-  [W("Порівняння конфігурації із заводською"), "—", "✓"],
-  [W("Редагування конфігурації"), "—", "✓"],
-  [W("Програмування блоків"), "—", "✓"],
-  [W("Професійна історія автомобілів"), "—", "✓"],
+  [W("Звіт перед купівлею"), "—", "✓"],
+  [W("Історія сесій усіх авто"), "—", "✓"],
+  [W("Розширений аналіз сигналів"), "—", W("у планах")],
+  [W("Порівняння конфігурації із заводською"), "—", W("у планах")],
+  [W("Редагування конфігурації"), "—", W("у планах")],
+  [W("Програмування блоків"), "—", W("у планах")],
 ];
 
 function Pro({ onClose }: { onClose: () => void }) {

@@ -49,7 +49,12 @@ export type Wording = readonly [uk: string, en: string, ru: string];
 export const said = (words: Wording): string => words[LANGUAGES.findIndex((one) => one.id === current)];
 
 /** Inside a line a name begins small, unless it is an abbreviation. */
-export const small = (text: string): string => (text.length > 1 && text[1] === text[1].toLowerCase() ? text[0].toLowerCase() + text.slice(1) : text);
+export function small(text: string): string {
+  if (text.length < 2 || text[1] !== text[1].toLowerCase()) return text;
+  // A name stays one: "Terrain Response", and whatever is in Latin letters among ours.
+  if (/^[A-Z]/.test(text) && (current !== "en" || /^[A-Z][a-z]+ [A-Z][a-z]/.test(text))) return text;
+  return text[0].toLowerCase() + text.slice(1);
+}
 
 type Fill = Record<string, string | number>;
 
@@ -129,6 +134,9 @@ export function dayShort(date: Date): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${two(date.getDate())}.${two(date.getMonth() + 1)}.${date.getFullYear()}`;
 }
+
+/** 09:05. */
+export const clock = (date: Date): string => [date.getHours(), date.getMinutes()].map((n) => String(n).padStart(2, "0")).join(":");
 
 /** A text the data gives by language: ours first, then the data's own, then English. */
 export function fromData(ours: Record<string, string>, theirs: Record<string, string>, english: string | null): string | null {

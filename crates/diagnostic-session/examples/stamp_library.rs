@@ -268,6 +268,8 @@ fn sign_and_check(
         valid_until: valid_until.to_string(),
         issue_code: code.to_string(),
         issuer: ISSUER_NAME.to_string(),
+        // A copy stamped by hand is a tester's: it opens everything.
+        edition: None,
         bundles,
     };
     let signature = sign(&fields, key);

@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import { useAtRow } from "./atRow";
 import { EngineField } from "./EngineField";
 import type { EngineChoice } from "./Overview";
-import { Empty, Head, Stat, type Go } from "./parts";
+import { Empty, Head, Sign, Stat, type Go } from "./parts";
 import { ProcedureDetails, ProcedureTable } from "./Procedures";
 import { noticeOf, proceduresOf, wholeOf, type Procedure } from "./proceduresView";
 import { AFTER_SERVICE, KIND, listed, occasionSentence, procName, procsOf, stepSentences, withheldSentence, type Proc, type ProcKind } from "./routinesView";
@@ -59,6 +59,7 @@ function Details({
   proc,
   entire,
   engine,
+  isLocked,
   able,
   fresh,
   refreshing,
@@ -73,6 +74,8 @@ function Details({
   proc: Proc | undefined;
   /** The whole procedure this one is part of, or is done by. */
   entire: Procedure | undefined;
+  /** The person has what is free, and this one is of Professional. */
+  isLocked: boolean;
   able: boolean;
   fresh: boolean;
   refreshing: boolean;
@@ -97,9 +100,9 @@ function Details({
     <>
       <div className="panelhead">
         <h3>{procName(proc, all)}</h3>
-        <button className="pickclose" type="button" aria-label={T("Зняти вибір процедури")} onClick={() => onChoose(null)}>
+        <Sign className="pickclose" says={T("Зняти вибір процедури")} onClick={() => onChoose(null)}>
           ×
-        </button>
+        </Sign>
       </div>
       <dl className="bfacts">
         <Fact label="Блок" value={`${proc.block} — ${block?.name ?? ""}`} />
@@ -141,7 +144,7 @@ function Details({
             </button>
           )}
         </>
-      ) : proc.pro ? (
+      ) : isLocked ? (
         <>
           <p className="pronote">{T("Ця процедура — у Pro.")}</p>
           <button className="primary" type="button" onClick={(event) => onPro(event.currentTarget)}>
@@ -229,7 +232,7 @@ export function Service({ state, view, go, engine, tab, onTab, chosen, onChoose,
         </td>
         <td data-l={T("Процедура")}>
           {label === undefined ? procName(proc, everything) : label}
-          {proc.pro && proc.withheld === null ? <span className="promark">PRO</span> : null}
+          {proc.pro && !state.isPro && proc.withheld === null ? <span className="promark">PRO</span> : null}
           {label !== undefined ? <small>{procName(proc, everything)}</small> : null}
           {proc.held ? <small>{T("двигун не визначено")}</small> : proc.withheld !== null ? <small>{T("не запускаємо")}</small> : null}
         </td>
@@ -401,6 +404,7 @@ export function Service({ state, view, go, engine, tab, onTab, chosen, onChoose,
               proc={tab === "run" ? selected : undefined}
               entire={selected === undefined ? undefined : entireOf(selected, steps)}
               engine={engine}
+              isLocked={selected !== undefined && selected.pro && !state.isPro}
               able={state.stage === 3 && state.connected && state.here}
               fresh={selected === undefined || readOver(state, selected.block)}
               refreshing={state.refreshing !== null}

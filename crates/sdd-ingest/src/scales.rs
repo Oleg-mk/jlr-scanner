@@ -1,6 +1,6 @@
 //! What the numbers on SDD's scales are told in (`ADR-0061`).
 //!
-//! A scale's file gives its step, what is added and a unit. Three things are
+//! A scale's file gives its step, what is added and a unit. Four things are
 //! set right on the way into the library.
 //!
 //! The unit, where the file calls a kilopascal a pascal and a milliampere a
@@ -15,9 +15,51 @@
 //! what the points are is not the same everywhere, so nothing is made of
 //! them alone: the step stands in the scale's name, and is taken where the
 //! points say the same digits.
+//!
+//! The fourth is one identifier's alone, the state of the fuel system: the
+//! file has its yes and its no the wrong way round, and most of its bits
+//! under the names of other numbers.
 
 use crate::did::escape_state_name;
 use crate::ConverterInfo;
+use std::borrow::Cow;
+
+/// The state of the fuel system: PID 03 of SAE J1979, asked for as an
+/// identifier.
+const FUEL_SYSTEM_STATE: u16 = 0xF403;
+
+/// The scale of a value of this identifier. The standard sets a bit of the
+/// fuel system's state where it is so, and the files have them on the scale
+/// that calls nought a yes. That one is right for a monitor's readiness
+/// (`0xF401`, `0xF441`), where nought is "completed", and is left to it.
+pub(crate) fn of_this_identifier(identifier: u16, scale: &ConverterInfo) -> Cow<'_, ConverterInfo> {
+    if identifier != FUEL_SYSTEM_STATE || scale.id != "CVT_S_YES_NO" {
+        return Cow::Borrowed(scale);
+    }
+    let mut right = scale.clone();
+    if let [nought, one] = right.states.as_mut_slice() {
+        std::mem::swap(&mut nought.name, &mut one.name);
+    }
+    Cow::Owned(right)
+}
+
+/// The name of a value of this identifier. Most bits of the fuel system's
+/// state are called after a number that follows it ("Short term fuel trim -
+/// bank 1  -  (Parameter 2)  Closed loop ..."); which of its two bytes a bit
+/// is in, and what it says, is right.
+pub(crate) fn its_own_name(identifier: u16, name: &str) -> Cow<'_, str> {
+    if identifier == FUEL_SYSTEM_STATE {
+        for (byte, own) in [
+            ("(Parameter ", "Fuel system status"),
+            ("(Параметр ", "Состояние топливной системы"),
+        ] {
+            if let Some(at) = name.find(byte) {
+                return Cow::Owned(format!("{own}  -  {}", &name[at..]));
+            }
+        }
+    }
+    Cow::Borrowed(name)
+}
 
 /// How a value's counts become what a person is told.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

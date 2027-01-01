@@ -1,4 +1,5 @@
 import { useAtRow } from "./atRow";
+import { Sign } from "./parts";
 import { noticeOf, numbers, type Choice, type Procedure, type Procedures, type Step } from "./proceduresView";
 import { nameOfBlock, type View } from "./view";
 import { useWindow } from "./window";
@@ -145,9 +146,9 @@ export function ProcedureDetails({
     <>
       <div className="panelhead">
         <h3>{nameOf(one)}</h3>
-        <button className="pickclose" type="button" aria-label={T("Зняти вибір процедури")} onClick={() => onChoose(null)}>
+        <Sign className="pickclose" says={T("Зняти вибір процедури")} onClick={() => onChoose(null)}>
           ×
-        </button>
+        </Sign>
       </div>
       <dl className="bfacts">
         {one.blocks.length ? (

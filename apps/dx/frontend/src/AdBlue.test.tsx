@@ -159,6 +159,7 @@ describe("the fluid that cleans the exhaust (ADR-0059)", () => {
   it("is told of in the session's history, this one's and an earlier one's", async () => {
     const earlier: KeptSession = {
       startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+      car: null,
       answered: ["PCM"],
       silent: [],
       untold: [],

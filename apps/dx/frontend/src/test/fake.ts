@@ -4,9 +4,11 @@ import type {
   AdBlueRoad,
   AdBlueSnapshot,
   AcceptedOperationSummary,
+  AdapterErrorCode,
   AdapterSnapshot,
   AdapterVoltageSnapshot,
   BatteryReadSnapshot,
+  BeyondSnapshot,
   BatteryReading,
   CarIdentificationSnapshot,
   CatalogueComparison,
@@ -18,6 +20,8 @@ import type {
   ComplaintChoice,
   ComplaintSummary,
   ConfigurationPresence,
+  CarPastRequest,
+  CarPastSnapshot,
   Crash,
   CrashRecordOffer,
   CrashRecordRequest,
@@ -45,6 +49,9 @@ import type {
   GearboxValue,
   GearsPlace,
   GearsSnapshot,
+  IgnitionPosition,
+  KeptSession,
+  LibraryEdition,
   LibraryPart,
   LibrarySnapshot,
   LiveLists,
@@ -150,6 +157,32 @@ export const kept = (ecuFamily: string, name: string, firstAgo: number | null, l
   };
 };
 
+/** A session this computer kept of a car, as the list of every car's has it: whose it is, and its codes bare. */
+export const keptOf = (began: Date, vin: string | null, marker: string, codes: Array<[block: string, code: string]>, more: Partial<KeptSession> = {}): KeptSession => ({
+  startedUnixMs: began.getTime(),
+  car: {
+    vin,
+    modelYear: vin === null ? null : 2000 + Number(marker.slice(2)),
+    vehicle: { vehicleProgram: "L319", modelYear: 2000 + Number(marker.slice(2)), powertrain: "V6DIESEL", variant: "3L", market: null, yearBreakpoint: marker },
+  },
+  answered: ["ABS", "PCM"],
+  silent: [],
+  untold: [],
+  behindGateway: [],
+  notRead: [],
+  codes: codes.map(([ecuFamily, name]) => ({ ecuFamily, dtc: code(name, "09", { description: null }), late: false, kept: null })),
+  cleared: [],
+  checkMillivolts: 12_400,
+  runningMillivolts: null,
+  mileage: kilometres({ ABS: 149_000, PCM: 149_000 }).readings,
+  gateways: [],
+  liveRead: false,
+  mayBeGateway: [],
+  stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
+  writtenBy: "ProwlOne DX 2.2.7",
+  ...more,
+});
+
 export const read = (id: string, more: Partial<ModuleReadSnapshot> = {}): ModuleReadSnapshot => ({
   // The link the read was made over: the test car's cable has the one link.
   link: 1,
@@ -185,19 +218,20 @@ export const gone = (id: string): ModuleReadSnapshot =>
 export const broken = (id: string): ModuleReadSnapshot =>
   read(id, { state: "FAILED", responder: null, rawResponseHex: null, error: failed("INTERNAL_FAILURE") });
 
-const adapter = (state: AdapterSnapshot["state"]): AdapterSnapshot => ({
+const adapter = (state: AdapterSnapshot["state"], trouble?: AdapterErrorCode): AdapterSnapshot => ({
   state,
-  adapters: state === "NO_ADAPTER" ? [] : [{ port: "COM7" } as AdapterSnapshot["adapters"][number]],
+  // As the core: a cable that was pulled out is found no more, and where the look itself failed the last one found is kept.
+  adapters: state === "NO_ADAPTER" || trouble === "ADAPTER_DISCONNECTED" ? [] : [{ port: "COM7" } as AdapterSnapshot["adapters"][number]],
   selectedAdapterPort: state === "NO_ADAPTER" ? null : "COM7",
   adapter: null,
   boardCommunication: "PENDING",
   capabilities: [],
   selectionRequired: false,
-  error: null,
+  error: trouble === undefined ? null : { code: trouble, message: trouble, technicalDetails: null },
   vehicleMessage: "",
 });
 
-const library = (state: LibrarySnapshot["state"], directory: string | null): LibrarySnapshot => ({
+const library = (state: LibrarySnapshot["state"], directory: string | null, edition: LibraryEdition): LibrarySnapshot => ({
   state,
   directory,
   manifestsLoaded: 1,
@@ -208,7 +242,7 @@ const library = (state: LibrarySnapshot["state"], directory: string | null): Lib
   message: state,
   issue:
     state === "LOADED"
-      ? { issuedTo: "T", issuedOn: "2026-12-25", issueCode: "0000-0000", validUntil: "2027-01-25", daysLeft: 30, issuer: "ProwlOne", integrity: "MATCHES" }
+      ? { issuedTo: "T", issuedOn: "2026-12-25", issueCode: "0000-0000", validUntil: "2027-01-25", daysLeft: 30, issuer: "ProwlOne", edition, integrity: "MATCHES" }
       : null,
 });
 
@@ -713,6 +747,7 @@ export const misfires = (more: Partial<MisfireSnapshot> = {}): MisfireSnapshot =
   roadSpeed: 0,
   load: 24,
   watchComplete: true,
+  refusesForNow: false,
   routeValidation: "SOURCE_BACKED",
   error: null,
   reportAvailable: false,
@@ -990,18 +1025,64 @@ export const crashesTold = (told: Partial<CrashRecords> = {}, more: Partial<Cras
   ...more,
 });
 
+/** What the blocks remember of the car's past (ADR-0062): nothing to ask about, unless a test says otherwise. */
+export const pastTold = (more: Partial<CarPastSnapshot> = {}): CarPastSnapshot => ({
+  state: "FINISHED",
+  asked: 4,
+  planned: 4,
+  readings: [
+    { ecuFamily: "PCM", kind: "ERASED_KILOMETRES", read: "TOLD", number: 21_460 },
+    { ecuFamily: "PCM", kind: "ERASED_WARM_UPS", read: "TOLD", number: 255 },
+    { ecuFamily: "PCM", kind: "OIL_KILOMETRES", read: "TOLD", number: 8_420 },
+    { ecuFamily: "PCM", kind: "SERVICE_KILOMETRES", read: "TOLD", number: 17_580 },
+  ],
+  numbers: [
+    { ecuFamily: "PCM", carNumber: "SAME", other: null },
+    { ecuFamily: "ABS", carNumber: "SAME", other: null },
+  ],
+  ownTests: null,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
+
+/** A block asked to the end for what it knows beyond its list, which has answered nothing unless a test says what. */
+export const beyond = (more: Partial<BeyondSnapshot> = {}): BeyondSnapshot => ({
+  state: "FINISHED",
+  ecuFamily: "PCM",
+  startedUnixMs: new Date(2027, 0, 1, 10, 42).getTime(),
+  planned: 44,
+  asked: 44,
+  answers: [],
+  refused: 0,
+  notNow: 0,
+  otherwise: 0,
+  unanswered: 0,
+  ended: null,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  ...more,
+});
+
 /** What the fake car is, and what was asked of it. */
 export interface Fake {
   core: Core;
   asked: string[];
+  /** How many times its ignition was asked for: that goes at a pace of its own, so it stands in no order among the rest. */
+  ignitions: () => number;
   /** What the window asked the core to do to the car, with the link it named (2026-12-22). */
-  requests: { clears: Array<{ ecuFamily: string; link: number }>; routines: RoutineRunRequest[]; trials: StopStartRequest[]; gearboxes: GearboxRequest[] };
+  requests: { clears: Array<{ ecuFamily: string; link: number }>; routines: RoutineRunRequest[]; trials: StopStartRequest[]; gearboxes: GearboxRequest[]; pasts: CarPastRequest[] };
   set: (more: Partial<Car>) => void;
 }
 
 interface Car {
   data: LibrarySnapshot["state"];
+  /** What the card of the data opens beside them: what is free, unless a test says more. */
+  edition: LibraryEdition;
   cable: AdapterSnapshot["state"];
+  /** What the core says is wrong with the cable, where its state is "ERROR". */
+  trouble?: AdapterErrorCode;
   identity: () => CarIdentificationSnapshot;
   blocks: ModuleSurveyEntry[];
   configuration: CcfReadSnapshot;
@@ -1016,6 +1097,8 @@ interface Car {
   link: number;
   /** What the cable says of its voltage where it does not measure it. */
   voltageState?: AdapterVoltageSnapshot["state"];
+  /** What its blocks say of its ignition; nothing where none of them tells. */
+  ignition: IgnitionPosition | null;
   clear: (id: string) => Partial<DtcClearSnapshot>;
   behind: SubNetworkModuleRead[];
   /** The identifiers a block refuses when they are read again and again. */
@@ -1029,6 +1112,8 @@ interface Car {
   faultCauses: (request: FaultCausesRequest) => FaultCausesList;
   /** What SDD's live list adds to what may be read of its blocks, and what goes with their codes; nothing where a test does not say. */
   liveLists: (request: LiveListsRequest) => LiveLists;
+  /** What the next look at a block asked for what else it knows shows. */
+  beyond: BeyondSnapshot;
   /** Whether it has SDD's check of the engine's own stops and starts, and what the next look at that check shows. */
   stopStartOffer: (request: StopStartRequest) => StopStartOffer;
   stopStart: StopStartSnapshot;
@@ -1049,8 +1134,12 @@ interface Car {
   /** What the airbags' block remembers of crashes (ADR-0060): a car without such a record, unless a test gives it one. */
   crashOffer: (request: CrashRecordRequest) => CrashRecordOffer;
   crashes: CrashRecordSnapshot;
+  /** What its blocks remember of its past. */
+  past: CarPastSnapshot;
   /** The car's sessions this computer kept. */
   history: SessionHistorySnapshot;
+  /** Every car's sessions it kept, their codes bare; the one that is opened has words for them. */
+  every: KeptSession[];
   /** Reading them fails, or writing the session's own copy does. */
   historyFails?: boolean;
   keepFails?: boolean;
@@ -1066,6 +1155,7 @@ interface Car {
 export function fake(more: Partial<Car> = {}): Fake {
   let car: Car = {
     data: "LOADED",
+    edition: "FREE",
     cable: "NO_ADAPTER",
     identity: () => named(VIN, DISCOVERY),
     blocks: BLOCKS,
@@ -1086,15 +1176,18 @@ export function fake(more: Partial<Car> = {}): Fake {
     ], { PCM: ["AH22-12A650-AA", "AH22-12A650-AB", "AH22-12A650-AC", "BH22-12A650-AA"], ABS: ["AH22-2C405-AC"] }),
     millivolts: 12_600,
     link: 1,
+    ignition: "ON",
     clear: () => ({}),
     behind: [behind("TEL", "ANSWERED")],
     refused: [],
     history: { kept: true, sessions: [], unreadable: 0 },
+    every: [],
     procedures: () => ({ procedures: [], waitingForEngine: 0, byConfiguration: false }),
     complaints: () => ({ groups: [] }),
     causes: () => causes([]),
     faultCauses: ({ codes }) => ({ codes: codes.map(() => []) }),
     liveLists: () => ({ modules: [] }),
+    beyond: beyond(),
     stopStartOffer: () => "READY",
     stopStart: trial(),
     misfireOffer: () => "READY",
@@ -1109,10 +1202,11 @@ export function fake(more: Partial<Car> = {}): Fake {
     adblue: exhaust(),
     crashOffer: () => "READY",
     crashes: crashesTold(),
+    past: pastTold(),
     ...more,
   };
   // What the window asked the core to do to the car, with the link it named.
-  const requests: Fake["requests"] = { clears: [], routines: [], trials: [], gearboxes: [] };
+  const requests: Fake["requests"] = { clears: [], routines: [], trials: [], gearboxes: [], pasts: [] };
   // A routine runs for one look, then has run; its block is read again.
   let routine: RoutineRunSnapshot | null = null;
   const routineSnapshot = (request: RoutineRunRequest, state: RoutineRunSnapshot["state"]): RoutineRunSnapshot => ({
@@ -1210,6 +1304,7 @@ export function fake(more: Partial<Car> = {}): Fake {
     reportAvailable: false,
   });
   const asked: string[] = [];
+  let ignitions = 0;
   const did = <T>(what: string, answer: () => T): Promise<T> => {
     asked.push(what);
     return Promise.resolve().then(answer);
@@ -1219,8 +1314,8 @@ export function fake(more: Partial<Car> = {}): Fake {
   const parts = (edition?: string) => ["contents", "overview", "common"].map((name) => (edition === undefined ? name : `${edition} ${name}`));
   const waited = (edition?: string) => parts(edition).filter((name) => !(car.copy ?? []).includes(name)).map(wanted);
   const core: Core = {
-    data: () => did("data", () => library(car.data, car.data === "LOADED" ? "C:/data.zip" : null)),
-    loadData: (path) => did(`load ${path}`, () => library(car.data, path)),
+    data: () => did("data", () => library(car.data, car.data === "LOADED" ? "C:/data.zip" : null, car.edition)),
+    loadData: (path) => did(`load ${path}`, () => library(car.data, path, car.edition)),
     pickData: () => did("pick", () => "C:/chosen.zip"),
     cars: () =>
       did("cars", () => ({
@@ -1248,11 +1343,11 @@ export function fake(more: Partial<Car> = {}): Fake {
         car = { ...car, copy: [...(car.copy ?? []), new TextDecoder().decode(bytes)] };
         return waited(car.newer);
       }),
-    openCopy: () => did("open copy", () => library(car.copy !== undefined && waited().length === 0 ? "LOADED" : "FAILED", "C:/copy")),
+    openCopy: () => did("open copy", () => library(car.copy !== undefined && waited().length === 0 ? "LOADED" : "FAILED", "C:/copy", car.edition)),
     awaitedPart: (programme) =>
       Promise.resolve(car.copy === undefined || car.copy.includes(`programme/${programme}`) ? null : wanted(`programme/${programme}`)),
     decode: (vin) => did(`decode ${vin}`, () => car.identity().decoded as VinDecodeSnapshot),
-    lookForCable: () => did("look", () => adapter(car.cable)),
+    lookForCable: () => did("look", () => adapter(car.cable, car.trouble)),
     connect: () =>
       did("connect", () => {
         car = { ...car, cable: "CONNECTED" };
@@ -1277,6 +1372,17 @@ export function fake(more: Partial<Car> = {}): Fake {
         link: now.link,
         synthetic: false,
       })),
+    ignition: () => {
+      ignitions += 1;
+      return Promise.resolve({
+        state: car.ignition === null ? ("NOT_TOLD" as const) : ("TOLD" as const),
+        position: car.ignition,
+        ecuFamily: car.ignition === null ? null : "PCM",
+        readUnixMs: 1,
+        link: car.link,
+        synthetic: false,
+      });
+    },
     identify: () => did("identify", () => car.identity()),
     survey: (context) =>
       did(`survey ${context.vehicleProgram} ${context.yearBreakpoint} ${context.powertrain ?? "?"} ${context.variant ?? "-"}`, () => ({
@@ -1357,6 +1463,12 @@ export function fake(more: Partial<Car> = {}): Fake {
     crashOffer: (request) => Promise.resolve().then(() => car.crashOffer(request)),
     startCrashes: () => did("crashes", () => car.crashes),
     crashes: () => Promise.resolve().then(() => car.crashes),
+    startPast: (request) =>
+      did("past", () => {
+        requests.pasts.push(request);
+        return car.past;
+      }),
+    past: () => Promise.resolve().then(() => car.past),
     adblueOffer: (request) => Promise.resolve().then(() => car.adblueOffer(request)),
     startAdBlue: (_, drives) => did(drives ? "adblue drive" : "adblue", () => car.adblue),
     adblue: () => Promise.resolve().then(() => car.adblue),
@@ -1384,6 +1496,9 @@ export function fake(more: Partial<Car> = {}): Fake {
         live = { ...live, state: "STOPPED" };
         return liveSnapshot();
       }),
+    startBeyond: ({ ecuFamily }) =>
+      did(`beyond ${ecuFamily}`, (): BeyondSnapshot => beyond({ state: "RUNNING", ecuFamily, asked: 0, planned: car.beyond.planned })),
+    beyond: () => Promise.resolve().then(() => car.beyond),
     general: () => did("general", () => GENERAL),
     startRoutine: (request) =>
       did(`routine ${request.ecuFamily} ${request.routine ?? request.testId}`, () => {
@@ -1407,6 +1522,17 @@ export function fake(more: Partial<Car> = {}): Fake {
         if (car.historyFails) throw new Error("the folder could not be read");
         return car.history;
       }),
+    everySession: () =>
+      did("every session", () => {
+        if (car.historyFails) throw new Error("the folder could not be read");
+        return { kept: true, sessions: car.every, unreadable: 0 };
+      }),
+    keptSession: (started) =>
+      did(`session ${started}`, () => {
+        const one = car.every.find((kept) => kept.startedUnixMs === started);
+        return one === undefined ? null : { ...one, codes: one.codes.map((code) => ({ ...code, dtc: { ...code.dtc, description: `The words of ${code.dtc.code}` } })) };
+      }),
+    isAnyKept: () => did("any session", () => car.every.length > 0),
     procedures: (context) =>
       did(`procedures ${context.vehicleProgram} ${context.yearBreakpoint} ${context.powertrain ?? "-"}`, () => {
         const list = car.procedures(context);
@@ -1483,6 +1609,7 @@ export function fake(more: Partial<Car> = {}): Fake {
   return {
     core,
     asked,
+    ignitions: () => ignitions,
     requests,
     set: (next) => {
       car = { ...car, ...next };

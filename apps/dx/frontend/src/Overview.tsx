@@ -132,7 +132,7 @@ function CodeField({ asked, onCode, onData }: { asked: string; onCode: (code: st
 
 /** Before a car is named: what is missing, and what the person does about it. */
 function Waiting({ state, onData, onCode, onBringAgain, onAskAgain, onIgnition, onSave }: Props) {
-  const { data, stage, trouble } = state;
+  const { data } = state;
   const { title, words, key, code, file } = askOf(state);
   const press = key === null ? null : { bring: onBringAgain, ask: onAskAgain, ignition: onIgnition }[key];
   return (
@@ -144,7 +144,6 @@ function Waiting({ state, onData, onCode, onBringAgain, onAskAgain, onIgnition, 
         <h3>{title}</h3>
         <div className="model">{words}</div>
         {code ? <CodeField asked={data.state === "withheld" ? data.code : ""} onCode={onCode} onData={onData} /> : null}
-        {trouble !== null && stage === 0 && state.model === null ? <div className="model muted">{T("Кабель є, але під’єднатися не вдалося. Вийміть його з комп’ютера і вставте знову.")}</div> : null}
         {press !== null || file ? (
           <div className="herostep headbtns">
             {press !== null ? (

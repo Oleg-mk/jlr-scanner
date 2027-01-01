@@ -153,6 +153,7 @@ describe("whether every gear engages (ADR-0057)", () => {
   it("is told of in the session's history, this one's and an earlier one's", async () => {
     const earlier: KeptSession = {
       startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+      car: null,
       answered: ["TCM"],
       silent: [],
       untold: [],

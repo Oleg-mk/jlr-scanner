@@ -9,7 +9,7 @@ that day.
 Read this before a page is added or restyled, and change it in the same commit as a rule. What the
 three applications share - the colours, the keys, the instruments - is `apps/look` (`ADR-0047`); the
 page's own layout is `apps/dx/frontend/src/dx.css`. **T** marks what a test holds (`Look.test.ts` of
-either window, `scroll.test.ts`, `App.test.tsx`, `Procedures.test.tsx`); the rest is measured in the
+either window, `scroll.test.ts`, `App.test.tsx`, `Hints.test.tsx`, `Procedures.test.tsx`); the rest is measured in the
 built window.
 
 ## No page opens empty (2026-12-27)
@@ -84,7 +84,10 @@ built window.
   the figure in every language: the space round them gives way, and the two do not touch.
 - Two views of one page have two rows of tiles that are one to the eye (`paired`, «Пробіг і аварії»): of one
   height, two lines kept for their words, three under 1280 points, the figure in one place, and both a size
-  smaller under 1800 points, whichever has the longer words.
+  smaller under 1800 points, whichever has the longer words. «Історія сесій» has them too, and one of its
+  tiles is a day and a car's name: under 1920 points neither goes beside the other, so the day stands under
+  its caption, at the left as words do, and the name has the whole line under it. Their height is what the
+  longest words of either view need, in the language that needs the most.
 - A tile whose figure is asked for says before its words whether it is as it should be, a tick or a cross,
   and not by its colour alone; its words then say how much is asked for. One cross at a time, on what the
   person is told to do first. **T**
@@ -97,6 +100,11 @@ built window.
   tile, and a third where it needs it; the words several names in three parts begin with alike stay in the table
   alone. States, three of one thing and more, stand under its name as under a group's, and the number in it goes
   where nothing is lost by that. **T**
+- What a block knows beyond its list (`ADR-0064`) is the second half of the same quarter: a switch of two halves under the
+  search, and under the list one foot of one height in both, so that neither moves the list. Beside the name stands what the
+  block has said, where the unit stands in the list. A state told in several words goes under the name, and between 1051
+  and 1500 points so does everything: a name needs the line. In a low window what is said above the answers keeps to
+  what is to be done. **T**
 - The table of the live values under 1280 points has no column for the block: its short name stands after the
   parameter's. Up to 1500 the cells draw closer, for a name needs the room more than what is between them.
 
@@ -121,6 +129,10 @@ built window.
 - Gold is for the one step a page is for, dark metal for the rest; what is switched lies flat.
 - A plate is 28 px high, 12 px semibold, and plates of one kind keep one width, 108 px, as «Деталі»
   beside them does.
+- What a key does is said by the words on it, and what is to be known before it is pressed stands on the page: a hint over a
+  key comes late, covers what is under it and is found only by who has stopped there. A key with a sign on it alone - a
+  cross, an arrow, the sun - has what it does as its hint (`Sign` in `parts.tsx`), and so has a block's letters where its
+  name does not stand beside them (2027-01-01). **T**
 - «×» stands at the right of the title of what is chosen, «Стерти коди» under the table's right
   edge, always in sight.
 
@@ -140,9 +152,14 @@ built window.
   one page too: from a reset to its whole procedure, from the sessions to two of them side by side.
   What one was led there for says so at the right for as long as it is looked at, and has its own cross: a code
   among the live data, with what may be behind it. The way back leads to the code, open. **T**
+- **What goes with an opened code stands in one box beside its words**, a key and a line or two to each: first the
+  check made for it, then its live values. **T** Under 1152 points there is no room for the code's two times beside
+  it, and the box goes over the words, its parts side by side.
 - **A switch moves neither a key nor a column.** The lists it changes between have the same columns,
   each with a width of its own. **T** On a laptop the self tests keep three quarters and the whole
-  procedures take a half; there the switch stands at the left, where it stays.
+  procedures take a half; there the switch stands at the left, where it stays. In «Історія сесій» this car's
+  sessions and every car's are one table: over each car stands its name, its years, its number and how many it
+  has, in the row the groups of every list have, and the search stands before the switch and not in its place.
 - To choose a row moves no title. Another car moves nothing either: the car's card in the side column is
   as high for a name of one line as for a name of two.
 - What is looked at while the car is driven, «Стоп-старт», changes marks, figures and words and nothing
@@ -173,6 +190,11 @@ built window.
   which the list under it repeats; what did not is a thin broken outline; the hit is an arrow and a thick edge
   on its side. So nothing in it is told by colour alone. **T**
 - What says how a person drove goes into a file for others by a tick alone, and the tick is off each time. **T**
+- The report's window (2026-12-31) has a head and keys that stand, and the paper between them scrolls, the place of
+  its bar kept. Its two papers, the check's and the one before buying, have one window: to change between them moves
+  nothing but the paper. No half of a paper is shown: what it still waits for is said in its place, under the car it
+  is of, with what to do and a key where there is something to press. **T** An earlier session has the first of them
+  alone, and no switch.
 - The details beside a list keep the room for their bar as the list does: nothing in them shifts when
   another row, or another step, makes them longer than the page.
 - The engine of macOS 12 (Safari 15) draws this window too. What it does not know - container queries,
@@ -196,13 +218,24 @@ built window.
   list, for the title's place is taken from what is read. **T**
 - The wheel moves what is under the pointer. A list rests on a whole row and ends on one, and its
   lower edge fades over 24 px while more lies below.
-- One bar, 6 px, everywhere; none inside another. A window opens at its title.
+- One bar, 6 px, everywhere; none inside another. A window opens at its title; the report's opens each paper at its head.
 - What a page is for stays in sight where a list beside it grows: on «Цифрова модель» what may be wrong with
   the car scrolls between its fields and its keys, what the chosen car can show first, and the plate itself
   does not. **T**
 - While the car is driven the names of what is looked at stand, and only their marks and states change: a name
   that says its state as well («... ще холодні», «... працюють») breaks in a laptop's window and moves the rows
   under it. **T**
+
+## On paper (2026-12-31)
+
+- The day, whatever the screen wears, on white. The marks and the line of what the cluster shows are printed with
+  their grounds, for they say something by them; the page's own ground is not.
+- The margins are the sheet's own, and it has them on every page a long table runs on to, so the browser is left no
+  room for an address and a date of its own. The names of the columns begin every such page. A4 and Letter alike.
+- A row is not torn between two pages, a title does not end one, and a foot does not begin one alone.
+- The paper before buying is two sheets where the car's codes let it be: the first for the talk, with the place for a
+  name, the second with what it rests on. What only paper needs is not drawn on the screen.
+- A paper kept as a file is called what it is: the report, the car, the day. **T**
 
 ## The windows it is seen in
 

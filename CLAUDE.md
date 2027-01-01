@@ -115,7 +115,8 @@ cargo test --workspace --exclude prowlone-shell --exclude prowlone-dx-shell --ex
 That covers every F4–F8 golden test, including the F8 transport-fake Mongoose
 exchange. Only `transport-serial` and `prowlone-shell` genuinely require
 Windows; `app-core`, the application core that holds the serial transport
-(`ADR-0047`), is tested with the shell, by `scripts/preflight-shell.sh`. See
+(`ADR-0047`), is tested with the shell, by `scripts/preflight-shell.sh`, and so
+is what of that transport does not need Windows. See
 `docs/F3_1_WINDOWS_SIGNING.md` for the Smart App Control details.
 
 The types the interface shares with the shell are declared once, in

@@ -17,7 +17,9 @@ describe("our server", () => {
     expect(await cloud.card("K7QF9M2TXR4D80HV")).toEqual({ card: '{"issued_to":"T"}', models: ["L319"] });
     const { address, body, method } = asked(fetched);
     expect([address, method]).toEqual([`${ADDRESS}/v1/card`, "POST"]);
-    expect(Object.keys(body)).toEqual(["code", "app"]);
+    // The card says which edition it opens to a program that asks for one of that layout (2026-12-31).
+    expect(Object.keys(body)).toEqual(["code", "schema", "app"]);
+    expect(body.schema).toBe(3);
     expect(body.app).toMatch(/^ProwlOne DX \d+\.\d+\.\d+$/);
   });
 

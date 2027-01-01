@@ -32,7 +32,7 @@ const FADE = 24;
 
 const BIG = ".panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
 const PLAIN =
-  ".sidemid, .picklist, .mlist, .mopts, .lvlist, .lvsay, .dialog, .rtsplit > .panel:last-child, .netsplit > .panel:last-child, .crsplit > .crpanel, .faultlist > .scroll";
+  ".sidemid, .picklist, .mlist, .mopts, .lvlist, .lvsay, .dialog, .paperbody, .rtsplit > .panel:last-child, .netsplit > .panel:last-child, .crsplit > .crpanel, .faultlist > .scroll";
 const LISTS =
   ".sidemid, .picklist, .mlist, .mopts, .lvlist, .faultlist > .scroll, .panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain";
 const BODIES = ".panel > .tablewrap, .panel > .net, .panel > .strips, #lvmain, .faultlist > .scroll";

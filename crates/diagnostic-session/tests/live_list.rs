@@ -10,7 +10,7 @@ use knowledge::{
     RedistributionStatus, SourceId, SourceLocator, SourceRecord, SourceType, ValidationState,
     YearConstraint, KNOWLEDGE_SCHEMA_VERSION,
 };
-use sdd_ingest::{ConverterCatalogue, LiveLeftOut, LiveListAdapter, LiveWords};
+use sdd_ingest::{ConverterCatalogue, LiveKin, LiveLeftOut, LiveListAdapter, LiveWords};
 
 const DIESEL_OF_2010: &str = "CM_YEAR_BREAKPOINT=MY10&CM_ENGINE_TYPE=V6DIESEL";
 
@@ -175,6 +175,7 @@ fn live_list() -> IngestionBatch {
         scales: &scales,
         russian: &ConverterCatalogue::new(),
         words: &LiveWords::default(),
+        kin: &LiveKin::default(),
     };
     adapter
         .batch(
@@ -195,11 +196,20 @@ fn read_by_with(
     marker: &str,
     engine: Option<&str>,
 ) -> std::sync::Arc<ReadBy> {
+    read_by_of(&live_list(), numbers, marker, engine)
+}
+
+fn read_by_of(
+    live_list: &IngestionBatch,
+    numbers: &[[&str; 4]],
+    marker: &str,
+    engine: Option<&str>,
+) -> std::sync::Arc<ReadBy> {
     let manifests = [
-        ("did_catalogue.json", catalogue(numbers)),
-        ("live_list.json", live_list()),
+        ("did_catalogue.json", &catalogue(numbers)),
+        ("live_list.json", live_list),
     ]
-    .map(|(name, batch)| (name, serde_json::to_string(&batch).unwrap()));
+    .map(|(name, batch)| (name, serde_json::to_string(batch).unwrap()));
     let library =
         KnowledgeLibrary::from_manifests(manifests.iter().map(|(name, text)| (*name, &text[..])));
     let context = vehicle_context(&app_contracts::VehicleContextInput {
@@ -317,4 +327,59 @@ fn a_byte_the_catalogue_does_not_name_is_the_first_here_as_well() {
             Some(&format!("PCM 0x0301 {name}"))
         );
     }
+}
+
+/// What SDD reads of the same module in other cars like this one stands apart
+/// from the module's own list, for the very car whose list is like theirs, and
+/// without what the catalogue has of it already.
+#[test]
+fn what_the_kin_know_stands_apart_from_the_modules_own() {
+    let value = |identifier: u16, cars: usize| {
+        serde_json::json!({"name": format!("Number {identifier:04X}"), "rus": "", "at": [{
+            "id": format!("0x{identifier:04X}"), "size": 1, "bytes": "0..0", "mask": "0xff",
+            "shift": 0, "scale": "CVT_INT", "cars": cars}]})
+    };
+    let list = |programme: &str, values: &[serde_json::Value]| {
+        serde_json::json!({"programme": programme,
+            "cars": ["CM_YEAR_BREAKPOINT=MY10", "CM_YEAR_BREAKPOINT=MY12"],
+            "modules": {"PCM": {"values": values}}})
+        .to_string()
+    };
+    let common = || (0x0700..0x0708).map(|number| value(number, 0));
+    let own: Vec<_> = common().chain([value(0x0800, 1)]).collect();
+    // The rail's pressure is in the catalogue of this car's module.
+    let theirs: Vec<_> = common()
+        .chain([value(0x0324, 0), value(0x0900, 0)])
+        .collect();
+    let lists = [list("SYNTHA", &own), list("SYNTHB", &theirs)];
+    let mut scales = ConverterCatalogue::new();
+    scales
+        .insert_from_xml(
+            "<COMPONENT><LinearConverter offsetFirst=\"true\" id=\"CVT_INT\" multiplier=\"1\" \
+             offset=\"0\"><Properties><outType quantity=\"Q\" unit=\"int\"/></Properties>\
+             </LinearConverter></COMPONENT>",
+        )
+        .unwrap();
+    let adapter = LiveListAdapter {
+        scales: &scales,
+        russian: &ConverterCatalogue::new(),
+        words: &LiveWords::default(),
+        kin: &LiveKin::of(lists.iter().map(String::as_str)).unwrap(),
+    };
+    let batch = adapter.batch(
+        &source("made-up-list"),
+        &lists[0],
+        &mut LiveLeftOut::default(),
+    );
+    let batch = batch.unwrap();
+    let beyond = |marker: &str| -> Vec<String> {
+        let its = read_by_of(&batch, &[RAIL_PRESSURE], marker, None);
+        let named = its.beyond.iter().map(|one| &one.parameters[0].name);
+        assert!(named
+            .clone()
+            .all(|name| !numbers(&its).iter().any(|own| own.ends_with(name))));
+        named.cloned().collect()
+    };
+    assert_eq!(beyond("MY10"), ["Number 0900"]);
+    assert!(beyond("MY12").is_empty());
 }

@@ -45,8 +45,16 @@ beforeEach(() => {
 
 describe("which cylinder misfires (ADR-0056)", () => {
   it("is closed for an engine that has no such check, says so, and the keys of the pages pass over it", async () => {
-    await checked({ stopStartOffer: () => "NO_CHECK", misfireOffer: () => "NO_CHECK", gearboxOffer: () => "NO_CHECK" });
+    await checked({
+      stopStartOffer: () => "NO_CHECK",
+      misfireOffer: () => "NO_CHECK",
+      gearboxOffer: () => "NO_CHECK",
+      answers: { PCM: read("PCM", { dtcs: [code("P0306-00")] }) },
+    });
     expect(menu("misfire")).toHaveClass("closed");
+    // Nor does a code of misfires lead to it.
+    fireEvent.click(menu("faults"));
+    expect(screen.getByText("P0306-00 in English").closest("button")).toBeNull();
     fireEvent.click(menu("misfire"));
     const told = within(screen.getByRole("dialog"));
     expect(told.getByRole("heading")).toHaveTextContent("Для цього двигуна такої перевірки немає");
@@ -63,6 +71,24 @@ describe("which cylinder misfires (ADR-0056)", () => {
     expect(title()).toBe("Пропуски запалювання");
     // The key back passes over the closed page as well.
     expect(heads()).toEqual(["← Акумулятор", "Коробка передач →"]);
+  });
+
+  it("is one key from a code that speaks of misfires, of one cylinder or of none by name, and the way back is to that code", async () => {
+    await checked({ answers: { PCM: read("PCM", { dtcs: [code("P0306-00"), code("P1315-00"), code("P0171-00")] }) } });
+    fireEvent.click(menu("faults"));
+    const row = (name: string) => screen.getByText(new RegExp(`^${name} in English`)).closest("button") as HTMLElement;
+    const beside = () => within(document.querySelector(".lvlook") as HTMLElement);
+    fireEvent.click(row("P1315-00"));
+    expect(beside().getByRole("button")).toHaveTextContent("Пропуски запалювання");
+    fireEvent.click(row("P0306-00"));
+    expect(beside().getByRole("heading")).toHaveTextContent("Перевірка до коду");
+    // A code of something else has nothing to open here.
+    expect(screen.getByText("P0171-00").closest("tr")?.querySelector("button")).toBeNull();
+    fireEvent.click(beside().getByRole("button"));
+    expect(title()).toBe("Пропуски запалювання");
+    await waitFor(() => expect(figures()).toHaveLength(8));
+    fireEvent.click(key("← Повернутися до несправностей"));
+    expect(row("P0306-00")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("shows each cylinder where it stands and says which one misfires, what may be behind it and which code tells of it", async () => {
@@ -160,6 +186,7 @@ describe("which cylinder misfires (ADR-0056)", () => {
   it("is told of in the session's history and in its report", async () => {
     const earlier: KeptSession = {
       startedUnixMs: new Date(2026, 10, 14, 10).getTime(),
+      car: null,
       answered: ["PCM"],
       silent: [],
       untold: [],
@@ -254,6 +281,14 @@ describe("what is said of the counts", () => {
     const found = half.map((one) => (one.number === 2 ? cylinder(2, 40) : one));
     expect(told(over({ cylinders: found }))).toBe("Циліндр 2 | Пропускає запалювання: 40 разів від запуску двигуна. | За час перевірки: 0 | Зчитано не всі циліндри.");
     expect(plain(endOfMisfire({ cylinders: found }))).toBe("циліндр 2 — 40 разів, у середньому 0");
+  });
+
+  it("does not take a block that does not tell for now for one that keeps no counts", () => {
+    const waits = { refusesForNow: true, engineSpeed: null, cylinders: eight().map((one) => cylinder(one.number, null, null)) };
+    expect(told(misfires(waits))).toBe(
+      "Заведіть двигун | Блок двигуна відповідає, але лічильників поки не віддає: так буває, коли запалювання увімкнене не повністю. Щойно двигун запрацює, числа з’являться самі.",
+    );
+    expect(told(misfires({ ...waits, engineSpeed: 712 }))).toBe("Лічильників поки немає | Блок двигуна відповідає, але лічильників ще не віддає. DX питає далі.");
   });
 
   it("says of an engine that stands whose figures these are, and asks to start it", () => {

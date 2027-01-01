@@ -914,6 +914,7 @@ fn an_ordinary_cars_faults_lead_to_what_can_be_looked_at() {
             }],
         }],
         codes: BTreeMap::from([("P0100".to_string(), vec![LiveValueOf::Own(0)])]),
+        beyond: Vec::new(),
     };
     let of_the_module = claimed(
         &rules.evidence[0].id,

@@ -413,6 +413,33 @@ fn the_bench_is_built_when_what_it_is_built_from_changes_and_not_otherwise() {
     assert!(!bench.lock().unwrap().describe().contains("SYNTHA"));
 }
 
+/// With a cable in, nobody asks the digital model anything: a car on the
+/// cable does not wait for it to be built, and it is built when it is put on.
+/// The first car ProwlOne DX met waited a minute and a half for what was not
+/// asked of it (2027-01-01).
+#[test]
+fn a_car_on_a_cable_does_not_wait_for_the_digital_model_to_be_built() {
+    let core = core_at(library(), vehicle());
+    let built_of = || {
+        let built = core.bench_build.0.lock().unwrap();
+        built.as_ref().map(|(car, _)| car.year_breakpoint.clone())
+    };
+    assert_eq!(built_of(), Some(Some("MY10".into())));
+    let another = VehicleContextInput {
+        model_year: Some(2012),
+        year_breakpoint: Some("MY12".into()),
+        ..vehicle()
+    };
+
+    super::lock_service(&core.adapter).pass_for_a_cable();
+    core.survey_vehicle(another).unwrap();
+    assert_eq!(built_of(), Some(Some("MY10".into())), "built for nobody");
+
+    core.disconnect_adapter().unwrap();
+    core.connect_bench(None).unwrap();
+    assert_eq!(built_of(), Some(Some("MY12".into())));
+}
+
 /// Connecting the bench while the survey is running is answered at once.
 ///
 /// The bench is built from what the survey finds, so it needs the session
@@ -4576,10 +4603,13 @@ fn a_module_that_is_still_working_is_waited_for() {
 }
 
 mod adblue;
+mod beyond;
+mod car_past;
 mod crash_record;
 mod fuel_trim;
 mod gearbox;
 mod gears;
+mod ignition;
 mod misfire;
 /// The re-audit of 2026-12-22: what changes a car's state, against the link
 /// to the car, one another, and a new session.

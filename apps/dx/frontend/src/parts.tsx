@@ -1,9 +1,12 @@
-import { Fragment, useRef, useState } from "react";
+import { Fragment, useRef, useState, type ComponentProps } from "react";
 import { Lock } from "./icons";
 import { CAR_PAGES, PAGES, type PageId, type PageName } from "./pages";
 import { faultWord } from "./sayings";
 import { ANSWER, routeName, type Block, type BlockState, type Fault, type FaultState, type View } from "./view";
 import { T } from "./words";
+
+/** A key with a sign on it and no word: what it does is read out, and told to who stops over it. */
+export const Sign = ({ says, ...rest }: { says: string } & Omit<ComponentProps<"button">, "type" | "title">) => <button type="button" aria-label={says} title={says} {...rest} />;
 
 /** What a page may ask of the application. */
 export interface Go {
@@ -71,10 +74,10 @@ export interface ViewKey<V extends string> {
 }
 
 /** The views of one page, in its panel's head: the open one is pressed in, and one that is still closed has the menu's lock. */
-export const Views = <V extends string>({ label, views, open, onOpen }: { label: string; views: ReadonlyArray<ViewKey<V>>; open: V; onOpen: (view: V) => void }) => (
+export const Views = <V extends string>({ label, views, open, onOpen }: { label: string; views: ReadonlyArray<ViewKey<V>>; open: V; onOpen: (view: V, by: HTMLElement) => void }) => (
   <div className="seg views" role="group" aria-label={label}>
     {views.map(({ id, name, isClosed }) => (
-      <button className="secondary" type="button" aria-pressed={open === id} aria-haspopup={isClosed ? "dialog" : undefined} onClick={() => onOpen(id)} key={id}>
+      <button className="secondary" type="button" aria-pressed={open === id} aria-haspopup={isClosed ? "dialog" : undefined} onClick={(event) => onOpen(id, event.currentTarget)} key={id}>
         {name}
         {isClosed ? (
           <>

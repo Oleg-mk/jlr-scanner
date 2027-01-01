@@ -5,9 +5,13 @@
 //! gathered. How a number is read is said by SDD's published scales, as it
 //! is for the catalogue: a number on a scale that says nothing of it, or
 //! that no file is of, is a count nobody can read, and is left out.
+//!
+//! What the same module's nearest kin know beyond its own list is kept beside
+//! it, and apart from it (`ADR-0064`).
 
 use crate::did::escape_state_name;
-use crate::scales::told;
+use crate::live_kin::LiveKin;
+use crate::scales::{its_own_name, of_this_identifier, told};
 use crate::{
     evidence_class_for, qualified_applicability, slugify, validation_state_for, ConverterCatalogue,
     ConverterInfo,
@@ -22,44 +26,44 @@ use serde::Deserialize;
 use std::collections::BTreeMap;
 
 pub const LIVE_LIST_PARSER_ID: &str = "sdd-live-list";
-pub const LIVE_LIST_PARSER_VERSION: &str = "1";
+pub const LIVE_LIST_PARSER_VERSION: &str = "2";
 
 /// The numbers of one programme, as they were gathered.
 #[derive(Clone, Debug, Deserialize)]
-struct Gathered {
-    programme: String,
+pub(crate) struct Gathered {
+    pub(crate) programme: String,
     /// Which cars a place is for, each once.
-    cars: Vec<String>,
-    modules: BTreeMap<String, GatheredModule>,
+    pub(crate) cars: Vec<String>,
+    pub(crate) modules: BTreeMap<String, GatheredModule>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-struct GatheredModule {
-    values: Vec<GatheredValue>,
+pub(crate) struct GatheredModule {
+    pub(crate) values: Vec<GatheredValue>,
     #[serde(default)]
     codes: BTreeMap<String, Vec<GatheredOf>>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-struct GatheredValue {
-    name: String,
+pub(crate) struct GatheredValue {
+    pub(crate) name: String,
     #[serde(default)]
     rus: String,
-    at: Vec<GatheredPlace>,
+    pub(crate) at: Vec<GatheredPlace>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
-struct GatheredPlace {
+pub(crate) struct GatheredPlace {
     /// `0x0324`.
-    id: String,
+    pub(crate) id: String,
     /// How long the answer is.
-    size: usize,
+    pub(crate) size: usize,
     /// `0..1`.
-    bytes: String,
-    mask: String,
-    shift: u32,
-    scale: String,
-    cars: usize,
+    pub(crate) bytes: String,
+    pub(crate) mask: String,
+    pub(crate) shift: u32,
+    pub(crate) scale: String,
+    pub(crate) cars: usize,
 }
 
 /// A number of the module's own by its place, or `RLM:17` of another.
@@ -96,11 +100,21 @@ pub struct LiveLeftOut {
     pub states: BTreeMap<String, String>,
 }
 
-/// SDD's scales in two languages, and our words.
+/// SDD's scales in two languages, our words, and what the kin of each module
+/// know.
 pub struct LiveListAdapter<'a> {
     pub scales: &'a ConverterCatalogue,
     pub russian: &'a ConverterCatalogue,
     pub words: &'a LiveWords,
+    pub kin: &'a LiveKin,
+}
+
+/// A module's list on its way: each of its cars and of its scales once.
+#[derive(Default)]
+struct Making {
+    list: LiveList,
+    scales: BTreeMap<LiveScale, u32>,
+    cars: BTreeMap<String, u32>,
 }
 
 impl LiveListAdapter<'_> {
@@ -116,7 +130,9 @@ impl LiveListAdapter<'_> {
             .map_err(|error| KnowledgeError::Parse(error.to_string()))?;
         let mut modules = BTreeMap::new();
         for (module, its) in &gathered.modules {
-            modules.insert(module, self.module(its, &gathered.cars, left_out)?);
+            let (mut making, places) = self.module(its, &gathered.cars, left_out)?;
+            self.beyond(&mut making, &gathered.programme, module, left_out)?;
+            modules.insert(module, (making.list, places));
         }
         let mut applicability = qualified_applicability();
         applicability.vehicle_program = DimensionConstraint::one_of([gathered.programme.clone()])?;
@@ -155,10 +171,12 @@ impl LiveListAdapter<'_> {
                 evidence_class: Some(evidence_class_for(source.source_type)),
                 locator: SourceLocator {
                     description: format!(
-                        "what is drawn live of {module} of {}: {} numbers, {} codes",
+                        "what is drawn live of {module} of {}: {} numbers, {} codes, \
+                         {} more of the same module in other cars",
                         gathered.programme,
                         list.values.len(),
-                        list.codes.len()
+                        list.codes.len(),
+                        list.beyond.len()
                     ),
                     document_page: None,
                     document_section: Some("live list".into()),
@@ -185,58 +203,103 @@ impl LiveListAdapter<'_> {
         its: &GatheredModule,
         cars: &[String],
         left_out: &mut LiveLeftOut,
-    ) -> Result<(LiveList, BTreeMap<usize, u32>), KnowledgeError> {
-        let mut list = LiveList::default();
-        let mut scales: BTreeMap<LiveScale, u32> = BTreeMap::new();
-        let mut of_cars: BTreeMap<usize, u32> = BTreeMap::new();
+    ) -> Result<(Making, BTreeMap<usize, u32>), KnowledgeError> {
+        let mut making = Making::default();
         let mut places = BTreeMap::new();
         for (at, value) in its.values.iter().enumerate() {
             let mut stands = Vec::new();
             for place in &value.at {
-                let Some(scale) = self.scale(place, left_out)? else {
-                    *left_out.scales.entry(place.scale.clone()).or_default() += 1;
-                    continue;
-                };
-                let scale = *scales.entry(scale).or_insert_with_key(|scale| {
-                    list.scales.push(scale.clone());
-                    list.scales.len() as u32 - 1
-                });
                 let whose = cars.get(place.cars).ok_or_else(|| {
                     KnowledgeError::Parse(format!("{}: cars that are not described", value.name))
                 })?;
-                let whose = *of_cars.entry(place.cars).or_insert_with(|| {
-                    list.cars.push(whose.clone());
-                    list.cars.len() as u32 - 1
-                });
-                stands.push(LivePlace {
-                    cars: whose,
-                    identifier: identifier(&place.id)?,
-                    place: format!(
-                        "bytes={};size={};mask={};shift={}",
-                        place.bytes, place.size, place.mask, place.shift
-                    ),
-                    scale,
-                });
+                match self.place(&mut making, place, whose, left_out)? {
+                    Some(place) => stands.push(place),
+                    None => *left_out.scales.entry(place.scale.clone()).or_default() += 1,
+                }
             }
             if stands.is_empty() {
                 left_out.numbers += 1;
                 continue;
             }
-            let ukr = self.words.names.get(&value.name).cloned();
-            if ukr.is_none() {
-                left_out.names.insert(value.name.clone(), value.rus.clone());
-            }
-            places.insert(at, list.values.len() as u32);
-            list.values.push(LiveValue {
-                name: Wording {
-                    eng: value.name.clone(),
-                    rus: value.rus.clone(),
-                    ukr: ukr.unwrap_or_default(),
-                },
-                places: stands,
-            });
+            places.insert(at, making.list.values.len() as u32);
+            let value = self.value(value, stands, left_out);
+            making.list.values.push(value);
         }
-        Ok((list, places))
+        Ok((making, places))
+    }
+
+    /// What its nearest kin know beyond the list, put apart from it.
+    fn beyond(
+        &self,
+        making: &mut Making,
+        programme: &str,
+        module: &str,
+        left_out: &mut LiveLeftOut,
+    ) -> Result<(), KnowledgeError> {
+        for known in self.kin.beyond(programme, module) {
+            // What nobody can read was told of with the kin's own list.
+            if let Some(place) = self.place(making, &known.place, &known.whose, left_out)? {
+                let value = self.value(&known.value, vec![place], left_out);
+                making.list.beyond.push(value);
+            }
+        }
+        Ok(())
+    }
+
+    /// A place with the cars it is for and the scale it is on, or nothing
+    /// where the scale cannot be read by.
+    fn place(
+        &self,
+        making: &mut Making,
+        place: &GatheredPlace,
+        whose: &str,
+        left_out: &mut LiveLeftOut,
+    ) -> Result<Option<LivePlace>, KnowledgeError> {
+        let Some(scale) = self.scale(place, left_out)? else {
+            return Ok(None);
+        };
+        let Making { list, scales, cars } = making;
+        let scale = *scales.entry(scale).or_insert_with_key(|scale| {
+            list.scales.push(scale.clone());
+            list.scales.len() as u32 - 1
+        });
+        let cars = *cars.entry(whose.to_string()).or_insert_with(|| {
+            list.cars.push(whose.to_string());
+            list.cars.len() as u32 - 1
+        });
+        Ok(Some(LivePlace {
+            cars,
+            identifier: identifier(&place.id)?,
+            place: format!(
+                "bytes={};size={};mask={};shift={}",
+                place.bytes, place.size, place.mask, place.shift
+            ),
+            scale,
+        }))
+    }
+
+    /// A number by its names, and where it stands.
+    fn value(
+        &self,
+        value: &GatheredValue,
+        places: Vec<LivePlace>,
+        left_out: &mut LiveLeftOut,
+    ) -> LiveValue {
+        let first = places.first().map_or(0, |place| place.identifier);
+        let eng = its_own_name(first, &value.name).into_owned();
+        let rus = its_own_name(first, &value.rus).into_owned();
+        let ukr = self.words.names.get(&eng).cloned();
+        if ukr.is_none() {
+            left_out.names.insert(eng.clone(), rus.clone());
+        }
+        LiveValue {
+            name: Wording {
+                eng,
+                rus,
+                ukr: ukr.unwrap_or_default(),
+            },
+            places,
+        }
     }
 
     /// How the number of a place is read: nothing where its scale says
@@ -249,6 +312,8 @@ impl LiveListAdapter<'_> {
         let Some(scale) = self.scales.get(&place.scale) else {
             return Ok(None);
         };
+        let asked = identifier(&place.id)?;
+        let scale = &*of_this_identifier(asked, scale);
         let mask = place.mask.strip_prefix("0x").unwrap_or(&place.mask);
         let mask = u64::from_str_radix(mask, 16).map_err(|_| {
             KnowledgeError::Parse(format!("{}: {} is no mask", place.id, place.mask))
@@ -263,6 +328,7 @@ impl LiveListAdapter<'_> {
         }
         let mut states = BTreeMap::new();
         if let Some(russian) = self.russian.get(&place.scale) {
+            let russian = &*of_this_identifier(asked, russian);
             let theirs = russian.states.iter().map(|theirs| {
                 let mut same = scale.states.iter();
                 let same = same.find(|it| it.low == theirs.low && it.high == theirs.high);
@@ -311,7 +377,7 @@ fn insert_states<'a>(
     }
 }
 
-fn identifier(written: &str) -> Result<u16, KnowledgeError> {
+pub(crate) fn identifier(written: &str) -> Result<u16, KnowledgeError> {
     written
         .strip_prefix("0x")
         .and_then(|digits| u16::from_str_radix(digits, 16).ok())

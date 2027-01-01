@@ -426,6 +426,7 @@ fn a_copy_older_than_the_run_profiles_says_so_of_itself() {
             valid_until: "2027-01-31".into(),
             issue_code: "AB12-CD34".into(),
             issuer: ISSUER_NAME.into(),
+            edition: None,
             bundles: [(
                 "module_access.json".to_string(),
                 sha256_bytes(bundle.as_bytes()),

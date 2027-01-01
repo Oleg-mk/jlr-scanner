@@ -33,6 +33,11 @@ pub struct LiveList {
     /// `P0087` -> what is looked at with it, in SDD's order.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub codes: BTreeMap<String, Vec<LiveValueOf>>,
+    /// What SDD lists of the same module in other cars like this one, and not
+    /// in this one (`ADR-0064`): the module may have it, and only the module
+    /// can say. In the order of the answers, each in the one place it has.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub beyond: Vec<LiveValue>,
 }
 
 /// How a number is read out of its bytes, and what it is told in.

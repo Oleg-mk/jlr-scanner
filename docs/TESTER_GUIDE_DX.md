@@ -58,7 +58,9 @@ later opens as it came.
 
 1. Close SDD and ProwlOne: one program at a time can hold the cable.
 2. Put the cable into the computer and into the car's diagnostic connector, and switch the
-   ignition on. The engine need not run.
+   ignition on. The engine need not run. The top line of the window says how the ignition
+   stands, where the car tells it: on, only partly on, or off. Partly on is not enough: some
+   modules keep silent then.
 3. ProwlOne DX reads the car's number and begins by itself: the configuration, the fault
    codes of every module and when each was set, the mileage, the battery. It takes from ten
    seconds to two minutes, by the car. If the car gives no number, choose its model from the
@@ -72,16 +74,26 @@ later opens as it came.
    values that concern this very code, and one key leads back to it.
    In **Finding the cause** tick what is wrong with the car, or type it in your own words, and
    see what to check first because of it and of the codes; nothing is sent to the car.
-   **Live data** reads as soon as you open it; **Configuration** also reads the part and
-   software numbers of the modules, about half a minute.
+   **Live data** reads as soon as you open it. Over the list there is a second half, **What else
+   does it know?**: press it, and the module is asked once for what the same one tells in
+   other cars and the list for yours has not. What it answers stands there with its values; tick
+   what you want to follow. **Configuration** also reads the part and software numbers of the
+   modules, about half a minute.
    **Mileage and crashes** has a second view, **Crashes**: what the airbag module wrote down of a
    hit, the five seconds before it, how hard it was and what fired. Not every model has such a
    record, and an empty one is no proof of a clean past; the page says so.
+   **Report of the check**, on the **Overview**, has a second paper, **Before buying**, for one who
+   looks at a used car: what its modules remember of its past, what to ask the seller about, what
+   is without remarks and what this car does not tell. When it is first opened it asks the modules
+   once more, so leave the ignition on. It can be printed, or kept as a PDF.
+   **Session history** opens with no cable too, once this computer has kept a session: **All cars**
+   there finds any of them by its model, year, number (VIN) or by a code.
 5. The menu's last pages are checks of one thing each. They begin when you open them, end when
    you leave them, and change nothing in the car. Have the engine running for them.
    - **Stop-start**: why the engine does not stop at the lights.
    - **Misfires**: which cylinder of a petrol engine misfires. An old engine may not count
-     them by cylinder; the page says so then.
+     them by cylinder; the page says so then. A key beside a code of misfires in **Faults**
+     leads here too.
    - **Gearbox**: whether a clutch of an automatic gearbox with eight or nine speeds is past
      its limit; whether every gear of the one with nine engages; whether a bush inside the older
      one with six speeds is worn; and how to teach a gearbox that has still to learn.

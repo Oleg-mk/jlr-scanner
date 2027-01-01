@@ -28,6 +28,9 @@ They stand side by side on one computer.
   side by side, with the difference from the highest. It draws no
   conclusions — modules can differ for honest reasons — but it is a quick
   cross-check before buying a used car.
+- Puts together for one who is about to buy a car what its modules remember of its past, on two
+  sheets: what to ask the seller about, what is without remarks, and what this car does not tell
+  (ProwlOne DX).
 - Checks one thing at a time as SDD's own programs do, reading only (ProwlOne DX): why the
   engine does not stop at the lights, which cylinder misfires, whether a clutch of the
   automatic gearbox is past its limit or a bush inside it is worn, whether every gear of the
@@ -35,6 +38,8 @@ They stand side by side on one computer.
   AdBlue is in the tank and why its warning stays on.
 - Leads from a fault code to the live values that concern it, and back to the code
   (ProwlOne DX).
+- Asks a module, at a press, for what SDD reads of the same module in other cars like it and its
+  own list for this car leaves out (ProwlOne DX).
 - Shows a person what the airbag module wrote down of a crash: the five seconds before the
   hit, how hard it was and from where, and what fired (ProwlOne DX, on the models whose
   module keeps such a record).
@@ -88,7 +93,12 @@ the first start; the guides, [ProwlOne DX's](docs/TESTER_GUIDE_DX.md) and
 An early build for testers. ProwlOne has read four real cars of two testers, two Discovery 4,
 an F-Type and an XE: fault codes and their clearing, live values, the configuration, part and
 software numbers, and a mileage that agrees with the dashboard. ProwlOne DX, on the same core,
-has met no real car yet. What is confirmed and what is not is listed in
+read its first on 1 January 2027, a Jaguar F-Type V8 of 2014: the car named itself, 28 of the
+31 modules asked answered with their fault codes, every code with the date and the kilometres
+it was set at where its module keeps them, one mileage in all 26 modules that count it, the
+configuration and live values. Its separate checks - the gearbox, misfires, the fuel mixture,
+stop-start, AdBlue, the record of a crash - have brought no car's values yet, only those of the
+digital model. What is confirmed and what is not is listed in
 [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md). Every report from a car helps:
 [what to send](docs/TESTER_GUIDE_DX.md#what-to-send).
 

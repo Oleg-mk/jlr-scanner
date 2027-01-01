@@ -435,7 +435,23 @@ pub struct LibraryIssue {
     pub days_left: i64,
     #[serde(default)]
     pub issuer: String,
+    /// The edition of the application this copy opens.
+    #[serde(default)]
+    pub edition: LibraryEdition,
     pub integrity: LibraryIssueIntegrity,
+}
+
+/// An edition of ProwlOne DX (`ADR-0047`, decision 4): what a copy of the
+/// library opens beside the data. Its card says it, under its signature.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum LibraryEdition {
+    #[default]
+    Free,
+    /// Everything there is: also what a tester's copy opens (the owner,
+    /// 2026-12-31).
+    Professional,
 }
 
 /// Something a copy of the library from the owner's server waits for
@@ -1089,6 +1105,8 @@ pub struct ModuleLiveList {
     pub ecu_family: String,
     pub identifiers: Vec<ReadableIdentifierSummary>,
     pub codes: Vec<CodeLiveValues>,
+    /// So many numbers more it may be asked for, once (`ADR-0064`).
+    pub beyond: u32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -1097,6 +1115,78 @@ pub struct ModuleLiveList {
 pub struct LiveLists {
     /// Those of the request that are read by identifier.
     pub modules: Vec<ModuleLiveList>,
+}
+
+// ---------------------------------------------------------------------------
+// What a module knows beyond its list (ADR-0064): SDD reads more of the same
+// module in other cars like this one, and only the module can say whether it
+// has it here too. Asked once, when the person asks. Read only.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BeyondRequest {
+    pub ecu_family: String,
+    pub context: VehicleContextInput,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BeyondState {
+    #[default]
+    Idle,
+    Running,
+    Finished,
+}
+
+/// Why a module was not asked to the end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum BeyondEnd {
+    /// Another module was asked, or a check took the cable.
+    GaveWay,
+    /// It fell silent.
+    Silent,
+    /// The cable is gone.
+    Lost,
+}
+
+/// One number a module has beyond its list, with all that stands in it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BeyondAnswer {
+    pub identifier: ReadableIdentifierSummary,
+    pub data_hex: String,
+    /// In the order of `identifier.parameters`.
+    pub values: Vec<DecodedParameterSummary>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct BeyondSnapshot {
+    pub state: BeyondState,
+    pub ecu_family: String,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub started_unix_ms: u64,
+    pub planned: u32,
+    pub asked: u32,
+    pub answers: Vec<BeyondAnswer>,
+    /// It has none of so many.
+    pub refused: u32,
+    /// So many it has and does not give as the car stands.
+    pub not_now: u32,
+    /// So many it answered otherwise than SDD says: what stands in them is
+    /// not known, and is not told.
+    pub otherwise: u32,
+    pub unanswered: u32,
+    pub ended: Option<BeyondEnd>,
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
 }
 
 /// One complaint SDD has something to say to on this car.
@@ -2620,6 +2710,52 @@ pub enum AdapterVoltageState {
     Failed,
 }
 
+/// How the ignition stands, by a module's own word.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum IgnitionPosition {
+    Off,
+    /// Most modules answer there, and the engine's may not tell what it has
+    /// counted.
+    Accessory,
+    On,
+    Running,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum IgnitionState {
+    /// No adapter, or a module's word on it.
+    #[default]
+    NotAsked,
+    Told,
+    /// No module of this car says, or none that does has answered.
+    NotTold,
+    /// The adapter is at work; it may be asked again.
+    Busy,
+}
+
+/// What the car says of its own ignition (`ADR-0063`): one read of one
+/// module, between operations.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct IgnitionSnapshot {
+    pub state: IgnitionState,
+    pub position: Option<IgnitionPosition>,
+    /// The module that told it.
+    pub ecu_family: Option<String>,
+    #[cfg_attr(test, ts(type = "number"))]
+    pub read_unix_ms: u64,
+    /// The bench answered, not a car.
+    pub synthetic: bool,
+    /// The link to the car it was asked over.
+    #[cfg_attr(test, ts(type = "number"))]
+    pub link: u64,
+}
+
 /// The battery voltage at the connector, as the adapter measures it
 /// (ADR-0030, amended 2026-11-15): the answer to one `cGetValue`, value id
 /// 3, asked between operations.
@@ -3345,6 +3481,9 @@ pub struct MisfireSnapshot {
     /// Whether the module has finished its own watch for misfires: before
     /// that a nought is no word yet. None where it has not said.
     pub watch_complete: Option<bool>,
+    /// Its module hears the check and does not tell for now, the conditions not
+    /// being right: an ignition not fully on, most likely. It is asked on.
+    pub refuses_for_now: bool,
     /// `SOURCE_BACKED`: the standard's own request; `SYNTHETIC` on the bench.
     pub route_validation: String,
     pub error: Option<DiagnosticError>,
@@ -4594,6 +4733,122 @@ pub struct CrashRecordSnapshot {
     pub report_available: bool,
 }
 
+// ---------------------------------------------------------------------------
+// What the car remembers of its past (`ADR-0062`): the numbers a person wants
+// to see before buying it. SDD lists each of them and gathers them nowhere.
+// They are read, and nothing is written.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CarPastRequest {
+    pub context: VehicleContextInput,
+    /// The car's own number: each module is this car's if it holds the same.
+    #[serde(default)]
+    pub vin: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CarPastState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// What a number tells of the car's past, by SDD's own name for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CarPastKind {
+    /// How far it has gone since its fault codes were last erased, in km.
+    ErasedKilometres,
+    /// How many times the engine has warmed up since.
+    ErasedWarmUps,
+    /// How far it has gone with the engine's lamp on, in km.
+    LampKilometres,
+    /// Whether the module says that there was a crash: one, or nought.
+    Crash,
+    /// How many crashes it has counted.
+    Crashes,
+    /// How far since the oil was changed, and how far to the next service.
+    OilKilometres,
+    ServiceKilometres,
+    /// How many times it ran too hot.
+    HotCoolant,
+    HotOil,
+    HotGearbox,
+    /// How far since the diesel's filter last burned itself clean, in km.
+    FilterKilometres,
+}
+
+/// What has come of asking for one of the numbers.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum CarPastRead {
+    Waiting,
+    Told,
+    /// The module answered, and there is no number in what it gave.
+    Nothing,
+    /// It does not give it.
+    Refused,
+    NoAnswer,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CarPastReading {
+    pub ecu_family: String,
+    pub kind: CarPastKind,
+    pub read: CarPastRead,
+    /// Kilometres or a count.
+    pub number: Option<f64>,
+}
+
+/// Whose car a module says it is of.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CarNumberReading {
+    pub ecu_family: String,
+    pub car_number: ModuleCarNumber,
+    /// The number it holds, where that is another car's, or nobody can say
+    /// which of them is the car's own.
+    pub other: Option<String>,
+}
+
+/// The tests the engine makes of itself since its codes were erased: one that
+/// is not finished yet says that they were erased, or the battery taken off,
+/// not long ago.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct EngineOwnTests {
+    pub done: u32,
+    pub left: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct CarPastSnapshot {
+    pub state: CarPastState,
+    pub asked: u32,
+    pub planned: u32,
+    pub readings: Vec<CarPastReading>,
+    pub numbers: Vec<CarNumberReading>,
+    /// Asked where no module has told how long ago the codes were erased.
+    pub own_tests: Option<EngineOwnTests>,
+    /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
 /// One code of a session kept on this computer: the block that held it, the
 /// code worded as the loaded data words it, and whether the check's first
 /// read of the block held it already.
@@ -4611,15 +4866,32 @@ pub struct KeptCode {
     pub kept: Option<FaultRecords>,
 }
 
-/// A session of this car kept on this computer, as its file holds it (the
-/// history of ProwlOne DX, `ADR-0049`): what the check found, and what was
-/// done after it. Read from the file, never written back.
+/// The car a kept session is of, as its file describes it.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptCar {
+    /// The number the car gave of itself, where it gave one.
+    pub vin: Option<String>,
+    /// The year that number says.
+    pub model_year: Option<u16>,
+    /// The car as it was described to be read: its year is its marker's first.
+    pub vehicle: VehicleContextInput,
+}
+
+/// A session kept on this computer, as its file holds it (the history of
+/// ProwlOne DX, `ADR-0049`): what the check found, and what was done after it.
+/// Read from the file, never written back.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]
 pub struct KeptSession {
     #[cfg_attr(test, ts(type = "number"))]
     pub started_unix_ms: u64,
+    /// Whose it is: in the history of one car its own, in that of every car
+    /// what the sessions are told apart by.
+    #[serde(default)]
+    pub car: Option<KeptCar>,
     /// The blocks the check asked, in its order: those that answered, and
     /// those that did not.
     pub answered: Vec<String>,
@@ -4682,8 +4954,8 @@ pub struct KeptSession {
     pub written_by: Option<String>,
 }
 
-/// The car's sessions kept on this computer, newest first, the one under
-/// way left out: the window has it as it stands.
+/// The sessions kept on this computer, a car's or every car's, newest first,
+/// the one under way left out: the window has it as it stands.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "camelCase")]

@@ -2,7 +2,9 @@
 
 - Status: **Accepted, 2026-12-28**, on the owner's «Так, будуй» to the drawing of the page
   «Пропуски запалювання» in ProwlOne DX. **Amended 2026-12-29**, on his «Так, додаємо»: the petrol
-  engines SDD has no such check for are asked themselves (at the end).
+  engines SDD has no such check for are asked themselves. **And 2027-01-01**, on his «Так, виправляй»: what
+  an engine refuses for the moment is asked on; and, the same day, on his «Так, додай»: a code of misfires
+  leads to the check (all three at the end).
 - Refines: `ADR-0022`, whose rules for reading on the move and for the pace of repeated reads hold
   here; `ADR-0055`, whose page and whose run this check shares. Amends `ADR-0054` (decision 3: the
   causes of a code are those of the car's own engine), `ADR-0034` (so is its help screen) and
@@ -120,3 +122,69 @@ addresses alone, as before, and does not reach these Land Rovers.
 
 No car has been asked. That the maker had these counters in cars of before 2010 is likely for those
 sold in the USA, where the rules asked for them by then, and for no other is it known.
+
+## Amended 2027-01-01: "not now" is not "never"
+
+The first car the page was opened on refused every one of these requests with `0x22`, "conditions not
+correct", and the page said that the engine has no such counters. That refusal, and "busy" (`0x21`), are of the
+moment and not of the engine.
+
+1. **What is refused for now is asked on**, no oftener than once a second while nothing else is told, for as long
+   as the check is open. It is dropped from no list and counts as no failure. Every other refusal stands for
+   "never", as before.
+2. **The page says what to do meanwhile**: to start the engine, because counters are most often kept back while the
+   ignition is not fully on (`ADR-0063`); where the engine turns already, that it is asked on. When the numbers
+   come they stand in their places by themselves.
+3. **The check of the exhaust fluid takes it the same way** (`ADR-0059`): a word of the standard refused for now is
+   asked for again in its next turn.
+4. The record of the check says whether it ended so (`refuses_for_now`).
+
+## Read since (2027-01-01, the same day)
+
+The first tester wrote that another tool draws many values of misfires live out of the 5.0 V8 of a Discovery 4 and of an
+L322, and next to none out of the same size of V8 in an F-Type. SDD's own live list (`ADR-0061`) says the same:
+
+- **One number holds them, `0x053B`**: for every cylinder a count for the emissions and one for the catalyst, with totals and
+  the firings they are out of. It stands for the 5.0 V8 that came in 2010, 36 values, in all six models that had it - in the
+  Discovery 4, the first Range Rover Sport and the XK to their end - and for every supercharged V6, 30; and not for the 5.0
+  V8 of the XF and the XJ from 2013 on, nor of the newer L405, L494 and F-Type. The data do not say why: of the maker's other
+  numbers it has for such a V8, a hundred or so, all but six at the most it has for the V6 of the same car too.
+- **Those have the standard's own monitors in its place, by the numbers `0xF6A2` to `0xF6A9`**: "Misfire cylinder N data -
+  Test value", one for a cylinder, on 41 engines, all but one from 2013 on. The other tool shows the same eight on the
+  F-Type. They are the counts this check asks for by service `06`, and SDD leads to them from the codes: from `P0300` to all
+  eight, from `P0301` to the first. Our live list has them for that one engine alone. The answer of the forty holds two tests
+  of nine bytes each, and SDD says the place of the value twice, once in the first and once in the second; they were left
+  out for it, as places that cannot be relied on. So beside a misfire's code these cars were offered no live value, where the
+  older ones are, and nothing else either (amended below).
+- **The engine of that F-Type has `0x053B` all the same.** The first tester chose the 36 values on a Discovery 4 in the other
+  tool, moved its plug to the F-Type at once, and they came. Nothing of ours asked for them: it is a picture of another
+  program's screen. What it shows agrees with itself where it can be held against itself. 222 firings stand in the
+  catalyst's window and 2622 in the emissions', and 2622 is three times 800, the firings of an eight in 200 revolutions,
+  and 222 more; both totals of the trip are two. So the firings and the totals are at the places SDD gives them for the
+  older V8; its list of snapshots, too, has this one layout and names no car for it. Not borne out: 3000 judgements for the
+  catalyst beside 138 for the emissions, where five to one is to be expected, and a flag that the fuel of one bank is cut
+  off, on an engine with two misfires in its whole trip. The count of a cylinder went back to nought while the total
+  stayed: it seems to last for one window. The live page's search finds the whole of it among the numbers SDD ties to no
+  car (`ADR-0044`) and asks it of the engine as of any other: walked in the released 2.2.7 on the digital model, whose
+  engine has only what SDD lists and says it has none. No car has been asked for it by this program. Whether the page of
+  misfires should ask for it is not decided.
+- **The 26 petrol engines SDD has no check for, which are asked by the standard alone, all have a count a cylinder there**:
+  25 of them `0xC907`, the Freelander 2's six `0xDAAE` and two more, and all 26 by the protocol the product reads. So by
+  SDD's word they count, whatever the market, where the standard's monitors were only likely, and for the cars sold in the
+  USA. The page does not ask for these numbers; «Поточні дані» offers them. No car has answered them yet.
+
+## Amended 2027-01-01: from the code to the check
+
+1. **A code of misfires kept by the engine's module has a key to this page**, in the box beside its words among the
+   faults, on every car whose engine has the check. SDD leads from `P0300` to `P0308` and from `P1315` to the counts of the
+   cylinders; this page has the same counts, of all of them at once, and says what is too many.
+2. **Which codes those are is SDD's to say.** It calls `P0300` to `P0313`, `P0316` and `P1313` to `P1316` misfires on every
+   car and nothing else by those numbers, and of `P0363` it says that the other codes of misfires are its cause; `P0314` is
+   the standard's. `P0315` (the crankshaft's variation is not learned) and `P1309` (the monitor has failed) speak of no
+   cylinder and have no such key. The page names the same codes as the ones the module has kept; before, the maker's four
+   and `P0363` were not among them.
+3. **The check stands before the live values**, where a code has both: a live value is a count of the one cylinder the code
+   names already.
+4. The key leads back to the same code, open. Where the car has no such check, there is no key (the rule of `steps.ts`).
+5. The eight live values stay left out of the list. What they would tell is on the page, and read by a way whose places are
+   known.

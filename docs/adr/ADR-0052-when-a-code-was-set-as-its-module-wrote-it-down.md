@@ -1,7 +1,8 @@
 # ADR-0052: When a code was set, as its module wrote it down
 
 - Status: **Accepted, 2026-12-26**, on the owner's «Так, починаємо» to the first piece of work
-  chosen from the map of SDD's functions (`CAPABILITY_MATRIX.md`).
+  chosen from the map of SDD's functions (`CAPABILITY_MATRIX.md`). **Amended 2027-01-01**, on his
+  «Так, виправляй»: counters that cannot go together are said to be so (at the end).
 - Amends: `ADR-0049` (the page of faults, the report and the history). Beside `ADR-0024`, whose
   distances it is set against.
 - Scope: two requests after a reading of the codes, what is told of their answers, and how
@@ -63,5 +64,18 @@ live data, and the library has held them all along.
 - The session's file has the answers as they came, so a rule that turns out wrong can be mended
   on them.
 - ProwlOne has the same through the core; its window does not show it.
-- `FIXTURE_TESTED`. No session of a car holds an answer to either request, since none was ever
-  asked.
+- `FIXTURE_TESTED` when it was decided: no session of a car held an answer to either request, since
+  none was ever asked. `VEHICLE_CONFIRMED` since 2027-01-01, when one car answered all 37 questions.
+
+## Amended 2027-01-01: counters that cannot go together
+
+For both its codes the engine of that car said nine cycles since the last time and one since the first. The
+page showed the numbers and no word on them. SDD warns of such numbers, by three rules, and so does the page
+now, under the table of the counters: that they do not agree, and should not be relied on.
+
+- More cycles passed without the fault since the last time than there were cycles since then.
+- The first time is fewer cycles ago than the last.
+- It came more times than there are cycles from the first time to the last.
+
+A count of 255 has come to its end and says only "so many or more": nothing is concluded from a first time
+that stands there. The numbers themselves stay as the module gave them.

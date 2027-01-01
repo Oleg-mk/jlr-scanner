@@ -1,14 +1,16 @@
 import codeWords from "./codes.json";
 import { endOfAdBlue, figuresOfAdBlue } from "./adblueView";
+import { carFits, carName, yearsOf, type Car } from "./cars";
 import type { CrashRecords, KeptAdBlue, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
 import { keptAdBlue, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart } from "./course";
 import { endOfCrashes, figuresOfCrashes, keptCrashes } from "./crashView";
+import { engineOf, modelWithEngine } from "./engines";
 import { endOfFuelTrim, tableOf } from "./fuelTrimView";
 import { endOfGearbox, figuresOf } from "./gearboxView";
 import { endOfGears, figuresOfGears } from "./gearsView";
 import { endOfMisfire } from "./misfireView";
 import { gatewaysOf, voltsText } from "./sayings";
-import type { SessionState } from "./session";
+import type { Named, SessionState } from "./session";
 import { endOfTrial } from "./stopStartView";
 import { PROGRAM } from "./version";
 import { ANSWERED, faultsOf, routeName, SILENT, type Block, type Fault, type FaultState, type View } from "./view";
@@ -319,6 +321,92 @@ export function sessionsOf(state: SessionState, view: View): Sess[] {
   if (state.model !== null) return [current, ...modelSessions(current, view, view.named.car.key)];
   return [current, ...(state.history?.sessions ?? []).map(keptSession)];
 }
+
+/** Whose a session is, as its report says it: the car in a line, its number, and what its paper is called by. */
+export interface Who {
+  line: string;
+  vin: string | null;
+  called: string;
+}
+export const whoOf = (named: Named): Who => ({
+  line: `${named.car.make} ${modelWithEngine(named)} · ${named.year} · ${named.car.programme}`,
+  vin: named.vin,
+  called: `${carName(named.car)} ${named.year}`,
+});
+
+/** A car of those whose sessions this computer keeps, with all of them, newest first. */
+export interface KeptOf {
+  who: Who;
+  name: string;
+  years: string;
+  /** The key our names of its blocks are found by. */
+  car: string;
+  /** Whether a word typed is of this car. */
+  says: (word: string) => boolean;
+  list: Sess[];
+}
+
+const saysOf = (car: Car, vin: string | null) => (word: string) => carFits(car, word) || (vin ?? "").toLowerCase().includes(word);
+
+/** The car a kept session was read from: by its number the very year, else the years of its model. */
+function ownerOf({ car: kept }: KeptSession, cars: readonly Car[]): Omit<KeptOf, "list"> | null {
+  if (kept === null) return null;
+  const { vin, modelYear, vehicle } = kept;
+  const key = `${vehicle.vehicleProgram} ${vehicle.yearBreakpoint ?? ""}`;
+  const known = cars.find((one) => one.key === key);
+  // The data in hand may not have that model any more: SDD's own letters for it are left.
+  if (known === undefined) {
+    const years = String(modelYear ?? "—");
+    const called = `${vehicle.vehicleProgram} ${years}`;
+    return { who: { line: called, vin, called }, name: vehicle.vehicleProgram, years, car: key, says: (word) => `${called} ${vin}`.toLowerCase().includes(word) };
+  }
+  const car = modelYear === null ? known : { ...known, from: modelYear, to: modelYear };
+  const years = yearsOf(car);
+  const model = [car.model, engineOf(known, vehicle)].filter(Boolean).join(" ");
+  const who = { line: `${car.make} ${model} · ${years} · ${car.programme}`, vin, called: `${carName(car)} ${years}` };
+  return { who, name: carName(car), years, car: key, says: saysOf(car, vin) };
+}
+
+/**
+ * Every car's sessions (Professional, ADR-0049), by the car, the one read last first: those this computer kept, and the one
+ * under way among its own car's. Cars that gave no number are told apart by their model and years alone.
+ */
+export function everyCar(state: SessionState, view: View | null): KeptOf[] {
+  const found = new Map<string, KeptOf>();
+  const put = (owner: Omit<KeptOf, "list">, x: Sess) => {
+    const key = owner.who.vin ?? owner.car;
+    const its = found.get(key);
+    if (its === undefined) found.set(key, { ...owner, list: [x] });
+    else its.list.push(x);
+  };
+  if (view !== null && state.model === null) {
+    const { named } = view;
+    const years = String(named.year);
+    put({ who: whoOf(named), name: carName(named.car), years, car: named.car.key, says: saysOf({ ...named.car, from: named.year, to: named.year }, named.vin) }, currentSession(state, view));
+  }
+  for (const kept of state.every === null || state.every === "failed" ? [] : state.every.sessions) {
+    const owner = ownerOf(kept, state.cars);
+    if (owner !== null) put(owner, keptSession(state.whole.get(kept.startedUnixMs) ?? kept));
+  }
+  const last = ({ list }: KeptOf) => list[0].date.getTime();
+  return [...found.values()].sort((a, b) => last(b) - last(a));
+}
+
+/** Every word typed is the car's, or a code's: then the sessions that found that code are left. */
+export function foundAmong(cars: KeptOf[], typed: string): KeptOf[] {
+  const words = typed.toLowerCase().split(/\s+/).filter(Boolean);
+  return cars.flatMap((one) => {
+    const codes = words.filter((word) => !one.says(word));
+    const list = one.list.filter((x) => codes.every((word) => (x.found ?? []).some((fault) => fault.code.toLowerCase().includes(word))));
+    return list.length ? [{ ...one, list }] : [];
+  });
+}
+
+/** Those of these sessions whose codes have no words yet: they are to be read whole. */
+export const bareOf = ({ every, whole }: SessionState, of: ReadonlyArray<Sess | null | undefined>): KeptSession[] =>
+  every === null || every === "failed"
+    ? []
+    : every.sessions.filter((kept) => !whole.has(kept.startedUnixMs) && of.some((x) => x?.key === `k${kept.startedUnixMs}`));
 
 /** A session's voltage: at the check, and with the engine running where it ran. */
 export const sessVolts = (x: Sess): string =>

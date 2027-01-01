@@ -6,12 +6,16 @@ import type {
   AdapterSnapshot,
   AdapterVoltageSnapshot,
   BatteryReadSnapshot,
+  BeyondRequest,
+  BeyondSnapshot,
   CaptureSnapshot,
   CarIdentificationSnapshot,
   CauseList,
   CauseRequest,
   CcfReadSnapshot,
   ComplaintChoice,
+  CarPastRequest,
+  CarPastSnapshot,
   CrashRecordOffer,
   CrashRecordRequest,
   CrashRecordSnapshot,
@@ -25,6 +29,8 @@ import type {
   GearboxRequest,
   GearboxSnapshot,
   GearsSnapshot,
+  IgnitionSnapshot,
+  KeptSession,
   LibraryPart,
   LibrarySnapshot,
   LiveLists,
@@ -73,6 +79,8 @@ export interface Core {
   connectModel(scenario: number, lowBattery: boolean): Promise<AdapterSnapshot>;
   disconnect(): Promise<AdapterSnapshot>;
   voltage(): Promise<AdapterVoltageSnapshot>;
+  /** How the car's ignition stands, by its own word (ADR-0063). */
+  ignition(context: VehicleContextInput): Promise<IgnitionSnapshot>;
 
   /** Ask the car for its number (ADR-0049). */
   identify(): Promise<CarIdentificationSnapshot>;
@@ -131,6 +139,9 @@ export interface Core {
   /** The core asks the block for its records, one after another, and the window looks. */
   startCrashes(request: CrashRecordRequest): Promise<CrashRecordSnapshot>;
   crashes(): Promise<CrashRecordSnapshot>;
+  /** What the car's blocks remember of its past, and whose car each says it is of (ADR-0062): asked for the report before buying. */
+  startPast(request: CarPastRequest): Promise<CarPastSnapshot>;
+  past(): Promise<CarPastSnapshot>;
   /** What these blocks say they are, against JLR's catalogue (ADR-0027, ADR-0033). */
   startPassports(car: VehicleContextInput, blocks: string[]): Promise<ModulePassportSnapshot>;
   passports(): Promise<ModulePassportSnapshot>;
@@ -138,12 +149,19 @@ export interface Core {
   startLive(car: VehicleContextInput, entries: LiveReadEntryRequest[]): Promise<LiveReadSnapshot>;
   live(): Promise<LiveReadSnapshot>;
   stopLive(): Promise<LiveReadSnapshot>;
+  /** What a block knows beyond its list (ADR-0064): the core asks it once for each number, in turn with the live reading, and the window looks. */
+  startBeyond(request: BeyondRequest): Promise<BeyondSnapshot>;
+  beyond(): Promise<BeyondSnapshot>;
   /** SDD's general list (ADR-0044), offered behind the search for every block. */
   general(): Promise<ReadableIdentifierSummary[]>;
   /** The parameters' names in our words (ADR-0025). */
   names(language: "ukr" | "rus"): Promise<Record<string, string>>;
   /** The car's sessions this computer kept, by the number the car gave (ADR-0049). */
   history(vin: string | null): Promise<SessionHistorySnapshot>;
+  /** Every car's sessions this computer kept, their codes bare; one of them whole, or nothing where its file is gone; whether there is any (Professional). */
+  everySession(): Promise<SessionHistorySnapshot>;
+  keptSession(started: number): Promise<KeptSession | null>;
+  isAnyKept(): Promise<boolean>;
 
   /** SDD's service procedures of the car, whole and in words, to be read (ADR-0051): nothing is asked of the car. */
   procedures(car: VehicleContextInput): Promise<ServiceProcedureList>;
@@ -195,6 +213,7 @@ export const core: Core = {
   connectModel: (scenario, lowBattery) => invoke("connect_model", { scenario, lowBattery }),
   disconnect: () => invoke("disconnect_adapter"),
   voltage: () => invoke("read_adapter_voltage"),
+  ignition: (context) => invoke("read_ignition", { context }),
   identify: () => invoke("identify_vehicle"),
   survey: (context) => invoke("survey_vehicle", { context }),
   startConfiguration: (context) => invoke("start_ccf_read", { request: { context } }),
@@ -235,14 +254,21 @@ export const core: Core = {
   crashOffer: (request) => invoke("crash_record_offer", { request }),
   startCrashes: (request) => invoke("start_crash_record_read", { request }),
   crashes: () => invoke("get_crash_record_state"),
+  startPast: (request) => invoke("start_car_past_read", { request }),
+  past: () => invoke("get_car_past_state"),
   startPassports: (context, ecuFamilies) => invoke("start_module_passport", { request: { context, ecuFamilies } }),
   passports: () => invoke("get_passport_state"),
   startLive: (context, entries) => invoke("start_live_read", { request: { entries, context } }),
   live: () => invoke("get_live_read_state"),
   stopLive: () => invoke("stop_live_read"),
+  startBeyond: (request) => invoke("start_beyond_read", { request }),
+  beyond: () => invoke("get_beyond_state"),
   general: () => invoke("get_generic_identifiers"),
   names: (language) => invoke("get_parameter_names", { language }),
   history: (vin) => invoke("get_session_history", { vin }),
+  everySession: () => invoke("get_every_session"),
+  keptSession: (started) => invoke("get_kept_session", { started }),
+  isAnyKept: () => invoke("is_any_session_kept"),
   procedures: (context) => invoke("service_procedures", { context }),
   complaints: (request) => invoke("complaints", { request }),
   causes: (request) => invoke("causes", { request }),

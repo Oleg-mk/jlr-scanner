@@ -29,6 +29,8 @@ use std::sync::{Arc, OnceLock};
 pub struct KeptSurvey {
     survey: VehicleSurveySnapshot,
     json: OnceLock<Arc<str>>,
+    /// The configuration it was settled with.
+    configuration: Option<BTreeMap<String, String>>,
 }
 
 impl KeptSurvey {
@@ -102,6 +104,21 @@ impl SessionService {
         &self.library
     }
 
+    /// The library with another car's programme beside that of the car in
+    /// hand: a session kept of it is being looked at. Of a third car nothing
+    /// stays, however many are looked at, and the next car described leaves
+    /// its own part alone (the owner, 2026-12-21, «Так, лише поточне»).
+    pub fn library_beside(&mut self, other: &VehicleContextInput) -> &KnowledgeLibrary {
+        let mut programmes = vec![other.vehicle_program.as_str()];
+        programmes.extend(
+            self.last_context
+                .iter()
+                .map(|one| one.vehicle_program.as_str()),
+        );
+        self.library.keep_only_programmes(&programmes);
+        &self.library
+    }
+
     pub fn library_snapshot(&self) -> LibrarySnapshot {
         self.library.snapshot().clone()
     }
@@ -156,16 +173,30 @@ impl SessionService {
     }
 
     /// The survey of the car described, its routines settled with the
-    /// configuration read out of it in this session, if one was.
+    /// configuration read out of it in this session, if one was. The one that
+    /// is kept is the answer where the car, its configuration and the data are
+    /// those it was made of: a check asks for it at every one of its parts.
     pub fn survey(&mut self, context: &VehicleContextInput) -> VehicleSurveySnapshot {
         // The car described is the car in hand: only its part of a library
         // file stays in (the owner, 2026-12-21).
-        self.library.keep_only_programme(&context.vehicle_program);
+        let is_read_anew = self.library.keep_only_programme(&context.vehicle_program);
         let configuration = self.configuration_of(context);
-        let survey = self.library.survey_configured(context, configuration);
+        let kept = self.last_survey.as_ref().filter(|kept| {
+            !is_read_anew
+                && self.last_context.as_ref() == Some(context)
+                && kept.configuration.as_ref() == configuration
+        });
+        if let Some(kept) = kept {
+            return kept.survey.clone();
+        }
+        let configuration = configuration.cloned();
+        let survey = self
+            .library
+            .survey_configured(context, configuration.as_ref());
         self.last_survey = Some(Arc::new(KeptSurvey {
             survey: survey.clone(),
             json: OnceLock::new(),
+            configuration,
         }));
         self.last_context = Some(context.clone());
         survey
@@ -454,6 +485,51 @@ mod tests {
             let key = format!("\"{sentence}\":");
             assert_eq!(words.matches(&key).count(), 2, "{sentence}");
         }
+    }
+
+    /// A check surveyed its car five times over, with nothing changed in
+    /// between, and each time the car waited for it (2027-01-01).
+    #[test]
+    fn a_car_is_surveyed_again_only_where_something_of_it_has_changed() {
+        let mut service = SessionService::new();
+        let car = VehicleContextInput {
+            vehicle_program: "X250".into(),
+            model_year: Some(2009),
+            powertrain: None,
+            variant: None,
+            market: None,
+            year_breakpoint: None,
+        };
+        let surveyed = |service: &mut SessionService, car: &VehicleContextInput| {
+            let told = service.survey(car);
+            let kept = service.last_survey().expect("the survey is kept");
+            assert_eq!(told.context, *car);
+            assert_eq!(told.modules.len(), kept.modules.len());
+            kept
+        };
+        let first = surveyed(&mut service, &car);
+        assert!(Arc::ptr_eq(&first, &surveyed(&mut service, &car)));
+
+        // Its configuration is read, and then is no more this car's.
+        let options = BTreeMap::from([("ENGINE".to_string(), "V8".to_string())]);
+        service.settle_by_configuration(&car, options, 1);
+        let settled = surveyed(&mut service, &car);
+        assert!(!Arc::ptr_eq(&first, &settled));
+        assert!(Arc::ptr_eq(&settled, &surveyed(&mut service, &car)));
+        service.forget_configuration_unless_on(2);
+        let unsettled = surveyed(&mut service, &car);
+        assert!(!Arc::ptr_eq(&settled, &unsettled));
+
+        // Another engine is stated, and another library is in.
+        let other = VehicleContextInput {
+            powertrain: Some("V8SC".into()),
+            ..car.clone()
+        };
+        surveyed(&mut service, &other);
+        let back = surveyed(&mut service, &car);
+        assert!(!Arc::ptr_eq(&unsettled, &back));
+        service.load_directory("/definitely/not/a/directory");
+        assert!(!Arc::ptr_eq(&back, &surveyed(&mut service, &car)));
     }
 
     #[test]

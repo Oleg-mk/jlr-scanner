@@ -1,22 +1,21 @@
 import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
 import { CauseLines } from "./CauseLines";
-import type { ModuleSurveyEntry, ReadableIdentifierSummary } from "./contracts.generated";
+import type { ReadableIdentifierSummary } from "./contracts.generated";
 import { firstTime, lastTime, type InShort } from "./faultTimes";
+import { Pick } from "./LivePick";
 import {
   blockOffers,
   ENGINE_BLOCKS,
+  foundOf,
   isSet,
   MARKS,
   missingText,
-  MOST,
   numberOf,
   numberText,
-  offersOf,
   onTiles,
   parameterName,
   partsOf,
   readableOf,
-  roomFor,
   roomIn,
   sectionsOf,
   titlesOf,
@@ -26,16 +25,14 @@ import {
   widened,
   WINDOW,
   type LiveState,
-  type NameTables,
-  type Offer,
   type Section,
 } from "./liveView";
 import { mileageOf } from "./mileageTable";
-import { Empty, Head, type Go } from "./parts";
+import { Empty, Head, Sign, type Go } from "./parts";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
-import { ANSWERED, type Fault, type View } from "./view";
-import { counts, fixed, language, T, whole, type Language } from "./words";
+import { ANSWERED, hintOf, type Fault, type View } from "./view";
+import { counts, fixed, language, T, whole } from "./words";
 
 export interface LiveProps {
   state: SessionState;
@@ -46,6 +43,10 @@ export interface LiveProps {
   onBlock: (block: string) => void;
   query: string;
   onQuery: (query: string) => void;
+  /** The block whose answers beyond its list are offered in place of the list; and the press that asks it. */
+  beyondOf: string | null;
+  onBeyondOf: (block: string | null) => void;
+  onAsk: (block: string) => void;
   onChoose: (key: string, on: boolean) => void;
   onMark: (kind: "tiles" | "chart", key: string, on: boolean) => void;
   onToggle: () => void;
@@ -245,7 +246,7 @@ function shownOf(live: LiveState, key: string): string {
   return missingText(entry) ?? valueText(live.kept[key]?.value);
 }
 
-function Tiles({ live, titles }: { live: LiveState; titles: Record<string, string> }) {
+function Tiles({ live, titles, view }: { live: LiveState; titles: Record<string, string>; view: View }) {
   const shown = live.tiles.filter((key) => live.set.includes(key));
   const names = onTiles(shown, titles);
   return (
@@ -253,8 +254,9 @@ function Tiles({ live, titles }: { live: LiveState; titles: Record<string, strin
       {shown.map((key) => {
         const kept = live.kept[key];
         const value = kept?.value ?? null;
+        const isNumber = numberOf(value) !== null && value !== null;
         const small =
-          numberOf(value) !== null && value !== null
+          isNumber
             ? [
                 kept.min !== null ? T("мін {v}", { v: numberText(kept.min, value) }) : "",
                 kept.max !== null ? T("макс {v}", { v: numberText(kept.max, value) }) : "",
@@ -268,7 +270,7 @@ function Tiles({ live, titles }: { live: LiveState; titles: Record<string, strin
               {names[key]}
             </div>
             <strong>{shownOf(live, key)}</strong>
-            <small>{small}</small>
+            <small title={isNumber ? undefined : hintOf(view, small)}>{small}</small>
           </div>
         );
       })}
@@ -430,7 +432,7 @@ function Chart({ live, titles }: { live: LiveState; titles: Record<string, strin
 
 // ------------------------------------------------------------------ the table
 
-function Table({ live, sections, mute, onMark, onChoose }: { live: LiveState; sections: Section[]; mute: boolean } & Pick<LiveProps, "onMark" | "onChoose">) {
+function Table({ live, view, sections, mute, onMark, onChoose }: { live: LiveState; view: View; sections: Section[]; mute: boolean } & Pick<LiveProps, "onMark" | "onChoose">) {
   const body = useRef<HTMLTableSectionElement>(null);
   if (live.set.length === 0) {
     return (
@@ -468,7 +470,9 @@ function Table({ live, sections, mute, onMark, onChoose }: { live: LiveState; se
         <td data-l={T("Параметр")} data-b={partsOf(key).block}>
           {name}
         </td>
-        <td data-l={T("Блок")}>{partsOf(key).block}</td>
+        <td data-l={T("Блок")} title={hintOf(view, partsOf(key).block)}>
+          {partsOf(key).block}
+        </td>
         <td className="num val" data-l={T("Значення")}>
           {shownOf(live, key)}
         </td>
@@ -503,9 +507,9 @@ function Table({ live, sections, mute, onMark, onChoose }: { live: LiveState; se
           </label>
         </td>
         <td className="mark" data-l="">
-          <button className="rm" type="button" aria-label={T("Прибрати: {name}", { name })} onClick={() => drop(key)}>
+          <Sign className="rm" says={T("Прибрати: {name}", { name })} onClick={() => drop(key)}>
             ×
-          </button>
+          </Sign>
         </td>
       </tr>
     );
@@ -579,9 +583,9 @@ function CodeCard({ code, fault, onAdd, onPutAway }: { code: string; fault: Faul
     <div className="panel lvpick lvcode" id="lvpick">
       <div className="panelhead">
         <h3>{code}</h3>
-        <button className="pickclose" type="button" aria-label={T("Прибрати код {code}", { code })} onClick={onPutAway}>
+        <Sign className="pickclose" says={T("Прибрати код {code}", { code })} onClick={onPutAway}>
           ×
-        </button>
+        </Sign>
       </div>
       <div className="lvsay">
         {fault === undefined ? null : <p className="lvbig">{fault.text}</p>}
@@ -616,176 +620,19 @@ function CodeCard({ code, fault, onAdd, onPutAway }: { code: string; fault: Faul
   );
 }
 
-interface PickProps {
-  readable: ModuleSurveyEntry[];
-  /** The blocks' names, by block. */
-  named: Record<string, string>;
-  general: readonly ReadableIdentifierSummary[];
-  set: string[];
-  code: LiveState["code"];
-  block: string;
-  query: string;
-  names: NameTables;
-  lang: Language;
-  onBlock: (block: string) => void;
-  onQuery: (query: string) => void;
-  onChoose: (key: string, on: boolean) => void;
-  /** The way back to the code whose values are watched; without one the list stands by itself. */
-  onBack: (() => void) | null;
-}
-
-/** SDD's general list behind the search; the first sixty found are shown. */
-const SHOWN = 60;
-
-/**
- * A block that answered, its parameters - the car's own first - and a search. One thing is offered
- * once: what the block has is not found again in the general list under the same words and unit,
- * and one the panel opened with from that list stands ticked in the block's own.
- */
-const Pick = memo(function Pick({ readable, named, general, set, code, block, query, names, lang, onBlock, onQuery, onChoose, onBack }: PickProps) {
-  const entry = readable.find((one) => one.ecuFamily === block) ?? readable[0];
-  const fam = entry.ecuFamily;
-  const all = useMemo(() => offersOf(fam, general), [fam, general]);
-  const view = useMemo(() => {
-    void lang;
-    const nameOf = (offer: Offer) => parameterName(offer.name, offer.texts, names);
-    const wordsOf = (offer: Offer) => `${nameOf(offer)}|${offer.unit ?? ""}`;
-    const held = blockOffers(entry);
-    const inBlock = new Set([...held.own, ...held.type].map((offer) => offer.key));
-    const byKey = new Map(all.map((offer) => [offer.key, offer]));
-    const read = new Map<string, Offer>();
-    for (const key of set) {
-      const offer = byKey.get(key);
-      if (offer !== undefined && !inBlock.has(key)) read.set(wordsOf(offer), offer);
-    }
-    const once = new Set<string>();
-    const mapped = (list: Offer[]) =>
-      list
-        .map((offer) => (set.includes(offer.key) ? offer : (read.get(wordsOf(offer)) ?? offer)))
-        .filter((offer) => !once.has(offer.key) && Boolean(once.add(offer.key)));
-    const own = mapped(held.own);
-    const type = mapped(held.type);
-    const mine = new Set([...own, ...type].map((offer) => offer.key));
-    const same = new Set([...own, ...type].map(wordsOf));
-    const rest = all.filter((offer) => !mine.has(offer.key) && !same.has(wordsOf(offer)));
-    return { own, type, rest, nameOf };
-  }, [entry, all, set, names, lang]);
-  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
-  const hit = (offer: Offer) => {
-    const hay = `${view.nameOf(offer)} ${unitWord(offer.unit)}`.toLowerCase();
-    return words.every((word) => hay.includes(word));
-  };
-  const a = view.own.filter(hit);
-  const b = view.type.filter(hit);
-  const g = words.length > 0 ? view.rest.filter(hit) : [];
-  const shown = g.slice(0, SHOWN);
-  const listed = new Map([...view.own, ...view.type, ...shown].map((offer) => [offer.key, offer]));
-  const titles = titlesOf([...listed.keys()], false, (key) => {
-    const offer = listed.get(key);
-    return offer === undefined ? partsOf(key).name : view.nameOf(offer);
-  });
-  const fits = roomFor({ set, code });
-  const option = (offer: Offer) => {
-    const on = set.includes(offer.key);
-    const off = !on && !fits(offer.key);
-    const unit = unitWord(offer.unit);
-    return (
-      <label className={off ? "lvopt off" : "lvopt"} key={offer.key}>
-        <input type="checkbox" className="lvbox" checked={on} disabled={off} onChange={(event) => onChoose(offer.key, event.target.checked)} />
-        <span>{titles[offer.key]}</span>
-        {unit === "" ? null : <small>{unit}</small>}
-      </label>
-    );
-  };
-  const group = (title: string, list: Offer[]) =>
-    list.length === 0 ? null : (
-      <>
-        <div className="eyebrow lvgroup">{title}</div>
-        {list.map(option)}
-      </>
-    );
-  const total = view.rest.length;
-  const generalLine =
-    words.length > 0 ? (
-      g.length === 0 ? null : (
-        <>
-          {group(T("Загальний список"), shown)}
-          {g.length > SHOWN ? <div className="lvmore">{T("Ще {n} — уточніть пошук.", { n: whole(g.length - SHOWN) })}</div> : null}
-        </>
-      )
-    ) : (
-      <div className="lvmore">
-        {T("Загальний список — ще {n} {w}, знайдіть пошуком.", {
-          n: whole(total),
-          w: counts(total, "параметр", "параметри", "параметрів"),
-        })}
-      </div>
-    );
-  return (
-    <div className="panel lvpick" id="lvpick">
-      <div className="panelhead">
-        <h3>{T("Додати параметри")}</h3>
-      </div>
-      <label className="eyebrow lvlabel" htmlFor="lvblock">
-        {T("Блок")}
-      </label>
-      <select id="lvblock" className="lvsel" value={fam} onChange={(event) => onBlock(event.target.value)}>
-        {readable.map((one) => {
-          const held = blockOffers(one);
-          return (
-            <option key={one.ecuFamily} value={one.ecuFamily}>
-              {`${one.ecuFamily} — ${named[one.ecuFamily] ?? one.ecuFamily} · ${held.own.length + held.type.length}`}
-            </option>
-          );
-        })}
-      </select>
-      <input
-        id="lvq"
-        className="pickq lvq"
-        type="search"
-        placeholder={T("Пошук параметра")}
-        aria-label={T("Пошук параметра")}
-        autoComplete="off"
-        value={query}
-        onChange={(event) => onQuery(event.target.value)}
-      />
-      <div className="lvlistwrap">
-        <div className="lvlist" role="group" aria-label={T("Параметри блоку {id}", { id: fam })}>
-          {a.length > 0 || b.length > 0 || g.length > 0 ? (
-            <>
-              {group(T("Для цього авто"), a)}
-              {group(T("Для цього блоку"), b)}
-              {generalLine}
-            </>
-          ) : words.length > 0 ? (
-            <div className="picknone">{T("Нічого не знайдено.")}</div>
-          ) : (
-            generalLine
-          )}
-        </div>
-      </div>
-      <div className="lvcount">{code === null ? T("Вибрано {n} з {max}", { n: set.length, max: MOST }) : T("Можна додати ще {n}", { n: roomIn(set) })}</div>
-      {onBack === null ? null : (
-        <button className="secondary lvturn" type="button" onClick={onBack}>
-          ← {T("Повернутися до коду")}
-        </button>
-      )}
-    </div>
-  );
-});
-
 // ------------------------------------------------------------------ the page
 
-export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose, onMark, onToggle, onPutAway }: LiveProps) {
-  const { live, names, order, answers, lists } = state;
+export function Live({ state, view, go, block, onBlock, query, onQuery, beyondOf, onBeyondOf, onAsk, onChoose, onMark, onToggle, onPutAway }: LiveProps) {
+  const { live, names, order, answers, lists, beyond } = state;
   const answered = useMemo(() => widened(order.filter((entry) => answers.get(entry.ecuFamily)?.state === "SUCCEEDED"), lists), [order, answers, lists]);
   const readable = useMemo(() => readableOf(answered), [answered]);
   const named = useMemo(() => Object.fromEntries(view.blocks.map((one) => [one.id, one.name])), [view]);
+  const found = useMemo(() => [...beyond].flatMap(([id, told]) => foundOf(id, told)), [beyond]);
   // The data's own words for a parameter: it is called by them before its first reading is there.
   const texts = useMemo(() => {
     const offers = readable.map(blockOffers).flatMap(({ own, type }) => [...own, ...type]);
-    return new Map(offers.map((offer) => [offer.key, offer.texts]));
-  }, [readable]);
+    return new Map([...found, ...offers].map((offer) => [offer.key, offer.texts]));
+  }, [readable, found]);
   // The code to whose values others are being added: the list stands in place of its card.
   const [adding, setAdding] = useState<LiveState["code"]>(null);
   const lang = language();
@@ -821,8 +668,8 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
   const nameOf: Namer = (key) => parameterName(partsOf(key).name, texts.get(key) ?? live.kept[key]?.value?.nameTexts ?? {}, names);
   const titles = titlesOf(live.set, true, nameOf);
   const values = code === null ? [] : valuesOf(lists, code);
-  const states = new Set(values.filter((one) => !one.isMeasured).map((one) => one.key));
-  const sections = sectionsOf(live.set, states, titlesOf(live.set, false, nameOf));
+  const byTheDozen = new Set([...found, ...values.filter((one) => !one.isMeasured)].map((one) => one.key));
+  const sections = sectionsOf(live.set, byTheDozen, titlesOf(live.set, false, nameOf));
   const left = roomIn(live.set) > 0 ? 0 : values.filter((one) => !live.set.includes(one.key)).length;
   const dials = live.dial.speed !== null || live.dial.rpm !== null;
   // The engine's own block is known and gave no answer: the page says whose figures are not there.
@@ -841,7 +688,7 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
       <Head page="live" go={go} />
       {code === null ? null : (
         <div className="stats lvcodes">
-          <Tiles live={live} titles={titles} />
+          <Tiles live={live} titles={titles} view={view} />
         </div>
       )}
       <div className="split lvsplit">
@@ -852,7 +699,7 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
               <Dial kind="speed" live={live} />
               <div className={shownTiles.length > 2 ? "cl-screen many" : "cl-screen"}>
                 {shownTiles.length > 0 ? (
-                  <Tiles live={live} titles={titles} />
+                  <Tiles live={live} titles={titles} view={view} />
                 ) : (
                   <div className="empty cl-empty">{T("Позначте «Плитка» біля параметра в таблиці.")}</div>
                 )}
@@ -865,7 +712,7 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
             </div>
           ) : (
             <div className="stats" id="lvtiles">
-              <Tiles live={live} titles={titles} />
+              <Tiles live={live} titles={titles} view={view} />
             </div>
           )}
           <div id="lvmain">
@@ -885,7 +732,7 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
                   <Status live={live} onToggle={onToggle} />
                 </div>
               </div>
-              <Table live={live} sections={sections} mute={mute} onMark={onMark} onChoose={onChoose} />
+              <Table live={live} view={view} sections={sections} mute={mute} onMark={onMark} onChoose={onChoose} />
               {left === 0 ? null : (
                 <p className="muted gatenote">
                   {T("Разом читаються не всі: щоб додати ще {n} {w} до цього коду, приберіть зайві рядки.", {
@@ -918,8 +765,16 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, onChoose
             query={query}
             names={names}
             lang={lang}
+            most={lists?.get(beside)?.beyond ?? 0}
+            told={beyond.get(beside)}
+            isBeyond={beyondOf === beside}
+            canAsk={state.here && state.connected}
+            isReading={live.run && live.halt === null && live.set.length > 0}
+            isEngineOn={state.ignition === "RUNNING"}
             onBlock={onBlock}
             onQuery={onQuery}
+            onBeyond={onBeyondOf}
+            onAsk={onAsk}
             onChoose={onChoose}
             onBack={code === null ? null : () => turn(null, ".lvturn")}
           />

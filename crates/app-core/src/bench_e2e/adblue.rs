@@ -5,7 +5,8 @@
 
 use super::*;
 use crate::adapter_unavailable;
-use crate::adblue_service::{AdBlueResult, AdBlueService, AdBlueStep, AdBlueTransaction};
+use crate::adblue_service::{AdBlueService, AdBlueStep};
+use crate::both_ways::{EitherRequest, EitherResult};
 use crate::live_read_service::LIVE_READ_FLOOR;
 use app_contracts::{
     AdBlueCatalyst, AdBlueFinding, AdBlueHint, AdBlueOffer, AdBlueRequest, AdBlueSays,
@@ -138,15 +139,15 @@ impl Checked {
                 AdBlueStep::Ask(due) => due,
             };
             let payload = match &due.transaction {
-                AdBlueTransaction::Module(transaction) => transaction.encoded_payload(),
-                AdBlueTransaction::Standard(transaction) => transaction.encoded_payload(),
+                EitherRequest::Module(transaction) => transaction.encoded_payload(),
+                EitherRequest::Standard(transaction) => transaction.encoded_payload(),
             };
             let request_payload = payload.to_vec();
             let answer =
                 instead(payload).or_else(|| self.car.answer_at(&due.ecu_family, payload, self.now));
             let answer = answer.filter(|answer| !answer.is_empty());
             let result = match &due.transaction {
-                AdBlueTransaction::Module(_) => AdBlueResult::Module(
+                EitherRequest::Module(_) => EitherResult::Module(
                     answer
                         .map(|raw_diagnostic_response| MongooseUdsReadResult {
                             route: VehicleRouteId::HsCan,
@@ -158,7 +159,7 @@ impl Checked {
                         })
                         .ok_or_else(adapter_unavailable),
                 ),
-                AdBlueTransaction::Standard(_) => AdBlueResult::Standard(
+                EitherRequest::Standard(_) => EitherResult::Standard(
                     answer
                         .map(|raw_diagnostic_response| MongooseJ1979ReadResult {
                             route: VehicleRouteId::HsCan,
@@ -511,6 +512,27 @@ fn the_engines_own_word_ends_a_drive_that_no_code_asked_for() {
     let shown = check.go(true, 200.0, nothing_else);
     let end = shown.last().unwrap();
     assert_eq!(end.finding, Some(AdBlueFinding::CatalystGood));
+    assert_eq!(end.catalyst, AdBlueCatalyst::Tried);
+}
+
+/// The engine's own word is asked for again where it is refused for now, its
+/// ignition not fully on: only a refusal for good is taken for one.
+#[test]
+fn a_word_refused_for_now_is_asked_for_again() {
+    let mut check = Checked::of(BenchAdBlue::Sound, &BOTH);
+    let now = check.now;
+    check.car.answer_at("PCM", &[0x10, 0x03], now).unwrap();
+    let clear = [0x14, 0xFF, 0xFF, 0xFF];
+    check.car.answer_at("PCM", &clear, now).unwrap();
+    let refused = Cell::new(0);
+    let not_now = |asked: &[u8]| {
+        let is_refused = asked.first() == Some(&0x01) && refused.get() < 4;
+        refused.set(refused.get() + u8::from(is_refused));
+        is_refused.then(|| vec![0x7F, 0x01, 0x22])
+    };
+    let shown = check.go(true, 200.0, not_now);
+    let end = shown.last().unwrap();
+    assert_eq!(refused.get(), 4);
     assert_eq!(end.catalyst, AdBlueCatalyst::Tried);
 }
 

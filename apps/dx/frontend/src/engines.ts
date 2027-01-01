@@ -1,4 +1,4 @@
-import type { VinDecodeSnapshot } from "./contracts.generated";
+import type { VehicleContextInput, VinDecodeSnapshot } from "./contracts.generated";
 import type { Car } from "./cars";
 import table from "./engines.json";
 import { decimal, T, unit, W } from "./words";
@@ -89,6 +89,9 @@ export function engineInNumber(decoded: VinDecodeSnapshot | null): NamedEngine |
 const engineShort = (engine: Pick<NamedEngine, "litres" | "layout">): string =>
   `${decimal(engine.litres.toFixed(1))}${engine.layout === null ? "" : ` ${engine.layout}`}`;
 
+/** "5,0 V8 бензин": the engine in one breath. */
+export const engineBrief = (engine: Engine): string => `${engineShort(engine)} ${T(FUEL[engine.fuel])}${engine.hybrid ? ` ${engine.hybrid}` : ""}`;
+
 /** The model with its engine beside it: the one the person chose, else the one the car's number names (2026-12-27). */
 export function modelWithEngine(named: {
   car: Car;
@@ -98,6 +101,13 @@ export function modelWithEngine(named: {
 }): string {
   const engine = named.chosen && named.engine !== null ? named.engine : engineInNumber(named.decoded);
   return engine === null ? named.car.model : `${named.car.model} ${engineShort(engine)}`;
+}
+
+/** "3,0 V6": the engine a car was described with when it was read, by SDD's own words for it; none where the year had several such. */
+export function engineOf(car: Car, { powertrain, variant }: Pick<VehicleContextInput, "powertrain" | "variant">): string | null {
+  const its = powertrain === null ? [] : enginesOf(car).filter((one) => one.kind === powertrain && (variant === null || variantOf(one.litres, [variant]) !== null));
+  const [words, ...others] = new Set(its.map(engineShort));
+  return words === undefined || others.length > 0 ? null : words;
 }
 
 export const fuelWord = (fuel: Engine["fuel"]): string => T(FUEL[fuel]);

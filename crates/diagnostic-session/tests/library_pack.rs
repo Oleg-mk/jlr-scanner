@@ -154,6 +154,7 @@ fn card(contents_sha256: &str) -> (String, String) {
         valid_until: "2026-10-05".into(),
         issue_code: "AB12-CD34".into(),
         issuer: ISSUER_NAME.into(),
+        edition: None,
         bundles: BTreeMap::from([(PACK_FILE_NAME.to_string(), contents_sha256.to_string())]),
     };
     let public = public_key_hex(&key);
@@ -499,6 +500,15 @@ fn another_car_described_lets_the_last_ones_part_go() {
     // A part read in beside it - a number decoded, say - goes at the next car described.
     assert!(file.ensure_programme("PROGRAM-A"));
     assert!(file.keep_only_programme("PROGRAM-B"));
+    assert_eq!(file.snapshot(), b.snapshot());
+    // A session kept of another car is looked at (2026-12-31): its part stands
+    // beside that of the car in hand, and goes with the next one looked at.
+    assert!(file.keep_only_programmes(&["PROGRAM-A", "PROGRAM-B"]));
+    let mut both = alone("PROGRAM-A");
+    assert!(both.ensure_programme("PROGRAM-B"));
+    assert_eq!(file.snapshot(), both.snapshot());
+    assert!(!file.keep_only_programmes(&["PROGRAM-B", "PROGRAM-A"]));
+    assert!(file.keep_only_programmes(&["NO-SUCH-PROGRAMME", "PROGRAM-B"]));
     assert_eq!(file.snapshot(), b.snapshot());
     // A car the file holds nothing of lets the others go all the same.
     assert!(file.keep_only_programme("NO-SUCH-PROGRAMME"));
@@ -889,6 +899,33 @@ fn a_card_as_the_service_signs_it_is_one_of_ours() {
     let changed = card.replace("2026-10-05", "2027-10-05");
     let not_ours = copy.take_card(&changed, &[&public], TODAY);
     assert_eq!(not_ours, Err(NotTaken::Card));
+}
+
+/// From schema 3 the card says which edition of the application the code
+/// opens (ADR-0050, amended 2026-12-31), under the same signature: these two
+/// came out of the service's own code, under the test key. One whose edition
+/// was changed by hand, or left out, is not ours.
+#[test]
+fn a_card_that_says_the_edition_it_opens_is_ours_until_the_edition_is_changed() {
+    let card = |edition: &str, signature: &str| {
+        format!(
+            r#"{{"schema_version":3,"issued_to":"Тест Тестенко","issued_on":"2026-09-05","valid_until":"2026-10-05","issue_code":"0641-1CDB","issuer":"ProwlOne","edition":"{edition}","bundles":{{"library.prowlone":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}},"key_id":"84e0f2da","signature":"{signature}"}}"#
+        )
+    };
+    let whole = card("PROFESSIONAL", "1bbfd04f1c84f9c07fa0000e7d01dfc07bab399bb86b8426b68aa6866abc4ab4017dc1b6286f6169cfb24e7207680e21459b40450bb72a6cfa61365a266dec03");
+    let free = card("FREE", "b9d5332c555c96ae765a5c97414469b184826ce75cf675da48dbe0e29b5c109d0c8b769de623a8dc7b9e82aec61d997a2addda38fdbfb030a0943c1851ef6c09");
+    let public = public_key_hex(&signing_key_from_hex(TEST_SEED).unwrap());
+    let copy = ServerCopy::at(&temp("edition-signed-elsewhere"));
+    let taken = |card: &str| copy.take_card(card, &[&public], TODAY);
+    assert!(taken(&whole).is_ok());
+    assert!(taken(&free).is_ok());
+    let not_ours = Err(NotTaken::Card);
+    assert_eq!(taken(&free.replace("FREE", "PROFESSIONAL")), not_ours);
+    let before = r#""schema_version":2"#;
+    let older = free.replace(r#""schema_version":3"#, before);
+    assert_eq!(taken(&older), not_ours);
+    assert_eq!(taken(&older.replace(r#""edition":"FREE","#, "")), not_ours);
+    assert_eq!(taken(&free.replace(r#""edition":"FREE","#, "")), not_ours);
 }
 
 /// A newer edition gathers beside the one in use: with what every car needs

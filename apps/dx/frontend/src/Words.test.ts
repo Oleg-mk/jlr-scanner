@@ -4,6 +4,7 @@ import codes from "./codes.json";
 import counted from "./counted.json";
 import reasons from "./reasons.json";
 import table from "./words.json";
+import { setLanguage, small } from "./words";
 
 /**
  * Three languages, one at a time on the screen (the owner, 2026-12-08). A word
@@ -65,6 +66,13 @@ describe("the words of the application", () => {
       expect(en).not.toMatch(cyrillic);
       expect(ru).not.toMatch(/[іїєґ]/i);
     }
+  });
+
+  it("begins a name small inside a line, and leaves a name of its own as it is", () => {
+    setLanguage("uk");
+    expect(["Подушки безпеки", "ABS", "Rear left height sensor"].map(small)).toEqual(["подушки безпеки", "ABS", "Rear left height sensor"]);
+    setLanguage("en");
+    expect(["Air suspension", "Terrain Response", "Digital audio — module C"].map(small)).toEqual(["air suspension", "Terrain Response", "digital audio — module C"]);
   });
 
   it("speaks to a car's owner: no word of the workshop, none of the kitchen", () => {

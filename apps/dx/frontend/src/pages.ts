@@ -64,14 +64,17 @@ export const PAGES: readonly PageName[] = [...CAR_PAGES, MODEL];
 /** The checks made with the car in hand while their page is open, one car having them and another not (ADR-0055 to ADR-0059). */
 const TRIALS = ["stopstart", "misfire", "gearbox", "fueltrim", "adblue"] as const;
 export type TrialPage = (typeof TRIALS)[number];
-export const isTrialPage = (page: PageId | "crashes"): page is TrialPage => (TRIALS as readonly string[]).includes(page);
+export const isTrialPage = (page: Place): page is TrialPage => (TRIALS as readonly string[]).includes(page);
 
 /**
  * What may be asked for and has steps of its own before it: a page, or the crashes beside the mileage, which are asked of the
- * airbags' block when they are opened, and not every car has them (ADR-0060).
+ * airbags' block when they are opened, and not every car has them (ADR-0060); or the sessions of the car in hand, "own", where
+ * those of every car stand open without one (ADR-0049, Professional).
  */
-export type Place = PageId | "crashes";
+export type Place = PageId | "crashes" | "own";
 /** What is made with the car in hand, and one car has it and another not. */
 export type Made = TrialPage | "crashes";
 export const isMade = (place: Place): place is Made => place === "crashes" || isTrialPage(place);
-export const nameOfPlace = (place: Place): string => (place === "crashes" ? T("Аварії") : T(PAGES.find((one) => one.id === place)?.label ?? ""));
+/** The page it is, or is a view of. */
+export const pageOfPlace = (place: Place): PageId => (place === "crashes" ? "mileage" : place === "own" ? "sessions" : place);
+export const nameOfPlace = (place: Place): string => (place === "crashes" ? T("Аварії") : T(PAGES.find((one) => one.id === pageOfPlace(place))?.label ?? ""));

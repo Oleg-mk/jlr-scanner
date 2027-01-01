@@ -13,7 +13,7 @@ use diagnostic_environment::{
     DiagnosticEnvironmentResolver, ReadableIdentifier, ReadableQualification,
 };
 use knowledge::{
-    ApplicabilityResolution, EntityKind, KnowledgeEntity, KnowledgeStore, StopStartCheck,
+    ApplicabilityResolution, ClaimKey, EntityKind, KnowledgeEntity, KnowledgeStore, StopStartCheck,
     StopStartParts, ValidationState, VehicleContext, Wording, STOP_START_CLAIM,
     STOP_START_PARTS_CLAIM, STOP_START_PARTS_ID,
 };
@@ -29,10 +29,53 @@ const GEARBOX_QUALIFIER: &str = "CM_QUAL_TRANS_TYPE";
 /// by the key.
 pub const POWER_MODE: u16 = 0xDD06;
 
-/// Whether that answer says that the ignition is off. SDD's catalogue names
-/// the states of its lower five bits: from `Key out` to `Post ignition`.
+/// How the ignition stands. At "Accessory" most modules answer, and the
+/// engine's may keep to itself what it has counted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ignition {
+    Off,
+    Accessory,
+    On,
+    Running,
+}
+
+/// What that answer says of it, by its first byte: SDD's catalogue names the
+/// states of the lower five bits, from `Key out` to a start in progress. Of
+/// the last of them it says that the state is undefined.
+pub fn ignition_of(word: u8) -> Option<Ignition> {
+    match word & 0x1F {
+        0..=3 | 5 => Some(Ignition::Off),
+        4 => Some(Ignition::Accessory),
+        6 => Some(Ignition::On),
+        7..=30 => Some(Ignition::Running),
+        _ => None,
+    }
+}
+
+/// Whether the key and not the system has stopped an engine at rest.
 pub fn is_ignition_off(answer: &[u8]) -> bool {
-    answer.first().is_some_and(|state| state & 0x1F <= 5)
+    let said = answer.first().and_then(|word| ignition_of(*word));
+    matches!(said, Some(Ignition::Off | Ignition::Accessory))
+}
+
+/// Whether the data have that number of this module on this car. A record
+/// that hangs on something the person has not said counts: to be asked and to
+/// refuse does a module no harm.
+pub fn tells_the_ignition(store: &KnowledgeStore, car: &VehicleContext, ecu_family: &str) -> bool {
+    let number = KnowledgeEntity {
+        kind: EntityKind::IdentifierParameter,
+        id: format!("DID-0x{POWER_MODE:04X}"),
+    };
+    store.names_of_module(ecu_family).into_iter().any(|name| {
+        let module = VehicleContext {
+            ecu_family: Some(name),
+            ..car.clone()
+        };
+        store.records_about(&number).any(|record| {
+            matches!(record.key, ClaimKey::ParameterDefinition { .. })
+                && record.applicability.resolve(&module) != ApplicabilityResolution::NotApplicable
+        })
+    })
 }
 
 /// An identifier of the check as one that may be read (`ADR-0012`): SDD's

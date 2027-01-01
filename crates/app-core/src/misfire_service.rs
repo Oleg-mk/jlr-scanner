@@ -64,6 +64,8 @@ const MISFIRES_FROM: u32 = 5;
 const ENGINE_EVERY: u64 = 3;
 /// After so many failures in a row what was never answered is not asked again.
 const FAILURES_BEFORE_DROP: u32 = 2;
+/// One that refuses for now is asked again no sooner.
+const REFUSED_FOR: Duration = Duration::from_secs(1);
 /// A module that says nothing at all for so long is not there.
 const SILENT_AFTER: Duration = Duration::from_secs(10);
 /// The check is not left on by itself for longer than this.
@@ -162,6 +164,8 @@ struct Run {
     last_request: Option<Instant>,
     /// When the module last answered anything at all.
     heard: Option<Instant>,
+    /// Its last word was that it does not tell now.
+    refuses_for_now: bool,
     changes: Vec<Value>,
     synthetic: bool,
 }
@@ -232,9 +236,13 @@ impl MisfireService {
             self.finish(MisfireVerdict::Ended);
             return MisfireStep::Ended;
         }
+        let apart = match run.refuses_for_now {
+            true => REFUSED_FOR,
+            false => LIVE_READ_FLOOR,
+        };
         if run
             .last_request
-            .is_some_and(|last| now.duration_since(last) < LIVE_READ_FLOOR)
+            .is_some_and(|last| now.duration_since(last) < apart)
         {
             return MisfireStep::Rest;
         }
@@ -354,6 +362,7 @@ impl Run {
             asked: 0,
             last_request: None,
             heard: None,
+            refuses_for_now: false,
             changes: Vec::new(),
             synthetic: false,
         };
@@ -439,6 +448,12 @@ impl Run {
         if is_told {
             entry.is_answered = true;
             entry.failures = 0;
+            self.refuses_for_now = false;
+            return;
+        }
+        // Not now is not never: it is asked on, and tells when it can.
+        if matches!(&brought, Some(Err(error)) if error.is_for_now()) {
+            self.refuses_for_now = true;
             return;
         }
         entry.failures += 1;
@@ -574,6 +589,7 @@ impl Run {
             road_speed: engine(ROAD_SPEED),
             load: engine(LOAD),
             watch_complete: self.watch_complete,
+            refuses_for_now: self.refuses_for_now,
             route_validation: self.route_validation(),
             error: None,
             report_available,
@@ -598,6 +614,7 @@ impl Run {
             "adapter": self.adapter,
             "verdict": self.verdict,
             "watch_complete": self.watch_complete,
+            "refuses_for_now": self.refuses_for_now,
             "cylinders_told_by": match self.asks_which() {
                 Some(_) => "THE_ENGINE",
                 None => "SDD",
@@ -659,6 +676,7 @@ fn idle() -> MisfireSnapshot {
         road_speed: None,
         load: None,
         watch_complete: None,
+        refuses_for_now: false,
         route_validation: String::new(),
         error: None,
         report_available: false,

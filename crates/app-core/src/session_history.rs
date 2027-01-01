@@ -1,7 +1,8 @@
-//! The car's history on this computer (`ADR-0049`, amended 2026-12-21): the
-//! sessions the application kept of it, each as its file holds it - what the
-//! check found and what was done after it. Files are read, never written; a
-//! file that is no session of ours is left out and counted.
+//! The history on this computer (`ADR-0049`, amended 2026-12-21): the
+//! sessions the application kept of a car, each as its file holds it - what
+//! the check found and what was done after it - and since 2026-12-31 those of
+//! every car. Files are read, never written; a file that is no session of ours
+//! is left out and counted.
 //!
 //! The rules are the prototype's, which the owner accepted for the page on
 //! 2026-12-08 and 2026-12-15: a block's codes are those of its last read
@@ -15,10 +16,10 @@ use crate::kline_read_service::KLINE_OPERATION_FAULT_MEMORY;
 use crate::module_read_service::{
     bytes_of, dtc_summaries, DS2_FAULT_MEMORY_OPERATION, KWP_FAULT_CODES_OPERATION,
 };
-use crate::session_report_service::autosave_folder;
+use crate::session_report_service::{autosave_folder, autosave_path};
 use app_contracts::{
     AdBlueFinding, CrashRecordRead, CrashRecords, CylinderMark, DtcSummary, FaultRecords,
-    FuelTrimFinding, FuelTrimVerdict, GearboxFinding, GearsMark, KeptAdBlue, KeptCode,
+    FuelTrimFinding, FuelTrimVerdict, GearboxFinding, GearsMark, KeptAdBlue, KeptCar, KeptCode,
     KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageKind,
     MileageReading, SessionHistorySnapshot, StopStartVerdict, VehicleContextInput,
 };
@@ -26,7 +27,7 @@ use diagnostic_session::KnowledgeLibrary;
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use uds_execution::decode_dtc_by_status_mask;
 
 /// No battery shows this by itself: from here on the generator is charging.
@@ -167,6 +168,8 @@ impl GatewayCode {
 #[derive(Default, Deserialize)]
 #[serde(default)]
 struct Survey {
+    /// The car the modules were listed for.
+    context: Option<VehicleContextInput>,
     modules: Vec<SurveyModule>,
 }
 
@@ -244,6 +247,87 @@ fn told(read: &Read) -> Option<Told> {
     })
 }
 
+/// What one of the folder's files holds.
+enum Held {
+    /// A session of a car.
+    Session(Box<Bundle>, u64),
+    /// The digital model's, which is no car's.
+    Bench,
+    /// Not a session of ours, or not one that could be read.
+    Nothing,
+}
+
+fn held_in(path: &Path) -> Held {
+    let bundle = std::fs::read(path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Bundle>(&bytes).ok());
+    match bundle {
+        None => Held::Nothing,
+        Some(bundle) if bundle.session_mode.as_deref() == Some("bench") => Held::Bench,
+        Some(bundle) => {
+            let started = bundle.session_started_unix_ms.unwrap_or_default();
+            Held::Session(Box::new(bundle), started)
+        }
+    }
+}
+
+/// The session files in `base`'s folder, those begun last first, and how many
+/// entries the system would not give. No folder yet is no session kept yet; a
+/// folder that cannot be read is said so, not taken for one with none (the
+/// re-audit of 2026-12-22, finding 11).
+fn files_of(base: &Path) -> Result<(Vec<PathBuf>, u32), String> {
+    let mut files = Vec::new();
+    let mut not_given = 0;
+    let entries = match std::fs::read_dir(autosave_folder(base)) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((files, 0)),
+        Err(error) => {
+            return Err(format!(
+                "the sessions kept on this computer could not be read: {error}"
+            ))
+        }
+    };
+    for entry in entries {
+        // An entry the system would not give is one more file not read.
+        let Ok(entry) = entry else {
+            not_given += 1;
+            continue;
+        };
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with("prowlone-session-") && name.ends_with(".json") {
+            files.push(entry.path());
+        }
+    }
+    // Each is named by the moment it began.
+    files.sort();
+    files.reverse();
+    Ok((files, not_given))
+}
+
+/// The sessions `is_wanted` says yes to, newest first, but for the one that
+/// began at `under_way`.
+fn sessions_of(
+    base: &Path,
+    under_way: u128,
+    is_wanted: impl Fn(&Bundle) -> bool,
+) -> Result<(Vec<RawSession>, u32), String> {
+    let (files, mut unreadable) = files_of(base)?;
+    let mut found = Vec::new();
+    for file in files {
+        match held_in(&file) {
+            Held::Nothing => unreadable += 1,
+            Held::Session(bundle, started)
+                if u128::from(started) != under_way && is_wanted(&bundle) =>
+            {
+                found.push(summary(*bundle, started));
+            }
+            Held::Session(..) | Held::Bench => {}
+        }
+    }
+    found.sort_by_key(|one| std::cmp::Reverse(one.session.started_unix_ms));
+    Ok((found, unreadable))
+}
+
 /// The sessions in `base`'s folder that are this car's: by the number it
 /// read of itself, or - for a car that gave none - by its programme and
 /// model-year mark in a session that read none either. The one that began at
@@ -254,65 +338,124 @@ pub fn kept_sessions(
     car: &VehicleContextInput,
     under_way: u128,
 ) -> Result<(Vec<RawSession>, u32), String> {
-    let mut found = Vec::new();
-    let mut unreadable = 0;
-    // No folder yet is no session kept yet; a folder that cannot be read is
-    // said so, not taken for a car with none (the re-audit of 2026-12-22,
-    // finding 11).
-    let entries = match std::fs::read_dir(autosave_folder(base)) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok((found, 0)),
-        Err(error) => {
-            return Err(format!(
-                "the sessions kept on this computer could not be read: {error}"
-            ))
-        }
-    };
-    for entry in entries {
-        // An entry the system would not give is one more file not read.
-        let Ok(entry) = entry else {
-            unreadable += 1;
-            continue;
-        };
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !name.starts_with("prowlone-session-") || !name.ends_with(".json") {
-            continue;
-        }
-        let Some(bundle) = std::fs::read(entry.path())
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Bundle>(&bytes).ok())
-        else {
-            unreadable += 1;
-            continue;
-        };
-        if bundle.session_mode.as_deref() == Some("bench") {
-            continue;
-        }
-        let started = bundle.session_started_unix_ms.unwrap_or_default();
-        if u128::from(started) == under_way {
-            continue;
-        }
-        let its = number_of(&bundle);
-        let same = match (vin, its.as_deref()) {
+    sessions_of(base, under_way, |bundle| {
+        match (vin, number_of(bundle).as_deref()) {
             (Some(ours), Some(theirs)) => ours.trim().eq_ignore_ascii_case(theirs),
-            (None, None) => bundle
-                .module_reads
-                .iter()
-                .find_map(|read| read.vehicle.as_ref())
-                .is_some_and(|vehicle| {
-                    vehicle
-                        .vehicle_program
-                        .eq_ignore_ascii_case(&car.vehicle_program)
-                        && vehicle.year_breakpoint == car.year_breakpoint
-                }),
+            (None, None) => read_as(bundle).is_some_and(|vehicle| {
+                vehicle
+                    .vehicle_program
+                    .eq_ignore_ascii_case(&car.vehicle_program)
+                    && vehicle.year_breakpoint == car.year_breakpoint
+            }),
             _ => false,
-        };
-        if same {
-            found.push(summary(bundle, started));
         }
+    })
+}
+
+/// The sessions of every car in `base`'s folder. One in which no car said a
+/// word is of no car, and is left out.
+pub fn every_session(base: &Path, under_way: u128) -> Result<(Vec<RawSession>, u32), String> {
+    sessions_of(base, under_way, is_of_a_car)
+}
+
+/// Whether there is one of them: the newest are looked into first, and none
+/// after the one that is.
+pub fn is_any_session(base: &Path, under_way: u128) -> Result<bool, String> {
+    let (files, _) = files_of(base)?;
+    Ok(files.iter().any(|file| match held_in(file) {
+        Held::Session(bundle, started) => u128::from(started) != under_way && is_of_a_car(&bundle),
+        Held::Bench | Held::Nothing => false,
+    }))
+}
+
+/// The one session that began then, where its file is still there and is one
+/// of a car.
+pub fn one_session(base: &Path, started: u64) -> Option<RawSession> {
+    match held_in(&autosave_path(base, u128::from(started))) {
+        Held::Session(bundle, its) if its == started && is_of_a_car(&bundle) => {
+            Some(summary(*bundle, started))
+        }
+        _ => None,
     }
-    found.sort_by_key(|one| std::cmp::Reverse(one.session.started_unix_ms));
-    Ok((found, unreadable))
+}
+
+/// The car as the first of its modules was read as.
+fn read_as(bundle: &Bundle) -> Option<&VehicleContextInput> {
+    bundle
+        .module_reads
+        .iter()
+        .find_map(|read| read.vehicle.as_ref())
+}
+
+/// The car of a session: as its modules were read, or listed where none was.
+fn car_of(bundle: &Bundle) -> Option<&VehicleContextInput> {
+    let listed = bundle
+        .survey
+        .as_ref()
+        .and_then(|survey| survey.context.as_ref());
+    read_as(bundle).or(listed)
+}
+
+fn is_of_a_car(bundle: &Bundle) -> bool {
+    car_of(bundle).is_some() && (!bundle.module_reads.is_empty() || number_of(bundle).is_some())
+}
+
+impl RawSession {
+    /// The car as it was described to be read.
+    pub fn vehicle(&self) -> Option<&VehicleContextInput> {
+        self.session.car.as_ref().map(|car| &car.vehicle)
+    }
+
+    /// The session with its codes as these data word them for `car`; bare
+    /// where no data are given.
+    fn told(
+        self,
+        library: Option<&KnowledgeLibrary>,
+        car: Option<&VehicleContextInput>,
+    ) -> KeptSession {
+        let Self {
+            mut session,
+            reports,
+            records,
+        } = self;
+        let car = car.cloned().unwrap_or_default();
+        for (block, data, first) in reports {
+            let Ok(report) = decode_dtc_by_status_mask(&data) else {
+                continue;
+            };
+            let late: Vec<bool> = report
+                .records
+                .iter()
+                .map(|record| !first.contains(&record.code))
+                .collect();
+            for (dtc, late) in dtc_summaries(&report, library, &block, &car)
+                .into_iter()
+                .zip(late)
+            {
+                session.codes.push(KeptCode {
+                    ecu_family: block.clone(),
+                    dtc,
+                    late,
+                    kept: None,
+                });
+            }
+        }
+        for code in &mut session.codes {
+            let its = records.iter().rev().find(|kept| {
+                kept.ecu_family == code.ecu_family
+                    && kept.code == code.dtc.code
+                    && kept.failure_type == code.dtc.failure_type
+            });
+            code.kept = its.cloned();
+        }
+        number_the_events(
+            session
+                .codes
+                .iter_mut()
+                .filter_map(|code| code.kept.as_mut()),
+        );
+        session
+    }
 }
 
 /// The codes worded as the loaded data words them for this car.
@@ -324,56 +467,58 @@ pub fn worded(
 ) -> SessionHistorySnapshot {
     let sessions = raw
         .into_iter()
-        .map(
-            |RawSession {
-                 mut session,
-                 reports,
-                 records,
-             }| {
-                for (block, data, first) in reports {
-                    let Ok(report) = decode_dtc_by_status_mask(&data) else {
-                        continue;
-                    };
-                    let late: Vec<bool> = report
-                        .records
-                        .iter()
-                        .map(|record| !first.contains(&record.code))
-                        .collect();
-                    for (dtc, late) in dtc_summaries(&report, Some(library), &block, car)
-                        .into_iter()
-                        .zip(late)
-                    {
-                        session.codes.push(KeptCode {
-                            ecu_family: block.clone(),
-                            dtc,
-                            late,
-                            kept: None,
-                        });
-                    }
-                }
-                for code in &mut session.codes {
-                    let its = records.iter().rev().find(|kept| {
-                        kept.ecu_family == code.ecu_family
-                            && kept.code == code.dtc.code
-                            && kept.failure_type == code.dtc.failure_type
-                    });
-                    code.kept = its.cloned();
-                }
-                number_the_events(
-                    session
-                        .codes
-                        .iter_mut()
-                        .filter_map(|code| code.kept.as_mut()),
-                );
-                session
-            },
-        )
+        .map(|one| one.told(Some(library), Some(car)))
         .collect();
     SessionHistorySnapshot {
         kept: true,
         sessions,
         unreadable,
     }
+}
+
+/// Every car's sessions as a list of them shows them: each with its car, the
+/// year its number says among it, and its codes bare. The words of a code are
+/// in the data of its own car, and those are read for the session that is
+/// opened, by [`whole`].
+pub fn listed(
+    raw: Vec<RawSession>,
+    library: &KnowledgeLibrary,
+    unreadable: u32,
+) -> SessionHistorySnapshot {
+    let mut years: BTreeMap<String, Option<u16>> = BTreeMap::new();
+    let sessions = raw
+        .into_iter()
+        .map(|one| {
+            let mut session = one.told(None, None);
+            if let Some(car) = &mut session.car {
+                car.model_year = car.vin.as_ref().and_then(|vin| {
+                    *years
+                        .entry(vin.clone())
+                        .or_insert_with(|| library.decode_vin(vin).model_year)
+                });
+            }
+            session
+        })
+        .collect();
+    SessionHistorySnapshot {
+        kept: true,
+        sessions,
+        unreadable,
+    }
+}
+
+/// One session whole, its codes in the words of its own car's data, which the
+/// caller has read in.
+pub fn whole(raw: RawSession, library: &KnowledgeLibrary) -> KeptSession {
+    let car = raw.vehicle().cloned();
+    let mut session = raw.told(Some(library), car.as_ref());
+    if let Some(car) = &mut session.car {
+        car.model_year = car
+            .vin
+            .as_ref()
+            .and_then(|vin| library.decode_vin(vin).model_year);
+    }
+    session
 }
 
 /// The car's number as the session read it: `62 F1 90` and seventeen
@@ -596,8 +741,14 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
         .map(|module| module.gateway.clone())
         .filter(|gateway| !gateway.is_empty())
         .collect();
+    let car = car_of(&bundle).map(|vehicle| KeptCar {
+        vin: number_of(&bundle),
+        model_year: None,
+        vehicle: vehicle.clone(),
+    });
     RawSession {
         session: KeptSession {
+            car,
             started_unix_ms: if started > 0 {
                 started
             } else {
@@ -1003,6 +1154,93 @@ mod tests {
         assert_eq!(crashes.records[0], CrashRecordRead::Read, "{crashes:?}");
         assert_eq!(crashes.crashes[0].ignitions, Some(412));
         assert_eq!(history.sessions[1].crash_records, None);
+    }
+
+    /// Every car's sessions (2026-12-31): newest first, each with its own car and its codes by their numbers alone.
+    /// The model's, the one under way, one in which no car said a word and a broken file are of no car.
+    #[test]
+    fn every_cars_sessions_are_listed_each_with_its_car() {
+        let base = std::env::temp_dir().join(format!("prowlone-every-{}", std::process::id()));
+        let folder = autosave_folder(&base);
+        std::fs::create_dir_all(&folder).unwrap();
+        let write = |started: u64, body: &serde_json::Value| {
+            let name = format!("prowlone-session-{started}.json");
+            std::fs::write(folder.join(name), body.to_string()).unwrap()
+        };
+        let any = |under_way: u128| is_any_session(&base, under_way).unwrap();
+        // The cable alone: its voltage was asked, and no car ever.
+        let cable = json!({ "session_mode": "real", "session_started_unix_ms": 700, "module_reads": [],
+                            "adapter_voltage_reads": [{ "state": "MEASURED", "millivolts": 0, "readUnixMs": 5 }] });
+        write(700, &cable);
+        write(400, &session(VIN, 400, "bench"));
+        assert!(!any(0));
+        write(500, &session(VIN, 500, "real"));
+        assert!(any(0));
+        assert!(!any(500));
+
+        write(100, &session(VIN, 100, "real"));
+        // Of another model, and one that gave no number.
+        let mut old = session(VIN, 200, "real");
+        old["car_identifications"] = json!([]);
+        for read in old["module_reads"].as_array_mut().unwrap() {
+            read["vehicle"]["vehicleProgram"] = json!("X350");
+            read["vehicle"]["yearBreakpoint"] = json!("MY03");
+        }
+        write(200, &old);
+        // Named, and the cable taken out before a module was asked.
+        let mut named = session("SALLAAA43AA999999", 300, "real");
+        named["module_reads"] = json!([]);
+        named["sub_network_reads"] = json!([]);
+        named["survey"]["context"] = json!(car());
+        write(300, &named);
+        std::fs::write(folder.join("prowlone-session-600.json"), "{ not a session").unwrap();
+
+        let (raw, unreadable) = every_session(&base, 500).unwrap();
+        let every = listed(raw, &KnowledgeLibrary::built_in(), unreadable);
+        let one = one_session(&base, 100);
+        let none = [400, 600, 700, 999].map(|started| one_session(&base, started).is_none());
+        std::fs::remove_dir_all(&base).ok();
+
+        assert_eq!(every.unreadable, 1);
+        let cars: Vec<(u64, Option<&str>, &str)> = every
+            .sessions
+            .iter()
+            .map(|one| {
+                let car = one.car.as_ref().unwrap();
+                let model = car.vehicle.vehicle_program.as_str();
+                (one.started_unix_ms, car.vin.as_deref(), model)
+            })
+            .collect();
+        assert_eq!(
+            cars,
+            [
+                (300, Some("SALLAAA43AA999999"), "L319"),
+                (200, None, "X350"),
+                (100, Some(VIN), "L319")
+            ]
+        );
+        let first = &every.sessions[2];
+        assert_eq!(first.answered, ["ABS", "KMOD", "TEL"]);
+        let abs = |one: &KeptSession| {
+            let its = one.codes.iter().filter(|code| code.ecu_family == "ABS");
+            its.map(|code| code.dtc.code.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(abs(first), ["C0040", "C0121"]);
+        assert_eq!(every.sessions[0].answered, Vec::<String>::new());
+        // The one that is opened is the same session, and says what its codes are: this program's own words
+        // have the first of them.
+        let mut one = whole(one.unwrap(), &KnowledgeLibrary::built_in());
+        let texts = |one: &KeptSession| {
+            let mut its = one.codes.iter().map(|code| &code.dtc);
+            let known = its.find(|dtc| dtc.code == "C0040");
+            known.unwrap().description_texts.len()
+        };
+        assert_eq!((texts(first), texts(&one)), (0, 2));
+        for code in &mut one.codes {
+            code.dtc.description_texts.clear();
+        }
+        assert_eq!(&one, first);
+        assert_eq!(none, [true; 4]);
     }
 
     /// Finding 10 of the re-audit of 2026-12-22: a block read through its gateway whose part number was not told

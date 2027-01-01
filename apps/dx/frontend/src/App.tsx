@@ -4,7 +4,7 @@ import { Battery } from "./Battery";
 import { Cause } from "./Cause";
 import { heldOf, type Lead } from "./causesView";
 import { Configuration, type ConfigTab } from "./Configuration";
-import type { HeldFaultCode } from "./contracts.generated";
+import type { HeldFaultCode, KeptSession } from "./contracts.generated";
 import { DialogWindow, type Dialog } from "./Dialogs";
 import type { Engine } from "./engines";
 import { Faults, type FaultsBy } from "./Faults";
@@ -18,7 +18,7 @@ import { ModelPage } from "./ModelPage";
 import { Network } from "./Network";
 import { Overview, type EngineChoice } from "./Overview";
 import { Misfire } from "./Misfire";
-import { isTrialPage, type PageId, type Place } from "./pages";
+import { isTrialPage, pageOfPlace, type PageId, type Place } from "./pages";
 import type { Go } from "./parts";
 import { standing, startScroll, type Scroll } from "./scroll";
 import { Service, type ServiceTab } from "./Service";
@@ -53,8 +53,11 @@ export function App({ session }: { session: CarSession }) {
   const [procRow, setProcRow] = useState<string | null>(null);
   const [wholeRow, setWholeRow] = useState<string | null>(null);
   const [comparing, setComparing] = useState(false);
+  const [everySession, setEverySession] = useState(false);
+  const [sessionTyped, setSessionTyped] = useState("");
   const [gearboxPart, setGearboxPart] = useState<GearboxPart>("clutches");
   const [liveQuery, setLiveQuery] = useState("");
+  const [liveBeyond, setLiveBeyond] = useState<string | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
   const [openFault, setOpenFault] = useState<string | null>(null);
   const [faultsBy, setFaultsBy] = useState<FaultsBy>("blocks");
@@ -95,6 +98,18 @@ export function App({ session }: { session: CarSession }) {
   useEffect(() => {
     openPage.current = page;
   }, [page]);
+  // Every car's sessions, where the card opens them; without a car that was checked there are those alone (Professional).
+  const isEvery = state.isPro && (everySession || stage < 3);
+  const isEveryOpen = page === "sessions" && isEvery && stepsTo("sessions", state) === null;
+  const everyOpen = useRef(isEveryOpen);
+  useEffect(() => {
+    everyOpen.current = isEveryOpen;
+    // A car that comes while they are looked at takes nobody away from them.
+    if (isEveryOpen) setEverySession(true);
+  }, [isEveryOpen]);
+  useEffect(() => {
+    if (isEveryOpen) void session.readEverySession();
+  }, [isEveryOpen, stage, session]);
   useEffect(() => {
     if (openPage.current !== "model") setTrail([]);
     setBlock(null);
@@ -104,8 +119,14 @@ export function App({ session }: { session: CarSession }) {
     setConfigRow(null);
     setLiveBlock(null);
     setLiveQuery("");
-    setSessionRow(null);
-    setComparing(false);
+    setLiveBeyond(null);
+    if (everyOpen.current) setSessionRow((row) => (row === "now" ? null : row));
+    else {
+      setSessionRow(null);
+      setComparing(false);
+      setEverySession(false);
+      setSessionTyped("");
+    }
     setProcRow(null);
     setWholeRow(null);
     setGearboxPart("clutches");
@@ -139,6 +160,7 @@ export function App({ session }: { session: CarSession }) {
 
   const readSoftware = useCallback(() => void session.readPassports(), [session]);
   const readCauses = useCallback((codes: HeldFaultCode[]) => void session.readFaultCauses(codes), [session]);
+  const readWhole = useCallback((kept: KeptSession) => void session.readWhole(kept), [session]);
 
   // The live values are read while their page is open on a car that has been read, and stop when it closes.
   const { connected } = state;
@@ -196,6 +218,7 @@ export function App({ session }: { session: CarSession }) {
   const liveChoose = useCallback((key: string, on: boolean) => session.liveChoose(key, on), [session]);
   const liveMark = useCallback((kind: "tiles" | "chart", key: string, on: boolean) => session.liveMark(kind, key, on), [session]);
   const liveToggle = useCallback(() => session.liveToggle(), [session]);
+  const liveAsk = useCallback((block: string) => void session.askBeyond(block), [session]);
 
   const show = useCallback((to: PageId, then?: () => void) => {
     setPage(to);
@@ -300,12 +323,13 @@ export function App({ session }: { session: CarSession }) {
     setDialog({ kind: "report", state, view, session: chosen });
   };
   const close = useCallback(() => {
+    if (dialog?.kind === "pro" && dialog.back !== undefined) return setDialog(dialog.back);
     setDialog(null);
     requestAnimationFrame(() => {
       if (opener.current?.isConnected) opener.current.focus();
       else root.current?.querySelector<HTMLElement>(".screen h2")?.focus();
     });
-  }, []);
+  }, [dialog]);
 
   const closeList = useCallback(() => {
     setChoosing(false);
@@ -320,7 +344,8 @@ export function App({ session }: { session: CarSession }) {
     setDialog(null);
     setTrail([]);
     if (wanted === "crashes") setMileagePart("crashes");
-    show(wanted === "crashes" ? "mileage" : wanted);
+    if (wanted === "own") setEverySession(false);
+    show(pageOfPlace(wanted));
   }, [isReady, wanted, show]);
 
   // A car that does not name its engine is asked about at once: nothing else is done before it is chosen.
@@ -492,6 +517,28 @@ export function App({ session }: { session: CarSession }) {
                   onAgain={hands.onBringAgain}
                   onDisconnect={() => void session.disconnectModel()}
                 />
+              ) : page === "sessions" && steps === null ? (
+                <History
+                  state={state}
+                  view={stage === 3 ? view : null}
+                  go={go}
+                  isEvery={isEvery}
+                  onEvery={(next) => {
+                    if (next || !isRefused("own")) setEverySession(next);
+                  }}
+                  query={sessionTyped}
+                  onQuery={setSessionTyped}
+                  onWhole={readWhole}
+                  chosen={sessionRow}
+                  onChoose={(key) => {
+                    setSessionRow(key);
+                    setComparing(false);
+                  }}
+                  comparing={comparing}
+                  onCompare={compare}
+                  onReport={(chosen, by, who) => (who === undefined || chosen.current ? report(by, chosen) : open({ kind: "kept", session: chosen, who }, by))}
+                  onPro={(by) => open({ kind: "pro" }, by)}
+                />
               ) : steps !== null || view === null ? (
                 <Closed {...hands} page={page} go={go} steps={steps ?? []} state={state} view={view} engine={engineChoice} />
               ) : page === "faults" ? (
@@ -640,21 +687,6 @@ export function App({ session }: { session: CarSession }) {
                   onRefresh={(blocks) => void session.refreshCodes(blocks)}
                   onPro={(by) => open({ kind: "pro" }, by)}
                 />
-              ) : page === "sessions" ? (
-                <History
-                  state={state}
-                  view={view}
-                  go={go}
-                  chosen={sessionRow}
-                  onChoose={(key) => {
-                    setSessionRow(key);
-                    setComparing(false);
-                  }}
-                  comparing={comparing}
-                  onCompare={compare}
-                  onReport={(chosen, by) => report(by, chosen)}
-                  onPro={(by) => open({ kind: "pro" }, by)}
-                />
               ) : page === "live" ? (
                 <Live
                   state={state}
@@ -664,6 +696,9 @@ export function App({ session }: { session: CarSession }) {
                   onBlock={setLiveBlock}
                   query={liveQuery}
                   onQuery={setLiveQuery}
+                  beyondOf={liveBeyond}
+                  onBeyondOf={setLiveBeyond}
+                  onAsk={liveAsk}
                   onChoose={liveChoose}
                   onMark={liveMark}
                   onToggle={liveToggle}
@@ -685,6 +720,7 @@ export function App({ session }: { session: CarSession }) {
           hands={{ ...hands, engine: engineChoice }}
           onClose={close}
           onReport={() => report(null)}
+          onPro={(back) => setDialog({ kind: "pro", back })}
         />
       ) : null}
     </>

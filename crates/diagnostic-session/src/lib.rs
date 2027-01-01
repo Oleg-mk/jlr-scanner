@@ -33,6 +33,7 @@ pub mod mileage;
 pub mod misfire;
 pub mod pack;
 pub mod parameter_text;
+pub mod past;
 pub mod presence;
 pub mod routine_runs;
 mod routine_steps;
@@ -61,13 +62,13 @@ pub use knowledge::battery::{
 
 use app_contracts::{
     AcceptedOperationSummary, CatalogueComparison, CauseList, CauseRequest, CauseSelfTest,
-    CheckPage, ComplaintChoice, FaultCausesList, FaultCausesRequest, GatewaySummary, LibraryIssue,
-    LibraryIssueIntegrity, LibraryPart, LibrarySnapshot, LibraryState, LiveLists, LiveListsRequest,
-    ManifestFailure, MarkerEntry, ModuleApplicability, ModuleSurveyEntry, PassportReading,
-    PowertrainVariants, ProgrammeEntry, ReadableIdentifierSummary, RouteStatus, RouteSummary,
-    RoutineRunPlan, RoutineWithheld, SelfTestSummary, ServiceProcedureList, StopStartRequest,
-    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
-    WakeSummary,
+    CheckPage, ComplaintChoice, FaultCausesList, FaultCausesRequest, GatewaySummary,
+    LibraryEdition, LibraryIssue, LibraryIssueIntegrity, LibraryPart, LibrarySnapshot,
+    LibraryState, LiveLists, LiveListsRequest, ManifestFailure, MarkerEntry, ModuleApplicability,
+    ModuleSurveyEntry, PassportReading, PowertrainVariants, ProgrammeEntry,
+    ReadableIdentifierSummary, RouteStatus, RouteSummary, RoutineRunPlan, RoutineWithheld,
+    SelfTestSummary, ServiceProcedureList, StopStartRequest, VehicleCatalogueSnapshot,
+    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot, WakeSummary,
 };
 use diagnostic_environment::{
     DiagnosticEnvironmentPlan, DiagnosticEnvironmentResolution, DiagnosticEnvironmentResolver,
@@ -818,6 +819,7 @@ impl KnowledgeLibrary {
                     valid_until: String::new(),
                     days_left: -1,
                     issuer: String::new(),
+                    edition: LibraryEdition::Free,
                     integrity: LibraryIssueIntegrity::NoStamp,
                 });
                 library.snapshot.message = refusal_message(&issue);
@@ -952,6 +954,7 @@ impl KnowledgeLibrary {
                     valid_until: String::new(),
                     days_left: -1,
                     issuer: String::new(),
+                    edition: LibraryEdition::Free,
                     integrity: LibraryIssueIntegrity::NoStamp,
                 });
                 library.snapshot.message = refusal_message(&issue);
@@ -1085,21 +1088,31 @@ impl KnowledgeLibrary {
     /// file holding nothing but this car's part, it is `ensure_programme`.
     /// `true` when the store changed.
     pub fn keep_only_programme(&mut self, programme: &str) -> bool {
-        let name = programme_piece(programme);
+        self.keep_only_programmes(&[programme])
+    }
+
+    /// The same for the car in hand and another beside it, whose kept session
+    /// is being looked at (`ADR-0049`, amended 2026-12-31): two cars' parts at
+    /// the most, however many are looked at one after another.
+    pub fn keep_only_programmes(&mut self, programmes: &[&str]) -> bool {
+        let names: Vec<String> = programmes.iter().map(|one| programme_piece(one)).collect();
         let others = self.pack.as_ref().is_some_and(|state| {
             state.loaded.iter().any(|loaded| {
                 loaded.starts_with(PROGRAMME_PIECE)
-                    && *loaded != name
+                    && !names.contains(loaded)
                     && state.file.piece(loaded).is_some()
             })
         });
         if others {
             self.release_programmes();
         }
-        let read = self.ensure_programme(programme);
+        let mut read = false;
+        for programme in programmes {
+            read |= self.ensure_programme(programme);
+        }
         if others && !read {
-            // Nothing of this car's in the file: the counts and the routes are
-            // the store's as it stands now.
+            // Nothing of theirs in the file: the counts and the routes are the
+            // store's as it stands now.
             self.refresh_counts();
         }
         read || others
@@ -1325,14 +1338,17 @@ impl KnowledgeLibrary {
     fn engines_of(&self, car: &VehicleContextInput) -> Vec<String> {
         let mut context = vehicle_context(car);
         context.powertrain = None;
-        let result = self
+        let engines_named = |record: &KnowledgeRecord| {
+            record.entity.kind == EntityKind::EcuFamily
+                && matches!(
+                    record.applicability.powertrain,
+                    DimensionConstraint::OneOf { .. }
+                )
+        };
+        let engines: BTreeSet<&String> = self
             .store
-            .query(&KnowledgeQuery::for_vehicle(context).include_indeterminate(true));
-        let engines: BTreeSet<&String> = result
-            .records
-            .iter()
-            .filter(|entry| entry.record.entity.kind == EntityKind::EcuFamily)
-            .filter_map(|entry| match &entry.record.applicability.powertrain {
+            .of_vehicle(&context, engines_named)
+            .filter_map(|(record, _)| match &record.applicability.powertrain {
                 DimensionConstraint::OneOf { values } => Some(values),
                 _ => None,
             })
@@ -1535,6 +1551,16 @@ impl KnowledgeLibrary {
             }
         }
         found
+    }
+
+    /// What a module can be asked of the car's past (`ADR-0062`): of all it
+    /// may be read by, the numbers whose names say that they are of it.
+    pub fn past_numbers(
+        &self,
+        context: &VehicleContext,
+        ecu_family: &str,
+    ) -> Vec<past::PastNumber> {
+        past::of_module(&self.read_by(context, ecu_family))
     }
 
     /// The self tests the loaded data declares for this module on this car
@@ -1907,6 +1933,15 @@ impl KnowledgeLibrary {
     /// The request and the response the engine's module of this car is
     /// diagnosed by, where it is on the pair the standard has for itself.
     fn engine_identifiers(&self, context: &VehicleContext) -> Option<(u32, u32)> {
+        self.engine_by_the_standard(context)
+            .map(|(_, identifiers)| identifiers)
+    }
+
+    /// The same, with the name of the module.
+    pub fn engine_by_the_standard(
+        &self,
+        context: &VehicleContext,
+    ) -> Option<(&'static str, (u32, u32))> {
         misfire::ENGINE_FAMILIES.iter().find_map(|family| {
             let route = self.route(context, family, READ_DATA_BY_IDENTIFIER_CAPABILITY);
             match route.as_deref() {
@@ -1915,7 +1950,7 @@ impl KnowledgeLibrary {
                 {
                     let (request, response) =
                         (&plan.physical_request_id, &plan.physical_response_id);
-                    Some((request.value, response.value))
+                    Some((*family, (request.value, response.value)))
                 }
                 _ => None,
             }
@@ -2121,22 +2156,12 @@ impl KnowledgeLibrary {
         for name in self.store.names_of_module(ecu_family) {
             let mut context = context.clone();
             context.ecu_family = Some(name);
-            let result = self
-                .store
-                .query(&KnowledgeQuery::for_vehicle(context).include_indeterminate(true));
-            for entry in &result.records {
-                if entry.applicability_resolution == ApplicabilityResolution::NotApplicable
-                    || entry.record.entity.kind != EntityKind::ModuleAssembly
-                {
-                    continue;
-                }
-                let ClaimKey::Custom { name } = &entry.record.key else {
-                    continue;
-                };
-                if name != IVS_ASSEMBLY_CLAIM {
-                    continue;
-                }
-                let KnowledgeValue::Text { value } = &entry.record.value else {
+            let assemblies = |record: &KnowledgeRecord| {
+                record.entity.kind == EntityKind::ModuleAssembly
+                    && claim_of(record) == Some(IVS_ASSEMBLY_CLAIM)
+            };
+            for (record, _) in self.store.of_vehicle(&context, assemblies) {
+                let KnowledgeValue::Text { value } = &record.value else {
                     continue;
                 };
                 if let Some(assembly) = parse_assembly(value) {
@@ -2156,17 +2181,12 @@ impl KnowledgeLibrary {
     /// The programme-level texts the loaded data states for this car under
     /// custom claim names (the configuration's scheme and sources, ADR-0028).
     fn programme_texts(&self, context: &VehicleContext) -> Vec<(String, String)> {
-        let result = self
-            .store
-            .query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
-        result
-            .records
-            .iter()
-            .filter(|entry| {
-                entry.applicability_resolution == ApplicabilityResolution::Applicable
-                    && entry.record.entity.kind == EntityKind::VehicleProgram
+        self.store
+            .of_vehicle(context, |record| {
+                record.entity.kind == EntityKind::VehicleProgram
             })
-            .filter_map(|entry| match (&entry.record.key, &entry.record.value) {
+            .filter(|(_, resolution)| *resolution == ApplicabilityResolution::Applicable)
+            .filter_map(|(record, _)| match (&record.key, &record.value) {
                 (ClaimKey::Custom { name }, KnowledgeValue::Text { value }) => {
                     Some((name.clone(), value.clone()))
                 }
@@ -2218,20 +2238,14 @@ impl KnowledgeLibrary {
     /// The layout of this car's configuration: every parameter of every
     /// block the loaded data describes, in block and byte order.
     pub fn ccf_layout(&self, context: &VehicleContext) -> Vec<ccf::CcfParameter> {
-        let result = self
+        let mut layout: Vec<ccf::CcfParameter> = self
             .store
-            .query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
-        let mut layout: Vec<ccf::CcfParameter> = result
-            .records
-            .iter()
-            .filter(|entry| {
-                entry.applicability_resolution == ApplicabilityResolution::Applicable
-                    && entry.record.entity.kind == EntityKind::ConfigurationParameter
+            .of_vehicle(context, |record| {
+                record.entity.kind == EntityKind::ConfigurationParameter
             })
-            .filter_map(|entry| match &entry.record.value {
-                KnowledgeValue::Text { value } => {
-                    ccf::parse_parameter(&entry.record.entity.id, value)
-                }
+            .filter(|(_, resolution)| *resolution == ApplicabilityResolution::Applicable)
+            .filter_map(|(record, _)| match &record.value {
+                KnowledgeValue::Text { value } => ccf::parse_parameter(&record.entity.id, value),
                 _ => None,
             })
             .collect();
@@ -2258,25 +2272,19 @@ impl KnowledgeLibrary {
             .filter(|(_, fitment)| fitment == "optional")
             .map(|(family, _)| family)
             .collect();
-        let result = self
-            .store
-            .query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
         let mut codes: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
         let mut definitions: Vec<(String, String, presence::Alternative)> = Vec::new();
         let mut rules = presence::PresenceRules::default();
-        for entry in &result.records {
-            if entry.applicability_resolution == ApplicabilityResolution::NotApplicable
-                || entry.record.entity.kind != EntityKind::EcuFamily
-                || !optional.contains(&entry.record.entity.id)
-            {
-                continue;
-            }
+        let of_an_optional = |record: &KnowledgeRecord| {
+            record.entity.kind == EntityKind::EcuFamily && optional.contains(&record.entity.id)
+        };
+        for (record, _) in self.store.of_vehicle(context, of_an_optional) {
             let (ClaimKey::Custom { name }, KnowledgeValue::Text { value }) =
-                (&entry.record.key, &entry.record.value)
+                (&record.key, &record.value)
             else {
                 continue;
             };
-            let family = entry.record.entity.id.clone();
+            let family = record.entity.id.clone();
             let fields: BTreeMap<&str, &str> = value
                 .split(';')
                 .filter_map(|part| part.split_once('='))
@@ -3238,6 +3246,14 @@ pub fn survey_vehicle(
     )
 }
 
+/// The name of a claim SDD's data make in words of their own.
+fn claim_of(record: &KnowledgeRecord) -> Option<&str> {
+    match &record.key {
+        ClaimKey::Custom { name } => Some(name),
+        _ => None,
+    }
+}
+
 /// What is known of a car in the words SDD's menus ask by; see
 /// [`KnowledgeLibrary::car_qualifiers`].
 pub fn car_qualifiers(
@@ -3266,24 +3282,23 @@ pub fn car_qualifiers(
     // engine and its capacity are stated, several where they are not - and
     // the layout of the configuration, whose options say which qualifier
     // each sets.
-    let result =
-        store.query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
+    let of_both = |record: &KnowledgeRecord| {
+        record.entity.kind == EntityKind::ConfigurationParameter
+            || claim_of(record) == Some(VARIANT_QUALIFIERS_CLAIM)
+    };
     let mut variants = Vec::new();
-    for entry in &result.records {
-        if entry.applicability_resolution == ApplicabilityResolution::NotApplicable {
-            continue;
-        }
-        let KnowledgeValue::Text { value } = &entry.record.value else {
+    for (record, resolution) in store.of_vehicle(context, of_both) {
+        let KnowledgeValue::Text { value } = &record.value else {
             continue;
         };
-        match (&entry.record.key, entry.record.entity.kind) {
+        match (&record.key, record.entity.kind) {
             (ClaimKey::Custom { name }, _) if name == VARIANT_QUALIFIERS_CLAIM => {
                 variants.push(presence::parse_condition(value));
             }
             (_, EntityKind::ConfigurationParameter)
-                if entry.applicability_resolution == ApplicabilityResolution::Applicable =>
+                if resolution == ApplicabilityResolution::Applicable =>
             {
-                let Some(parameter) = ccf::parse_parameter(&entry.record.entity.id, value) else {
+                let Some(parameter) = ccf::parse_parameter(&record.entity.id, value) else {
                     continue;
                 };
                 let held = configuration.and_then(|options| options.get(&parameter.name));
@@ -3815,17 +3830,18 @@ fn parse_screen_items(value: &str) -> ScreenItems {
 }
 
 fn self_test_screens(store: &KnowledgeStore, context: &VehicleContext) -> SelfTestScreens {
-    let result =
-        store.query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
+    let of_a_screen = |record: &KnowledgeRecord| {
+        claim_of(record).is_some_and(|name| {
+            name.starts_with(ODST_SCREEN_ITEMS_CLAIM_PREFIX)
+                || name.starts_with(ODST_SCREEN_CLAIM_PREFIX)
+        })
+    };
     let mut gathered = SelfTestScreens::default();
-    for entry in &result.records {
-        if entry.applicability_resolution == ApplicabilityResolution::NotApplicable {
-            continue;
-        }
-        let ClaimKey::Custom { name } = &entry.record.key else {
+    for (record, _) in store.of_vehicle(context, of_a_screen) {
+        let ClaimKey::Custom { name } = &record.key else {
             continue;
         };
-        let KnowledgeValue::Text { value } = &entry.record.value else {
+        let KnowledgeValue::Text { value } = &record.value else {
             continue;
         };
         if let Some(remainder) = name.strip_prefix(ODST_SCREEN_ITEMS_CLAIM_PREFIX) {
@@ -4356,28 +4372,35 @@ struct ModuleFacts {
 /// on its fitment (a qualifier the description does not settle), none is
 /// shown rather than a guess.
 fn module_facts_for(store: &KnowledgeStore, context: &VehicleContext) -> ModuleFacts {
-    let result =
-        store.query(&KnowledgeQuery::for_vehicle(context.clone()).include_indeterminate(true));
+    let stated_of_a_module = |record: &KnowledgeRecord| {
+        record.entity.kind == EntityKind::EcuFamily
+            && claim_of(record).is_some_and(|name| {
+                [
+                    FITMENT_CLAIM,
+                    DS2_FAULT_MEMORY_METHOD_CLAIM,
+                    MODULE_CODE_CLAIM,
+                    PHYSICAL_ADDRESS_CLAIM,
+                    CONNECT_METHOD_CLAIM,
+                    GATEWAY_CLAIM,
+                ]
+                .contains(&name)
+            })
+    };
     let mut facts = ModuleFacts::default();
     let mut fitments: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     // SDD's own names of the modules, and the addresses of those that have
     // no identifiers: what a gateway and what is behind it are told by.
     let mut families: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut addresses: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    for entry in &result.records {
-        if entry.applicability_resolution == ApplicabilityResolution::NotApplicable
-            || entry.record.entity.kind != EntityKind::EcuFamily
-        {
-            continue;
-        }
+    for (record, _) in store.of_vehicle(context, stated_of_a_module) {
         let (ClaimKey::Custom { name }, KnowledgeValue::Text { value }) =
-            (&entry.record.key, &entry.record.value)
+            (&record.key, &record.value)
         else {
             continue;
         };
         if name == FITMENT_CLAIM {
             fitments
-                .entry(entry.record.entity.id.clone())
+                .entry(record.entity.id.clone())
                 .or_default()
                 .insert(value.trim().to_string());
             continue;
@@ -4385,19 +4408,19 @@ fn module_facts_for(store: &KnowledgeStore, context: &VehicleContext) -> ModuleF
         if name == DS2_FAULT_MEMORY_METHOD_CLAIM {
             facts
                 .ds2_methods
-                .insert(entry.record.entity.id.clone(), value.trim().to_string());
+                .insert(record.entity.id.clone(), value.trim().to_string());
             continue;
         }
         if name == MODULE_CODE_CLAIM {
             families
                 .entry(value.trim().to_string())
                 .or_default()
-                .insert(entry.record.entity.id.clone());
+                .insert(record.entity.id.clone());
             continue;
         }
         if name == PHYSICAL_ADDRESS_CLAIM {
             addresses
-                .entry(entry.record.entity.id.clone())
+                .entry(record.entity.id.clone())
                 .or_default()
                 .insert(value.trim().to_string());
             continue;
@@ -4416,7 +4439,7 @@ fn module_facts_for(store: &KnowledgeStore, context: &VehicleContext) -> ModuleF
             ) {
                 facts
                     .wakes
-                    .entry(entry.record.entity.id.clone())
+                    .entry(record.entity.id.clone())
                     .or_insert(WakeSummary { module, method });
             }
             continue;
@@ -4441,7 +4464,7 @@ fn module_facts_for(store: &KnowledgeStore, context: &VehicleContext) -> ModuleF
         .filter_map(|name| field(name).map(|value| format!("{name}={value}")))
         .collect();
         found
-            .entry(entry.record.entity.id.clone())
+            .entry(record.entity.id.clone())
             .or_insert(GatewaySummary {
                 main_net: field("main_net"),
                 sub_net: field("sub_net"),

@@ -1,7 +1,7 @@
 import type { FaultCounters, FaultMoment, FaultRecords } from "./contracts.generated";
 import { parameterName, valueText, type NameTables } from "./liveView";
 import type { Fault } from "./view";
-import { counts, day, dayShort, T, unit, whole } from "./words";
+import { clock, counts, day, dayShort, T, unit, whole } from "./words";
 
 /**
  * When each code was set (ADR-0052): what its block wrote down the first time and the last, and what it has counted
@@ -9,7 +9,6 @@ import { counts, day, dayShort, T, unit, whole } from "./words";
  * block did not write down is not shown.
  */
 
-const two = (n: number) => String(n).padStart(2, "0");
 
 const kmOf = (moment: FaultMoment): string | null =>
   moment.kilometres === null ? null : `${whole(moment.kilometres)} ${unit("km")}`;
@@ -105,7 +104,7 @@ export function momentsOf(kept: FaultRecords, names: NameTables): { columns: str
   add(T("Пробіг"), (moment) => [kmOf(moment), agoOf(moment)]);
   add(T("Дата"), (moment) => {
     const date = dateOf(moment);
-    return date === null ? [null, null] : [day(date), `${two(date.getHours())}:${two(date.getMinutes())}`];
+    return date === null ? [null, null] : [day(date), clock(date)];
   });
   const readings = [...new Set(moments.flatMap((moment) => moment.readings.map((reading) => reading.name)))];
   for (const name of readings) {
@@ -134,6 +133,22 @@ export function countersOf(counters: FaultCounters | null): Array<[label: string
     ]);
   }
   return out;
+}
+
+/** A count that has come to its end stays there, and says only "so many or more". */
+const FULL = 255;
+
+/**
+ * Whether these cannot all be right, by the three things SDD warns of: more good cycles than there were, a first time later
+ * than the last, or more times than there are cycles between the two.
+ */
+export function areAtOdds(counters: FaultCounters | null): boolean {
+  if (counters === null) return false;
+  const { occurrences, cyclesSinceLast: last, passedSinceLast: passed, cyclesSinceFirst: first } = counters;
+  if (last === null) return false;
+  if (passed !== null && passed > last) return true;
+  if (first === null || first >= FULL) return false;
+  return first < last || (occurrences !== null && occurrences > first - last + 1);
 }
 
 /** Codes that came together: SDD's events, on the car's own line of kilometres. */

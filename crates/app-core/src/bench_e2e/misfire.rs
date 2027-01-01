@@ -403,6 +403,40 @@ fn an_engine_that_never_says_what_it_counts_ends_the_check() {
     assert_eq!(is_silent.verdict, Some(MisfireVerdict::NoAnswer));
 }
 
+/// An engine that refuses for now, its ignition not fully on, is not one that
+/// counts nothing: it is asked on, and its counts stand as soon as it gives
+/// them (ProwlOne DX's first car, 2027-01-01).
+#[test]
+fn an_engine_that_refuses_for_now_is_asked_until_it_tells() {
+    let four = Cylinders {
+        monitors: vec![0xA2, 0xA3, 0xA4, 0xA5],
+        rows: vec![vec![1, 2, 3, 4]],
+    };
+    let older = EngineToAsk {
+        identifiers: (0x7E0, 0x7E8),
+        elsewhere: None,
+    };
+    for engine in [
+        CylinderOffer::Ready(four),
+        CylinderOffer::AskTheEngine(older),
+    ] {
+        let shown = shown_of(engine, 14.0, |second, request| {
+            Some(match request {
+                _ if second < 6.0 => vec![0x7F, request[0], 0x22],
+                [0x06, 0xA0] => vec![0x46, 0xA0, 0x78, 0x00, 0x00, 0x00],
+                _ => sound(request, |_| (7, 0)),
+            })
+        });
+        let waits = &shown[50];
+        assert_eq!((waits.state, waits.verdict), (MisfireState::Running, None));
+        assert!(waits.refuses_for_now);
+        let end = shown.last().unwrap();
+        assert!(!end.refuses_for_now);
+        let counts: Vec<_> = end.cylinders.iter().map(|one| one.count).collect();
+        assert_eq!(counts, [Some(7); 4]);
+    }
+}
+
 #[test]
 fn a_module_that_counts_nothing_or_says_nothing_ends_the_check() {
     let refuses = shown_for(20.0, |_, request| match request {

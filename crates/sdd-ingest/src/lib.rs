@@ -32,6 +32,7 @@ mod gears;
 mod help_choice;
 mod ivs;
 mod layouts;
+mod live_kin;
 mod live_list;
 mod mdx;
 mod menu_item;
@@ -85,6 +86,7 @@ pub use gearbox_wear::{GearboxWearShelf, GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PA
 pub use gears::{GearsShelf, GEARS_PARSER_ID, GEARS_PARSER_VERSION};
 pub use ivs::{IvsLineageAdapter, IVS_ASSEMBLY_CLAIM, IVS_PARSER_ID};
 pub use layouts::{IdentifierLayout, ModuleLayouts};
+pub use live_kin::LiveKin;
 pub use live_list::{
     LiveLeftOut, LiveListAdapter, LiveWords, LIVE_LIST_PARSER_ID, LIVE_LIST_PARSER_VERSION,
 };

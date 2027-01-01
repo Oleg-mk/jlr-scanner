@@ -99,9 +99,11 @@ mod tests {
     #[test]
     fn the_table_parses_and_covers_the_catalogue() {
         let table = table();
+        // Seven of them stood under the names of other numbers, and are kept
+        // under those too for a library read before 2027-01-01.
         assert_eq!(
             table.len(),
-            4977,
+            4977 + 7,
             "the catalogue's distinct parameter names, all of them"
         );
         // Every row carries both languages; a half-filled row would show a

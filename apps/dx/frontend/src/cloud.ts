@@ -77,7 +77,8 @@ async function ask<T>(path: string, asked: object, within: number, take: (answer
 
 export const cloud: Cloud = {
   card: (code) =>
-    ask("/v1/card", { code }, CARD_WITHIN, async (answer) => {
+    // A program that says nothing of its cards' layout is one of before 2026-12-31, and is given the card it knows.
+    ask("/v1/card", { code, schema: 3 }, CARD_WITHIN, async (answer) => {
       const { card, models } = (await answer.json()) as { card: object; models: string[] | null };
       return { card: JSON.stringify(card), models };
     }),

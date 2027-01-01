@@ -17,7 +17,7 @@ use app_contracts::{
     ProgrammeEntry, VehicleCatalogueSnapshot, VehicleContextInput, VinDecodeSnapshot,
 };
 use knowledge::{
-    ClaimKey, DimensionConstraint, EntityKind, KnowledgeQuery, KnowledgeStore, VehicleContext,
+    ClaimKey, DimensionConstraint, EntityKind, KnowledgeRecord, KnowledgeStore, VehicleContext,
 };
 use std::collections::BTreeMap;
 
@@ -46,16 +46,11 @@ pub fn steps(store: &KnowledgeStore) -> Vec<CarNumberStep> {
         vehicle_program: Some(CAR_NOT_NAMED.to_string()),
         ..VehicleContext::default()
     };
-    let result =
-        store.query(&KnowledgeQuery::for_vehicle(no_car.clone()).include_indeterminate(true));
+    let addressed = |record: &KnowledgeRecord| {
+        record.entity.kind == EntityKind::EcuFamily && record.key == ClaimKey::DiagnosticAddressing
+    };
     let mut found: BTreeMap<String, CarNumberStep> = BTreeMap::new();
-    for entry in &result.records {
-        let record = &entry.record;
-        if record.entity.kind != EntityKind::EcuFamily
-            || record.key != ClaimKey::DiagnosticAddressing
-        {
-            continue;
-        }
+    for (record, _) in store.of_vehicle(&no_car, addressed) {
         let Some(DimensionConstraint::OneOf { values }) =
             record.applicability.other.get(CAR_NUMBER_STEP_DIMENSION)
         else {

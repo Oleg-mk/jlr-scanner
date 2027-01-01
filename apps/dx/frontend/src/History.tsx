@@ -1,11 +1,15 @@
-import { useMemo } from "react";
+import { Fragment, useEffect, useMemo } from "react";
+import type { KeptSession } from "./contracts.generated";
 import { timesOf } from "./faultTimes";
-import { FaultPill, Head, Stat, type Go } from "./parts";
+import { Empty, FaultPill, Head, Sign, Stat, Views, type Go } from "./parts";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
 import {
+  bareOf,
   CMP,
   compareSessions,
+  everyCar,
+  foundAmong,
   sessBlocks,
   sessionBefore,
   sessionsOf,
@@ -13,23 +17,38 @@ import {
   sessVolts,
   TRIED,
   type CompareRow,
+  type KeptOf,
   type Sess,
+  type Who,
 } from "./sessionsView";
-import type { View } from "./view";
-import { day, T, W, whole } from "./words";
+import { ourName, type View } from "./view";
+import { counts, day, T, W, whole } from "./words";
 
 export interface HistoryProps {
   state: SessionState;
-  view: View;
+  /** The car that has been checked; without one there are every car's sessions alone (Professional). */
+  view: View | null;
   go: Go;
+  /** Every car's sessions are open, and not this one's. */
+  isEvery: boolean;
+  onEvery: (isEvery: boolean) => void;
+  /** What is looked for among them. */
+  query: string;
+  onQuery: (query: string) => void;
+  /** One of them is looked at: the words of its codes are asked for. */
+  onWhole: (kept: KeptSession) => void;
   /** The session whose details are open, and whether it stands beside the one before it. */
   chosen: string | null;
   onChoose: (key: string | null) => void;
   comparing: boolean;
   onCompare: (on: boolean) => void;
-  onReport: (session: Sess, by: HTMLElement) => void;
+  /** `who`: it is of another car than the one in hand, or of none in hand. */
+  onReport: (session: Sess, by: HTMLElement, who?: Who) => void;
   onPro: (by: HTMLElement) => void;
 }
+
+/** One half of the page or the other, with the switch between them in the list's head. */
+type Half = Omit<HistoryProps, "isEvery" | "onEvery" | "onPro" | "query" | "onQuery" | "onWhole"> & { views: React.ReactNode };
 
 const NOTICE_KEPT = W("Сесії зберігаються на цьому комп’ютері.");
 const NOTICE_MODEL = W("Сесії цифрової моделі не зберігаються.");
@@ -38,7 +57,7 @@ const NOTICE_MODEL = W("Сесії цифрової моделі не збері
 const dayShort = (date: Date): string => day(date).replace(/ \d{4}$/, "");
 const kmText = (km: number | null, unit: string): string => (km === null ? "—" : `${whole(km)}\u00a0${unitText(unit)}`);
 
-function Tiles({ list, model }: { list: Sess[]; model: boolean }) {
+function Tiles({ list, model, isPro }: { list: Sess[]; model: boolean; isPro: boolean }) {
   const [current, before] = list;
   let codesValue = "—";
   let codesWords = T("минулої сесії немає");
@@ -74,11 +93,35 @@ function Tiles({ list, model }: { list: Sess[]; model: boolean }) {
     } else kmWords = T("немає з чим порівняти");
   }
   return (
-    <div className="stats">
+    <div className={isPro ? "stats paired dated" : "stats"}>
       <Stat label="Сесій цього авто" value={list.length} words={[T(model ? "у цифровій моделі" : "на цьому комп’ютері")]} />
       <Stat label="Остання перевірка" value={day(current.date)} words={[T("ця сесія")]} tone="word" />
       <Stat label="Коди від минулої сесії" value={codesValue} words={[codesWords]} />
       <Stat label="Пробіг від минулої сесії" value={kmValue} words={[kmWords]} />
+    </div>
+  );
+}
+
+/** The same four places over every car's sessions; until they are read nothing is said of their number. */
+function EveryTiles({ cars, isRead }: { cars: KeptOf[]; isRead: boolean }) {
+  const unnamed = cars.filter(({ who }) => who.vin === null).length;
+  const coded = cars.filter(({ list }) => (list[0].faults ?? []).length > 0).length;
+  const waits = [T("читаю сесії")];
+  return (
+    <div className="stats paired dated">
+      <Stat label="Сесій" value={isRead ? cars.reduce((sum, { list }) => sum + list.length, 0) : "—"} words={isRead ? [T("на цьому комп’ютері")] : waits} />
+      <Stat
+        label="Авто"
+        value={isRead ? cars.length - unnamed : "—"}
+        words={isRead ? [unnamed > 0 ? T("ще {n} без VIN", { n: unnamed }) : T("кожне за своїм VIN")] : waits}
+      />
+      <Stat
+        label="Остання сесія"
+        value={isRead && cars.length > 0 ? day(cars[0].list[0].date) : "—"}
+        words={isRead ? cars.slice(0, 1).map(({ name, years }) => `${name} ${years}`) : waits}
+        tone="word"
+      />
+      <Stat label="Авто з кодами" value={isRead ? coded : "—"} words={isRead ? [T("за останньою сесією кожного")] : waits} />
     </div>
   );
 }
@@ -90,8 +133,20 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
   </>
 );
 
-/** The chosen session: what was done, the blocks, what came of it, and its report. */
-function Details({ list, chosen, onChoose, onCompare, onReport }: { list: Sess[] } & Pick<HistoryProps, "chosen" | "onChoose" | "onCompare" | "onReport">) {
+/**
+ * The chosen session: what was done, the blocks, what came of it, and its report. In every car's list it says whose it is
+ * (`of`), and until the words of its codes have been read (`isBare`) its keys wait for them.
+ */
+function Details({
+  list,
+  of,
+  isBare = false,
+  nameOf,
+  chosen,
+  onChoose,
+  onCompare,
+  onReport,
+}: { list: Sess[]; of?: KeptOf; isBare?: boolean; nameOf: (block: string) => string } & Pick<HistoryProps, "chosen" | "onChoose" | "onCompare" | "onReport">) {
   const x = list.find((one) => one.key === chosen);
   if (x === undefined) {
     return (
@@ -111,11 +166,13 @@ function Details({ list, chosen, onChoose, onCompare, onReport }: { list: Sess[]
     <>
       <div className="panelhead">
         <h3>{day(x.date)}</h3>
-        <button className="pickclose" type="button" aria-label={T("Зняти вибір сесії")} onClick={() => onChoose(null)}>
+        <Sign className="pickclose" says={T("Зняти вибір сесії")} onClick={() => onChoose(null)}>
           ×
-        </button>
+        </Sign>
       </div>
+      {of === undefined ? null : <div className="bname">{`${of.name} · ${of.years}`}</div>}
       <dl className="bfacts">
+        {of === undefined ? null : <Fact label="VIN" value={of.who.vin ?? "—"} />}
         <Fact label="Дата" value={day(x.date)} />
         <Fact label="Що зроблено" value={x.did.join(", ") || "—"} />
         <Fact label="Блоки" value={sessBlocks(x)} />
@@ -129,23 +186,29 @@ function Details({ list, chosen, onChoose, onCompare, onReport }: { list: Sess[]
       {x.faults !== null && x.faults.length > 0 ? (
         <>
           <div className="eyebrow">{T("Коди")}</div>
-          <ul className="sscodes">
-            {x.faults.map((fault, at) => (
-              <li key={`${fault.block} ${fault.code} ${at}`}>
-                {`${fault.block} · ${fault.code} — ${fault.text}`}
-                {timesOf(fault).map((time) => (
-                  <small key={time}>{time}</small>
-                ))}
-              </li>
-            ))}
-          </ul>
+          {isBare ? (
+            <p className="muted" role="status">
+              {T("Читаю назви кодів.")}
+            </p>
+          ) : (
+            <ul className="sscodes">
+              {x.faults.map((fault, at) => (
+                <li key={`${fault.block} ${fault.code} ${at}`} title={nameOf(fault.block) === "" ? undefined : `${fault.block} — ${nameOf(fault.block)}`}>
+                  {`${fault.block} · ${fault.code} — ${fault.text}`}
+                  {timesOf(fault).map((time) => (
+                    <small key={time}>{time}</small>
+                  ))}
+                </li>
+              ))}
+            </ul>
+          )}
         </>
       ) : null}
-      <button className="primary" type="button" onClick={(event) => onReport(x, event.currentTarget)}>
+      <button className="primary" type="button" disabled={isBare} onClick={(event) => onReport(x, event.currentTarget, of?.who)}>
         {T("Відкрити звіт")}
       </button>
       {sessionBefore(list, x) !== null ? (
-        <button className="secondary" type="button" onClick={() => onCompare(true)}>
+        <button className="secondary" type="button" disabled={isBare} onClick={() => onCompare(true)}>
           {T("Порівняти з попередньою")}
         </button>
       ) : null}
@@ -156,7 +219,7 @@ function Details({ list, chosen, onChoose, onCompare, onReport }: { list: Sess[]
 const Plate = ({ state }: { state: CompareRow["was"] }) => (state === null ? <span className="muted">—</span> : <FaultPill state={state} />);
 
 /** Two sessions side by side: every code of either and what became of it. */
-function Comparison({ x, y, rows, names }: { x: Sess; y: Sess; rows: CompareRow[]; names: Record<string, string> }) {
+function Comparison({ x, y, rows, nameOf }: { x: Sess; y: Sess; rows: CompareRow[]; nameOf: (block: string) => string }) {
   const then = dayShort(y.date);
   const now = dayShort(x.date);
   return (
@@ -181,7 +244,7 @@ function Comparison({ x, y, rows, names }: { x: Sess; y: Sess; rows: CompareRow[
                 <tr key={`${row.fault.block} ${row.fault.code} ${at}`}>
                   <td data-l={T("Блок")}>
                     {row.fault.block}
-                    <small>{names[row.fault.block] ?? ""}</small>
+                    <small>{nameOf(row.fault.block)}</small>
                   </td>
                   <td data-l={T("Код")}>
                     <b>{row.fault.code}</b>
@@ -218,9 +281,9 @@ function ComparisonSide({ x, y, rows, onBack }: { x: Sess; y: Sess; rows: Compar
     <>
       <div className="panelhead">
         <h3>{T("Порівняння")}</h3>
-        <button className="pickclose" type="button" aria-label={T("Повернутися до переліку сесій")} onClick={onBack}>
+        <Sign className="pickclose" says={T("Повернутися до переліку сесій")} onClick={onBack}>
           ×
-        </button>
+        </Sign>
       </div>
       <div className="bname">{`${dayShort(y.date)} → ${day(x.date)}`}</div>
       {sums.length ? (
@@ -246,99 +309,214 @@ function ComparisonSide({ x, y, rows, onBack }: { x: Sess; y: Sess; rows: Compar
 
 const sessVoltsShort = (x: Sess): string => sessVolts({ ...x, running: null });
 
-export function History({ state, view, go, chosen, onChoose, comparing, onCompare, onReport, onPro }: HistoryProps) {
-  const list = useMemo(() => sessionsOf(state, view), [state, view]);
-  const model = state.model !== null;
-  const unreadable = state.history?.unreadable ?? 0;
-  // What could not be read is said, and not taken for sessions there are none of (2026-12-22).
-  const notice = [
-    T(model ? NOTICE_MODEL : NOTICE_KEPT),
-    state.historyFailed ? T("Минулі сесії не вдалося прочитати з цього комп’ютера.") : "",
+/** What the two of them come to: the codes of either on three quarters, and what became of them on one. */
+function SideBySide({ x, y, nameOf, onBack }: { x: Sess; y: Sess; nameOf: (block: string) => string; onBack: () => void }) {
+  const rows = compareSessions(x, y);
+  return (
+    <div className="split rtsplit">
+      <Comparison x={x} y={y} rows={rows} nameOf={nameOf} />
+      <div className="panel sspanel" aria-live="polite">
+        <ComparisonSide x={x} y={y} rows={rows} onBack={onBack} />
+      </div>
+    </div>
+  );
+}
+
+const SessionRow = ({ x, chosen, onChoose }: { x: Sess } & Pick<HistoryProps, "chosen" | "onChoose">) => {
+  const on = chosen === x.key;
+  return (
+    <tr className={on ? "sel" : undefined}>
+      <td data-l={T("Дата")}>
+        {day(x.date)}
+        {x.current ? <span className="cur">{T("ця сесія")}</span> : null}
+      </td>
+      <td data-l={T("Що зроблено")}>{x.did.join(", ") || "—"}</td>
+      <td data-l={T("Результат")}>{sessResult(x)}</td>
+      <td className="num" data-l={T("Пробіг")}>
+        {kmText(x.km, x.kmUnit)}
+      </td>
+      <td data-l="">
+        <button className="secondary detbtn" type="button" aria-pressed={on} onClick={() => onChoose(on ? null : x.key)}>
+          {T("Деталі")}
+        </button>
+      </td>
+    </tr>
+  );
+};
+
+/** The list, of one car's sessions or of every car's: the columns are the same in both. */
+const Table = ({ children }: { children: React.ReactNode }) => (
+  <table className="data stack sstable">
+    <thead>
+      <tr>
+        <th>{T("Дата")}</th>
+        <th>{T("Що зроблено")}</th>
+        <th>{T("Результат")}</th>
+        <th>{T("Пробіг")}</th>
+        <th>
+          <span className="sr">{T("Деталі")}</span>
+        </th>
+      </tr>
+    </thead>
+    <tbody>{children}</tbody>
+  </table>
+);
+
+/** What could not be read is said, and not taken for sessions there are none of (2026-12-22). */
+const noticeOf = (words: string, hasFailed: boolean, unreadable: number): string =>
+  [
+    T(words),
+    hasFailed ? T("Минулі сесії не вдалося прочитати з цього комп’ютера.") : "",
     unreadable > 0 ? T("Не вдалося прочитати файлів сесій: {n}.", { n: unreadable }) : "",
   ]
     .filter(Boolean)
     .join(" ");
-  const names = Object.fromEntries(view.blocks.map((block) => [block.id, block.name]));
+
+/** «Історія сесій»: this car's, and with Professional every car's beside them (ADR-0049). */
+export function History({ isEvery, onEvery, query, onQuery, onWhole, onPro, view, ...rest }: HistoryProps) {
+  const { isPro } = rest.state;
+  const views = (
+    <Views
+      label={T("Чиї сесії")}
+      views={[
+        { id: "own", name: T("Це авто"), isClosed: view === null },
+        { id: "every", name: T(isPro ? "Усі авто" : "Усі авто · PRO") },
+      ]}
+      open={isEvery ? "every" : "own"}
+      onOpen={(half, by) => (half === "every" && !isPro ? onPro(by) : onEvery(half === "every"))}
+    />
+  );
+  if (isEvery || view === null) return <Every {...rest} {...{ view, views, query, onQuery, onWhole }} />;
+  return <Own {...rest} {...{ view, views }} />;
+}
+
+function Own({ state, view, go, views, chosen, onChoose, comparing, onCompare, onReport }: Half & { view: View }) {
+  const list = useMemo(() => sessionsOf(state, view), [state, view]);
+  const model = state.model !== null;
+  const notice = noticeOf(model ? NOTICE_MODEL : NOTICE_KEPT, state.historyFailed, state.history?.unreadable ?? 0);
   const x = list.find((one) => one.key === chosen);
   const y = comparing && x !== undefined ? sessionBefore(list, x) : null;
-  if (x !== undefined && y !== null) {
-    const rows = compareSessions(x, y);
-    const back = () => onCompare(false);
-    return (
-      <>
-        <Head page="sessions" go={go} />
-        <Tiles list={list} model={model} />
-        <div className="split rtsplit">
-          <Comparison x={x} y={y} rows={rows} names={names} />
-          <div className="panel sspanel" aria-live="polite">
-            <ComparisonSide x={x} y={y} rows={rows} onBack={back} />
-          </div>
-        </div>
-      </>
-    );
-  }
+  const nameOf = (id: string) => view.blocks.find((block) => block.id === id)?.name ?? "";
   return (
     <>
       <Head page="sessions" go={go} />
-      <Tiles list={list} model={model} />
-      <div className="split rtsplit">
-        <div className="panel">
-          <div className="panelhead">
-            <h3>{T("Сесії")}</h3>
-            <div className="seg" role="group" aria-label={T("Чиї сесії")}>
-              <button className="secondary" type="button" aria-pressed="true">
-                {T("Це авто")}
-              </button>
-              <button className="secondary" type="button" aria-pressed="false" onClick={(event) => onPro(event.currentTarget)}>
-                {T("Усі авто · PRO")}
-              </button>
+      <Tiles list={list} model={model} isPro={state.isPro} />
+      {x !== undefined && y !== null ? (
+        <SideBySide x={x} y={y} nameOf={nameOf} onBack={() => onCompare(false)} />
+      ) : (
+        <>
+          <div className="split rtsplit">
+            <div className="panel">
+              <div className="panelhead">
+                <h3>{T("Сесії")}</h3>
+                {views}
+              </div>
+              <div className="tablewrap">
+                <Table>
+                  {list.map((one) => (
+                    <SessionRow x={one} chosen={chosen} onChoose={onChoose} key={one.key} />
+                  ))}
+                </Table>
+                <div className="notice in">{notice}</div>
+              </div>
+            </div>
+            <div className="panel sspanel" aria-live="polite">
+              <Details list={list} nameOf={nameOf} chosen={chosen} onChoose={onChoose} onCompare={onCompare} onReport={onReport} />
             </div>
           </div>
-          <div className="tablewrap">
-            <table className="data stack sstable">
-              <thead>
-                <tr>
-                  <th>{T("Дата")}</th>
-                  <th>{T("Що зроблено")}</th>
-                  <th>{T("Результат")}</th>
-                  <th>{T("Пробіг")}</th>
-                  <th>
-                    <span className="sr">{T("Деталі")}</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {list.map((one) => {
-                  const on = chosen === one.key;
-                  return (
-                    <tr key={one.key} className={on ? "sel" : undefined}>
-                      <td data-l={T("Дата")}>
-                        {day(one.date)}
-                        {one.current ? <span className="cur">{T("ця сесія")}</span> : null}
-                      </td>
-                      <td data-l={T("Що зроблено")}>{one.did.join(", ") || "—"}</td>
-                      <td data-l={T("Результат")}>{sessResult(one)}</td>
-                      <td className="num" data-l={T("Пробіг")}>
-                        {kmText(one.km, one.kmUnit)}
-                      </td>
-                      <td data-l="">
-                        <button className="secondary detbtn" type="button" aria-pressed={on} onClick={() => onChoose(on ? null : one.key)}>
-                          {T("Деталі")}
-                        </button>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            <div className="notice in">{notice}</div>
+          <div className="notice">{notice}</div>
+        </>
+      )}
+    </>
+  );
+}
+
+function Every({
+  state,
+  view,
+  go,
+  views,
+  query,
+  onQuery,
+  onWhole,
+  chosen,
+  onChoose,
+  comparing,
+  onCompare,
+  onReport,
+}: Half & Pick<HistoryProps, "query" | "onQuery" | "onWhole">) {
+  const { every } = state;
+  const cars = useMemo(() => everyCar(state, view), [state, view]);
+  const shown = foundAmong(cars, query);
+  const of = cars.find(({ list }) => list.some((one) => one.key === chosen));
+  const x = of?.list.find((one) => one.key === chosen);
+  const before = of === undefined ? null : sessionBefore(of.list, x);
+  const bare = useMemo(() => bareOf(state, [x, before]), [state, x, before]);
+  useEffect(() => {
+    for (const one of bare) onWhole(one);
+  }, [bare, onWhole]);
+  const hasFailed = every === "failed";
+  const notice = noticeOf(NOTICE_KEPT, hasFailed, every === null || hasFailed ? 0 : every.unreadable);
+  const none =
+    every === null
+      ? T("Читаю сесії.")
+      : cars.length === 0
+        ? T(hasFailed ? "Минулі сесії не вдалося прочитати з цього комп’ютера." : "На цьому комп’ютері ще немає збережених сесій.")
+        : shown.length === 0
+          ? T("Нічого не знайдено.")
+          : null;
+  const nameOf = (id: string) => (of === undefined ? null : ourName(of.car, id)) ?? "";
+  return (
+    <>
+      <Head page="sessions" go={go} />
+      <EveryTiles cars={cars} isRead={every !== null} />
+      {comparing && of !== undefined && x !== undefined && before !== null ? (
+        <SideBySide x={x} y={before} nameOf={nameOf} onBack={() => onCompare(false)} />
+      ) : (
+        <>
+          <div className="split rtsplit">
+            <div className="panel">
+              <div className="panelhead">
+                <h3>{T("Сесії")}</h3>
+                <input
+                  className="pickq ssq"
+                  type="search"
+                  value={query}
+                  placeholder={T("Модель, рік, VIN або код")}
+                  aria-label={T("Пошук у сесіях")}
+                  onChange={(event) => onQuery(event.target.value)}
+                />
+                {views}
+              </div>
+              {none === null ? (
+                <div className="tablewrap">
+                  <Table>
+                    {shown.map(({ name, years, car, who, list }) => (
+                      <Fragment key={who.vin ?? car}>
+                        <tr className="grp">
+                          <th colSpan={5} scope="colgroup">
+                            {[name, years, who.vin ?? T("VIN не прочитано"), `${list.length} ${counts(list.length, "сесія", "сесії", "сесій")}`].join(" · ")}
+                          </th>
+                        </tr>
+                        {list.map((one) => (
+                          <SessionRow x={one} chosen={chosen} onChoose={onChoose} key={one.key} />
+                        ))}
+                      </Fragment>
+                    ))}
+                  </Table>
+                  <div className="notice in">{notice}</div>
+                </div>
+              ) : (
+                <Empty>{none}</Empty>
+              )}
+            </div>
+            <div className="panel sspanel" aria-live="polite">
+              <Details list={of?.list ?? []} of={of} isBare={bare.length > 0} nameOf={nameOf} chosen={chosen} onChoose={onChoose} onCompare={onCompare} onReport={onReport} />
+            </div>
           </div>
-        </div>
-        <div className="panel sspanel" aria-live="polite">
-          <Details list={list} chosen={chosen} onChoose={onChoose} onCompare={onCompare} onReport={onReport} />
-        </div>
-      </div>
-      <div className="notice">{notice}</div>
+          <div className="notice">{notice}</div>
+        </>
+      )}
     </>
   );
 }

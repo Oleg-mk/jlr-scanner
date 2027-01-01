@@ -1,4 +1,4 @@
-use crate::{DiscoveryError, SerialDevice};
+use crate::{port_names, DiscoveryError, SerialDevice};
 use std::collections::HashSet;
 use windows::core::HSTRING;
 use windows::Win32::Devices::Communication::GetCommPorts;
@@ -12,6 +12,10 @@ const USB_ENUM_PATH: &str = r"SYSTEM\CurrentControlSet\Enum\USB";
 
 pub(super) fn enumerate() -> Result<Vec<SerialDevice>, DiscoveryError> {
     let present_ports = present_port_names()?;
+    // What is on no port now is not looked up.
+    if present_ports.is_empty() {
+        return Ok(Vec::new());
+    }
     let registry = RegKey::predef(HKEY_LOCAL_MACHINE);
     let usb = registry
         .open_subkey(USB_ENUM_PATH)
@@ -68,22 +72,13 @@ fn is_present(device_instance_id: &str) -> bool {
         CM_Locate_DevNodeW(&mut device_node, &device_id, CM_LOCATE_DEVNODE_NORMAL) == CR_SUCCESS
     }
 }
+
 fn present_port_names() -> Result<HashSet<String>, DiscoveryError> {
     let mut port_numbers = [0_u32; 256];
     let mut found = 0_u32;
     // SAFETY: GetCommPorts receives a valid mutable slice and count output.
     let status = unsafe { GetCommPorts(&mut port_numbers, &mut found) };
-    if status != 0 {
-        return Err(DiscoveryError::Enumeration(format!(
-            "GetCommPorts failed with Windows error {status}"
-        )));
-    }
-    Ok(
-        port_numbers[..usize::try_from(found).unwrap_or(port_numbers.len())]
-            .iter()
-            .map(|port| format!("COM{port}"))
-            .collect(),
-    )
+    port_names(status, &port_numbers, found)
 }
 
 fn parse_usb_identity(hardware_key_name: &str) -> Option<(u16, u16)> {

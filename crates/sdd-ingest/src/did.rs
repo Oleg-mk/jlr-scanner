@@ -1,5 +1,5 @@
 use crate::dtc::iso_code_for;
-use crate::scales::told;
+use crate::scales::{its_own_name, of_this_identifier, told};
 use crate::{
     child_element, child_text, evidence_class_for, qualified_applicability, require_attribute,
     slugify, validation_state_for, ConverterCatalogue, ConverterInfo, ModelYearTimeline,
@@ -244,6 +244,7 @@ impl DidFormattingAdapter {
                         "ReadParameter {parameter_id} of '{keyed_id}' has no name"
                     ))
                 })?;
+            let name = its_own_name(key_size as u16, name);
             let converter_id = child_element(parameter, "SHORTCUT")
                 .and_then(|shortcut| shortcut.attribute("id"))
                 .map(str::trim)
@@ -269,15 +270,16 @@ impl DidFormattingAdapter {
             );
             let evidence_id = format!("{}.ev.{record_id}", self.source.id.0);
 
-            let converter = converter_id.and_then(|id| self.converters.get(id));
+            let converter = converter_id
+                .and_then(|id| self.converters.get(id))
+                .map(|scale| of_this_identifier(key_size as u16, scale));
             let (encoding, unit) =
-                encoding_descriptor(parameter, data_size, converter_id, converter).map_err(
-                    |reason| {
+                encoding_descriptor(parameter, data_size, converter_id, converter.as_deref())
+                    .map_err(|reason| {
                         KnowledgeError::Parse(format!(
                             "ReadParameter {parameter_id} of '{keyed_id}' {reason}"
                         ))
-                    },
-                )?;
+                    })?;
 
             insert_unique(
                 evidence,
@@ -322,7 +324,7 @@ impl DidFormattingAdapter {
                     },
                     KnowledgeValue::IdentifierDefinition {
                         identifier: identifier.clone(),
-                        encoding: Some(format!("name={};{encoding}", escape_state_name(name))),
+                        encoding: Some(format!("name={};{encoding}", escape_state_name(&name))),
                         unit: None,
                     },
                 ),
