@@ -199,7 +199,7 @@ export const keptOf = (began: Date, vin: string | null, marker: string, codes: A
   liveRead: false,
   mayBeGateway: [],
   stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, timingChain: null, crashRecords: null, alarmMemory: null, terrainModes: null,
-  writtenBy: "ProwlOne DX 2.2.9",
+  writtenBy: "ProwlOne DX 2.2.10",
   ...more,
 });
 

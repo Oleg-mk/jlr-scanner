@@ -9,7 +9,7 @@ What a person gets from SDD at its fullest, and what of it is here. Written 2026
 - **A row is a function, never a car.** What differs between cars is in SDD's data, and one code reads it for all of them. Which way has answered on a car stands in `CURRENT_STATE.md`, by way; it neither adds to a count here nor takes from it.
 - A piece of work that changes what the product does changes its row in the same commit.
 - The numbers are counted from the rows by `node scripts/capability-map.mjs --write`, never typed; `scripts/check-architecture.mjs` fails when they disagree.
-- Before a version goes out every row is gone through, and the version is named here: **gone through for 2.2.9**. The same check fails when the version has moved on and this line has not.
+- Before a version goes out every row is gone through, and the version is named here: **gone through for 2.2.10**. The same check fails when the version has moved on and this line has not.
 - What is added to a function SDD has too, and what SDD has nothing for, is told in `BEYOND_SDD.md`, line by line: what SDD does there and what is done here. The work that adds something writes its line there in the same commit.
 - There are two applications over one core. A row says which of them shows a thing where it is only one.
 
