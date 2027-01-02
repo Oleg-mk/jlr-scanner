@@ -14,7 +14,7 @@ word: «нам потрібно вести, для себе і для корис
 - The work that adds something adds its line in the same commit, and the line names the decision that
   tells the whole of it.
 - Before a version goes out it is gone through together with the map, and the version is named here:
-  **gone through for 2.2.8**. `scripts/check-architecture.mjs` fails when the version has moved on and
+  **gone through for 2.2.9**. `scripts/check-architecture.mjs` fails when the version has moved on and
   this line has not, and when the map has more or fewer rows beyond SDD than are said below.
 - It is said of what is built, and never of what is planned. No line says "better": it says what each
   does, and the reader compares.
