@@ -24,6 +24,7 @@ import type {
   RoutineRunSnapshot,
   StopStartSnapshot,
   SubNetworkReadSnapshot,
+  TerrainModesSnapshot,
 } from "../contracts.generated";
 import type { Core } from "../core";
 import { HEALTHY } from "../model";
@@ -220,6 +221,7 @@ export function recordedCore({ stories, live }: Recording): Core {
     fuelTrim: player<FuelTrimSnapshot>(),
     crashes: player<CrashRecordSnapshot>(),
     alarm: player<AlarmMemorySnapshot>(),
+    terrain: player<TerrainModesSnapshot>(),
     past: player<CarPastSnapshot>(),
     passports: player<ModulePassportSnapshot>(),
     beyond: player<BeyondSnapshot>(),
@@ -308,10 +310,9 @@ export function recordedCore({ stories, live }: Recording): Core {
     alarmOffer: () => once("offer alarm"),
     startAlarm: async () => runs.alarm.start(filmOf("alarm")),
     alarm: runs.alarm.look,
-    // The car of the show has no switch for the ground it goes on.
-    terrainOffer: async () => "NO_CHECK",
-    startTerrain: absent("the modes for rough ground"),
-    terrain: absent("the modes for rough ground"),
+    terrainOffer: () => once("offer terrain"),
+    startTerrain: async () => runs.terrain.start(filmOf("terrain")),
+    terrain: runs.terrain.look,
     startPast: async () => runs.past.start(filmOf("past")),
     past: runs.past.look,
     startPassports: async () => runs.passports.start(filmOf("passports")),

@@ -80,6 +80,21 @@ describe("the core of the show", () => {
     expect(await core.misfire()).toMatchObject({ state: "FINISHED" });
   });
 
+  it("tells on what ground the car was driven as the model did, and another model's own", async () => {
+    const ground = { "offer terrain": [[10, "READY"]] as const, terrain: [moment(0, "RUNNING", 0), moment(600, "FINISHED", 12)] };
+    const rough = { terrain: [moment(0, "RUNNING", 0), moment(600, "FINISHED", 7)] };
+    const core = recordedCore({ ...RECORDING, stories: { 0: { ...RECORDING.stories[0], ...ground }, 3: { ...RECORDING.stories[3], ...rough } } });
+    expect(await after(core.terrainOffer({ context: CAR, vin: null }))).toBe("READY");
+    expect(await core.startTerrain({ context: CAR, vin: null })).toMatchObject({ state: "RUNNING" });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(await core.terrain()).toMatchObject({ state: "FINISHED", asked: 12 });
+    await after(core.connectModel(3, false, null));
+    expect(await after(core.terrainOffer({ context: CAR, vin: null }))).toBe("READY");
+    await core.startTerrain({ context: CAR, vin: null });
+    await vi.advanceTimersByTimeAsync(700);
+    expect(await core.terrain()).toMatchObject({ state: "FINISHED", asked: 7 });
+  });
+
   it("holds no code of a block that was cleared, nor what was kept or may be wrong because of it", async () => {
     const core = recordedCore(RECORDING);
     await after(core.connectModel(3, false, null));
