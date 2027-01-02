@@ -20,9 +20,9 @@ use std::collections::{BTreeMap, BTreeSet};
 const SETS: &str = "EVALUATE_EXPRESSION";
 
 /// An item of a menu that starts one of the programs asked for.
-pub(crate) struct Started {
+pub(crate) struct Started<P = &'static str> {
     /// Which of them it is.
-    pub program: &'static str,
+    pub program: P,
     /// What the item hands the program over with.
     pub operation: String,
     /// The ways a car can meet the item in.
@@ -38,6 +38,19 @@ pub(crate) fn started(
     menu: &str,
     programs: &[&'static str],
 ) -> Result<Vec<Started>, KnowledgeError> {
+    started_by(menu, |job| {
+        let starts = attribute(job, "type");
+        let mut its = programs.iter().copied();
+        its.find(|program| starts.starts_with(program))
+    })
+}
+
+/// The same by what a job of the item says of itself: `of` gives nothing for
+/// one that was not asked for.
+pub(crate) fn started_by<P>(
+    menu: &str,
+    of: impl Fn(Node<'_, '_>) -> Option<P>,
+) -> Result<Vec<Started<P>>, KnowledgeError> {
     let document = Document::parse(menu.trim_start_matches('\u{feff}'))
         .map_err(|error| KnowledgeError::Parse(error.to_string()))?;
     let items: Vec<Node<'_, '_>> = document
@@ -54,12 +67,7 @@ pub(crate) fn started(
         let mut jobs = item
             .descendants()
             .filter(|node| node.has_tag_name("job"))
-            .filter_map(|job| {
-                let started = attribute(job, "type");
-                let mut its = programs.iter();
-                its.find(|program| started.starts_with(**program))
-                    .map(|program| (job, *program))
-            });
+            .filter_map(|job| Some((job, of(job)?)));
         let Some((job, program)) = jobs.next() else {
             continue;
         };

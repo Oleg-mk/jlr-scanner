@@ -2,17 +2,18 @@
 //!
 //! SDD ships the fault-code help once per language, the same 6,171 files
 //! with the same names, screens and selections, and only the human text
-//! changed. The adapter read as Russian contributes that text and nothing
-//! else — under the English claim's name with the language last — and it
-//! refuses a document that does not say it is in that language.
+//! changed. The adapter read as Russian contributes that text — of the
+//! screens and, since 2027-01-01, of the names of the codes — under the
+//! English claim's name with the language last, and it refuses a document that
+//! does not say it is in that language.
 
 use knowledge::{
-    sha256_bytes, ClaimKey, ContentFingerprint, KnowledgeQuery, KnowledgeStore, KnowledgeValue,
-    RedistributionStatus, SourceId, SourceRecord, SourceType,
+    sha256_bytes, ClaimKey, ContentFingerprint, DimensionConstraint, KnowledgeQuery,
+    KnowledgeStore, KnowledgeValue, RedistributionStatus, SourceId, SourceRecord, SourceType,
 };
 use sdd_ingest::{
-    DtcHelpAdapter, DTC_HELP_CLAIM, DTC_HELP_LANGUAGE_RUSSIAN, DTC_HELP_SCREEN_CLAIM_PREFIX,
-    DTC_HELP_SCREEN_ITEMS_CLAIM_PREFIX,
+    DtcHelpAdapter, DTC_DESCRIPTION_CLAIM_PREFIX, DTC_HELP_CLAIM, DTC_HELP_LANGUAGE_RUSSIAN,
+    DTC_HELP_SCREEN_CLAIM_PREFIX, DTC_HELP_SCREEN_ITEMS_CLAIM_PREFIX,
 };
 
 const ENGLISH: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_dtc_help.xml");
@@ -44,7 +45,7 @@ fn russian_adapter(id: &str, text: &str) -> DtcHelpAdapter {
 }
 
 #[test]
-fn a_russian_pack_writes_the_text_of_each_screen_and_nothing_else() {
+fn a_russian_pack_writes_the_names_and_the_text_of_each_screen_and_nothing_else() {
     let mut store = KnowledgeStore::new();
     store
         .ingest(&russian_adapter("f9-dtc-rus", RUSSIAN), RUSSIAN)
@@ -63,6 +64,8 @@ fn a_russian_pack_writes_the_text_of_each_screen_and_nothing_else() {
     assert_eq!(
         ids,
         vec![
+            "f9-dtc-rus.dtc.0x0000.1001.synthmod.rus",
+            "f9-dtc-rus.dtc.0x0000.1002.othermod.rus",
             "f9-dtc-rus.dtc.0x0000.helpscreen.flt-type-17-synth-default-hlp-001.rus",
             "f9-dtc-rus.dtc.0x0000.helpscreen.flt-type-17-synth-default-hlp-002.rus",
             "f9-dtc-rus.dtc.0x0000.helpscreenitems.flt-type-17-synth-default-hlp-001.rus",
@@ -70,7 +73,29 @@ fn a_russian_pack_writes_the_text_of_each_screen_and_nothing_else() {
         ]
     );
 
-    // No description, no alias, no selection: those are the English pack's.
+    // A name is the module's in the programmes that are shown it, as the
+    // English one is: most of a maker's own codes are named here and not in
+    // the index, and without it they stood in English beside Russian words.
+    let name = store
+        .get_record("f9-dtc-rus.dtc.0x0000.1002.othermod.rus")
+        .unwrap();
+    assert_eq!(
+        name.key,
+        ClaimKey::Custom {
+            name: format!("{DTC_DESCRIPTION_CLAIM_PREFIX}rus"),
+        }
+    );
+    assert_eq!(
+        name.value,
+        KnowledgeValue::Text {
+            value: "Синтетичное короткое замыкание датчика на массу".into(),
+        }
+    );
+    let one = |value: &str| DimensionConstraint::one_of([value.to_string()]).unwrap();
+    assert_eq!(name.applicability.ecu_family, one("OTHERMOD"));
+    assert_eq!(name.applicability.vehicle_program, one("SYNTHB"));
+
+    // No alias, no selection: those are the English pack's.
     assert!(all.records.iter().all(|entry| {
         !matches!(entry.record.key, ClaimKey::Alias)
             && !matches!(&entry.record.key, ClaimKey::Custom { name } if name == DTC_HELP_CLAIM)
@@ -196,6 +221,79 @@ fn a_russian_document_with_no_selected_screen_is_an_empty_batch_not_an_error() {
     let english = DtcHelpAdapter::new(source("f9-dtc-bare", bare)).unwrap();
     let bare_english = bare.replace(r#"isoCode="ru">Russian"#, r#"isoCode="en">English"#);
     assert!(english.parse(&bare_english).is_err());
+}
+
+/// The names of a help document in reviewed words of ours, a language SDD
+/// ships no pack in: of the two names one module of SYNTHA has, the one whose
+/// English record stands first, and for every programme that is shown it.
+#[test]
+fn the_names_of_the_english_help_are_told_in_our_words_and_its_screens_are_not() {
+    use std::{collections::BTreeMap, sync::Arc};
+    let named = ENGLISH
+        .replace(
+            r#"<dtcDescriptionSelection dtcDescriptionId="1002" helpScreenDataNameId="9001">"#,
+            r#"<dtcDescriptionSelection dtcDescriptionId="1002" helpScreenDataNameId="9001">
+<dtcQualifier module="SYNTHMOD" dtcType="BASE" model="SYNTHA" year="MY08"/>"#,
+        )
+        .replace(
+            r#"model="SYNTHA" year="MY07"/>"#,
+            r#"model="SYNTHA" year="MY07"/>
+<dtcQualifier module="SYNTHMOD" dtcType="BASE" model="SYNTHC" year="MY07"/>"#,
+        );
+    let words: Arc<BTreeMap<String, String>> = Arc::new(
+        [
+            ("Synthetic watchdog reset", "Вигадане скидання таймера"),
+            (
+                "Synthetic sensor short circuit to ground",
+                "Вигаданий датчик: замикання на масу",
+            ),
+        ]
+        .map(|(english, ours)| (english.to_string(), ours.to_string()))
+        .into(),
+    );
+    let adapter = DtcHelpAdapter::new(source("f9-dtc-ukr", &named))
+        .unwrap()
+        .in_words("ukr", words)
+        .unwrap();
+    let mut store = KnowledgeStore::new();
+    store.ingest(&adapter, &named).unwrap();
+
+    let all = store.query(&KnowledgeQuery::default().include_indeterminate(true));
+    let mut told: Vec<_> = all
+        .records
+        .iter()
+        .map(|entry| {
+            let record = &entry.record;
+            let KnowledgeValue::Text { value } = &record.value else {
+                panic!("a name is text");
+            };
+            let DimensionConstraint::OneOf { values } = &record.applicability.vehicle_program
+            else {
+                panic!("a name is of some programme");
+            };
+            (record.id.as_str(), value.as_str(), values.join(" "))
+        })
+        .collect();
+    told.sort();
+    assert_eq!(
+        told,
+        vec![
+            (
+                "f9-dtc-ukr.dtc.0x0000.1001.synthmod.ukr",
+                "Вигадане скидання таймера",
+                "SYNTHA SYNTHC".to_string()
+            ),
+            (
+                "f9-dtc-ukr.dtc.0x0000.1002.othermod.ukr",
+                "Вигаданий датчик: замикання на масу",
+                "SYNTHB".to_string()
+            ),
+        ]
+    );
+    assert!(all.records.iter().all(|entry| entry.record.key
+        == ClaimKey::Custom {
+            name: format!("{DTC_DESCRIPTION_CLAIM_PREFIX}ukr"),
+        }));
 }
 
 #[test]

@@ -5,6 +5,9 @@ import type {
   AdBlueSnapshot,
   AdapterSnapshot,
   AdapterVoltageSnapshot,
+  AlarmMemoryOffer,
+  AlarmMemoryRequest,
+  AlarmMemorySnapshot,
   BatteryReadSnapshot,
   BeyondRequest,
   BeyondSnapshot,
@@ -46,6 +49,7 @@ import type {
   RoutineRunRequest,
   RoutineRunSnapshot,
   ServiceProcedureList,
+  SessionFileSnapshot,
   SessionHistorySnapshot,
   SessionReportSnapshot,
   StopStartOffer,
@@ -139,6 +143,11 @@ export interface Core {
   /** The core asks the block for its records, one after another, and the window looks. */
   startCrashes(request: CrashRecordRequest): Promise<CrashRecordSnapshot>;
   crashes(): Promise<CrashRecordSnapshot>;
+  /** What the body's block remembers of the alarm (ADR-0065): whether this car has such a memory, by the data and by what the block has said. */
+  alarmOffer(request: AlarmMemoryRequest): Promise<AlarmMemoryOffer>;
+  /** The core asks the block for it, and the window looks. */
+  startAlarm(request: AlarmMemoryRequest): Promise<AlarmMemorySnapshot>;
+  alarm(): Promise<AlarmMemorySnapshot>;
   /** What the car's blocks remember of its past, and whose car each says it is of (ADR-0062): asked for the report before buying. */
   startPast(request: CarPastRequest): Promise<CarPastSnapshot>;
   past(): Promise<CarPastSnapshot>;
@@ -158,10 +167,12 @@ export interface Core {
   names(language: "ukr" | "rus"): Promise<Record<string, string>>;
   /** The car's sessions this computer kept, by the number the car gave (ADR-0049). */
   history(vin: string | null): Promise<SessionHistorySnapshot>;
-  /** Every car's sessions this computer kept, their codes bare; one of them whole, or nothing where its file is gone; whether there is any (Professional). */
+  /** Every car's sessions this computer kept, their codes bare; one of them whole, or nothing where its file is gone (Professional). */
   everySession(): Promise<SessionHistorySnapshot>;
   keptSession(started: number): Promise<KeptSession | null>;
-  isAnyKept(): Promise<boolean>;
+  /** The person shows a session's file, carried here from another computer; what it holds, read where it lies and not kept here. */
+  pickSession(label: string): Promise<string | null>;
+  sessionFile(path: string): Promise<SessionFileSnapshot>;
 
   /** SDD's service procedures of the car, whole and in words, to be read (ADR-0051): nothing is asked of the car. */
   procedures(car: VehicleContextInput): Promise<ServiceProcedureList>;
@@ -254,6 +265,9 @@ export const core: Core = {
   crashOffer: (request) => invoke("crash_record_offer", { request }),
   startCrashes: (request) => invoke("start_crash_record_read", { request }),
   crashes: () => invoke("get_crash_record_state"),
+  alarmOffer: (request) => invoke("alarm_memory_offer", { request }),
+  startAlarm: (request) => invoke("start_alarm_memory_read", { request }),
+  alarm: () => invoke("get_alarm_memory_state"),
   startPast: (request) => invoke("start_car_past_read", { request }),
   past: () => invoke("get_car_past_state"),
   startPassports: (context, ecuFamilies) => invoke("start_module_passport", { request: { context, ecuFamilies } }),
@@ -268,7 +282,8 @@ export const core: Core = {
   history: (vin) => invoke("get_session_history", { vin }),
   everySession: () => invoke("get_every_session"),
   keptSession: (started) => invoke("get_kept_session", { started }),
-  isAnyKept: () => invoke("is_any_session_kept"),
+  pickSession: (label) => invoke("pick_session_file", { label }),
+  sessionFile: (path) => invoke("open_session_file", { path }),
   procedures: (context) => invoke("service_procedures", { context }),
   complaints: (request) => invoke("complaints", { request }),
   causes: (request) => invoke("causes", { request }),

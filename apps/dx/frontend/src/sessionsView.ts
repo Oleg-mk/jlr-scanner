@@ -1,7 +1,8 @@
 import codeWords from "./codes.json";
 import { endOfAdBlue, figuresOfAdBlue } from "./adblueView";
+import { endOfAlarm, figuresOfAlarm, keptAlarm } from "./alarmView";
 import { carFits, carName, yearsOf, type Car } from "./cars";
-import type { CrashRecords, KeptAdBlue, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
+import type { AlarmMemory, CrashRecords, KeptAdBlue, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
 import { keptAdBlue, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart } from "./course";
 import { endOfCrashes, figuresOfCrashes, keptCrashes } from "./crashView";
 import { engineOf, modelWithEngine } from "./engines";
@@ -10,7 +11,7 @@ import { endOfGearbox, figuresOf } from "./gearboxView";
 import { endOfGears, figuresOfGears } from "./gearsView";
 import { endOfMisfire } from "./misfireView";
 import { gatewaysOf, voltsText } from "./sayings";
-import type { Named, SessionState } from "./session";
+import { keyOfKept, type Named, type SessionState } from "./session";
 import { endOfTrial } from "./stopStartView";
 import { PROGRAM } from "./version";
 import { ANSWERED, faultsOf, routeName, SILENT, type Block, type Fault, type FaultState, type View } from "./view";
@@ -47,6 +48,8 @@ export interface Sess {
   heard: ReadonlySet<string> | null;
   /** The blocks whose codes were cleared; "*" every block that answered. */
   cleared: ReadonlySet<string> | null;
+  /** The blocks that gave no answer to a clear: whether they cleared is not known (2027-01-01). */
+  unanswered: string[];
   mute: string[];
   unread: string[];
   gateLeft: string[];
@@ -71,8 +74,12 @@ export interface Sess {
   adblue: KeptAdBlue | null;
   /** What the airbags' block remembers of crashes (ADR-0060). */
   crashRecords: CrashRecords | null;
+  /** What the body's block remembers of the alarm (ADR-0065). */
+  alarmMemory: AlarmMemory | null;
   /** The program and the version that read the car; none for the digital model's own past (2026-12-26). */
   writtenBy: string | null;
+  /** It was opened from a file, and this computer does not keep it (2027-01-01). */
+  isFromFile: boolean;
 }
 
 /** The numbers of a check, for the one who judges by the report. */
@@ -82,7 +89,7 @@ export interface Figures {
   /** Its cells are sentences, which may take more than one line. */
   isSaid?: boolean;
 }
-type Tried = Pick<Sess, "stopStart" | "misfire" | "gearbox" | "gears" | "fuelTrim" | "adblue" | "crashRecords">;
+type Tried = Pick<Sess, "stopStart" | "misfire" | "gearbox" | "gears" | "fuelTrim" | "adblue" | "crashRecords" | "alarmMemory">;
 /** What was asked of the car on its own page, as the history and the report tell of it: a name, how it ended, and its numbers where there are any. */
 export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) => string | null; figures?: (x: Tried) => Figures | undefined }> = [
   { name: W("Стоп-старт"), did: W("стоп-старт"), end: (x) => endOfTrial(x.stopStart) },
@@ -102,25 +109,33 @@ export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) =
     end: (x) => endOfCrashes(x.crashRecords),
     figures: (x) => figuresOfCrashes(x.crashRecords),
   },
+  { name: W("Сигналізація"), did: W("пам’ять сигналізації"), end: (x) => endOfAlarm(x.alarmMemory), figures: (x) => figuresOfAlarm(x.alarmMemory) },
 ];
 /** Which of them came to an end that is told. */
 const triedIn = (x: Tried): string[] => TRIED.filter((one) => one.end(x) !== null).map((one) => T(one.did));
 
-/** The codes of a clear: what the check had found in each block before it. */
+/** What the check had found in each block, before any clear was sent to it. */
 function foundOf(state: SessionState, view: View): Fault[] {
-  return [
-    ...view.faults.filter((fault) => !state.cleared.has(fault.block)),
-    ...[...state.cleared].flatMap(([block, one]) => faultsOf(block, one.found, one.records)),
-  ];
+  const before = [...state.cleared, ...state.unanswered];
+  const sent = new Set(before.map(([block]) => block));
+  return [...view.faults.filter((fault) => !sent.has(fault.block)), ...before.flatMap(([block, one]) => faultsOf(block, one.found, one.records))];
 }
+
+/** What was sent to the blocks to clear their codes, as the list of what was done says it: with an answer, and without one. */
+const clearsIn = (cleared: number, unanswered: number): string[] => [
+  ...(cleared ? [T("стерто коди ({blocks})", { blocks: blocksWord(cleared) })] : []),
+  ...(unanswered ? [T("стирання без відповіді ({blocks})", { blocks: blocksWord(unanswered) })] : []),
+];
+/** Whether that is what is said there: the report tells of it in its own words. */
+export const isOfClear = (did: string, x: Pick<Sess, "cleared" | "unanswered">): boolean =>
+  (x.cleared !== null && did === T("стерто коди")) || clearsIn(x.cleared?.size ?? 0, x.unanswered.length).includes(did);
 
 /** This session as it stands: its deeds as they happen. */
 export function currentSession(state: SessionState, view: View): Sess {
   const { blocks } = view;
   const ids = (fits: (state: Block["state"]) => boolean) => blocks.filter((block) => fits(block.state)).map((block) => block.id);
   const answered = blocks.filter((block) => ANSWERED.has(block.state));
-  const did = [T("перевірка блоків")];
-  if (state.cleared.size) did.push(T("стерто коди ({blocks})", { blocks: blocksWord(state.cleared.size) }));
+  const did = [T("перевірка блоків"), ...clearsIn(state.cleared.size, state.unanswered.size)];
   const behind = blocks.filter((block) => block.viaGateway);
   if (behind.length) did.push(T("блоки за {gateway}", { gateway: gatewaysOf(behind) }));
   for (const one of state.done) {
@@ -136,6 +151,7 @@ export function currentSession(state: SessionState, view: View): Sess {
     fuelTrim: keptFuelTrim(state.fuelTrim, state.fuelTrimBefore),
     adblue: keptAdBlue(state.adblue, state.adblueBefore),
     crashRecords: keptCrashes(state.crashes, state.crashesBefore),
+    alarmMemory: keptAlarm(state.alarm, state.alarmBefore),
   };
   did.push(...triedIn(tried));
   return {
@@ -158,6 +174,7 @@ export function currentSession(state: SessionState, view: View): Sess {
     // A block that refused answered, and gave no codes: none of its codes is compared (2026-12-22).
     heard: new Set(answered.filter((block) => block.state !== "mute").map((block) => block.id)),
     cleared: state.cleared.size ? new Set(state.cleared.keys()) : null,
+    unanswered: [...state.unanswered.keys()],
     mute: ids((one) => SILENT.has(one)),
     unread: ids((one) => one === "notread"),
     gateLeft: ids((one) => one === "gate"),
@@ -167,6 +184,7 @@ export function currentSession(state: SessionState, view: View): Sess {
     mayBeGateway: blocks.filter((block) => block.mayBeGateway).map((block) => block.id),
     ...tried,
     writtenBy: PROGRAM,
+    isFromFile: false,
   };
 }
 
@@ -185,18 +203,17 @@ function mileageOf(readings: MileageReading[]): { km: number | null; unit: strin
   return best ? { km: best.km, unit: best.unit, same: best.same } : { km: null, unit: "", same: null };
 }
 
-/** A session this computer kept of the car, as its file holds it. */
-export function keptSession(kept: KeptSession): Sess {
+/** A session this computer kept of the car, or one opened from a file, as the file holds it. */
+export function keptSession(kept: KeptSession, isFromFile = false): Sess {
   const codes = kept.codes.flatMap((one) => faultsOf(one.ecuFamily, [one.dtc], one.kept ? [one.kept] : []));
   const asked = kept.answered.length + kept.silent.length + kept.untold.length;
-  const did = asked ? [T("перевірка блоків")] : [];
-  if (kept.cleared.length) did.push(T("стерто коди ({blocks})", { blocks: blocksWord(kept.cleared.length) }));
+  const did = [...(asked ? [T("перевірка блоків")] : []), ...clearsIn(kept.cleared.length, kept.unansweredClears.length)];
   for (const gateway of kept.gateways) did.push(T("блоки за {gateway}", { gateway }));
   if (kept.liveRead) did.push(T("поточні дані"));
   did.push(...triedIn(kept));
   const mileage = mileageOf(kept.mileage);
   return {
-    key: `k${kept.startedUnixMs}`,
+    key: keyOfKept(kept),
     current: false,
     date: new Date(kept.startedUnixMs),
     did,
@@ -214,6 +231,7 @@ export function keptSession(kept: KeptSession): Sess {
     running: kept.runningMillivolts,
     heard: new Set(kept.answered),
     cleared: kept.cleared.length ? new Set(kept.cleared) : null,
+    unanswered: kept.unansweredClears,
     mute: kept.silent,
     unread: kept.notRead,
     gateLeft: kept.behindGateway,
@@ -228,7 +246,9 @@ export function keptSession(kept: KeptSession): Sess {
     fuelTrim: kept.fuelTrim,
     adblue: kept.adblue,
     crashRecords: kept.crashRecords,
+    alarmMemory: kept.alarmMemory,
     writtenBy: kept.writtenBy,
+    isFromFile,
   };
 }
 
@@ -295,6 +315,7 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       running: null,
       heard,
       cleared: wiped ? new Set(["*"]) : null,
+      unanswered: [],
       mute: mute === null ? [] : [mute],
       unread: current.unread,
       gateLeft: [],
@@ -309,7 +330,9 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       fuelTrim: null,
       adblue: null,
       crashRecords: null,
+      alarmMemory: null,
       writtenBy: null,
+      isFromFile: false,
     });
   }
   return out;
@@ -319,7 +342,7 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
 export function sessionsOf(state: SessionState, view: View): Sess[] {
   const current = currentSession(state, view);
   if (state.model !== null) return [current, ...modelSessions(current, view, view.named.car.key)];
-  return [current, ...(state.history?.sessions ?? []).map(keptSession)];
+  return [current, ...(state.history?.sessions ?? []).map((kept) => keptSession(kept))];
 }
 
 /** Whose a session is, as its report says it: the car in a line, its number, and what its paper is called by. */
@@ -368,8 +391,8 @@ function ownerOf({ car: kept }: KeptSession, cars: readonly Car[]): Omit<KeptOf,
 }
 
 /**
- * Every car's sessions (Professional, ADR-0049), by the car, the one read last first: those this computer kept, and the one
- * under way among its own car's. Cars that gave no number are told apart by their model and years alone.
+ * Every car's sessions (Professional, ADR-0049), by the car, the one read last first: those this computer kept, those opened
+ * from a file, and the one under way among its own car's. Cars that gave no number are told apart by their model and years alone.
  */
 export function everyCar(state: SessionState, view: View | null): KeptOf[] {
   const found = new Map<string, KeptOf>();
@@ -384,9 +407,13 @@ export function everyCar(state: SessionState, view: View | null): KeptOf[] {
     const years = String(named.year);
     put({ who: whoOf(named), name: carName(named.car), years, car: named.car.key, says: saysOf({ ...named.car, from: named.year, to: named.year }, named.vin) }, currentSession(state, view));
   }
-  for (const kept of state.every === null || state.every === "failed" ? [] : state.every.sessions) {
+  const here = state.every === null || state.every === "failed" ? [] : state.every.sessions;
+  const keys = new Set(here.map(keyOfKept));
+  // A file of a session this computer keeps is that session.
+  const carried = state.opened.filter((one) => !keys.has(keyOfKept(one)));
+  for (const kept of [...here, ...carried].sort((a, b) => b.startedUnixMs - a.startedUnixMs)) {
     const owner = ownerOf(kept, state.cars);
-    if (owner !== null) put(owner, keptSession(state.whole.get(kept.startedUnixMs) ?? kept));
+    if (owner !== null) put(owner, keptSession(state.whole.get(kept.startedUnixMs) ?? kept, !keys.has(keyOfKept(kept))));
   }
   const last = ({ list }: KeptOf) => list[0].date.getTime();
   return [...found.values()].sort((a, b) => last(b) - last(a));
@@ -406,7 +433,7 @@ export function foundAmong(cars: KeptOf[], typed: string): KeptOf[] {
 export const bareOf = ({ every, whole }: SessionState, of: ReadonlyArray<Sess | null | undefined>): KeptSession[] =>
   every === null || every === "failed"
     ? []
-    : every.sessions.filter((kept) => !whole.has(kept.startedUnixMs) && of.some((x) => x?.key === `k${kept.startedUnixMs}`));
+    : every.sessions.filter((kept) => !whole.has(kept.startedUnixMs) && of.some((x) => x?.key === keyOfKept(kept)));
 
 /** A session's voltage: at the check, and with the engine running where it ran. */
 export const sessVolts = (x: Sess): string =>
@@ -417,6 +444,8 @@ export function sessResult(x: Sess): string {
   if (x.faults === null) return "—";
   // No codes, in the blocks that gave theirs: one that refused is not among them (2026-12-22).
   const gave = x.heard?.size ?? x.answered ?? 0;
+  // Where none gave its own there is nothing to say of the codes (2027-01-01).
+  if (gave === 0 && x.faults.length === 0) return x.answered ? T("жоден блок не дав своїх кодів") : T("жоден блок не відповів");
   if (x.faults.length === 0) return T("кодів немає у {n} {where}", { n: gave, where: counts(gave, "блоці", "блоках", "блоках") });
   const n = new Set(x.faults.map((fault) => fault.block)).size;
   return T("{codes} у {n} {where}", {
@@ -480,7 +509,9 @@ export function compareSessions(now: Sess, was: Sess): CompareRow[] {
       const kind: Change = !left.has(key(fault))
         ? now.unreadAfterClear.includes(fault.block)
           ? "wipedUnread"
-          : "wiped"
+          : heard(now, fault)
+            ? "wiped"
+            : "unheard"
         : !before
           ? heard(was, fault)
             ? "fresh"

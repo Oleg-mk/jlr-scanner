@@ -167,6 +167,7 @@ describe("the fluid that cleans the exhaust (ADR-0059)", () => {
       notRead: [],
       codes: [],
       cleared: [],
+      unansweredClears: [],
       checkMillivolts: 12_400,
       runningMillivolts: null,
       mileage: [],
@@ -179,6 +180,7 @@ describe("the fluid that cleans the exhaust (ADR-0059)", () => {
       fuelTrim: null,
       adblue: { finding: "DRIVE_NEEDED", level: tank({}), faults: [WARNS], drove: null },
       crashRecords: null,
+      alarmMemory: null,
       mayBeGateway: [],
       writtenBy: null,
     };

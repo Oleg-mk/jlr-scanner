@@ -27,6 +27,7 @@ const NEEDS: Record<Place, "nothing" | "data" | "car" | "check"> = {
   own: "check",
   mileage: "check",
   crashes: "check",
+  alarm: "check",
   battery: "check",
   stopstart: "check",
   misfire: "check",
@@ -44,12 +45,12 @@ const NEEDS: Record<Place, "nothing" | "data" | "car" | "check"> = {
 export const isEngineAwaited = ({ engine, car }: Named): boolean => engine === null && enginesOf(car).length > 1;
 
 /** Whether this car has the check of that page, and what of it is still to be said where it has. */
-export const offerOf = (place: Made, { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer, adblueOffer, crashOffer }: SessionState) =>
-  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer, fueltrim: fuelTrimOffer, adblue: adblueOffer, crashes: crashOffer })[place];
+export const offerOf = (place: Made, { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer, adblueOffer, crashOffer, alarmOffer }: SessionState) =>
+  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer, fueltrim: fuelTrimOffer, adblue: adblueOffer, crashes: crashOffer, alarm: alarmOffer })[place];
 /** That check as it was last seen. */
-const seenOf = (place: Made, { stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes }: SessionState) =>
+const seenOf = (place: Made, { stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, alarm }: SessionState) =>
   // The gearbox's page has two of them: either is something to show.
-  ({ stopstart: stopStart, misfire, gearbox: gearbox ?? gears, fueltrim: fuelTrim, adblue, crashes })[place];
+  ({ stopstart: stopStart, misfire, gearbox: gearbox ?? gears, fueltrim: fuelTrim, adblue, crashes, alarm })[place];
 
 /**
  * A page may have nothing for this car, whatever is done: SDD has no such check for it, the data of this computer are older
@@ -71,8 +72,8 @@ export function lackOf(place: Place, state: SessionState): Lack | null {
  */
 export function stepsTo(place: Place, state: SessionState): Step[] | null {
   if (lackOf(place, state) !== null) return [];
-  // Professional has every car's sessions there, and no car is wanted for those.
-  if (place === "sessions" && state.isPro && state.isAnyKept) return null;
+  // Professional has every car's sessions there, and opens one from a file (2027-01-01): no car is wanted for those.
+  if (place === "sessions" && state.isPro) return null;
   const need = NEEDS[place];
   // The digital models are made of the data: with them there is the whole catalogue, and no car is waited for.
   if (need === "data") return state.data.state === "ready" ? null : [{ id: "data", state: "now" }];

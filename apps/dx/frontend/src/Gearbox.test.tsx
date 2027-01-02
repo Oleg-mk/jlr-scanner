@@ -156,6 +156,7 @@ describe("what the gearbox has learned (ADR-0057)", () => {
       notRead: [],
       codes: [],
       cleared: [],
+      unansweredClears: [],
       checkMillivolts: 12_400,
       runningMillivolts: null,
       mileage: [],
@@ -168,6 +169,7 @@ describe("what the gearbox has learned (ADR-0057)", () => {
       fuelTrim: null,
       adblue: null,
       crashRecords: null,
+      alarmMemory: null,
       mayBeGateway: [],
       writtenBy: null,
     };

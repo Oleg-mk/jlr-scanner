@@ -7,6 +7,7 @@ import {
   offersOf,
   parameterName,
   partsOf,
+  isSensor,
   roomFor,
   roomIn,
   sectionsOf,
@@ -35,7 +36,7 @@ interface PickProps extends SaidProps {
   named: Record<string, string>;
   general: readonly ReadableIdentifierSummary[];
   set: string[];
-  code: LiveState["code"];
+  subject: LiveState["subject"];
   block: string;
   query: string;
   names: NameTables;
@@ -48,7 +49,7 @@ interface PickProps extends SaidProps {
   onBeyond: (block: string | null) => void;
   onAsk: (block: string) => void;
   onChoose: (key: string, on: boolean) => void;
-  /** The way back to the code whose values are watched; without one the list stands by itself. */
+  /** The way back to the code whose values are watched, or to the sensor; without one the list stands by itself. */
   onBack: (() => void) | null;
 }
 
@@ -107,7 +108,7 @@ export const Pick = memo(function Pick({
   named,
   general,
   set,
-  code,
+  subject,
   block,
   query,
   names,
@@ -170,7 +171,7 @@ export const Pick = memo(function Pick({
   const g = words.length > 0 ? view.rest.filter(hit) : [];
   const shown = g.slice(0, SHOWN);
   const titles = titled([...view.own, ...view.type, ...shown]);
-  const fits = roomFor({ set, code });
+  const fits = roomFor({ set, subject });
   const option = (key: string, name: string, small: ReactNode, told = "") => {
     const on = set.includes(key);
     const off = !on && !fits(key);
@@ -290,7 +291,7 @@ export const Pick = memo(function Pick({
         </div>
       </div>
       <div className="lvfoot">
-        {code === null ? (
+        {subject === null ? (
           <div className="lvcount">
             <span className="lvword">{T("Вибрано")} </span>
             {T("{i} з {n}", { i: set.length, n: MOST })}
@@ -306,7 +307,7 @@ export const Pick = memo(function Pick({
       </div>
       {onBack === null ? null : (
         <button className="secondary lvturn" type="button" onClick={onBack}>
-          ← {T("Повернутися до коду")}
+          ← {subject !== null && isSensor(subject.of) ? T("Повернутися до датчика") : T("Повернутися до коду")}
         </button>
       )}
     </div>

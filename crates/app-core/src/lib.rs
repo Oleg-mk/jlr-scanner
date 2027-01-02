@@ -5,6 +5,7 @@
 
 mod adapter_service;
 mod adblue_service;
+mod alarm_memory_service;
 mod battery_service;
 mod beyond_service;
 mod both_ways;
@@ -42,9 +43,11 @@ use adapter_service::{
     SystemAdapterBackend, CONNECTOR_VOLTAGE_UNSUPPORTED, NO_BATTERY_BELOW_MILLIVOLTS,
 };
 use adblue_service::{AdBlueService, AdBlueStep, ADBLUE_TIMEOUT};
+use alarm_memory_service::{AlarmMemoryService, ALARM_MEMORY_TIMEOUT};
 use app_contracts::{
     AdBlueOffer, AdBlueRequest, AdBlueSnapshot, AdBlueState, AdBlueVerdict, AdapterSnapshot,
-    AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, BatteryReadRequest,
+    AdapterState, AdapterVoltageSnapshot, AdapterVoltageState, AlarmMemoryOffer,
+    AlarmMemoryRequest, AlarmMemorySnapshot, AlarmMemoryState, BatteryReadRequest,
     BatteryReadSnapshot, BatteryReadState, BeyondEnd, BeyondRequest, BeyondSnapshot, BeyondState,
     CaptureSnapshot, CarIdentificationSnapshot, CarPastRequest, CarPastSnapshot, CarPastState,
     CauseList, CauseRequest, CcfReadRequest, CcfReadSnapshot, CcfReadState, ComplaintChoice,
@@ -67,7 +70,7 @@ use app_contracts::{
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
 use bench_vehicle::BenchVehicle;
 pub use bench_vehicle::{
-    BenchAdBlue, BenchCrashes, BenchGearbox, BenchMixture, BenchMood, BenchPast,
+    BenchAdBlue, BenchAlarm, BenchCrashes, BenchGearbox, BenchMixture, BenchMood, BenchPast,
 };
 use beyond_service::{BeyondService, BEYOND_TIMEOUT};
 use both_ways::{EitherRequest, EitherResult};
@@ -78,6 +81,7 @@ use crash_record_service::CrashRecordService;
 use diagnostic_execution::PreparedDiagnosticTransaction;
 use diagnostic_service::DiagnosticService;
 use diagnostic_session::adblue::AdBlueOffer as CarAdBlueOffer;
+use diagnostic_session::alarm_memory::AlarmMemoryOffer as CarAlarmMemoryOffer;
 use diagnostic_session::crash_record::CrashRecordOffer as CarCrashRecordOffer;
 use diagnostic_session::fuel_trim::FuelTrimOffer as CarFuelTrimOffer;
 use diagnostic_session::gearbox::GearboxOffer as CarGearboxOffer;
@@ -164,6 +168,7 @@ type SharedGearsService = Mutex<GearsService>;
 type SharedFuelTrimService = Mutex<FuelTrimService>;
 type SharedAdBlueService = Mutex<AdBlueService>;
 type SharedCrashRecordService = Mutex<CrashRecordService>;
+type SharedAlarmMemoryService = Mutex<AlarmMemoryService>;
 type SharedBeyondService = Mutex<BeyondService>;
 type SharedCarPastService = Mutex<CarPastService>;
 
@@ -254,6 +259,14 @@ fn lock_beyond<'a>(state: &'a SharedBeyondService) -> MutexGuard<'a, BeyondServi
 fn lock_crash_record<'a>(
     state: &'a SharedCrashRecordService,
 ) -> MutexGuard<'a, CrashRecordService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_alarm_memory<'a>(
+    state: &'a SharedAlarmMemoryService,
+) -> MutexGuard<'a, AlarmMemoryService> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -2362,6 +2375,14 @@ fn record_crash_record(
     record_check(report, report_state, SessionReportService::add_crash_record);
 }
 
+fn record_alarm_memory(
+    memory_state: &SharedAlarmMemoryService,
+    report_state: &SharedSessionReportService,
+) {
+    let report = { lock_alarm_memory(memory_state).take_report_json() };
+    record_check(report, report_state, SessionReportService::add_alarm_memory);
+}
+
 /// The reads that repeat themselves: one of them at a time has the cable. And
 /// what a module is being asked beside one of them.
 struct Repeated<'a> {
@@ -2876,6 +2897,68 @@ fn crash_record_step_now(
         record.finish();
     }
     record_crash_record(record_state, report_state);
+    false
+}
+
+fn start_alarm_memory_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    memory_state: &SharedAlarmMemoryService,
+    repeated: &Repeated<'_>,
+    request: &AlarmMemoryRequest,
+) -> AlarmMemorySnapshot {
+    let (adapter, bench, link) = {
+        let service = lock_service(adapter_state);
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
+    };
+    let Some(adapter) = adapter else {
+        return lock_alarm_memory(memory_state).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    lock_module_read(module_read_state).forget_a_silent_car(link);
+    let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
+    let offer = session.alarm_memory(request);
+    let mut memory = lock_alarm_memory(memory_state);
+    let reason = match offer {
+        CarAlarmMemoryOffer::Ready(its) => {
+            return memory.start(session.library(), Some(&adapter), request, *its);
+        }
+        CarAlarmMemoryOffer::NoCheck => "the loaded data has no such memory for this car",
+        CarAlarmMemoryOffer::NotInData => "the loaded data are older than the reading of it",
+    };
+    memory.refuse(alarm_memory_service::not_offered(reason))
+}
+
+fn alarm_memory_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    memory_state: &SharedAlarmMemoryService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let due = { lock_alarm_memory(memory_state).next_due() };
+    if let Some(due) = due {
+        let asked = ask_in_a_run(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.transaction,
+            ALARM_MEMORY_TIMEOUT,
+        );
+        let mut memory = lock_alarm_memory(memory_state);
+        memory.record(due.index, asked.outcome, asked.trace, asked.bench);
+        // An adapter that is gone will not come back for the next of them.
+        if asked.connected {
+            return true;
+        }
+        memory.finish();
+    }
+    record_alarm_memory(memory_state, report_state);
     false
 }
 
@@ -3584,6 +3667,7 @@ pub struct AppCore {
     fuel_trim: SharedFuelTrimService,
     adblue: SharedAdBlueService,
     crash_record: SharedCrashRecordService,
+    alarm_memory: SharedAlarmMemoryService,
     car_past: SharedCarPastService,
     passport: SharedPassportService,
     ccf: SharedCcfService,
@@ -3646,6 +3730,7 @@ impl AppCore {
             fuel_trim: Mutex::new(FuelTrimService::new()),
             adblue: Mutex::new(AdBlueService::new()),
             crash_record: Mutex::new(CrashRecordService::new()),
+            alarm_memory: Mutex::new(AlarmMemoryService::new()),
             car_past: Mutex::new(CarPastService::new()),
             passport: Mutex::new(PassportService::new()),
             ccf: Mutex::new(CcfService::new()),
@@ -4774,6 +4859,60 @@ impl AppCore {
     }
 
     // ---------------------------------------------------------------------------
+    // What set the alarm off (ADR-0065): the last times the module of the car's body
+    // remembers, with the day and the hour. Read only: it is never erased from here.
+    // ---------------------------------------------------------------------------
+    /// Whether the module of the car described keeps such a memory, by the data and
+    /// by what it has said itself.
+    pub fn alarm_memory_offer(
+        &self,
+        request: AlarmMemoryRequest,
+    ) -> Result<AlarmMemoryOffer, String> {
+        let link = { lock_service(&self.adapter).car_link() };
+        let has_none = { lock_alarm_memory(&self.alarm_memory).has_said_none(&request.context) };
+        let mut session = lock_session(&self.session);
+        session.forget_configuration_unless_on(link);
+        Ok(match session.alarm_memory(&request) {
+            CarAlarmMemoryOffer::Ready(_) if has_none => AlarmMemoryOffer::NotKept,
+            CarAlarmMemoryOffer::Ready(_) => AlarmMemoryOffer::Ready,
+            CarAlarmMemoryOffer::NoCheck => AlarmMemoryOffer::NoCheck,
+            CarAlarmMemoryOffer::NotInData => AlarmMemoryOffer::NotInData,
+        })
+    }
+
+    pub fn get_alarm_memory_state(&self) -> Result<AlarmMemorySnapshot, String> {
+        Ok(lock_alarm_memory(&self.alarm_memory).snapshot())
+    }
+
+    pub fn start_alarm_memory_read(
+        self: &Arc<Self>,
+        request: AlarmMemoryRequest,
+    ) -> Result<AlarmMemorySnapshot, String> {
+        let snapshot = start_alarm_memory_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.alarm_memory,
+            &self.repeated(),
+            &request,
+        );
+        if snapshot.state == AlarmMemoryState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::AlarmMemory, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    alarm_memory_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.alarm_memory,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    // ---------------------------------------------------------------------------
     // What the car remembers of its past (ADR-0062), for the report a person takes
     // along before buying it: the few numbers SDD lists of it, and whose car every
     // module says it is of. Read only.
@@ -5214,24 +5353,37 @@ impl AppCore {
         started_unix_ms: u64,
         folder: impl FnOnce() -> Result<std::path::PathBuf, String>,
     ) -> Result<Option<app_contracts::KeptSession>, String> {
-        let Some(raw) = session_history::one_session(&folder()?, started_unix_ms) else {
-            return Ok(None);
-        };
+        let raw = session_history::one_session(&folder()?, started_unix_ms);
+        Ok(raw.map(|raw| self.told_whole(raw)))
+    }
+
+    /// A session's file the person opens, carried here from another computer (ADR-0049, 2027-01-01): whole, its codes
+    /// in the words of its own car's data, whatever is on the cable; or what the file is instead. It is read where it
+    /// lies and nothing of it is written to this computer's history.
+    pub fn open_session_file(
+        &self,
+        file: &std::path::Path,
+    ) -> Result<app_contracts::SessionFileSnapshot, String> {
+        Ok(match session_history::session_in(file) {
+            Ok(raw) => app_contracts::SessionFileSnapshot {
+                state: app_contracts::SessionFileState::Opened,
+                session: Some(self.told_whole(raw)),
+            },
+            Err(state) => app_contracts::SessionFileSnapshot {
+                state,
+                session: None,
+            },
+        })
+    }
+
+    /// A session of any car with its codes in the words of that car's data, which are read in for it.
+    fn told_whole(&self, raw: session_history::RawSession) -> app_contracts::KeptSession {
         let mut session = lock_session(&self.session);
         let library = match raw.vehicle() {
             Some(car) => session.library_beside(car),
             None => session.library(),
         };
-        Ok(Some(session_history::whole(raw, library)))
-    }
-
-    /// Whether this computer keeps a session of any car: the page of them all opens without a car then.
-    pub fn is_any_session_kept(
-        &self,
-        folder: impl FnOnce() -> Result<std::path::PathBuf, String>,
-    ) -> Result<bool, String> {
-        let under_way = lock_session_report(&self.session_report).started_unix_ms();
-        session_history::is_any_session(&folder()?, under_way)
+        session_history::whole(raw, library)
     }
 
     /// Whether this session is the bench's (ADR-0020): nothing is written to disk then.
@@ -5342,6 +5494,7 @@ impl AppCore {
         replace(&self.fuel_trim, FuelTrimService::new());
         replace(&self.adblue, AdBlueService::new());
         replace(&self.crash_record, CrashRecordService::new());
+        replace(&self.alarm_memory, AlarmMemoryService::new());
         replace(&self.car_past, CarPastService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());

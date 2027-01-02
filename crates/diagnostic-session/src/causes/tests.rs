@@ -300,8 +300,20 @@ fn asked(
     number: Option<&VinDecodeSnapshot>,
     chosen: &[&str],
 ) -> (CauseList, Vec<String>) {
+    asked_of(engine, number, chosen, &[])
+}
+
+/// The same where a page of ours answers the complaints of `ours`.
+fn asked_of(
+    engine: Option<&str>,
+    number: Option<&VinDecodeSnapshot>,
+    chosen: &[&str],
+    ours: &[&str],
+) -> (CauseList, Vec<String>) {
     let (store, context) = (store(), car(engine));
-    let case = Case::new(&store, &context, known(engine), number, &codes());
+    let ours = ours.iter().map(|line| line.to_string()).collect();
+    let case = Case::new(&store, &context, known(engine), number, &codes())
+        .answered(ours, CheckPage::AlarmMemory);
     let words = |text: &str| ProcedureWording {
         eng: text.into(),
         rus: text.into(),
@@ -469,6 +481,38 @@ fn choosing_a_line_chooses_all_it_stands_under_and_all_under_it() {
     // Nothing chosen, or a line of another edition: nothing to say.
     assert_eq!(asked(None, None, &[]).0, CauseList::default());
     assert_eq!(asked(None, None, &["777"]).0, CauseList::default());
+}
+
+/// SDD has nothing to say to some complaints the car itself can answer.
+#[test]
+fn a_complaint_our_own_page_answers_is_offered_and_answered_first() {
+    let (store, context) = (store(), car(Some("V8NA")));
+    let offered = |ours: &[&str]| {
+        let ours = ours.iter().map(|line| line.to_string()).collect();
+        let case = Case::new(&store, &context, known(Some("V8NA")), None, &[])
+            .answered(ours, CheckPage::AlarmMemory);
+        let groups = complaints(&case).groups.into_iter();
+        let lines = groups.flat_map(|group| group.complaints);
+        lines.map(|one| one.id).collect::<Vec<_>>()
+    };
+    // Of a line no edition has, nothing comes.
+    assert_eq!(offered(&["777"]), offered(&[]));
+    assert!(!offered(&[]).contains(&"23".to_string()));
+    assert!(offered(&["23"]).contains(&"23".to_string()));
+
+    let ours = |chosen: &str| {
+        let (list, short) = asked_of(Some("V8NA"), None, &[chosen], &["23", "111"]);
+        let pages = list.advice.iter().map(|one| one.page);
+        (pages.collect::<Vec<_>>(), short)
+    };
+    let (pages, short) = ours("23");
+    assert_eq!(pages[0], Some(CheckPage::AlarmMemory));
+    assert_eq!(short[0], "First Check - []");
+    // Chosen with the line above it, and not with another's.
+    let (pages, short) = ours("11");
+    assert_eq!(pages[0], Some(CheckPage::AlarmMemory));
+    assert_eq!(short[1], "First Check Boost sensor [0]");
+    assert!(!ours("12").0.contains(&Some(CheckPage::AlarmMemory)));
 }
 
 #[test]

@@ -1,9 +1,10 @@
 import { Fragment, useEffect, useMemo } from "react";
+import { useAtRow } from "./atRow";
 import type { KeptSession } from "./contracts.generated";
 import { timesOf } from "./faultTimes";
 import { Empty, FaultPill, Head, Sign, Stat, Views, type Go } from "./parts";
 import { unitText } from "./sayings";
-import type { SessionState } from "./session";
+import type { FileState, SessionState } from "./session";
 import {
   bareOf,
   CMP,
@@ -37,6 +38,8 @@ export interface HistoryProps {
   onQuery: (query: string) => void;
   /** One of them is looked at: the words of its codes are asked for. */
   onWhole: (kept: KeptSession) => void;
+  /** A session's file from another computer is to be opened (Professional). */
+  onFile: () => void;
   /** The session whose details are open, and whether it stands beside the one before it. */
   chosen: string | null;
   onChoose: (key: string | null) => void;
@@ -47,11 +50,23 @@ export interface HistoryProps {
   onPro: (by: HTMLElement) => void;
 }
 
-/** One half of the page or the other, with the switch between them in the list's head. */
-type Half = Omit<HistoryProps, "isEvery" | "onEvery" | "onPro" | "query" | "onQuery" | "onWhole"> & { views: React.ReactNode };
+/** One half of the page or the other, with the switch between them in the list's head; the page's own name and key are over both. */
+type Half = Omit<HistoryProps, "isEvery" | "onEvery" | "onPro" | "query" | "onQuery" | "onWhole" | "onFile" | "go"> & { head: React.ReactNode; views: React.ReactNode };
 
 const NOTICE_KEPT = W("Сесії зберігаються на цьому комп’ютері.");
 const NOTICE_MODEL = W("Сесії цифрової моделі не зберігаються.");
+
+/** What becomes of a chosen file, in the place of the details it would have. */
+const FILE: Record<FileState, readonly [title: string, words: string]> = {
+  reading: [W("Обрана сесія"), W("Читаю файл.")],
+  NOT_A_SESSION: [
+    W("Файл не відкрито"),
+    W("Це не файл сесії ProwlOne, або він завантажився не повністю. Назва файлу сесії зазвичай починається з «prowlone-session»."),
+  ],
+  NO_CAR: [W("Файл не відкрито"), W("У цьому файлі немає жодного авто: в тій сесії нічого не прочитано.")],
+  DIGITAL_MODEL: [W("Файл не відкрито"), W("У цьому файлі сесія цифрової моделі, а не справжнього авто.")],
+  UNREADABLE: [W("Файл не відкрито"), W("Файл не вдалося прочитати. Скопіюйте його в папку «Завантаження» і спробуйте ще раз.")],
+};
 
 /** The date without its year, where the year stands beside it. */
 const dayShort = (date: Date): string => day(date).replace(/ \d{4}$/, "");
@@ -105,11 +120,12 @@ function Tiles({ list, model, isPro }: { list: Sess[]; model: boolean; isPro: bo
 /** The same four places over every car's sessions; until they are read nothing is said of their number. */
 function EveryTiles({ cars, isRead }: { cars: KeptOf[]; isRead: boolean }) {
   const unnamed = cars.filter(({ who }) => who.vin === null).length;
+  const carried = cars.reduce((sum, { list }) => sum + list.filter((x) => x.isFromFile).length, 0);
   const coded = cars.filter(({ list }) => (list[0].faults ?? []).length > 0).length;
   const waits = [T("читаю сесії")];
   return (
     <div className="stats paired dated">
-      <Stat label="Сесій" value={isRead ? cars.reduce((sum, { list }) => sum + list.length, 0) : "—"} words={isRead ? [T("на цьому комп’ютері")] : waits} />
+      <Stat label="Сесій" value={isRead ? cars.reduce((sum, { list }) => sum + list.length, 0) : "—"} words={isRead ? [carried > 0 ? T("з них із файлу: {n}", { n: carried }) : T("на цьому комп’ютері")] : waits} />
       <Stat
         label="Авто"
         value={isRead ? cars.length - unnamed : "—"}
@@ -135,26 +151,33 @@ const Fact = ({ label, value }: { label: string; value: string }) => (
 
 /**
  * The chosen session: what was done, the blocks, what came of it, and its report. In every car's list it says whose it is
- * (`of`), and until the words of its codes have been read (`isBare`) its keys wait for them.
+ * (`of`), and until the words of its codes have been read (`isBare`) its keys wait for them. What becomes of a file that is
+ * being opened is said here too.
  */
 function Details({
   list,
   of,
   isBare = false,
+  hasNone = false,
+  file,
   nameOf,
   chosen,
   onChoose,
   onCompare,
   onReport,
-}: { list: Sess[]; of?: KeptOf; isBare?: boolean; nameOf: (block: string) => string } & Pick<HistoryProps, "chosen" | "onChoose" | "onCompare" | "onReport">) {
-  const x = list.find((one) => one.key === chosen);
+}: { list: Sess[]; of?: KeptOf; isBare?: boolean; hasNone?: boolean; file: FileState | null; nameOf: (block: string) => string } & Pick<
+  HistoryProps,
+  "chosen" | "onChoose" | "onCompare" | "onReport"
+>) {
+  const x = file === null ? list.find((one) => one.key === chosen) : undefined;
   if (x === undefined) {
+    const [title, words] = file !== null ? FILE[file] : [W("Обрана сесія"), hasNone ? W("Тут будуть подробиці обраної сесії.") : W("Оберіть сесію в переліку: «Деталі».")];
     return (
       <>
         <div className="panelhead">
-          <h3>{T("Обрана сесія")}</h3>
+          <h3>{T(title)}</h3>
         </div>
-        <div className="empty">{T("Оберіть сесію в переліку: «Деталі».")}</div>
+        <div className="empty">{T(words)}</div>
       </>
     );
   }
@@ -329,6 +352,7 @@ const SessionRow = ({ x, chosen, onChoose }: { x: Sess } & Pick<HistoryProps, "c
       <td data-l={T("Дата")}>
         {day(x.date)}
         {x.current ? <span className="cur">{T("ця сесія")}</span> : null}
+        {x.isFromFile ? <span className="cur">{T("з файлу")}</span> : null}
       </td>
       <td data-l={T("Що зроблено")}>{x.did.join(", ") || "—"}</td>
       <td data-l={T("Результат")}>{sessResult(x)}</td>
@@ -362,19 +386,37 @@ const Table = ({ children }: { children: React.ReactNode }) => (
   </table>
 );
 
+/** Every car's list, which comes once its files are read: it stands then at the session that was opened meanwhile. */
+const EveryList = ({ children }: { children: React.ReactNode }) => (
+  <div className="tablewrap" ref={useAtRow("tr.sel")}>
+    {children}
+  </div>
+);
+
 /** What could not be read is said, and not taken for sessions there are none of (2026-12-22). */
-const noticeOf = (words: string, hasFailed: boolean, unreadable: number): string =>
+const noticeOf = (words: string, hasFailed: boolean, unreadable: number, isCarried = false): string =>
   [
     T(words),
+    isCarried ? T("Відкриті з файлу лишаються тут, доки програма відкрита.") : "",
     hasFailed ? T("Минулі сесії не вдалося прочитати з цього комп’ютера.") : "",
     unreadable > 0 ? T("Не вдалося прочитати файлів сесій: {n}.", { n: unreadable }) : "",
   ]
     .filter(Boolean)
     .join(" ");
 
-/** «Історія сесій»: this car's, and with Professional every car's beside them (ADR-0049). */
-export function History({ isEvery, onEvery, query, onQuery, onWhole, onPro, view, ...rest }: HistoryProps) {
+/**
+ * «Історія сесій»: this car's, and with Professional every car's beside them and those that come in a file (ADR-0049). The
+ * key of the file is over both halves, so that the switch between them moves nothing.
+ */
+export function History({ isEvery, onEvery, query, onQuery, onWhole, onFile, onPro, view, go, ...rest }: HistoryProps) {
   const { isPro } = rest.state;
+  const head = (
+    <Head page="sessions" go={go}>
+      <button className="secondary" type="button" onClick={(event) => (isPro ? onFile() : onPro(event.currentTarget))}>
+        {T(isPro ? "Відкрити файл сесії" : "Відкрити файл сесії · PRO")}
+      </button>
+    </Head>
+  );
   const views = (
     <Views
       label={T("Чиї сесії")}
@@ -386,11 +428,11 @@ export function History({ isEvery, onEvery, query, onQuery, onWhole, onPro, view
       onOpen={(half, by) => (half === "every" && !isPro ? onPro(by) : onEvery(half === "every"))}
     />
   );
-  if (isEvery || view === null) return <Every {...rest} {...{ view, views, query, onQuery, onWhole }} />;
-  return <Own {...rest} {...{ view, views }} />;
+  if (isEvery || view === null) return <Every {...rest} {...{ view, head, views, query, onQuery, onWhole }} />;
+  return <Own {...rest} {...{ view, head, views }} />;
 }
 
-function Own({ state, view, go, views, chosen, onChoose, comparing, onCompare, onReport }: Half & { view: View }) {
+function Own({ state, view, head, views, chosen, onChoose, comparing, onCompare, onReport }: Half & { view: View }) {
   const list = useMemo(() => sessionsOf(state, view), [state, view]);
   const model = state.model !== null;
   const notice = noticeOf(model ? NOTICE_MODEL : NOTICE_KEPT, state.historyFailed, state.history?.unreadable ?? 0);
@@ -399,7 +441,7 @@ function Own({ state, view, go, views, chosen, onChoose, comparing, onCompare, o
   const nameOf = (id: string) => view.blocks.find((block) => block.id === id)?.name ?? "";
   return (
     <>
-      <Head page="sessions" go={go} />
+      {head}
       <Tiles list={list} model={model} isPro={state.isPro} />
       {x !== undefined && y !== null ? (
         <SideBySide x={x} y={y} nameOf={nameOf} onBack={() => onCompare(false)} />
@@ -421,7 +463,7 @@ function Own({ state, view, go, views, chosen, onChoose, comparing, onCompare, o
               </div>
             </div>
             <div className="panel sspanel" aria-live="polite">
-              <Details list={list} nameOf={nameOf} chosen={chosen} onChoose={onChoose} onCompare={onCompare} onReport={onReport} />
+              <Details list={list} file={state.file} nameOf={nameOf} chosen={chosen} onChoose={onChoose} onCompare={onCompare} onReport={onReport} />
             </div>
           </div>
           <div className="notice">{notice}</div>
@@ -434,7 +476,7 @@ function Own({ state, view, go, views, chosen, onChoose, comparing, onCompare, o
 function Every({
   state,
   view,
-  go,
+  head,
   views,
   query,
   onQuery,
@@ -456,25 +498,30 @@ function Every({
     for (const one of bare) onWhole(one);
   }, [bare, onWhole]);
   const hasFailed = every === "failed";
-  const notice = noticeOf(NOTICE_KEPT, hasFailed, every === null || hasFailed ? 0 : every.unreadable);
+  const isCarried = cars.some(({ list }) => list.some((one) => one.isFromFile));
+  const notice = noticeOf(NOTICE_KEPT, hasFailed, every === null || hasFailed ? 0 : every.unreadable, isCarried);
   const none =
     every === null
       ? T("Читаю сесії.")
       : cars.length === 0
-        ? T(hasFailed ? "Минулі сесії не вдалося прочитати з цього комп’ютера." : "На цьому комп’ютері ще немає збережених сесій.")
+        ? T(
+            hasFailed
+              ? "Минулі сесії не вдалося прочитати з цього комп’ютера."
+              : "На цьому комп’ютері ще немає збережених сесій. Вони з’являться після перевірки авто, а сесію з іншого комп’ютера відкриє кнопка «Відкрити файл сесії».",
+          )
         : shown.length === 0
           ? T("Нічого не знайдено.")
           : null;
   const nameOf = (id: string) => (of === undefined ? null : ourName(of.car, id)) ?? "";
   return (
     <>
-      <Head page="sessions" go={go} />
+      {head}
       <EveryTiles cars={cars} isRead={every !== null} />
       {comparing && of !== undefined && x !== undefined && before !== null ? (
         <SideBySide x={x} y={before} nameOf={nameOf} onBack={() => onCompare(false)} />
       ) : (
         <>
-          <div className="split rtsplit">
+          <div className={cars.length === 0 ? "split rtsplit bare" : "split rtsplit"}>
             <div className="panel">
               <div className="panelhead">
                 <h3>{T("Сесії")}</h3>
@@ -489,7 +536,7 @@ function Every({
                 {views}
               </div>
               {none === null ? (
-                <div className="tablewrap">
+                <EveryList>
                   <Table>
                     {shown.map(({ name, years, car, who, list }) => (
                       <Fragment key={who.vin ?? car}>
@@ -505,13 +552,24 @@ function Every({
                     ))}
                   </Table>
                   <div className="notice in">{notice}</div>
-                </div>
+                </EveryList>
               ) : (
                 <Empty>{none}</Empty>
               )}
             </div>
             <div className="panel sspanel" aria-live="polite">
-              <Details list={of?.list ?? []} of={of} isBare={bare.length > 0} nameOf={nameOf} chosen={chosen} onChoose={onChoose} onCompare={onCompare} onReport={onReport} />
+              <Details
+                list={of?.list ?? []}
+                of={of}
+                isBare={bare.length > 0}
+                hasNone={cars.length === 0}
+                file={state.file}
+                nameOf={nameOf}
+                chosen={chosen}
+                onChoose={onChoose}
+                onCompare={onCompare}
+                onReport={onReport}
+              />
             </div>
           </div>
           <div className="notice">{notice}</div>

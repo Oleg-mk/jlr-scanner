@@ -28,10 +28,10 @@ export const WORKSPACE: readonly PageName[] = [
 export const CHECKS: readonly PageName[] = [
   {
     id: "mileage",
-    label: W("Пробіг і аварії"),
+    label: W("Пам’ять авто"),
     over: W("09 / Перевірки"),
-    title: W("Пробіг і аварії"),
-    back: W("Повернутися до пробігу й аварій"),
+    title: W("Пам’ять авто"),
+    back: W("Повернутися до пам’яті авто"),
     ready: true,
   },
   { id: "battery", label: W("Акумулятор"), over: W("10 / Перевірки"), title: W("Акумулятор"), back: W("Повернутися до акумулятора"), ready: true },
@@ -67,14 +67,23 @@ export type TrialPage = (typeof TRIALS)[number];
 export const isTrialPage = (page: Place): page is TrialPage => (TRIALS as readonly string[]).includes(page);
 
 /**
- * What may be asked for and has steps of its own before it: a page, or the crashes beside the mileage, which are asked of the
- * airbags' block when they are opened, and not every car has them (ADR-0060); or the sessions of the car in hand, "own", where
- * those of every car stand open without one (ADR-0049, Professional).
+ * What one block alone remembers, each a view beside the mileage on the page of what the car remembers: the crashes, of the
+ * airbags' block (ADR-0060), and what set the alarm off, of the body's (ADR-0065). It is asked for when its view is opened, and
+ * not every car has it.
  */
-export type Place = PageId | "crashes" | "own";
+export const MEMORIES = ["crashes", "alarm"] as const;
+export type Memory = (typeof MEMORIES)[number];
+export const isMemory = (place: Place): place is Memory => (MEMORIES as readonly string[]).includes(place);
+const MEMORY_NAMES: Record<Memory, string> = { crashes: W("Аварії"), alarm: W("Сигналізація") };
+
+/**
+ * What may be asked for and has steps of its own before it: a page, or one of the memories beside the mileage; or the sessions
+ * of the car in hand, "own", where those of every car stand open without one (ADR-0049, Professional).
+ */
+export type Place = PageId | Memory | "own";
 /** What is made with the car in hand, and one car has it and another not. */
-export type Made = TrialPage | "crashes";
-export const isMade = (place: Place): place is Made => place === "crashes" || isTrialPage(place);
+export type Made = TrialPage | Memory;
+export const isMade = (place: Place): place is Made => isMemory(place) || isTrialPage(place);
 /** The page it is, or is a view of. */
-export const pageOfPlace = (place: Place): PageId => (place === "crashes" ? "mileage" : place === "own" ? "sessions" : place);
-export const nameOfPlace = (place: Place): string => (place === "crashes" ? T("Аварії") : T(PAGES.find((one) => one.id === pageOfPlace(place))?.label ?? ""));
+export const pageOfPlace = (place: Place): PageId => (isMemory(place) ? "mileage" : place === "own" ? "sessions" : place);
+export const nameOfPlace = (place: Place): string => T(isMemory(place) ? MEMORY_NAMES[place] : (PAGES.find((one) => one.id === pageOfPlace(place))?.label ?? ""));

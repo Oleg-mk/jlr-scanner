@@ -553,6 +553,8 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .rttable .state{width:108px;justify-content:center}
 .promark{display:inline-block;margin-left:8px;font-size:12px;font-weight:600;letter-spacing:1.5px;color:var(--gold)}
 .rtsplit{align-items:start}
+/* no list to scroll: the words on the left and on the right end on one line */
+.rtsplit.bare > .panel{align-self:stretch}
 /* a procedure whole, to be read (2026-12-26, the owner: «Так, роби»): the list and its steps take a half each, a step has its
    number, who does it and what; a choice stands under its step, what is chosen in the column of who, its own steps beside it,
    numbered on from the choice */
@@ -948,9 +950,9 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .adhint b{display:block;color:var(--ink-body);font-weight:600}
 .adhint.cold{left:1.5%}
 .adhint.hot{right:1.5%;text-align:right}
-/* «Пробіг і аварії», two views of one page: the four numbers over either are of one height, with two lines kept for their words, and
-   step down a size at one width, whichever of the two has the longer; the two keys keep their place and their width, whether the
-   second is still closed or not (2026-12-30) */
+/* «Пам’ять авто», three views of one page: the four numbers over each are of one height, with two lines kept for their words, and
+   step down a size at one width, whichever of them has the longer; the keys keep their place and their width, whether a view is
+   still closed or not (2026-12-30, 2027-01-01) */
 .stats.paired > .stat{min-height:87px}
 @media screen and (max-width:1799px){
 .stats.paired > .stat{display:block}
@@ -1026,6 +1028,31 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .crtwo button:hover{background:var(--row-hover)}
 .crtwo button[aria-pressed="true"]{border-color:var(--gold);background:var(--row-on)}
 .crtwo small{display:block;color:var(--ink-quiet);font-size:12px}
+/* «Сигналізація» (2027-01-01, the owner: «Так, будуємо»): the times one under another, the day said at the first of it, and the same
+   car with each place by a shape of its own - what opens by its leaf or its lid, movement inside by its waves, a car that rocked by
+   its wheels - and how many times, on a thread to it. What set it off the most is in full ink: by none of the colours alone */
+.alview{grid-template-columns:minmax(0,1fr) minmax(0,1.12fr);grid-template-rows:minmax(212px,1fr)}
+.allist{display:flex;flex-direction:column;min-width:0;min-height:0}
+.allist ol{flex:1 1 0;min-height:0;display:grid;grid-auto-rows:minmax(26px,44px);align-content:start;margin:0;padding:0;list-style:none}
+.allist li{display:grid;grid-template-columns:104px 44px minmax(0,1fr);gap:0 12px;align-items:center;color:var(--ink-body)}
+.allist.noday li{grid-template-columns:44px minmax(0,1fr)}
+.allist li.day{border-top:1px solid var(--line-soft)}
+.allist time{color:var(--ink-quiet);font-size:12px;white-space:nowrap}
+.allist b{color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+.allist li.most span{color:var(--ink)}
+.crcar .wheel.on path{fill:var(--gold)}
+.crcar .alfill{fill:var(--gold);opacity:.16;stroke:none}
+.crcar .aledge{fill:none;stroke:var(--gold);stroke-width:5;stroke-linejoin:round}
+.crcar .alwave path{fill:none;stroke:var(--gold);stroke-width:4.5;stroke-linecap:round}
+.crcar .alwave path:nth-child(3){opacity:.75}
+.crcar .alwave path:nth-child(4){opacity:.5}
+.crcar .aldot{fill:var(--gold);stroke:var(--plate);stroke-width:2}
+.crcar .alleaf{fill:none;stroke:var(--gold);stroke-width:8;stroke-linecap:round}
+.crcar .althread{fill:none;stroke:var(--gold);stroke-width:1.5}
+.crcar .no .alsay{font-weight:400}
+/* the car grows with its window, and the words on it stay of the page's size */
+@media screen and (min-width:1400px){.crcar .no .alsay{font-size:16px}}
+@media screen and (min-width:1700px){.crcar .no .alsay{font-size:12px}}
 /* the tick before a crash goes into a file of the session: a line of its own over the keys it stands among (2026-12-30) */
 .filetick{flex:1 1 100%;order:-1;display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:4px 0;color:var(--ink);line-height:1.4;cursor:pointer}
 .filetick input{width:18px;height:18px;margin-top:1px}
@@ -1151,6 +1178,10 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .lvsay dt{color:var(--ink-body)}
 .lvsay dd{margin:0;color:var(--ink)}
 .lvsay dd small{display:block;color:var(--ink-quiet);font-size:12px}
+/* beside the one value of a sensor there is no table to take the height from: what to do with it is whole, and where the page is
+   only as high as what stands on it, the table's plate is as high as this one */
+.lvtry > .lvsay{flex:1 0 auto}
+@media not all and (min-width:1280px) and (min-height:768px){.lvsplit:has(> .lvtry) > .lvmain,.lvsplit:has(> .lvtry) #lvmain{display:flex;flex-direction:column}.lvsplit:has(> .lvtry) #lvmain,.lvsplit:has(> .lvtry) #lvmain > .panel:last-child{flex:1 0 auto}}
 .lvturn{flex:none;width:100%;min-height:44px;margin-top:14px;padding-right:8px;padding-left:8px}
 @media screen and (max-width:1279px){
 .lvof{grid-template-columns:minmax(0,1fr) minmax(230px,290px);gap:12px 20px}
@@ -1602,7 +1633,7 @@ html,body{height:100%;overflow:hidden}
 @media screen and (min-width:1366px) and (max-width:1400px){.stats.steady > .stat{padding-left:10px;padding-right:10px;column-gap:6px}}
 @media screen and (max-width:1365px){
 /* a title of either half may take a second line: it is kept under each */
-.crbefore h4,.crwould h4,.crafter h4{min-height:40px}
+.crbefore h4,.crwould h4,.crafter h4,.allist h4{min-height:40px}
 .crfired ol{column-gap:10px}
 .crfired li{gap:6px}
 .crfig{min-height:160px}
@@ -1633,6 +1664,8 @@ html,body{height:100%;overflow:hidden}
 .spsplit > .spdo,.crsplit > .spdo{align-self:stretch;height:0;min-height:100%;max-height:none}
 /* the gearbox's two views are one panel, as high under either */
 .gbpanel:has(.views){min-height:408px}
+/* eight times of the alarm stand whole, and so does what is said beside them */
+.alview{grid-template-rows:minmax(316px,1fr)}
 .gkrows{grid-auto-rows:minmax(26px,1fr)}
 .adtank{min-height:300px}
 }
@@ -1640,7 +1673,8 @@ html,body{height:100%;overflow:hidden}
 /* the crash stands where the mileage does, and beside it what it means: the two keys keep their place; its halves stand one under
    the other */
 .crview{grid-template-columns:minmax(0,1fr);grid-template-rows:260px 300px auto}
-.crbefore h4,.crwould h4,.crafter h4{min-height:0}
+.alview{grid-template-rows:260px 300px}
+.crbefore h4,.crwould h4,.crafter h4,.allist h4{min-height:0}
 .crfired ol,.crfired > p{min-height:calc(var(--two) * 1.5)}
 .crfired ol{grid-template-columns:repeat(2,minmax(0,1fr))}
 .crsplit > .spdo > .panelhead{flex-wrap:wrap}

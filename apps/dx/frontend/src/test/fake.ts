@@ -7,6 +7,12 @@ import type {
   AdapterErrorCode,
   AdapterSnapshot,
   AdapterVoltageSnapshot,
+  AlarmCause,
+  AlarmEvent,
+  AlarmMemory,
+  AlarmMemoryOffer,
+  AlarmMemoryRequest,
+  AlarmMemorySnapshot,
   BatteryReadSnapshot,
   BeyondSnapshot,
   BatteryReading,
@@ -78,6 +84,7 @@ import type {
   RoutineRunSnapshot,
   ServiceProcedureList,
   ServiceProcedureSummary,
+  SessionFileSnapshot,
   SessionHistorySnapshot,
   StopStartLine,
   StopStartOffer,
@@ -157,6 +164,9 @@ export const kept = (ecuFamily: string, name: string, firstAgo: number | null, l
   };
 };
 
+/** A session with the words its codes have in its own car's data. */
+const worded = (one: KeptSession): KeptSession => ({ ...one, codes: one.codes.map((its) => ({ ...its, dtc: { ...its.dtc, description: `The words of ${its.dtc.code}` } })) });
+
 /** A session this computer kept of a car, as the list of every car's has it: whose it is, and its codes bare. */
 export const keptOf = (began: Date, vin: string | null, marker: string, codes: Array<[block: string, code: string]>, more: Partial<KeptSession> = {}): KeptSession => ({
   startedUnixMs: began.getTime(),
@@ -172,13 +182,14 @@ export const keptOf = (began: Date, vin: string | null, marker: string, codes: A
   notRead: [],
   codes: codes.map(([ecuFamily, name]) => ({ ecuFamily, dtc: code(name, "09", { description: null }), late: false, kept: null })),
   cleared: [],
+  unansweredClears: [],
   checkMillivolts: 12_400,
   runningMillivolts: null,
   mileage: kilometres({ ABS: 149_000, PCM: 149_000 }).readings,
   gateways: [],
   liveRead: false,
   mayBeGateway: [],
-  stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
+  stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
   writtenBy: "ProwlOne DX 2.2.8",
   ...more,
 });
@@ -1015,6 +1026,21 @@ export const struck = (more: Partial<Crash> = {}): Crash =>
     ignitions: 1206,
     ...more,
   });
+/** One time the alarm was set off: `"2026-12-21 05:47"`, or the hour alone where the day is not kept (ADR-0065). */
+export const setOff = (cause: AlarmCause | null, when: string, more: Partial<AlarmEvent> = {}): AlarmEvent => {
+  const [time, day = null] = when.split(" ").reverse();
+  return { cause, number: cause === null ? 24 : 1, day, time: `${time}:12`, halfDay: false, ...more };
+};
+/** What the body's block has told: the alarm was never set off, unless a test says otherwise. */
+export const alarmTold = (told: Partial<AlarmMemory> = {}, more: Partial<AlarmMemorySnapshot> = {}): AlarmMemorySnapshot => ({
+  state: "FINISHED",
+  told: { read: "READ", events: [], remembers: 8, hasDays: true, faults: 0, driver: "LEFT", ...told },
+  switches: [],
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
 /** What the airbags' block has told: nothing of a crash, unless a test says otherwise. */
 export const crashesTold = (told: Partial<CrashRecords> = {}, more: Partial<CrashRecordSnapshot> = {}): CrashRecordSnapshot => ({
   state: "FINISHED",
@@ -1134,12 +1160,17 @@ interface Car {
   /** What the airbags' block remembers of crashes (ADR-0060): a car without such a record, unless a test gives it one. */
   crashOffer: (request: CrashRecordRequest) => CrashRecordOffer;
   crashes: CrashRecordSnapshot;
+  /** What the body's block remembers of the alarm (ADR-0065). */
+  alarmOffer: (request: AlarmMemoryRequest) => AlarmMemoryOffer;
+  alarm: AlarmMemorySnapshot;
   /** What its blocks remember of its past. */
   past: CarPastSnapshot;
   /** The car's sessions this computer kept. */
   history: SessionHistorySnapshot;
   /** Every car's sessions it kept, their codes bare; the one that is opened has words for them. */
   every: KeptSession[];
+  /** What the file holds that the person opens as a session's, its codes bare; nothing where the choice is cancelled. */
+  file: SessionFileSnapshot | null;
   /** Reading them fails, or writing the session's own copy does. */
   historyFails?: boolean;
   keepFails?: boolean;
@@ -1182,6 +1213,7 @@ export function fake(more: Partial<Car> = {}): Fake {
     refused: [],
     history: { kept: true, sessions: [], unreadable: 0 },
     every: [],
+    file: null,
     procedures: () => ({ procedures: [], waitingForEngine: 0, byConfiguration: false }),
     complaints: () => ({ groups: [] }),
     causes: () => causes([]),
@@ -1202,6 +1234,8 @@ export function fake(more: Partial<Car> = {}): Fake {
     adblue: exhaust(),
     crashOffer: () => "READY",
     crashes: crashesTold(),
+    alarmOffer: () => "READY",
+    alarm: alarmTold(),
     past: pastTold(),
     ...more,
   };
@@ -1463,6 +1497,9 @@ export function fake(more: Partial<Car> = {}): Fake {
     crashOffer: (request) => Promise.resolve().then(() => car.crashOffer(request)),
     startCrashes: () => did("crashes", () => car.crashes),
     crashes: () => Promise.resolve().then(() => car.crashes),
+    alarmOffer: (request) => Promise.resolve().then(() => car.alarmOffer(request)),
+    startAlarm: () => did("alarm", () => car.alarm),
+    alarm: () => Promise.resolve().then(() => car.alarm),
     startPast: (request) =>
       did("past", () => {
         requests.pasts.push(request);
@@ -1530,9 +1567,16 @@ export function fake(more: Partial<Car> = {}): Fake {
     keptSession: (started) =>
       did(`session ${started}`, () => {
         const one = car.every.find((kept) => kept.startedUnixMs === started);
-        return one === undefined ? null : { ...one, codes: one.codes.map((code) => ({ ...code, dtc: { ...code.dtc, description: `The words of ${code.dtc.code}` } })) };
+        return one === undefined ? null : worded(one);
       }),
-    isAnyKept: () => did("any session", () => car.every.length > 0),
+    pickSession: () => did("pick session", () => (car.file === null ? null : "C:/session.json")),
+    sessionFile: (path) =>
+      did(`session file ${path}`, () => {
+        const { state, session } = car.file ?? { state: "UNREADABLE" as const, session: null };
+        // The words of its codes are in its own model's part of the data.
+        const has = car.copy === undefined || car.copy.includes(`programme/${session?.car?.vehicle.vehicleProgram}`);
+        return { state, session: session !== null && has ? worded(session) : session };
+      }),
     procedures: (context) =>
       did(`procedures ${context.vehicleProgram} ${context.yearBreakpoint} ${context.powertrain ?? "-"}`, () => {
         const list = car.procedures(context);

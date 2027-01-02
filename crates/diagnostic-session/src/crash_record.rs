@@ -8,11 +8,11 @@
 //! sensors name the side its numbers do.
 
 use crate::causes::say_by_number;
-use crate::check_records::{module_named, of_the_programme, parts, say_the_year};
+use crate::check_records::{module_named, of_the_programme, parts, say_the_year, sits};
 use crate::conditions::{parse_ways, CarQualifiers, Offer};
 use app_contracts::{
-    Crash, CrashBelt, CrashFired, CrashFrom, CrashMoment, CrashOutcome, CrashPart, CrashSeat,
-    CrashSide, VinDecodeSnapshot,
+    CarSide, Crash, CrashBelt, CrashFired, CrashFrom, CrashMoment, CrashOutcome, CrashPart,
+    CrashSeat, VinDecodeSnapshot,
 };
 pub use knowledge::CrashLayout;
 use knowledge::{
@@ -43,7 +43,7 @@ pub struct CarCrashRecord {
     pub waits_s: u16,
     pub layout: CrashLayout,
     /// Where the driver sits, by the car's number.
-    pub driver: Option<CrashSide>,
+    pub driver: Option<CarSide>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -96,15 +96,6 @@ pub(crate) fn of_car(
         })),
         _ => CrashRecordOffer::NoCheck,
     }
-}
-
-fn sits(number: Option<&VinDecodeSnapshot>) -> Option<CrashSide> {
-    let mut attributes = number?.attributes.iter();
-    let wheel = attributes.find(|one| one.name == "Driver")?;
-    [("LHD", CrashSide::Left), ("RHD", CrashSide::Right)]
-        .into_iter()
-        .find(|(word, _)| wheel.value.starts_with(word))
-        .map(|(_, side)| side)
 }
 
 // ------------------------------------------------------------- the record
@@ -605,29 +596,5 @@ pub fn seat(seat: data::CrashSeat) -> CrashSeat {
         data::CrashSeat::RearLeft => CrashSeat::RearLeft,
         data::CrashSeat::RearMiddle => CrashSeat::RearMiddle,
         data::CrashSeat::RearRight => CrashSeat::RearRight,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use app_contracts::DecodedAttribute;
-
-    #[test]
-    fn the_driver_sits_where_the_cars_number_says_and_is_not_placed_by_a_guess() {
-        let says = |name: &str, value: &str| {
-            sits(Some(&VinDecodeSnapshot {
-                attributes: vec![DecodedAttribute {
-                    name: name.into(),
-                    value: value.into(),
-                }],
-                ..VinDecodeSnapshot::default()
-            }))
-        };
-        assert_eq!(says("Driver", "LHD"), Some(CrashSide::Left));
-        assert_eq!(says("Driver", "RHD"), Some(CrashSide::Right));
-        assert_eq!(says("Driver", "Unknown"), None);
-        assert_eq!(says("Body", "LHD"), None);
-        assert_eq!(sits(None), None);
     }
 }

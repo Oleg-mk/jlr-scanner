@@ -43,6 +43,8 @@ They stand side by side on one computer.
 - Shows a person what the airbag module wrote down of a crash: the five seconds before the
   hit, how hard it was and from where, and what fired (ProwlOne DX, on the models whose
   module keeps such a record).
+- Tells what set the alarm off the last times, when, and where on the car, and lets the
+  switch behind it be tried by hand (ProwlOne DX, on the models that remember it).
 - Listens to a bus without sending anything, and saves the traffic (ProwlOne).
 - Saves the whole session as one report, readable on screen, printable or
   saved as PDF.
@@ -85,7 +87,7 @@ deliberate choice.
 Installers are on the [Releases](https://github.com/Oleg-mk/jlr-scanner/releases)
 page: `ProwlOne-DX_…` and `ProwlOne_…`, each for 64-bit Windows (`x64`), 32-bit Windows
 (`x86`) and any Mac (`universal`). They are not signed yet, so Windows and macOS warn before
-the first start; the guides, [ProwlOne DX's](docs/TESTER_GUIDE_DX.md) and
+the first start; the guides, [ProwlOne DX's](https://prowlone.com/en/guide) and
 [ProwlOne's](docs/TESTER_GUIDE.md), say what you will see and what to do.
 
 ## Status
@@ -97,10 +99,10 @@ read its first on 1 January 2027, a Jaguar F-Type V8 of 2014: the car named itse
 31 modules asked answered with their fault codes, every code with the date and the kilometres
 it was set at where its module keeps them, one mileage in all 26 modules that count it, the
 configuration and live values. Its separate checks - the gearbox, misfires, the fuel mixture,
-stop-start, AdBlue, the record of a crash - have brought no car's values yet, only those of the
-digital model. What is confirmed and what is not is listed in
+stop-start, AdBlue, the record of a crash, what set the alarm off - have brought no car's values
+yet, only those of the digital model. What is confirmed and what is not is listed in
 [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md). Every report from a car helps:
-[what to send](docs/TESTER_GUIDE_DX.md#what-to-send).
+[what to send](https://prowlone.com/en/guide#send).
 
 ## Contributing
 

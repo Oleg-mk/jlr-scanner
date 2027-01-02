@@ -1,4 +1,5 @@
 import { Fragment, memo, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+import { causeName } from "./alarmView";
 import { CauseLines } from "./CauseLines";
 import type { ReadableIdentifierSummary } from "./contracts.generated";
 import { firstTime, lastTime, type InShort } from "./faultTimes";
@@ -7,6 +8,7 @@ import {
   blockOffers,
   ENGINE_BLOCKS,
   foundOf,
+  isSensor,
   isSet,
   MARKS,
   missingText,
@@ -50,7 +52,7 @@ export interface LiveProps {
   onChoose: (key: string, on: boolean) => void;
   onMark: (kind: "tiles" | "chart", key: string, on: boolean) => void;
   onToggle: () => void;
-  /** The code is put away, and the usual values are back. */
+  /** The code, or the sensor, is put away, and the usual values are back. */
   onPutAway: () => void;
 }
 
@@ -466,7 +468,7 @@ function Table({ live, view, sections, mute, onMark, onChoose }: { live: LiveSta
     const drawn = live.chart.includes(key);
     const edge = (x: number | null | undefined) => (number !== null && value !== null && x !== null && x !== undefined ? numberText(x, value) : "—");
     return (
-      <tr key={key} className={live.code !== null && isSet(value) ? "lvon" : undefined}>
+      <tr key={key} className={live.subject !== null && isSet(value) ? "lvon" : undefined}>
         <td data-l={T("Параметр")} data-b={partsOf(key).block}>
           {name}
         </td>
@@ -620,6 +622,27 @@ function CodeCard({ code, fault, onAdd, onPutAway }: { code: string; fault: Faul
   );
 }
 
+/** The sensor behind a cause of the alarm (ADR-0065): how it is tried by hand, and what that tells. */
+function SensorCard({ name, onAdd, onPutAway }: { name: string; onAdd: () => void; onPutAway: () => void }) {
+  return (
+    <div className="panel lvpick lvcode lvtry" id="lvpick">
+      <div className="panelhead">
+        <h3>{name}</h3>
+        <Sign className="pickclose" says={T("Прибрати датчик: {name}", { name })} onClick={onPutAway}>
+          ×
+        </Sign>
+      </div>
+      <div className="lvsay">
+        <p className="lvbig">{T("Відчиніть і зачиніть. Значення має змінитися обидва рази.")}</p>
+        <p>{T("Якщо воно стоїть на місці, датчик або дроти до нього несправні.")}</p>
+      </div>
+      <button className="secondary lvturn" type="button" onClick={onAdd}>
+        {T("Додати інші параметри")}
+      </button>
+    </div>
+  );
+}
+
 // ------------------------------------------------------------------ the page
 
 export function Live({ state, view, go, block, onBlock, query, onQuery, beyondOf, onBeyondOf, onAsk, onChoose, onMark, onToggle, onPutAway }: LiveProps) {
@@ -633,8 +656,8 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, beyondOf
     const offers = readable.map(blockOffers).flatMap(({ own, type }) => [...own, ...type]);
     return new Map([...found, ...offers].map((offer) => [offer.key, offer.texts]));
   }, [readable, found]);
-  // The code to whose values others are being added: the list stands in place of its card.
-  const [adding, setAdding] = useState<LiveState["code"]>(null);
+  // The code, or the sensor, to whose values others are being added: the list stands in place of its card.
+  const [adding, setAdding] = useState<LiveState["subject"]>(null);
   const lang = language();
   if (readable.length === 0) {
     const silent = view.blocks.every((one) => one.state === "notread");
@@ -664,10 +687,13 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, beyondOf
     );
   }
 
-  const { code } = live;
+  const { subject } = live;
+  const of = subject?.of ?? null;
+  const sensor = of !== null && isSensor(of) ? of : null;
+  const code = of !== null && !isSensor(of) ? of : null;
   const nameOf: Namer = (key) => parameterName(partsOf(key).name, texts.get(key) ?? live.kept[key]?.value?.nameTexts ?? {}, names);
   const titles = titlesOf(live.set, true, nameOf);
-  const values = code === null ? [] : valuesOf(lists, code);
+  const values = of === null ? [] : valuesOf(lists, of);
   const byTheDozen = new Set([...found, ...values.filter((one) => !one.isMeasured)].map((one) => one.key));
   const sections = sectionsOf(live.set, byTheDozen, titlesOf(live.set, false, nameOf));
   const left = roomIn(live.set) > 0 ? 0 : values.filter((one) => !live.set.includes(one.key)).length;
@@ -677,23 +703,30 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, beyondOf
   const shownTiles = live.tiles.filter((key) => live.set.includes(key));
   const mileage = mileageOf(view.blocks, state.mileage);
   const charted = live.chart.some((key) => live.set.includes(key));
-  const beside = [block, code?.block, live.first].find((id) => readable.some((one) => one.ecuFamily === id)) ?? readable[0].ecuFamily;
-  // From the code's card to the list of parameters, and back: the focus goes along.
-  const turn = (to: LiveState["code"], focus: string) => {
+  const beside = [block, code?.block, sensor?.value.ecuFamily, live.first].find((id) => readable.some((one) => one.ecuFamily === id)) ?? readable[0].ecuFamily;
+  // From the card beside to the list of parameters, and back: the focus goes along.
+  const turn = (to: LiveState["subject"], focus: string) => {
     setAdding(to);
     requestAnimationFrame(() => document.querySelector<HTMLElement>(focus)?.focus());
+  };
+  const card = {
+    onAdd: () => turn(subject, "#lvq"),
+    onPutAway: () => {
+      onPutAway();
+      turn(null, ".screen h2");
+    },
   };
   return (
     <>
       <Head page="live" go={go} />
-      {code === null ? null : (
+      {subject === null ? null : (
         <div className="stats lvcodes">
           <Tiles live={live} titles={titles} view={view} />
         </div>
       )}
       <div className="split lvsplit">
         <div className="lvmain">
-          {code !== null ? null : dials ? (
+          {subject !== null ? null : dials ? (
             <div className="cluster by-night" id="lvtiles">
               <Landscape />
               <Dial kind="speed" live={live} />
@@ -727,7 +760,7 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, beyondOf
             ) : null}
             <div className="panel">
               <div className="panelhead">
-                <h3>{code === null ? T("Параметри") : T("Параметри до коду {code}", { code: code.code })}</h3>
+                <h3>{code !== null ? T("Параметри до коду {code}", { code: code.code }) : sensor !== null ? T("Що бачить датчик") : T("Параметри")}</h3>
                 <div className="lvstatus">
                   <Status live={live} onToggle={onToggle} />
                 </div>
@@ -744,23 +777,17 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, beyondOf
             </div>
           </div>
         </div>
-        {code !== null && adding !== code ? (
-          <CodeCard
-            code={code.code}
-            fault={view.faults.find((one) => one.block === code.block && one.code === code.code)}
-            onAdd={() => turn(code, "#lvq")}
-            onPutAway={() => {
-              onPutAway();
-              turn(null, ".screen h2");
-            }}
-          />
+        {code !== null && adding !== subject ? (
+          <CodeCard code={code.code} fault={view.faults.find((one) => one.block === code.block && one.code === code.code)} {...card} />
+        ) : sensor !== null && adding !== subject ? (
+          <SensorCard name={causeName(sensor.cause)} {...card} />
         ) : (
           <Pick
             readable={readable}
             named={named}
             general={state.general ?? NONE}
             set={live.set}
-            code={code}
+            subject={subject}
             block={beside}
             query={query}
             names={names}
@@ -776,7 +803,7 @@ export function Live({ state, view, go, block, onBlock, query, onQuery, beyondOf
             onBeyond={onBeyondOf}
             onAsk={onAsk}
             onChoose={onChoose}
-            onBack={code === null ? null : () => turn(null, ".lvturn")}
+            onBack={subject === null ? null : () => turn(null, ".lvturn")}
           />
         )}
       </div>

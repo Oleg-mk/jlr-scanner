@@ -1,6 +1,7 @@
 import type {
   AdBlueOffer,
   AdBlueSnapshot,
+  AlarmMemoryOffer,
   CrashRecordOffer,
   CylinderReading,
   FuelTrimOffer,
@@ -44,6 +45,8 @@ export interface Offers {
   adblueOffer: AdBlueOffer;
   /** No check, but asked of the car as they are: what the airbags' block remembers of crashes (ADR-0060). */
   crashOffer: CrashRecordOffer;
+  /** Nor this: what the body's block remembers of the alarm (ADR-0065). */
+  alarmOffer: AlarmMemoryOffer;
 }
 
 /** Whether the core is making it, by what was last heard of it. */

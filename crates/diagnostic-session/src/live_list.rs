@@ -53,6 +53,38 @@ pub struct LookedAt {
     pub is_measured: bool,
 }
 
+impl LookedAt {
+    /// The same in a window's words.
+    pub(crate) fn summary(&self) -> CodeLiveValue {
+        CodeLiveValue {
+            ecu_family: self.ecu_family.clone(),
+            identifier: format!("0x{:04X}", self.identifier),
+            parameter: self.parameter.clone(),
+            is_measured: self.is_measured,
+        }
+    }
+}
+
+/// For each of the numbers asked for, what the module's list calls by the
+/// first of its names that is there; nothing where this car has none of it.
+pub(crate) fn called<'a>(
+    store: &KnowledgeStore,
+    context: &VehicleContext,
+    car: &CarQualifiers,
+    ecu_family: &str,
+    numbers: impl Iterator<Item = &'a [String]>,
+) -> Vec<Option<LookedAt>> {
+    let module = Module::of(store, context, car, ecu_family);
+    let named = |name: &String| {
+        module.lists.iter().find_map(|(list, places)| {
+            let mut values = list.values.iter();
+            let at = values.position(|value| value.name.eng == *name)?;
+            module.looked_at(places.get(at))
+        })
+    };
+    numbers.map(|names| names.iter().find_map(named)).collect()
+}
+
 pub(crate) fn of_module(
     store: &KnowledgeStore,
     context: &VehicleContext,
@@ -95,15 +127,9 @@ pub(crate) fn of_module(
 
 /// The same in a window's words.
 pub(crate) fn told(ecu_family: &str, read_by: &ReadBy) -> ModuleLiveList {
-    let value = |one: &LookedAt| CodeLiveValue {
-        ecu_family: one.ecu_family.clone(),
-        identifier: format!("0x{:04X}", one.identifier),
-        parameter: one.parameter.clone(),
-        is_measured: one.is_measured,
-    };
     let codes = read_by.codes.iter().map(|(code, values)| CodeLiveValues {
         code: code.clone(),
-        values: values.iter().map(value).collect(),
+        values: values.iter().map(LookedAt::summary).collect(),
     });
     let identifiers = read_by.identifiers.iter().cloned();
     ModuleLiveList {

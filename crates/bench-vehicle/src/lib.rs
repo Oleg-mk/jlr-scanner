@@ -30,6 +30,7 @@
 //! holds any: those its model is known for.
 
 mod adblue;
+mod alarm_memory;
 mod crash_record;
 mod fuel_trim;
 mod gearbox;
@@ -199,6 +200,9 @@ pub struct BenchMood {
     pub adblue: BenchAdBlue,
     /// What its airbags' module remembers, where SDD reads that.
     pub crashes: BenchCrashes,
+    /// What the module of its body remembers of the alarm, where SDD reads
+    /// that.
+    pub alarm: BenchAlarm,
     /// How it was treated before it was shown to a buyer.
     pub past: BenchPast,
 }
@@ -255,6 +259,18 @@ pub enum BenchCrashes {
     Both,
     /// The module is out of another car.
     AnotherCars,
+}
+
+/// What the module of the bench's body remembers of the alarm (`ADR-0065`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BenchAlarm {
+    /// Nothing: it has never gone off.
+    #[default]
+    None,
+    /// Eight times in one night, by something that moved inside.
+    Night,
+    /// Time after time by a switch that takes a closed bonnet for an open one.
+    Switch,
 }
 
 impl BenchMood {
@@ -731,6 +747,15 @@ impl BenchVehicle {
             if let Some(module) = modules.iter_mut().find(its) {
                 module.faults.extend(airbags.codes);
                 module.remembers.extend(airbags.answers);
+            }
+        }
+        let equipped_as = equipped.as_ref();
+        if let Some(body) =
+            alarm_memory::Body::of(library, input, bench_vin, equipped_as, mood.alarm)
+        {
+            let its = |module: &&mut ModuleResponder| module.family == body.family;
+            if let Some(module) = modules.iter_mut().find(its) {
+                module.remembers.extend(body.answers);
             }
         }
         let of_a_cylinder = engine.as_ref().and_then(misfire::Engine::code);

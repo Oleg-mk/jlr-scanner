@@ -1,4 +1,4 @@
-use crate::dtc::iso_code_for;
+use crate::dtc::{iso_code_for, NamesInWords};
 use crate::{evidence_class_for, preferred_segment, require_attribute, validation_state_for};
 use knowledge::{
     Applicability, ClaimKey, DimensionConstraint, EntityKind, EvidenceId, EvidenceRecord,
@@ -39,6 +39,9 @@ pub struct DtcDescriptionAdapter {
     /// from another pack, whose entries are written as their own claim
     /// (`ADR-0034`, amended).
     language: Option<String>,
+    /// The reviewed words this index is told in, by its own; `None` where
+    /// its own are written.
+    words: Option<NamesInWords>,
 }
 
 impl DtcDescriptionAdapter {
@@ -47,7 +50,24 @@ impl DtcDescriptionAdapter {
         Ok(Self {
             source,
             language: None,
+            words: None,
         })
+    }
+
+    /// Tell the English index in a language SDD ships none in, by reviewed
+    /// words of ours: the English name to that language (`ADR-0034`, amended
+    /// 2027-01-01). A name with no words is left out, and the window goes on
+    /// saying it in English. Where the index gives one module two wordings of
+    /// a code only the first is told: it is the one the English shows.
+    pub fn in_words(mut self, language: &str, words: NamesInWords) -> Result<Self, KnowledgeError> {
+        if iso_code_for(language).is_some() {
+            return Err(KnowledgeError::Parse(format!(
+                "the descriptions in {language:?} are SDD's own, no words of ours stand for them"
+            )));
+        }
+        self.language = Some(language.to_string());
+        self.words = Some(words);
+        Ok(self)
     }
 
     /// Read this index as the same descriptions in another language. The
@@ -152,6 +172,16 @@ impl IngestionAdapter for DtcDescriptionAdapter {
             }
             occurrences.push(text.to_string());
             let occurrence = occurrences.len();
+            let told = match &self.words {
+                None => text,
+                Some(words) => {
+                    let english = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                    match words.get(&english) {
+                        Some(told) if occurrence == 1 => told,
+                        _ => continue,
+                    }
+                }
+            };
 
             let record_id = if occurrence == 1 {
                 format!("{}.dtc.{base}{suffix}", self.source.id.0)
@@ -210,7 +240,7 @@ impl IngestionAdapter for DtcDescriptionAdapter {
                         },
                     },
                     value: KnowledgeValue::Text {
-                        value: text.to_string(),
+                        value: told.to_string(),
                     },
                     applicability,
                     evidence_ids: vec![EvidenceId::new(evidence_id)?],

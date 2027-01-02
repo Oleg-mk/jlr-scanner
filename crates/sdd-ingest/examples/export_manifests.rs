@@ -15,8 +15,8 @@
 //! Usage: `cargo run -p sdd-ingest --example export_manifests --
 //! [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>]
 //! [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>]
-//! [--adblue <folder>] [--crash-record <folder>] [--live-lists <folder>]
-//! <out dir> <root>...`
+//! [--adblue <folder>] [--crash-record <folder>] [--alarm-memory <folder>]
+//! [--live-lists <folder>] [--code-names <folder>] <out dir> <root>...`
 //!
 //! SDD's service procedures are told in reviewed words (`ADR-0051`), which
 //! are kept with the library and not in the tree. `--procedures` names the
@@ -57,34 +57,43 @@
 //! describe for each model-year anew. `--crash-record` names the folder of a
 //! `check.json` with the few kinds of record there are, and which is whose.
 //!
+//! So do they what set the alarm off (`ADR-0065`). `--alarm-memory` names the
+//! folder of a `check.json` with the few ways it is asked for and laid out;
+//! which car is asked in which, the menus say.
+//!
 //! What SDD draws live, and what of it goes with each fault code (`ADR-0061`),
 //! is handed in by `--live-lists`: a folder with a file for each programme in
 //! `lists`, and `words.json` with the Ukrainian of the names and the states.
 //! How each number is read is said by the scales of the corpus.
+//!
+//! The names of the codes SDD gives in English and in Russian only. Their
+//! Ukrainian (`ADR-0034`, amended 2027-01-01) is handed in by `--code-names`:
+//! the folder of a reviewed `words.json`, the English name to the Ukrainian.
 
 use knowledge::{
-    sha256_bytes, AdBlueParts, ContentFingerprint, CrashRecordParts, DimensionConstraint,
-    FuelTrimParts, IngestionAdapter, IngestionBatch, JsonManifestAdapter, KnowledgeError,
-    KnowledgeStore, RedistributionStatus, SourceId, SourceRecord, SourceType,
+    sha256_bytes, AdBlueParts, AlarmMemoryParts, ContentFingerprint, CrashRecordParts,
+    DimensionConstraint, FuelTrimParts, IngestionAdapter, IngestionBatch, JsonManifestAdapter,
+    KnowledgeError, KnowledgeStore, RedistributionStatus, SourceId, SourceRecord, SourceType,
 };
 use sdd_ingest::{
-    ccf_document_qualification, is_text_item_id, AdBlueExcepted, AdBlueShelf, BatteryFormatting,
-    CanLinkMonitorAdapter, CarList, CauseShelf, CauseWords, CcfAdapter, ComplaintListAdapter,
-    ConfigurationMenuAdapter, ConverterCatalogue, CrashRecordKind, CrashRecordShelf,
-    DiagnosisLeftOut, DiagnosisWords, DiagnosisYear, DiagnosticAdviceAdapter, DidFormattingAdapter,
-    DtcDescriptionAdapter, DtcFaultTypeAdapter, DtcHelpAdapter, FuelTrimMemory, FuelTrimShelf,
-    GearboxShelf, GearboxWearShelf, GearsShelf, IvsLineageAdapter, LeftOut, LiveKin, LiveLeftOut,
-    LiveListAdapter, LiveWords, ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter,
-    ModuleLayouts, ModuleTextAdapter, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
+    ccf_document_qualification, is_text_item_id, AdBlueExcepted, AdBlueShelf, AlarmMemoryAsked,
+    AlarmMemoryShelf, BatteryFormatting, CanLinkMonitorAdapter, CarList, CauseShelf, CauseWords,
+    CcfAdapter, ComplaintListAdapter, ConfigurationMenuAdapter, ConverterCatalogue,
+    CrashRecordKind, CrashRecordShelf, DiagnosisLeftOut, DiagnosisWords, DiagnosisYear,
+    DiagnosticAdviceAdapter, DidFormattingAdapter, DtcDescriptionAdapter, DtcFaultTypeAdapter,
+    DtcHelpAdapter, FuelTrimMemory, FuelTrimShelf, GearboxShelf, GearboxWearShelf, GearsShelf,
+    IvsLineageAdapter, LeftOut, LiveKin, LiveLeftOut, LiveListAdapter, LiveWords,
+    ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleLayouts,
+    ModuleTextAdapter, NamesInWords, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
     ProcedureWords, RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter,
     StopStartAdapter, StopStartWords, TextLookup, VariantQualifiersAdapter, VinDecodeAdapter,
-    ADBLUE_PARSER_ID, ADBLUE_PARSER_VERSION, CLUSTER_ODOMETER, CRASH_RECORD_PARSER_ID,
-    CRASH_RECORD_PARSER_VERSION, DIAGNOSIS_PARSER_ID, DIAGNOSIS_PARSER_VERSION,
-    DTC_HELP_LANGUAGE_RUSSIAN, FAULT_CAUSES_PARSER_ID, FAULT_CAUSES_PARSER_VERSION,
-    FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION, GEARBOX_PARSER_ID, GEARBOX_PARSER_VERSION,
-    GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION, GEARS_PARSER_ID, GEARS_PARSER_VERSION,
-    LIVE_LIST_PARSER_ID, LIVE_LIST_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE, STOP_START_PARSER_ID,
-    STOP_START_PARSER_VERSION, YEAR_BREAKPOINT_DIMENSION,
+    ADBLUE_PARSER_ID, ADBLUE_PARSER_VERSION, ALARM_MEMORY_PARSER_ID, ALARM_MEMORY_PARSER_VERSION,
+    CLUSTER_ODOMETER, CRASH_RECORD_PARSER_ID, CRASH_RECORD_PARSER_VERSION, DIAGNOSIS_PARSER_ID,
+    DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN, FAULT_CAUSES_PARSER_ID,
+    FAULT_CAUSES_PARSER_VERSION, FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION, GEARBOX_PARSER_ID,
+    GEARBOX_PARSER_VERSION, GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION, GEARS_PARSER_ID,
+    GEARS_PARSER_VERSION, LIVE_LIST_PARSER_ID, LIVE_LIST_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE,
+    STOP_START_PARSER_ID, STOP_START_PARSER_VERSION, YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -1132,6 +1141,17 @@ fn export_diagnosis(
     Ok(bundle.finish()?)
 }
 
+/// The reviewed names of the codes in Ukrainian (`ADR-0034`, amended
+/// 2027-01-01), by their English.
+fn names_in_ukrainian(folder: &Path) -> Result<NamesInWords, Box<dyn std::error::Error>> {
+    #[derive(serde::Deserialize)]
+    struct Words {
+        rows: BTreeMap<String, String>,
+    }
+    let words: Words = serde_json::from_str(&std::fs::read_to_string(folder.join("words.json"))?)?;
+    Ok(words.rows.into())
+}
+
 /// What may be wrong where a module keeps a code (`ADR-0054`): the causes of
 /// SDD's help on codes, by the cars and the modules they are for, with the
 /// reviewed words of `folder`.
@@ -1327,8 +1347,8 @@ struct OfMenus {
 
 /// SDD's checks of what an automatic gearbox has learned, of an older one's wear
 /// and of whether every gear engages (`ADR-0057`), of the mixture an engine burns (`ADR-0058`) and of
-/// the fluid a diesel's exhaust is cleaned with (`ADR-0059`); and what the airbags'
-/// module remembers of a crash (`ADR-0060`).
+/// the fluid a diesel's exhaust is cleaned with (`ADR-0059`); what the airbags' module
+/// remembers of a crash (`ADR-0060`); and what set the alarm off (`ADR-0065`).
 const GEARBOX: OfMenus = OfMenus {
     file: "gearbox.json",
     source: [
@@ -1383,6 +1403,15 @@ const CRASH_RECORD: OfMenus = OfMenus {
     ],
     parser: (CRASH_RECORD_PARSER_ID, CRASH_RECORD_PARSER_VERSION),
 };
+const ALARM_MEMORY: OfMenus = OfMenus {
+    file: "alarm_memory.json",
+    source: [
+        "sdd-169-alarm-memory",
+        "SDD reading of what set the alarm off",
+        "its descriptions of the memory and the menus that read it",
+    ],
+    parser: (ALARM_MEMORY_PARSER_ID, ALARM_MEMORY_PARSER_VERSION),
+};
 
 /// What `check.json` of the mixture's check holds.
 #[derive(serde::Deserialize)]
@@ -1403,6 +1432,13 @@ struct AdBlueWritten {
 struct CrashRecordWritten {
     parts: CrashRecordParts,
     cars: Vec<CrashRecordKind>,
+}
+
+/// And that of the alarm's memory.
+#[derive(serde::Deserialize)]
+struct AlarmMemoryWritten {
+    parts: AlarmMemoryParts,
+    asked: Vec<AlarmMemoryAsked>,
 }
 
 /// One such check as its shelf has it, with the cars whose menus have it.
@@ -1450,11 +1486,12 @@ fn read(found: &Found) -> std::io::Result<String> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str =
-        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>] [--adblue <folder>] [--crash-record <folder>] [--live-lists <folder>] <out dir> <root>...";
+        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>] [--adblue <folder>] [--crash-record <folder>] [--alarm-memory <folder>] [--live-lists <folder>] [--code-names <folder>] <out dir> <root>...";
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut procedures, mut diagnosis, mut causes) = (None, None, None);
     let (mut stop_start, mut gearbox, mut fuel_trims) = (None, None, None);
     let (mut adblue, mut crash_record, mut live_lists) = (None, None, None);
+    let (mut alarm_memory, mut code_names) = (None, None);
     let mut args = &args[..];
     while let [option, folder, rest @ ..] = args {
         match option.as_str() {
@@ -1466,7 +1503,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--fuel-trims" => fuel_trims = Some(Path::new(folder)),
             "--adblue" => adblue = Some(Path::new(folder)),
             "--crash-record" => crash_record = Some(Path::new(folder)),
+            "--alarm-memory" => alarm_memory = Some(Path::new(folder)),
             "--live-lists" => live_lists = Some(Path::new(folder)),
+            "--code-names" => code_names = Some(Path::new(folder)),
             _ => break,
         }
         args = rest;
@@ -2029,6 +2068,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         None => println!("  no kinds of a crash's record given: it is not exported"),
     }
+    match alarm_memory {
+        Some(folder) => {
+            let written = std::fs::read_to_string(folder.join("check.json"))?;
+            let AlarmMemoryWritten { parts, asked } = serde_json::from_str(&written)?;
+            let mut shelf = AlarmMemoryShelf::new(parts, asked, timeline.clone())?;
+            let prints = sha256_bytes(written.as_bytes())
+                + &menus.each(|menu, program, marker| shelf.insert(menu, program, marker))?;
+            let batch = |source: &SourceRecord| shelf.batch(source);
+            summary.push(export_of_menus(
+                &ALARM_MEMORY,
+                &prints,
+                batch,
+                out,
+                &mut store,
+            )?);
+        }
+        None => println!("  no ways of the alarm's memory given: it is not exported"),
+    }
     match live_lists {
         Some(folder) => summary.push(export_live_lists(
             folder,
@@ -2120,6 +2177,30 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &mut rejections,
         )?;
     }
+    // And in Ukrainian, which SDD ships none in: the English names told in the
+    // reviewed words of `--code-names`, here the index's, below the help's.
+    let ukrainian = code_names.map(names_in_ukrainian).transpose()?;
+    match &ukrainian {
+        None => println!("  no words of the codes' names given: they stay in English"),
+        Some(words) => {
+            for found in &corpus.dtc_index {
+                if found.path.ends_with("dtcFaultTypes.xml") {
+                    continue;
+                }
+                let text = read(found)?;
+                let adapter = DtcDescriptionAdapter::new(source_in(found, &text, Some("ukr"))?)?
+                    .in_words("ukr", words.clone())?;
+                export(
+                    &mut store,
+                    &mut bundle,
+                    &adapter,
+                    &text,
+                    "dtc-index-ukr",
+                    &mut rejections,
+                )?;
+            }
+        }
+    }
     summary.push(bundle.finish()?);
 
     let mut bundle = Bundle::create(out, "dtc_help.json")?;
@@ -2137,8 +2218,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             &mut rejections,
         )?;
     }
-    // The same screens in Russian, from JLR's own pack (`ADR-0034`): the
-    // text of each screen a car can be given, written beside the English.
+    // The same names and screens in Russian, from JLR's own pack (`ADR-0034`):
+    // the words of each a car can be given, written beside the English.
     for found in &corpus.dtc_help_rus {
         let text = read(found)?;
         let adapter =
@@ -2154,6 +2235,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "dtc-help-rus",
             &mut rejections,
         )?;
+    }
+    if let Some(words) = &ukrainian {
+        for found in &corpus.dtc_help {
+            let text = read(found)?;
+            let adapter = DtcHelpAdapter::new(source_in(found, &text, Some("ukr"))?)?
+                .in_words("ukr", words.clone())?;
+            export(
+                &mut store,
+                &mut bundle,
+                &adapter,
+                &text,
+                "dtc-help-ukr",
+                &mut rejections,
+            )?;
+        }
     }
     summary.push(bundle.finish()?);
 

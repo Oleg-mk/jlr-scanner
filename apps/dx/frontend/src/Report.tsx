@@ -7,7 +7,7 @@ import { SaveFile } from "./parts";
 import { outcomeOf } from "./routinesView";
 import { faultWord, gatewaysOf, noCodesIn, unitText } from "./sayings";
 import type { CarSession, SessionState } from "./session";
-import { currentSession, sessBlocks, sessVolts, TRIED, whoOf, type Figures, type Sess, type Who } from "./sessionsView";
+import { currentSession, isOfClear, sessBlocks, sessVolts, TRIED, whoOf, type Figures, type Sess, type Who } from "./sessionsView";
 import { ModelPlate } from "./TopBar";
 import { ANSWERED, type Block, type Fault, type View } from "./view";
 import { day, inBlocks, T, W, whole } from "./words";
@@ -272,9 +272,11 @@ function Checked({
   const found = x.found ?? [];
   const all = x.answered === null ? 0 : x.answered + x.silent + x.notRead + x.gate + x.unseen.length;
   const every = x.cleared?.has("*") ?? false;
-  // Read again after the clear, or not: only a read says what is there now (2026-12-22).
-  const readAgain = x.cleared === null ? [] : [...x.cleared].filter((block) => block !== "*" && !x.unreadAfterClear.includes(block));
-  const left = x.current && x.cleared !== null ? (x.faults ?? []).filter((fault) => readAgain.includes(fault.block)) : [];
+  // Read again after the clear, or not: only a read says what is there now (2026-12-22). Of an earlier session that is not kept.
+  const isSeen = (block: string) => x.current && (x.heard?.has(block) ?? false);
+  const [silentSeen, silentUnseen] = [x.unanswered.filter(isSeen), x.unanswered.filter((block) => !isSeen(block))];
+  const readAgain = [...(x.cleared === null ? [] : [...x.cleared].filter((block) => block !== "*" && !x.unreadAfterClear.includes(block))), ...silentSeen];
+  const left = x.current ? (x.faults ?? []).filter((fault) => readAgain.includes(fault.block)) : [];
   // Blocks that gave their codes, apart from those that refused them (2026-12-22).
   const gave = x.heard === null ? (x.answered ?? 0) : x.heard.size;
   const nothing =
@@ -287,14 +289,12 @@ function Checked({
   // What an earlier session did beyond the check, where nothing more of it is kept.
   const more = x.current
     ? x.did.filter((one) => one === T("поточні дані"))
-    : x.did
-        .slice(1)
-        .filter((one) => !TRIED.some(({ did }) => T(did) === one) && (x.cleared === null || !one.startsWith(T("стерто коди").slice(0, 6))));
+    : x.did.slice(1).filter((one) => !TRIED.some(({ did }) => T(did) === one) && !isOfClear(one, x));
   const tried = TRIED.flatMap(({ name, end, figures }) => {
     const said = end(x);
     return said === null ? [] : [{ name, said, figures: figures?.(x) }];
   });
-  const done = x.cleared !== null || behind.length > 0 || more.length > 0 || runs.length > 0 || tried.length > 0;
+  const done = x.cleared !== null || x.unanswered.length > 0 || behind.length > 0 || more.length > 0 || runs.length > 0 || tried.length > 0;
   return (
     <div className="report sheet">
       <h3>
@@ -338,30 +338,32 @@ function Checked({
       </dl>
       {done ? <h4>{T("Що зроблено")}</h4> : null}
       {x.cleared !== null ? (
-        <>
+        <p>
+          {every
+            ? T("Стерто коди в усіх блоках, що відповіли.")
+            : T("Стерто коди: {list}.", { list: [...x.cleared].join(", ") })}
+        </p>
+      ) : null}
+      {silentSeen.length ? <p>{T("Без відповіді на стирання: {list}.", { list: silentSeen.join(", ") })}</p> : null}
+      {silentUnseen.length ? (
+        <p>{T("Без відповіді на стирання: {list}. Чи стерто там коди, невідомо.", { list: silentUnseen.join(", ") })}</p>
+      ) : null}
+      {x.current ? (
+        left.length ? (
+          <>
+            <p>{T("Після повторного читання:")}</p>
+            <CodeTable faults={left} />
+          </>
+        ) : readAgain.length ? (
           <p>
-            {every
-              ? T("Стерто коди в усіх блоках, що відповіли.")
-              : T("Стерто коди: {list}.", { list: [...x.cleared].join(", ") })}
+            {x.unreadAfterClear.length || silentUnseen.length
+              ? T("Після повторного читання кодів не лишилося: {list}.", { list: readAgain.join(", ") })
+              : T("Після повторного читання кодів не лишилося.")}
           </p>
-          {x.current ? (
-            left.length ? (
-              <>
-                <p>{T("Після повторного читання:")}</p>
-                <CodeTable faults={left} />
-              </>
-            ) : readAgain.length ? (
-              <p>
-                {x.unreadAfterClear.length
-                  ? T("Після повторного читання кодів не лишилося: {list}.", { list: readAgain.join(", ") })
-                  : T("Після повторного читання кодів не лишилося.")}
-              </p>
-            ) : null
-          ) : null}
-          {x.current && x.unreadAfterClear.length ? (
-            <p>{T("Після стирання не прочитано знову: {list}. Що там зараз, невідомо.", { list: x.unreadAfterClear.join(", ") })}</p>
-          ) : null}
-        </>
+        ) : null
+      ) : null}
+      {x.current && x.unreadAfterClear.length ? (
+        <p>{T("Після стирання не прочитано знову: {list}. Що там зараз, невідомо.", { list: x.unreadAfterClear.join(", ") })}</p>
       ) : null}
       {behind.length ? (
         <p>

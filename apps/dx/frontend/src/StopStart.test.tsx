@@ -182,6 +182,7 @@ describe("«Стоп-старт»", () => {
       notRead: [],
       codes: [],
       cleared: [],
+      unansweredClears: [],
       checkMillivolts: 12_400,
       runningMillivolts: null,
       mileage: [],
@@ -194,6 +195,7 @@ describe("«Стоп-старт»", () => {
       fuelTrim: null,
       adblue: null,
       crashRecords: null,
+      alarmMemory: null,
       mayBeGateway: [],
       writtenBy: null,
     };

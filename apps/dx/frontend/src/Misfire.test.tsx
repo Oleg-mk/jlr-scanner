@@ -61,7 +61,7 @@ describe("which cylinder misfires (ADR-0056)", () => {
     expect(told.getByText(/лише бензинові двигуни/)).toBeVisible();
     fireEvent.click(told.getByRole("button", { name: "Закрити" }));
     fireEvent.click(menu("battery"));
-    expect(heads()).toEqual(["← Пробіг і аварії", "Паливна суміш →"]);
+    expect(heads()).toEqual(["← Пам’ять авто", "Паливна суміш →"]);
   });
 
   it("is reached past the page before it where the car has no such check", async () => {
@@ -194,6 +194,7 @@ describe("which cylinder misfires (ADR-0056)", () => {
       notRead: [],
       codes: [],
       cleared: [],
+      unansweredClears: [],
       checkMillivolts: 12_400,
       runningMillivolts: null,
       mileage: [],
@@ -206,6 +207,7 @@ describe("which cylinder misfires (ADR-0056)", () => {
       fuelTrim: null,
       adblue: null,
       crashRecords: null,
+      alarmMemory: null,
       mayBeGateway: [],
       writtenBy: null,
     };

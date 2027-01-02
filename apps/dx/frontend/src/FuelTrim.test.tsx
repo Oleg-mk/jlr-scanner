@@ -210,6 +210,7 @@ describe("the mixture the engine burns (ADR-0058)", () => {
       notRead: [],
       codes: [],
       cleared: [],
+      unansweredClears: [],
       checkMillivolts: 12_400,
       runningMillivolts: null,
       mileage: [],
@@ -222,6 +223,7 @@ describe("the mixture the engine burns (ADR-0058)", () => {
       fuelTrim: kept(leaking()),
       adblue: null,
       crashRecords: null,
+      alarmMemory: null,
       mayBeGateway: [],
       writtenBy: null,
     };

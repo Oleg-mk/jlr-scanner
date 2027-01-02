@@ -317,3 +317,27 @@ same day): the screen that is shown is the one SDD shows for that engine.
   shown, and the note asks for the model-year and the engine.
 - **An older copy of the library** has no engine in its records and is read as
   before.
+
+## Amendment, 2027-01-01: every name of a code, in Russian and in Ukrainian
+
+Done with the session's file (`ADR-0049`, amended the same day): the names of codes that had stayed in English among Ukrainian words. Those are
+all that the data alone name, 7,422 pairs of a code and a module. Asked one by one through the application core, nearly half of them turned out
+to stand in English under Russian as well, and some names were not the module's own in any language: two old faults of the import.
+
+- **A language's names were taken from the two indexes alone.** For most of the maker's codes it is the fault-code documents that name them, and
+  a name of another scope is not shown (point 3 of the amendment of 2026-09-13): 3,312 of the 7,422 stood in English under Russian, though the
+  Russian pack names every code that the English documents do. A document in another
+  language gives its names now as well as its screens, for the module, in the programmes that are shown that name in English.
+- **A name's modules are listed anew under every kind of fault that has a help screen of its own, and a later list took the place of the first
+  one's rows.** Of 84,617 different rows 31,112 had never reached the library. Mostly the code's general name says the same words; in 135 cases
+  of a code, a module and a programme there was no name at all, and in 272 another one. Each row is told once now, whichever list it stands in.
+- **Ukrainian, which SDD ships none in, is told in reviewed words of ours**: `sdd_dtc_description.ukr`, which the import writes out of a table of the
+  3,441 English names. The table is made from the maker's text, so it is kept with the library and not in this tree (`--code-names`), as the
+  words of the causes and of the complaints are; the words of the standard's own codes stay where they are and come first. For the names of
+  codes this sets aside point 3 of the decision and point 4 of 2026-10-03; the help screens stay SDD's text. A name with no words is left out and
+  stays English.
+- **No new build is needed for it in ProwlOne DX**, which has asked the data for a name in `ukr` before English since it came out: it comes with the
+  next edition of the data. ProwlOne shows it from its next build on.
+
+`FIXTURE_TESTED`, each of the three seen failing first. Asked again over a trial edition of the whole data: none of the 7,423 pairs is left in English
+in Ukrainian and two in Russian, which SDD's Russian does not have; one model's part of the data grows by less than a megabyte.

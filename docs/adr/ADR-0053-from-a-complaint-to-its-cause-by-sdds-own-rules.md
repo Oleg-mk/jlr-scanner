@@ -85,3 +85,9 @@ its advice a weight.
 - The causes and the actions that belong to a single code are not part of this. They are a separate
   decision of the owner's, taken on 2026-12-27 for the causes: `ADR-0054`. An advice that ends with
   a code has them under it since.
+
+## Amended 2027-01-01: one first line that is not SDD's (`ADR-0065`)
+
+The complaint of an alarm that goes off for no reason is offered for every car whose module remembers what set it off,
+whether SDD has advice for it there or not, and the first thing to look at is that memory. SDD's own advice, where it has any,
+follows in its order. The line has no number of SDD's and says why it is there in words of ours. It is the only one.

@@ -1,8 +1,9 @@
 //! The history on this computer (`ADR-0049`, amended 2026-12-21): the
 //! sessions the application kept of a car, each as its file holds it - what
 //! the check found and what was done after it - and since 2026-12-31 those of
-//! every car. Files are read, never written; a file that is no session of ours
-//! is left out and counted.
+//! every car. Since 2027-01-01 a session's file is opened from wherever a
+//! person keeps it, too, and told the same way. Files are read, never written;
+//! a file in the folder that is no session of ours is left out and counted.
 //!
 //! The rules are the prototype's, which the owner accepted for the page on
 //! 2026-12-08 and 2026-12-15: a block's codes are those of its last read
@@ -18,10 +19,11 @@ use crate::module_read_service::{
 };
 use crate::session_report_service::{autosave_folder, autosave_path};
 use app_contracts::{
-    AdBlueFinding, CrashRecordRead, CrashRecords, CylinderMark, DtcSummary, FaultRecords,
-    FuelTrimFinding, FuelTrimVerdict, GearboxFinding, GearsMark, KeptAdBlue, KeptCar, KeptCode,
-    KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageKind,
-    MileageReading, SessionHistorySnapshot, StopStartVerdict, VehicleContextInput,
+    AdBlueFinding, AlarmMemory, AlarmMemoryRead, CrashRecordRead, CrashRecords, CylinderMark,
+    DtcSummary, FaultRecords, FuelTrimFinding, FuelTrimVerdict, GearboxFinding, GearsMark,
+    KeptAdBlue, KeptCar, KeptCode, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession,
+    KeptStopStart, MileageKind, MileageReading, SessionFileState, SessionHistorySnapshot,
+    StopStartVerdict, VehicleContextInput,
 };
 use diagnostic_session::KnowledgeLibrary;
 use serde::de::DeserializeOwned;
@@ -58,12 +60,19 @@ struct Bundle {
     fuel_trim_checks: Vec<serde_json::Value>,
     adblue_checks: Vec<serde_json::Value>,
     crash_records: Vec<serde_json::Value>,
+    alarm_memories: Vec<serde_json::Value>,
 }
 
 /// A reading of what the airbags' module remembers, as the session kept it.
 #[derive(Deserialize)]
 struct CrashReading {
     told: CrashRecords,
+}
+
+/// A reading of what set the alarm off, likewise.
+#[derive(Deserialize)]
+struct AlarmReading {
+    told: AlarmMemory,
 }
 
 #[derive(Default, Deserialize)]
@@ -258,13 +267,14 @@ enum Held {
 }
 
 fn held_in(path: &Path) -> Held {
-    let bundle = std::fs::read(path)
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<Bundle>(&bytes).ok());
-    match bundle {
-        None => Held::Nothing,
-        Some(bundle) if bundle.session_mode.as_deref() == Some("bench") => Held::Bench,
-        Some(bundle) => {
+    std::fs::read(path).map_or(Held::Nothing, |bytes| held(&bytes))
+}
+
+fn held(bytes: &[u8]) -> Held {
+    match serde_json::from_slice::<Bundle>(bytes) {
+        Err(_) => Held::Nothing,
+        Ok(bundle) if bundle.session_mode.as_deref() == Some("bench") => Held::Bench,
+        Ok(bundle) => {
             let started = bundle.session_started_unix_ms.unwrap_or_default();
             Held::Session(Box::new(bundle), started)
         }
@@ -358,16 +368,6 @@ pub fn every_session(base: &Path, under_way: u128) -> Result<(Vec<RawSession>, u
     sessions_of(base, under_way, is_of_a_car)
 }
 
-/// Whether there is one of them: the newest are looked into first, and none
-/// after the one that is.
-pub fn is_any_session(base: &Path, under_way: u128) -> Result<bool, String> {
-    let (files, _) = files_of(base)?;
-    Ok(files.iter().any(|file| match held_in(file) {
-        Held::Session(bundle, started) => u128::from(started) != under_way && is_of_a_car(&bundle),
-        Held::Bench | Held::Nothing => false,
-    }))
-}
-
 /// The one session that began then, where its file is still there and is one
 /// of a car.
 pub fn one_session(base: &Path, started: u64) -> Option<RawSession> {
@@ -376,6 +376,19 @@ pub fn one_session(base: &Path, started: u64) -> Option<RawSession> {
             Some(summary(*bundle, started))
         }
         _ => None,
+    }
+}
+
+/// The session in a file a person opens, wherever it lies and whatever it is
+/// called, or what the file is instead.
+pub fn session_in(file: &Path) -> Result<RawSession, SessionFileState> {
+    let bytes = std::fs::read(file).map_err(|_| SessionFileState::Unreadable)?;
+    match held(&bytes) {
+        Held::Session(bundle, started) if is_of_a_car(&bundle) => Ok(summary(*bundle, started)),
+        Held::Bench => Err(SessionFileState::DigitalModel),
+        // A session of ours says when it began; another program's file does not.
+        Held::Nothing | Held::Session(_, 0) => Err(SessionFileState::NotASession),
+        Held::Session(..) => Err(SessionFileState::NoCar),
     }
 }
 
@@ -558,12 +571,19 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
         .filter_map(|read| told(read).map(|told| (read, told)))
         .collect();
     reads.sort_by_key(|(read, _)| read.timestamp_unix_ms);
+    // When a block's codes were first wiped, or may have been: a clear that
+    // got no answer may have done its work, and the codes the check found
+    // are those before it (2027-01-01).
     let mut wiped: BTreeMap<&str, u64> = BTreeMap::new();
-    for clear in bundle
-        .dtc_clears
-        .iter()
-        .filter(|clear| clear.state == "CLEARED")
-    {
+    let mut cleared: BTreeSet<&str> = BTreeSet::new();
+    for clear in &bundle.dtc_clears {
+        match clear.state.as_str() {
+            "CLEARED" => {
+                cleared.insert(&clear.ecu_family);
+            }
+            "UNKNOWN" => {}
+            _ => continue,
+        }
         let at = wiped
             .entry(&clear.ecu_family)
             .or_insert(clear.timestamp_unix_ms);
@@ -760,7 +780,12 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
             behind_gateway,
             not_read,
             codes,
-            cleared: wiped.keys().map(|block| block.to_string()).collect(),
+            cleared: cleared.iter().map(|block| block.to_string()).collect(),
+            unanswered_clears: wiped
+                .keys()
+                .filter(|block| !cleared.contains(*block))
+                .map(|block| block.to_string())
+                .collect(),
             check_millivolts,
             running_millivolts,
             mileage,
@@ -801,6 +826,16 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
                 !told.crashes.is_empty()
                     || is(CrashRecordRead::NotUnderstood)
                     || !(is(CrashRecordRead::NoAnswer) || is(CrashRecordRead::Waiting))
+            })
+            .map(|one| one.told),
+            // A module that did not answer, or could not then, has told
+            // nothing.
+            alarm_memory: last_end(&bundle.alarm_memories, |one: &AlarmReading| {
+                let read = one.told.read;
+                !matches!(
+                    read,
+                    AlarmMemoryRead::Waiting | AlarmMemoryRead::NoAnswer | AlarmMemoryRead::NotNow
+                )
             })
             .map(|one| one.told),
             may_be_gateway,
@@ -1015,6 +1050,13 @@ mod tests {
             ] } },
             { "told": { "records": ["NOTHING", "NO_ANSWER"], "oneTrip": false, "carNumber": "NOT_COMPARED", "faults": null, "driver": null, "crashes": [] } }
         ]);
+        // And the module of the body could not say it the second time.
+        whole["alarm_memories"] = json!([
+            { "told": { "read": "READ", "remembers": 8, "hasDays": true, "faults": 0, "driver": "RIGHT", "events": [
+                { "cause": "CABIN", "number": 11, "day": "2026-12-21", "time": "05:47:12", "halfDay": false }
+            ] } },
+            { "told": { "read": "NOT_NOW", "remembers": 8, "hasDays": true, "faults": null, "driver": null, "events": [] } }
+        ]);
         whole
     }
 
@@ -1039,6 +1081,7 @@ mod tests {
         newer["gears_checks"] = json!([{ "finding": "A_NEWER_WORD", "gears": [] }]);
         newer["adblue_checks"] = json!([{ "finding": "A_NEWER_WORD" }]);
         newer["crash_records"] = json!([{ "told": { "records": ["A_NEWER_WORD"] } }]);
+        newer["alarm_memories"] = json!([{ "told": { "read": "A_NEWER_WORD" } }]);
         newer["fuel_trim_checks"] = json!([{ "verdict": "DONE", "finding": "A_NEWER_WORD", "loads": 1, "speeds": [], "rows": [] }]);
         write("prowlone-session-100.json", &newer);
         write("prowlone-session-200.json", &session(VIN, 200, "real"));
@@ -1154,6 +1197,9 @@ mod tests {
         assert_eq!(crashes.records[0], CrashRecordRead::Read, "{crashes:?}");
         assert_eq!(crashes.crashes[0].ignitions, Some(412));
         assert_eq!(history.sessions[1].crash_records, None);
+        let alarm = one.alarm_memory.as_ref().unwrap();
+        assert_eq!(alarm.events[0].day.as_deref(), Some("2026-12-21"));
+        assert_eq!(history.sessions[1].alarm_memory, None);
     }
 
     /// Every car's sessions (2026-12-31): newest first, each with its own car and its codes by their numbers alone.
@@ -1167,17 +1213,12 @@ mod tests {
             let name = format!("prowlone-session-{started}.json");
             std::fs::write(folder.join(name), body.to_string()).unwrap()
         };
-        let any = |under_way: u128| is_any_session(&base, under_way).unwrap();
         // The cable alone: its voltage was asked, and no car ever.
         let cable = json!({ "session_mode": "real", "session_started_unix_ms": 700, "module_reads": [],
                             "adapter_voltage_reads": [{ "state": "MEASURED", "millivolts": 0, "readUnixMs": 5 }] });
         write(700, &cable);
         write(400, &session(VIN, 400, "bench"));
-        assert!(!any(0));
         write(500, &session(VIN, 500, "real"));
-        assert!(any(0));
-        assert!(!any(500));
-
         write(100, &session(VIN, 100, "real"));
         // Of another model, and one that gave no number.
         let mut old = session(VIN, 200, "real");
@@ -1309,6 +1350,105 @@ mod tests {
         assert_eq!(one.answered, vec!["DS2MOD"], "{one:?}");
         assert_eq!(one.untold, vec!["STARMOD"], "{one:?}");
         assert!(one.codes.is_empty(), "{one:?}");
+    }
+
+    /// A clear that went out and was not answered may have wiped the codes (the third review, 2026-12-23): it is told
+    /// apart from one that was answered, and what the check had found stays what the session tells.
+    #[test]
+    fn a_clear_without_an_answer_is_told_and_takes_no_code_away() {
+        let base =
+            std::env::temp_dir().join(format!("prowlone-history-unsure-{}", std::process::id()));
+        let folder = autosave_folder(&base);
+        std::fs::create_dir_all(&folder).unwrap();
+        let clear = |block: &str, state: &str, at: u64| json!({ "ecu_family": block, "state": state, "timestamp_unix_ms": at });
+        let body = json!({
+            "session_mode": "real",
+            "session_started_unix_ms": 100,
+            "car_identifications": [number(VIN)],
+            "module_reads": [
+                read("ABS", 10, Some(&[0x59, 0x02, 0xFF, 0x40, 0x40, 0x00, 0x09])),
+                read("PCM", 11, Some(&[0x59, 0x02, 0xFF, 0x01, 0x71, 0x00, 0x09])),
+                read("IPC", 12, Some(&[0x59, 0x02, 0xFF, 0x9A, 0x01, 0x00, 0x08])),
+                read("ABS", 31, Some(&[0x59, 0x02, 0xFF])),
+                read("PCM", 34, Some(&[0x59, 0x02, 0xFF])),
+            ],
+            "fault_records": [{ "started_unix_ms": 15, "codes": [kept_of("ABS", "C0040", 90_000.0)] }],
+            // PCM was asked twice, and answered the second time; IPC refused.
+            "dtc_clears": [
+                clear("ABS", "UNKNOWN", 30), clear("PCM", "UNKNOWN", 32), clear("PCM", "CLEARED", 33), clear("IPC", "REFUSED", 35)
+            ]
+        });
+        std::fs::write(folder.join("prowlone-session-100.json"), body.to_string()).unwrap();
+        let (raw, unreadable) = kept_sessions(&base, Some(VIN), &car(), 0).unwrap();
+        let history = worded(raw, &KnowledgeLibrary::built_in(), &car(), unreadable);
+        std::fs::remove_dir_all(&base).ok();
+        let one = &history.sessions[0];
+        let codes: Vec<(&str, &str, bool)> = one
+            .codes
+            .iter()
+            .map(|code| {
+                (
+                    code.ecu_family.as_str(),
+                    code.dtc.code.as_str(),
+                    code.kept.is_some(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            codes,
+            vec![
+                ("ABS", "C0040", true),
+                ("PCM", "P0171", false),
+                ("IPC", "B1A01", false)
+            ]
+        );
+        assert_eq!(one.cleared, vec!["PCM"]);
+        assert_eq!(one.unanswered_clears, vec!["ABS"]);
+    }
+
+    /// A session's file carried here from another computer (2027-01-01) is read wherever it lies and whatever it was
+    /// renamed to; one that shows no car says why.
+    #[test]
+    fn a_sessions_file_is_opened_wherever_it_lies() {
+        let base = std::env::temp_dir().join(format!("prowlone-carried-{}", std::process::id()));
+        std::fs::create_dir_all(&base).unwrap();
+        let put = |name: &str, body: &str| {
+            let path = base.join(name);
+            std::fs::write(&path, body).unwrap();
+            path
+        };
+        let opened = session_in(&put(
+            "from a friend (1).json",
+            &session(VIN, 100, "real").to_string(),
+        ))
+        .map(|raw| whole(raw, &KnowledgeLibrary::built_in()));
+        let why = |path: &Path| session_in(path).err();
+        let refusals = [
+            why(&put("model.json", &session(VIN, 100, "bench").to_string())),
+            why(&put("other.json", "{ \"name\": \"something else\" }")),
+            why(&put("half.json", "{ \"session_mode\": \"real\", ")),
+            why(&put(
+                "no car.json",
+                "{ \"session_mode\": \"real\", \"session_started_unix_ms\": 100 }",
+            )),
+            why(&base.join("gone.json")),
+        ];
+        std::fs::remove_dir_all(&base).ok();
+        let one = opened.expect("it is a car's session");
+        assert_eq!(one.started_unix_ms, 100);
+        assert_eq!(one.car.unwrap().vin.as_deref(), Some(VIN));
+        assert_eq!(one.answered, vec!["ABS", "KMOD", "TEL"]);
+        use SessionFileState::{DigitalModel, NoCar, NotASession, Unreadable};
+        assert_eq!(
+            refusals,
+            [
+                Some(DigitalModel),
+                Some(NotASession),
+                Some(NotASession),
+                Some(NoCar),
+                Some(Unreadable)
+            ]
+        );
     }
 
     /// A car that gave no number has the sessions of its programme and year mark that read none either.

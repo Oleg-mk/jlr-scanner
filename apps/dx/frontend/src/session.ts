@@ -1,3 +1,4 @@
+import { alarmUnanswered, keptAlarm } from "./alarmView";
 import { carsOf, type Car } from "./cars";
 import { cloud as ourCloud, CODE_LENGTH, Refused, tidy, type Cloud, type Refusal } from "./cloud";
 import type {
@@ -6,6 +7,9 @@ import type {
   AdBlueSnapshot,
   AdapterSnapshot,
   AdapterVoltageState,
+  AlarmMemory,
+  AlarmMemoryOffer,
+  AlarmMemorySnapshot,
   BatteryReadSnapshot,
   BeyondSnapshot,
   CaptureSnapshot,
@@ -13,10 +17,8 @@ import type {
   CauseList,
   CcfReadSnapshot,
   ComplaintChoice,
-  CarPastRequest,
   CarPastSnapshot,
   CrashRecordOffer,
-  CrashRecordRequest,
   CrashRecords,
   CrashRecordSnapshot,
   DtcClearSnapshot,
@@ -51,6 +53,7 @@ import type {
   ReadableIdentifierSummary,
   RoutineRunSnapshot,
   ServiceProcedureList,
+  SessionFileState,
   SessionHistorySnapshot,
   StopStartOffer,
   StopStartRequest,
@@ -80,14 +83,15 @@ import {
   widened,
   WINDOW,
   type Beyond,
-  type CodeAt,
   type Kept,
   type Lists,
   type LiveState,
   type NameTables,
+  type Subject,
 } from "./liveView";
 import type { Proc, ProcKind } from "./routinesView";
 import { FIRST_KEEPER, keepsBattery } from "./monitor";
+import type { Memory } from "./pages";
 import { isEngineAwaited } from "./steps";
 
 /**
@@ -132,12 +136,19 @@ export interface Causes {
 export type FaultCauses = ReadonlyMap<string, readonly ProcedureWording[]>;
 export const nameOfCode = ({ ecuFamily, code }: HeldFaultCode): string => `${ecuFamily} ${code}`;
 
-export interface Cleared {
-  result: DtcClearSnapshot;
-  /** The codes the check had found in the block, and what it kept with them. */
+/** The codes the check had found in a block before a clear was sent to it, and what the block kept with them. */
+export interface FoundBefore {
   found: ModuleReadSnapshot["dtcs"];
   records: readonly FaultRecords[];
 }
+export interface Cleared extends FoundBefore {
+  result: DtcClearSnapshot;
+}
+
+/** What a session's file is being read for, or why it was not opened. */
+export type FileState = "reading" | Exclude<SessionFileState, "OPENED">;
+/** What a session this computer kept, or opened from a file, is called by in a list. */
+export const keyOfKept = ({ startedUnixMs }: KeptSession): string => `k${startedUnixMs}`;
 
 /** What the cable says of a car's battery: seen, none - the cable is in no car - or not known yet. */
 export type Supply = "battery" | "none" | null;
@@ -171,12 +182,14 @@ export interface SessionState {
   dataUntil: string | null;
   /** What that card opens beside them (ADR-0050, amended 2026-12-31): the whole of Professional, or what is free. */
   isPro: boolean;
-  /** This computer keeps a session of some car: with Professional the list of them all opens without one then. */
-  isAnyKept: boolean;
   /** Every car's sessions this computer kept, their codes bare: asked for each time their list is opened. */
   every: SessionHistorySnapshot | "failed" | null;
   /** Those of them that were opened, whole, by the moment they began; null where one could not be read. */
   whole: ReadonlyMap<number, KeptSession | null>;
+  /** Those a person opened from a file (2027-01-01), whole, the last one first: here while the program is open. */
+  opened: readonly KeptSession[];
+  /** What becomes of the file chosen last; nothing once its session is shown or another is looked at. */
+  file: FileState | null;
   /** The car's model's own part of the data, where it has to come before the check (ADR-0050): on its way, or why not. */
   part: { named: Named; why: Refusal | null; models: string[] | null } | null;
   /** Bytes that have come from our server since they were last asked for. */
@@ -229,6 +242,8 @@ export interface SessionState {
   behind: ReadonlyMap<string, SubNetworkModuleRead>;
   gateway: { subNetwork: string; snapshot: SubNetworkReadSnapshot | null; stopping: boolean } | null;
   cleared: ReadonlyMap<string, Cleared>;
+  /** The blocks that gave no answer to a clear: whether they cleared is not known (2026-12-22), and both papers say so (2027-01-01). */
+  unanswered: ReadonlyMap<string, FoundBefore>;
   /**
    * The blocks not read again since a clear or a procedure that may have changed their codes: what they hold now is not
    * known, and they are cleared only once they are read (the third review, finding 03, 2026-12-25).
@@ -276,6 +291,10 @@ export interface SessionState {
   crashOffer: CrashRecordOffer | null;
   crashes: CrashRecordSnapshot | "failed" | null;
   crashesBefore: CrashRecords | null;
+  /** What the body's block remembers of the alarm (ADR-0065): the same three, read and kept the same way. */
+  alarmOffer: AlarmMemoryOffer | null;
+  alarm: AlarmMemorySnapshot | "failed" | null;
+  alarmBefore: AlarmMemory | null;
   /**
    * What the car's blocks remember of its past, and whose car each says it is of (ADR-0062): asked when the report before buying
    * is first opened, once a check. One that was broken off is no answer: it is asked anew.
@@ -326,6 +345,8 @@ const UNMADE = {
   adblueBefore: null,
   crashes: null,
   crashesBefore: null,
+  alarm: null,
+  alarmBefore: null,
   past: null,
 } as const;
 const UNTRIED = {
@@ -337,6 +358,7 @@ const UNTRIED = {
   fuelTrimOffer: null,
   adblueOffer: null,
   crashOffer: null,
+  alarmOffer: null,
 } as const;
 
 /** A block whose asking has just begun. */
@@ -356,7 +378,7 @@ const UNASKED: BeyondSnapshot = {
   error: null,
 };
 
-const EMPTY: Omit<SessionState, "data" | "dataUntil" | "isPro" | "isAnyKept" | "every" | "whole" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
+const EMPTY: Omit<SessionState, "data" | "dataUntil" | "isPro" | "every" | "whole" | "opened" | "file" | "cars" | "programmes" | "connected" | "supply" | "trouble" | "model" | "volts" | "general" | "names" | "link"> = {
   stage: 0,
   part: null,
   came: 0,
@@ -383,6 +405,7 @@ const EMPTY: Omit<SessionState, "data" | "dataUntil" | "isPro" | "isAnyKept" | "
   behind: new Map(),
   gateway: null,
   cleared: new Map(),
+  unanswered: new Map(),
   unsure: new Set(),
   clearing: null,
   refreshing: null,
@@ -408,9 +431,10 @@ export const FIRST_STATE: SessionState = {
   data: { state: "reading", message: null },
   dataUntil: null,
   isPro: false,
-  isAnyKept: false,
   every: null,
   whole: new Map(),
+  opened: [],
+  file: null,
   cars: [],
   programmes: [],
   connected: false,
@@ -581,9 +605,19 @@ function unsureAfter(unsure: ReadonlySet<string>, block: string, readAgain: bool
   return next;
 }
 
+/** What the car's blocks are asked for as they remember it: each of its views, and the car's past for the report before buying. */
+type Recalled = Memory | "past";
+interface Recall<S> {
+  /** What comes before the asking; nothing is asked once the car is another. */
+  before: (isOver: () => boolean) => Promise<void> | void;
+  start: (car: Named) => Promise<S>;
+  look: () => Promise<S>;
+  tell: (seen: S | "failed") => void;
+}
+
 /** Whether the core is making a check with the car in hand, by what was last heard of it. */
-const isTried = ({ stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, past }: SessionState): boolean =>
-  [stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, past].some((seen) => isGoing(seen));
+const isTried = ({ stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, alarm, past }: SessionState): boolean =>
+  [stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, alarm, past].some((seen) => isGoing(seen));
 
 /**
  * The blocks were not asked of the past, or not one of them said a word: an ignition that is off, most likely. A car the data
@@ -618,13 +652,13 @@ export class CarSession {
   private readonly gearboxes = new Map<string, boolean>();
   /** The next check of the exhaust fluid is the drive. */
   private drivesAdBlue = false;
-  /** The run in which the airbags' block is being asked for its records. */
-  private crashRun: number | null = null;
-  /** The run in which the blocks are being asked of the car's past. */
-  private pastRun: number | null = null;
+  /** In which run each of the things its blocks remember is being asked for. */
+  private readonly recalling = new Map<Recalled, number>();
   /** Which asking for every car's sessions was the last, and those of them being read whole. */
   private everyTurn = 0;
   private readonly opening = new Set<number>();
+  /** A file is being chosen in the computer's own window: one at a time. */
+  private choosing = false;
   private liveRun = 0;
   /** The blocks and identifiers the core is reading, as one text; empty while it reads nothing. */
   private liveReading = "";
@@ -715,13 +749,6 @@ export class CarSession {
       cars: carsOf(catalogue),
       programmes: catalogue.programmes,
     });
-    if (isPro) void this.lookForKept();
-  }
-
-  /** Whether this computer keeps a session of any car. */
-  private async lookForKept(): Promise<void> {
-    const isAnyKept = await this.core.isAnyKept().catch(() => false);
-    this.set({ isAnyKept });
   }
 
   /** The person shows where the data file is. */
@@ -956,6 +983,7 @@ export class CarSession {
       fuelTrim: withoutItsCar(fuelTrim),
       adblue: withoutItsCar(adblue),
       crashes,
+      alarm: alarmUnanswered(this.state.alarm),
       // One that failed, or was broken off, is no answer: it is asked anew when the car is back.
       past: past === "failed" || isGoing(past) ? null : past,
       isCrashKept: this.state.isCrashKept || mayTellOfCrash(crashes),
@@ -1187,8 +1215,6 @@ export class CarSession {
       // choice stood in line behind it for five seconds, as if the press had not worked.
       const awaited = isEngineAwaited(named);
       this.set({ ...EMPTY, named, stage: 2, doing: awaited ? "engine" : null, checkVolts: this.state.volts.at(-1) ?? null });
-      // The session before this one, if it was the first here, is a kept one now.
-      if (this.state.isPro && !this.state.isAnyKept) void this.lookForKept();
       if (awaited) return;
       const survey = await this.core.survey(context);
       if (over()) return;
@@ -1419,18 +1445,60 @@ export class CarSession {
    * One of them whole. The words of its codes are in its own car's data: where this computer has not got them, for a newer
    * edition of them came since, they are asked of our server first, and without them its codes stay bare.
    */
-  async readWhole({ startedUnixMs: started, car }: KeptSession): Promise<void> {
+  async readWhole(kept: KeptSession): Promise<void> {
+    const { startedUnixMs: started } = kept;
     if (this.state.whole.has(started) || this.opening.has(started)) return;
     this.opening.add(started);
-    try {
-      const [part, code] = [car === null ? null : await this.core.awaitedPart(car.vehicle.vehicleProgram), remembered(CODE)];
-      if (part !== null && code !== null) await this.fetchPart(code, part, false);
-    } catch {
-      // Read as it is.
-    }
+    await this.bringWordsOf(kept);
     const one = await this.core.keptSession(started).catch(() => null);
     this.opening.delete(started);
     this.set({ whole: new Map(this.state.whole).set(started, one) });
+  }
+
+  /** Its car's data, where this computer has not got them: whether they came. */
+  private async bringWordsOf({ car }: KeptSession): Promise<boolean> {
+    try {
+      const [part, code] = [car === null ? null : await this.core.awaitedPart(car.vehicle.vehicleProgram), remembered(CODE)];
+      if (part === null || code === null) return false;
+      await this.fetchPart(code, part, false);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * A session's file from another computer (Professional, 2027-01-01): it stands among its car's sessions while the program
+   * is open, and is not written to this computer's own. What it is called by there; nothing where the choice was cancelled,
+   * or where the file shows no car - and then `file` says why.
+   */
+  async openFile(label: string): Promise<string | null> {
+    if (this.choosing) return null;
+    this.choosing = true;
+    try {
+      const path = await this.core.pickSession(label);
+      if (path === null) return null;
+      this.set({ file: "reading" });
+      let { state, session } = await this.core.sessionFile(path);
+      if (session !== null && (await this.bringWordsOf(session))) ({ state, session } = await this.core.sessionFile(path));
+      if (state !== "OPENED" || session === null) {
+        this.set({ file: state === "OPENED" ? "UNREADABLE" : state });
+        return null;
+      }
+      const key = keyOfKept(session);
+      this.set({ file: null, opened: [session, ...this.state.opened.filter((one) => keyOfKept(one) !== key)] });
+      return key;
+    } catch {
+      this.set({ file: "UNREADABLE" });
+      return null;
+    } finally {
+      this.choosing = false;
+    }
+  }
+
+  /** Another session is looked at: what became of the last file is said no longer. */
+  forgetFile(): void {
+    if (this.state.file !== null && this.state.file !== "reading") this.set({ file: null });
   }
 
   // ---------------------------------------------------------------- the service procedures
@@ -1537,12 +1605,12 @@ export class CarSession {
     return opening(car.key, widened(this.answered(), lists), general ?? []);
   }
 
-  /** The values that go with a code, in place of the usual ones until it is put away (`null`). */
-  lookAt(code: CodeAt | null): void {
+  /** The values that go with a code, or a sensor to be tried, in place of the usual ones until it is put away (`null`). */
+  lookAt(of: Subject | null): void {
     const { named, lists, live } = this.state;
     if (named === null || lists === null) return;
     const now = live?.car === named.car.key ? live : this.usualOf(named);
-    this.set({ live: lookingAt(now, code, code === null ? [] : valuesOf(lists, code)) });
+    this.set({ live: lookingAt(now, of, of === null ? [] : valuesOf(lists, of)) });
     this.liveSync();
   }
 
@@ -1864,37 +1932,58 @@ export class CarSession {
     return { context: this.contextOf(named), vin: named.vin };
   }
 
-  /** The number says whose the airbags' block is, on which side the driver sits, and the year where SDD's menu asks for it (ADR-0060). */
-  private crashesOf(named: Named): CrashRecordRequest {
+  /** The number says whose a block is, on which side the driver sits, and the year where SDD's menu asks for it (ADR-0060, ADR-0065). */
+  private memoryOf(named: Named): { context: VehicleContextInput; vin: string | null } {
     return { context: this.contextOf(named), vin: named.vin };
   }
 
   /**
-   * What the airbags' block remembers of crashes (ADR-0060): asked when its view is opened, and anew on the person's word. It
-   * is a few long answers and nobody is driving: the core reads them to their end, whatever page is open meanwhile.
+   * Asks for one of the things the car's blocks remember: a few answers, and nobody is driving, so that the core reads them to
+   * their end, whatever page is open meanwhile. It is told as it comes, and then kept with the session.
    */
-  async readCrashes(): Promise<void> {
-    const { named, stage, here, connected, crashes } = this.state;
-    if (named === null || stage !== 3 || !here || !connected || this.crashRun === this.run) return;
+  private async recall<S extends { state: string }>(what: Recalled, { before, start, look, tell }: Recall<S>): Promise<void> {
+    const { named, stage, here, connected } = this.state;
+    if (named === null || stage !== 3 || !here || !connected || this.recalling.get(what) === this.run) return;
     const mine = this.run;
-    const over = () => mine !== this.run;
-    this.crashRun = mine;
-    this.set({ crashesBefore: keptCrashes(crashes, this.state.crashesBefore) });
+    const isOver = () => mine !== this.run;
+    this.recalling.set(what, mine);
     try {
-      let seen = await this.inTurn(() => this.core.startCrashes(this.crashesOf(named)));
-      while (!over()) {
-        this.set({ crashes: seen, isCrashKept: this.state.isCrashKept || mayTellOfCrash(seen) });
+      await before(isOver);
+      if (isOver()) return;
+      let seen = await this.inTurn(() => start(named));
+      while (!isOver()) {
+        tell(seen);
         if (seen.state !== "RUNNING") break;
         await wait(this.pace.follow);
-        if (over()) return;
-        seen = await this.core.crashes();
+        if (isOver()) return;
+        seen = await look();
       }
-      if (!over()) await this.keep();
+      if (!isOver()) await this.keep();
     } catch {
-      if (!over()) this.set({ crashes: "failed" });
+      if (!isOver()) tell("failed");
     } finally {
-      if (this.crashRun === mine) this.crashRun = null;
+      if (this.recalling.get(what) === mine) this.recalling.delete(what);
     }
+  }
+
+  /** What the airbags' block remembers of crashes (ADR-0060): asked when its view is opened, and anew on the person's word. */
+  readCrashes(): Promise<void> {
+    return this.recall("crashes", {
+      before: () => this.set({ crashesBefore: keptCrashes(this.state.crashes, this.state.crashesBefore) }),
+      start: (named) => this.core.startCrashes(this.memoryOf(named)),
+      look: () => this.core.crashes(),
+      tell: (crashes) => this.set({ crashes, isCrashKept: this.state.isCrashKept || mayTellOfCrash(crashes) }),
+    });
+  }
+
+  /** What set the alarm off, by the body's block (ADR-0065): asked the same way. */
+  readAlarm(): Promise<void> {
+    return this.recall("alarm", {
+      before: () => this.set({ alarmBefore: keptAlarm(this.state.alarm, this.state.alarmBefore) }),
+      start: (named) => this.core.startAlarm(this.memoryOf(named)),
+      look: () => this.core.alarm(),
+      tell: (alarm) => this.set({ alarm }),
+    });
   }
 
   /**
@@ -1902,34 +1991,20 @@ export class CarSession {
    * the person's word where it failed. The report is made of the crashes too, so the airbags' block is asked first where it keeps
    * a record and was not asked yet.
    */
-  async readPast(): Promise<void> {
-    const { named, stage, here, connected } = this.state;
-    if (named === null || stage !== 3 || !here || !connected || this.pastRun === this.run) return;
-    const mine = this.run;
-    const over = () => mine !== this.run;
-    this.pastRun = mine;
-    this.set({ past: null });
-    try {
-      const { crashOffer, crashes, crashesBefore } = this.state;
-      if (crashOffer === "READY" && !isGoing(crashes) && keptCrashes(crashes, crashesBefore) === null) await this.readCrashes();
-      // Its own page may have begun it.
-      while (!over() && isGoing(this.state.crashes)) await wait(this.pace.follow);
-      if (over()) return;
-      const request: CarPastRequest = { context: this.contextOf(named), vin: named.vin };
-      let seen = await this.inTurn(() => this.core.startPast(request));
-      while (!over()) {
-        this.set({ past: isUnheard(seen) ? "failed" : seen, isCrashKept: this.state.isCrashKept || tellsOfCrash(seen) });
-        if (seen.state !== "RUNNING") break;
-        await wait(this.pace.follow);
-        if (over()) return;
-        seen = await this.core.past();
-      }
-      if (!over()) await this.keep();
-    } catch {
-      if (!over()) this.set({ past: "failed" });
-    } finally {
-      if (this.pastRun === mine) this.pastRun = null;
-    }
+  readPast(): Promise<void> {
+    return this.recall("past", {
+      before: async (isOver) => {
+        this.set({ past: null });
+        const { crashOffer, crashes, crashesBefore } = this.state;
+        if (crashOffer === "READY" && !isGoing(crashes) && keptCrashes(crashes, crashesBefore) === null) await this.readCrashes();
+        // Its own page may have begun it.
+        while (!isOver() && isGoing(this.state.crashes)) await wait(this.pace.follow);
+      },
+      start: (named) => this.core.startPast(this.memoryOf(named)),
+      look: () => this.core.past(),
+      tell: (past) =>
+        this.set(past === "failed" ? { past } : { past: isUnheard(past) ? "failed" : past, isCrashKept: this.state.isCrashKept || tellsOfCrash(past) }),
+    });
   }
 
   /** Which of the checks this car has: by its data and what was read of its configuration; the car is asked nothing. */
@@ -1951,11 +2026,12 @@ export class CarSession {
     if (named.engine !== null && context.powertrain === null) {
       // In most cars the gearbox is one and the same with any engine: there it is not asked about.
       const request = { ...this.gearboxOf(named), context: { ...context, variant: null } };
-      const [gearbox, gearsOffer, crashOffer] = await Promise.all([
+      const [gearbox, gearsOffer, crashOffer, alarmOffer] = await Promise.all([
         this.core.gearboxOffer(request).catch(() => unsaid),
         this.core.gearsOffer(request).catch(() => false),
-        // The airbags go by no engine.
+        // The airbags and the alarm go by no engine.
         this.core.crashOffer(request).catch(() => unsaid),
+        this.core.alarmOffer(request).catch(() => unsaid),
       ]);
       return {
         stopStartOffer: "NO_CHECK",
@@ -1965,9 +2041,10 @@ export class CarSession {
         fuelTrimOffer: "NO_CHECK",
         adblueOffer: "NO_CHECK",
         crashOffer,
+        alarmOffer,
       };
     }
-    const [stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer, crashOffer] = await Promise.all([
+    const [stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer, crashOffer, alarmOffer] = await Promise.all([
       this.core.stopStartOffer(this.stopStartOf(named)).catch(() => unsaid),
       this.core.misfireOffer(context).catch(() => unsaid),
       this.core.gearboxOffer(this.gearboxOf(named)).catch(() => unsaid),
@@ -1975,9 +2052,10 @@ export class CarSession {
       this.core.gearsOffer(this.gearboxOf(named)).catch(() => false),
       this.core.fuelTrimOffer(context).catch(() => unsaid),
       this.core.adblueOffer(this.adblueOf(named)).catch(() => unsaid),
-      this.core.crashOffer(this.crashesOf(named)).catch(() => unsaid),
+      this.core.crashOffer(this.memoryOf(named)).catch(() => unsaid),
+      this.core.alarmOffer(this.memoryOf(named)).catch(() => unsaid),
     ]);
-    return { stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer, crashOffer };
+    return { stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer, crashOffer, alarmOffer };
   }
 
   /** The gearbox, where nothing the car says of itself tells it: asked once a car, for this window. */
@@ -2128,20 +2206,23 @@ export class CarSession {
         // or not known, and it is not among the blocks cleared (2026-12-22).
         if (result.state !== "CLEARED" && result.state !== "UNKNOWN") continue;
         const was = this.state.answers.get(block);
-        const before = this.state.cleared.get(block);
         // A block the core could not read again after the clear: what it holds now is not known, so it
         // is no longer a block that answered with these codes, nor one with none.
         const after = was ? (result.codesAfter === null ? { ...was, state: "FAILED" as const, dtcs: [] } : { ...was, dtcs: result.codesAfter }) : undefined;
-        const its = this.state.records.filter((one) => one.ecuFamily === block);
+        const before: FoundBefore = this.state.cleared.get(block) ??
+          this.state.unanswered.get(block) ?? { found: was?.dtcs ?? [], records: this.state.records.filter((one) => one.ecuFamily === block) };
+        const isCleared = result.state === "CLEARED";
+        // One that answered once is among those cleared, whatever a clear after that came to.
+        const unanswered = new Map(this.state.unanswered);
+        if (isCleared) unanswered.delete(block);
+        else if (!this.state.cleared.has(block)) unanswered.set(block, before);
         this.set({
           // Gone with the codes: one that is there again is a new one.
           records: this.state.records.filter((one) => one.ecuFamily !== block),
           answers: after ? new Map(this.state.answers).set(block, after) : this.state.answers,
           unsure: unsureAfter(this.state.unsure, block, result.codesAfter !== null),
-          cleared:
-            result.state === "CLEARED"
-              ? new Map(this.state.cleared).set(block, { result, found: before?.found ?? was?.dtcs ?? [], records: before?.records ?? its })
-              : this.state.cleared,
+          cleared: isCleared ? new Map(this.state.cleared).set(block, { found: before.found, records: before.records, result }) : this.state.cleared,
+          unanswered,
         });
       }
     } finally {

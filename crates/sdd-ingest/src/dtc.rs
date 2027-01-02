@@ -1,3 +1,4 @@
+use crate::dtc_index::DTC_DESCRIPTION_CLAIM_PREFIX;
 use crate::help_choice::{told_of_places, Told};
 use crate::{
     child_element, child_text, evidence_class_for, preferred_segment, qualified_applicability,
@@ -9,11 +10,11 @@ use knowledge::{
     KnowledgeRecord, KnowledgeValue, SourceLocator, SourceRecord, ValidationState,
     KNOWLEDGE_SCHEMA_VERSION,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 pub const DTC_HELP_PARSER_ID: &str = "sdd-dtc-help";
-const DTC_HELP_PARSER_VERSION: &str = "1.2.0";
+const DTC_HELP_PARSER_VERSION: &str = "1.3.0";
 
 /// Custom applicability dimension holding an SDD model-year designation.
 ///
@@ -89,10 +90,17 @@ pub struct DtcHelpAdapter {
     /// The engines of each model-year, which are given screens of their own.
     cars: Arc<CarList>,
     /// `None` for the English pack, which carries the descriptions and the
-    /// selections; a language code for a pack that carries only the text of
-    /// the same screens (`ADR-0034`).
+    /// selections; a language code for a pack that carries only the words of
+    /// the same names and screens (`ADR-0034`).
     language: Option<String>,
+    /// The reviewed words the English names are told in, where the language
+    /// is one SDD ships no pack in.
+    words: Option<NamesInWords>,
 }
+
+/// The names of the codes in reviewed words of ours: the English name to the
+/// language they are in. One table for every document.
+pub type NamesInWords = Arc<BTreeMap<String, String>>;
 
 impl DtcHelpAdapter {
     pub fn new(source: SourceRecord) -> Result<Self, KnowledgeError> {
@@ -102,6 +110,7 @@ impl DtcHelpAdapter {
             timeline: None,
             cars: Arc::default(),
             language: None,
+            words: None,
         })
     }
 
@@ -112,8 +121,8 @@ impl DtcHelpAdapter {
         self
     }
 
-    /// Read this pack as the same screens in another language: only the
-    /// screen text claims are written, suffixed with the code, and the
+    /// Read this pack as the same names and screens in another language: only
+    /// their words are written, as claims suffixed with the code, and the
     /// document must declare that language itself (`ADR-0034`).
     pub fn with_language(mut self, language: &str) -> Result<Self, KnowledgeError> {
         if iso_code_for(language).is_none() {
@@ -122,6 +131,20 @@ impl DtcHelpAdapter {
             )));
         }
         self.language = Some(language.to_string());
+        Ok(self)
+    }
+
+    /// Tell the names of the English pack in a language SDD ships none in, by
+    /// reviewed words of ours, and none of its screens (`ADR-0034`, amended
+    /// 2027-01-01). A name with no words is left out.
+    pub fn in_words(mut self, language: &str, words: NamesInWords) -> Result<Self, KnowledgeError> {
+        if iso_code_for(language).is_some() {
+            return Err(KnowledgeError::Parse(format!(
+                "the help in {language:?} is SDD's own, no words of ours stand for it"
+            )));
+        }
+        self.language = Some(language.to_string());
+        self.words = Some(words);
         Ok(self)
     }
 
@@ -219,6 +242,75 @@ impl IngestionAdapter for DtcHelpAdapter {
         // say; another language's pack has the same structure and adds only
         // its words (`ADR-0034`).
         let qualification = child_element(root, "dtcDescriptionQualification");
+        if let (Some(language), Some(qualification)) = (&self.language, qualification) {
+            for ((description_id, module), programmes) in names_shown(qualification, &descriptions)?
+            {
+                let text = &descriptions[&description_id];
+                let told = match &self.words {
+                    None => text,
+                    Some(words) => {
+                        let english = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                        match words.get(&english) {
+                            Some(told) => told,
+                            None => continue,
+                        }
+                    }
+                };
+                let name = format!(
+                    "dtc.{code_slug}.{}.{}.{language}",
+                    slugify(&description_id, "dtcDescriptionId")?,
+                    slugify(&module, "module")?
+                );
+                let evidence_id = EvidenceId::new(format!("{}.ev.{name}", self.source.id.0))?;
+                let mut applicability = qualified_applicability();
+                applicability.ecu_family = DimensionConstraint::one_of([module.clone()])?;
+                applicability.vehicle_program = DimensionConstraint::one_of(programmes)?;
+                evidence.insert(
+                    evidence_id.0.clone(),
+                    EvidenceRecord {
+                        id: evidence_id.clone(),
+                        source_id: self.source.id.clone(),
+                        evidence_class: None,
+                        locator: SourceLocator {
+                            description: format!(
+                                "dtcDescriptionSelection[@dtcDescriptionId='{description_id}']/dtcQualifier[@module='{module}']"
+                            ),
+                            document_page: None,
+                            document_section: Some("dtcDescriptionQualification".into()),
+                            record_key: Some(code.to_string()),
+                            capture_timestamp_us: None,
+                        },
+                        excerpt: Some(truncate(&format!("{code}: {text}"))),
+                        notes: None,
+                    },
+                );
+                let id = format!("{}.{name}", self.source.id.0);
+                records.insert(
+                    id.clone(),
+                    KnowledgeRecord {
+                        id,
+                        entity: entity.clone(),
+                        key: ClaimKey::Custom {
+                            name: format!("{DTC_DESCRIPTION_CLAIM_PREFIX}{language}"),
+                        },
+                        value: KnowledgeValue::Text {
+                            value: told.to_string(),
+                        },
+                        applicability,
+                        evidence_ids: vec![evidence_id],
+                        validation_state: ValidationState::Unverified,
+                    },
+                );
+            }
+        }
+        // Our words are the names' alone: what the screens say of the causes
+        // is told in words elsewhere (`ADR-0054`).
+        if self.words.is_some() {
+            return Ok(self.batch(evidence, records));
+        }
+        // A name is listed anew under every kind of fault that has a help screen
+        // of its own, mostly with the same qualifiers: each is told once.
+        let mut listed: BTreeMap<&str, BTreeSet<Vec<(&str, &str)>>> = BTreeMap::new();
         if let (None, Some(qualification)) = (&self.language, qualification) {
             for selection in qualification.children().filter(|node| {
                 node.is_element() && node.tag_name().name() == "dtcDescriptionSelection"
@@ -231,11 +323,16 @@ impl IngestionAdapter for DtcHelpAdapter {
                     continue;
                 };
 
-                for (index, qualifier) in selection
+                let listed = listed.entry(description_id).or_default();
+                for qualifier in selection
                     .children()
                     .filter(|node| node.is_element() && node.tag_name().name() == "dtcQualifier")
-                    .enumerate()
                 {
+                    let index = listed.len();
+                    let says = qualifier.attributes();
+                    if !listed.insert(says.map(|one| (one.name(), one.value())).collect()) {
+                        continue;
+                    }
                     let applicability =
                         applicability_from_qualifier(qualifier, self.timeline.as_ref())?;
                     let record_id = format!(
@@ -505,9 +602,19 @@ impl IngestionAdapter for DtcHelpAdapter {
             )));
         }
 
+        Ok(self.batch(evidence, records))
+    }
+}
+
+impl DtcHelpAdapter {
+    fn batch(
+        &self,
+        evidence: BTreeMap<String, EvidenceRecord>,
+        records: BTreeMap<String, KnowledgeRecord>,
+    ) -> IngestionBatch {
         let class = evidence_class_for(self.source.source_type);
         let state = validation_state_for(self.source.source_type);
-        Ok(IngestionBatch {
+        IngestionBatch {
             schema_version: KNOWLEDGE_SCHEMA_VERSION,
             source: self.source.clone(),
             evidence: evidence
@@ -524,8 +631,53 @@ impl IngestionAdapter for DtcHelpAdapter {
                     record
                 })
                 .collect(),
-        })
+        }
     }
+}
+
+/// Which name of a code the module of each programme is shown by, as the
+/// English records of this document say it: of several - a module's other
+/// model-years may have another - the one that stands first among them. The
+/// name's number and the module, with the programmes.
+fn names_shown(
+    qualification: roxmltree::Node<'_, '_>,
+    descriptions: &BTreeMap<String, String>,
+) -> Result<BTreeMap<(String, String), BTreeSet<String>>, KnowledgeError> {
+    let mut selections: BTreeMap<&str, Vec<roxmltree::Node<'_, '_>>> = BTreeMap::new();
+    for selection in qualification
+        .children()
+        .filter(|node| node.is_element() && node.tag_name().name() == "dtcDescriptionSelection")
+    {
+        let id = require_attribute(selection, "dtcDescriptionId")?;
+        if descriptions.contains_key(id) {
+            selections.entry(id).or_default().push(selection);
+        }
+    }
+    let mut shown: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+    let mut named = BTreeSet::new();
+    for (id, selections) in selections {
+        let qualifiers = selections.iter().flat_map(|selection| selection.children());
+        for qualifier in
+            qualifiers.filter(|node| node.is_element() && node.tag_name().name() == "dtcQualifier")
+        {
+            let of = |name: &str| {
+                qualifier
+                    .attribute(name)
+                    .map(str::trim)
+                    .filter(|value| !value.is_empty())
+            };
+            let (Some(module), Some(programme)) = (of("module"), of("model")) else {
+                continue;
+            };
+            if named.insert((module, programme)) {
+                shown
+                    .entry((id.to_string(), module.to_string()))
+                    .or_default()
+                    .insert(programme.to_string());
+            }
+        }
+    }
+    Ok(shown)
 }
 
 /// The document's own string table: mnemonic name to the text it stands for.

@@ -75,6 +75,10 @@ export function codeText(
 ): { shown: string | null; original: string | null } {
   const ours = texts?.[productLanguage(language) ?? "eng"];
   if (ours !== undefined) return { shown: ours, original: english };
+  // A maker's code named by the data in Ukrainian is named in our words as
+  // well: SDD has no Ukrainian for the reader to choose or refuse.
+  const named = language === "uk" ? sddTexts?.ukr : undefined;
+  if (named !== undefined) return { shown: named, original: english };
   const theirs =
     helpLanguage !== undefined && helpLanguage !== "eng" ? sddTexts?.[helpLanguage] : undefined;
   if (theirs !== undefined) return { shown: theirs, original: english };

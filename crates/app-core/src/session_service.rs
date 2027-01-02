@@ -5,12 +5,14 @@
 
 use crate::misfire_service::responder_of;
 use app_contracts::{
-    AdBlueRequest, CauseList, CauseRequest, ComplaintChoice, ConfiguredModuleRoutines,
-    ConfiguredRoutines, CrashRecordRequest, FaultCausesList, FaultCausesRequest, GearboxRequest,
-    LibrarySnapshot, LiveLists, LiveListsRequest, ServiceProcedureList, StopStartRequest,
-    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    AdBlueRequest, AlarmMemoryRequest, CauseList, CauseRequest, ComplaintChoice,
+    ConfiguredModuleRoutines, ConfiguredRoutines, CrashRecordRequest, FaultCausesList,
+    FaultCausesRequest, GearboxRequest, LibrarySnapshot, LiveLists, LiveListsRequest,
+    ServiceProcedureList, StopStartRequest, VehicleCatalogueSnapshot, VehicleContextInput,
+    VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use diagnostic_session::adblue::AdBlueOffer;
+use diagnostic_session::alarm_memory::AlarmMemoryOffer;
 use diagnostic_session::crash_record::CrashRecordOffer;
 use diagnostic_session::fuel_trim::FuelTrimOffer;
 use diagnostic_session::gearbox::GearboxOffer;
@@ -295,6 +297,16 @@ impl SessionService {
         let configuration = self.configuration_of(&request.context);
         self.library
             .crash_record(&request.context, request.vin.as_deref(), configuration)
+    }
+
+    /// What the body's module of the car described remembers of the alarm
+    /// (ADR-0065).
+    pub fn alarm_memory(&mut self, request: &AlarmMemoryRequest) -> AlarmMemoryOffer {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        let configuration = self.configuration_of(&request.context);
+        self.library
+            .alarm_memory(&request.context, request.vin.as_deref(), configuration)
     }
 
     /// What SDD checks of the automatic gearbox of the car described

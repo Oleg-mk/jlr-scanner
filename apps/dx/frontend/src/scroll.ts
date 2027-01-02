@@ -163,6 +163,12 @@ export function standAt(box: HTMLElement, row: HTMLElement): void {
   window.scrollTo(0, Math.min(to, held));
 }
 
+/** What a press came to, where that lies under the window's edge: the page goes up just so far that all of it is seen. */
+export function bringUp(place: HTMLElement): void {
+  const under = place.getBoundingClientRect().bottom - window.innerHeight;
+  if (under > 0) window.scrollBy({ top: under + 12, behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+}
+
 /** The stops of a list the computer scrolls, as its styles snap it. */
 function rowsOf(box: HTMLElement): number[] {
   if (box.matches(BIG)) return stopsOf(box).map((stop) => stop.y);

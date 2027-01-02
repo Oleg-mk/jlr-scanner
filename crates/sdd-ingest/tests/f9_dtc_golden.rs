@@ -103,6 +103,52 @@ fn each_qualifier_becomes_its_own_scoped_description() {
     );
 }
 
+/// SDD lists the modules a name is for anew under every kind of fault that
+/// has a help screen of its own. A later list used to take the place of the
+/// first one's rows, and the modules of those had no name of their own
+/// (2027-01-01).
+#[test]
+fn a_name_listed_twice_keeps_the_modules_of_both_lists() {
+    let listed = FIXTURE.replace(
+        "</dtcDescriptionQualification>",
+        r#"<dtcDescriptionSelection dtcDescriptionId="1001" helpScreenDataNameId="9001" faultType="18">
+<dtcQualifier module="LATERMOD" moduleDataName="LATERMOD_SYSTEM_A" dtcType="BASE" model="SYNTHC" year="MY09"/>
+<dtcQualifier module="SYNTHMOD" moduleDataName="SYNTHMOD_SYSTEM_A" dtcType="BASE" model="SYNTHA" year="MY06"/>
+</dtcDescriptionSelection>
+</dtcDescriptionQualification>"#,
+    );
+    let batch = DtcHelpAdapter::new(source(SourceType::Documented))
+        .unwrap()
+        .parse(&listed)
+        .unwrap();
+    let mut of: Vec<_> = batch
+        .records
+        .iter()
+        .filter(|record| record.id.starts_with("f9-dtc.dtc.0x0000.1001."))
+        .map(|record| {
+            let one = |dimension: &DimensionConstraint| match dimension {
+                DimensionConstraint::OneOf { values } => values.join(" "),
+                other => format!("{other:?}"),
+            };
+            (
+                one(&record.applicability.ecu_family),
+                one(&record.applicability.vehicle_program),
+                one(&record.applicability.other[MODEL_YEAR_DESIGNATION_DIMENSION]),
+            )
+        })
+        .collect();
+    of.sort();
+    let row = |module: &str, model: &str, year: &str| (module.into(), model.into(), year.into());
+    assert_eq!(
+        of,
+        vec![
+            row("LATERMOD", "SYNTHC", "MY09"),
+            row("SYNTHMOD", "SYNTHA", "MY06"),
+            row("SYNTHMOD", "SYNTHA", "MY07"),
+        ]
+    );
+}
+
 #[test]
 fn a_model_year_designation_never_becomes_a_calendar_year() {
     let store = ingest(SourceType::Documented);

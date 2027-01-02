@@ -278,6 +278,17 @@ describe("the faults", () => {
     expect(car.requests.clears).toEqual([{ ecuFamily: "PCM", link: 1 }]);
     fireEvent.click(within(window_).getByRole("button", { name: "Закрити" }));
     expect(screen.getByRole("heading", { name: "1 код у 1 блоці" })).toBeVisible();
+    // The history and the report tell of it, with what the check had found before it (2027-01-01).
+    fireEvent.click(key("Історія сесій"));
+    const row = within(screen.getByRole("table")).getAllByRole("row")[1];
+    expect(row).toHaveTextContent("перевірка блоків, стирання без відповіді (1 блок)");
+    fireEvent.click(within(row).getByRole("button", { name: "Деталі" }));
+    fireEvent.click(key("Відкрити звіт"));
+    const report = screen.getByRole("dialog");
+    expect(within(report).getByText("P0171-00")).toBeVisible();
+    expect(within(report).getByText("Без відповіді на стирання: PCM.")).toBeVisible();
+    expect(within(report).getByText("Після повторного читання:").nextElementSibling).toHaveTextContent("P0100-00");
+    expect(report).not.toHaveTextContent("Стерто коди");
   });
 
   it("say that a block not read again after the clear is not known, and do not call it clean", async () => {
@@ -524,7 +535,7 @@ describe("the window", () => {
     open(car);
     await checked();
     fireEvent.click(key(/Пробіг 150 134 км · однаковий у 2 блоках/));
-    expect(screen.getByRole("heading", { name: "Пробіг і аварії", level: 2 })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Пам’ять авто", level: 2 })).toBeVisible();
     expect(tile("Пробіг")).toHaveTextContent(/150 134 км.*найбільше число серед блоків/);
     expect(tile("Збігаються")).toHaveTextContent("2 з 2");
     expect(tile("На панелі приладів")).toHaveTextContent("пробіг панелі приладів поки не читаємо");
@@ -663,13 +674,14 @@ describe("the window", () => {
         { ecuFamily: "RLM", dtc: code("B1A11-13", "09"), late: false },
       ],
       cleared: [],
+      unansweredClears: [],
       checkMillivolts: 12_400,
       runningMillivolts: null,
       mileage: kilometres({ ABS: 149_000, PCM: 149_000 }).readings,
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
@@ -692,13 +704,13 @@ describe("the window", () => {
     const changes = within(screen.getByRole("table")).getAllByRole("row").slice(1).map((row) => row.textContent);
     expect(changes).toEqual([expect.stringMatching(/^PCM.*P0171-00.*змінив стан$/), expect.stringMatching(/^RLM.*B1A11-13.*зник$/)]);
     // The two side by side are a jump inside the page: the way back is at its head, as after every other (2026-12-27).
-    expect(atHead()).toEqual(["← Повернутися до переліку сесій", "Пробіг і аварії →"]);
+    expect(atHead()).toEqual(["← Повернутися до переліку сесій", "Пам’ять авто →", "Відкрити файл сесії · PRO"]);
     fireEvent.click(key("← Повернутися до переліку сесій"));
-    expect(atHead()).toEqual(["← Конфігурація", "Пробіг і аварії →"]);
+    expect(atHead()).toEqual(["← Конфігурація", "Пам’ять авто →", "Відкрити файл сесії · PRO"]);
     // The cross beside leads back as well, and leaves nothing to lead back to.
     fireEvent.click(key("Порівняти з попередньою"));
     fireEvent.click(key("Повернутися до переліку сесій"));
-    expect(atHead()).toEqual(["← Конфігурація", "Пробіг і аварії →"]);
+    expect(atHead()).toEqual(["← Конфігурація", "Пам’ять авто →", "Відкрити файл сесії · PRO"]);
     fireEvent.click(within(within(screen.getByRole("table")).getAllByRole("row")[2]).getByRole("button", { name: "Деталі" }));
     fireEvent.click(key("Відкрити звіт"));
     const report = screen.getByRole("dialog");
@@ -976,13 +988,14 @@ describe("the cable taken out of the car (2026-12-25)", () => {
       notRead: [],
       codes: [{ ecuFamily: "PCM", dtc: code("P9999-00"), late: false }],
       cleared: [],
+      unansweredClears: [],
       checkMillivolts: null,
       runningMillivolts: null,
       mileage: [],
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [kept], unreadable: 0 } });
@@ -1128,13 +1141,14 @@ describe("what came of an operation (2026-12-22)", () => {
     notRead: [],
     codes: [{ ecuFamily: "PCM", dtc: code("P0171-00"), late: false }],
     cleared: [],
+    unansweredClears: [],
     checkMillivolts: 12_400,
     runningMillivolts: null,
     mileage: kilometres({ ABS: 149_000, PCM: 149_000 }).readings,
     gateways: [],
     liveRead: false,
     mayBeGateway: [],
-    stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
+    stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
     writtenBy: null,
     ...more,
   });
@@ -1355,13 +1369,14 @@ describe("the session's file (2026-12-26)", () => {
             notRead: [],
             codes: [],
             cleared: [],
+            unansweredClears: [],
             checkMillivolts: null,
             runningMillivolts: null,
             mileage: [],
             gateways: [],
             liveRead: false,
             mayBeGateway: [],
-            stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
+            stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
             writtenBy: null,
           },
         ],

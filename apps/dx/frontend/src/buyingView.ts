@@ -234,8 +234,10 @@ function erasedTopic({ past, state, faults }: Known): Topic {
   const name = T("Стирання кодів");
   const latest = erasedAgo(past);
   const again = T("Перевірте авто ще раз після довгої пробної поїздки.");
-  // Erased by the person at the computer: what was before it nobody can say any more.
-  if (state.cleared.size > 0 && (latest === undefined || latest.number < 1)) {
+  // Erased by the person at the computer: what was before it nobody can say any more. A clear no block answered may have
+  // done its work too, and then the car says that it was just erased.
+  const isJust = latest !== undefined && latest.number < 1;
+  if ((state.cleared.size > 0 && (latest === undefined || isJust)) || (state.unanswered.size > 0 && isJust)) {
     return blind(name, T("Коди щойно стерто тут, у цій сесії. Коли їх стирали до того, авто вже не каже."), again);
   }
   if (latest !== undefined) {

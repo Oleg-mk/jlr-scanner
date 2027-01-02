@@ -11,6 +11,7 @@
 //! repository are built in.
 
 pub mod adblue;
+pub mod alarm_memory;
 pub mod archive;
 pub mod car_number;
 mod causes;
@@ -61,8 +62,8 @@ pub use knowledge::battery::{
 };
 
 use app_contracts::{
-    AcceptedOperationSummary, CatalogueComparison, CauseList, CauseRequest, CauseSelfTest,
-    CheckPage, ComplaintChoice, FaultCausesList, FaultCausesRequest, GatewaySummary,
+    AcceptedOperationSummary, AlarmSwitch, CatalogueComparison, CauseList, CauseRequest,
+    CauseSelfTest, CheckPage, ComplaintChoice, FaultCausesList, FaultCausesRequest, GatewaySummary,
     LibraryEdition, LibraryIssue, LibraryIssueIntegrity, LibraryPart, LibrarySnapshot,
     LibraryState, LiveLists, LiveListsRequest, ManifestFailure, MarkerEntry, ModuleApplicability,
     ModuleSurveyEntry, PassportReading, PowertrainVariants, ProgrammeEntry,
@@ -1769,6 +1770,8 @@ impl KnowledgeLibrary {
                     stop_start::CheckOffer::NoCheck | stop_start::CheckOffer::NotInData
                 )
             }
+            // No rule of SDD's names it: it answers by the complaint itself.
+            CheckPage::AlarmMemory => false,
         };
         let own = causes::Own {
             procedures: &own,
@@ -1876,6 +1879,33 @@ impl KnowledgeLibrary {
         let car = self.car_qualifiers(&context, configuration);
         let number = vin.map(|vin| self.decode_vin(vin));
         crash_record::of_car(&self.store, &context, car, number.as_ref())
+    }
+
+    /// What the module of this car's body remembers of the alarm, and how it is
+    /// asked (`ADR-0065`), or why there is none to read. `configuration` is as
+    /// [`Self::survey_configured`] takes it.
+    pub fn alarm_memory(
+        &self,
+        input: &VehicleContextInput,
+        vin: Option<&str>,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> alarm_memory::AlarmMemoryOffer {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, configuration);
+        let number = vin.map(|vin| self.decode_vin(vin));
+        alarm_memory::of_car(&self.store, &context, car, number.as_ref())
+    }
+
+    /// The switches of the doors, the bonnet and the tailgate that this module
+    /// shows live, by what each of them sets the alarm off with.
+    pub fn alarm_switches(
+        &self,
+        input: &VehicleContextInput,
+        ecu_family: &str,
+    ) -> Vec<AlarmSwitch> {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, None);
+        alarm_memory::switches(&self.store, &context, &car, ecu_family)
     }
 
     /// SDD's two checks of the fluid this car's exhaust is cleaned with
@@ -2002,7 +2032,13 @@ impl KnowledgeLibrary {
         car: conditions::CarQualifiers,
     ) -> causes::Case<'a> {
         let number = request.vin.as_deref().map(|vin| self.decode_vin(vin));
+        let alarm = alarm_memory::of_car(&self.store, context, car.clone(), number.as_ref());
+        let of_the_alarm = match alarm {
+            alarm_memory::AlarmMemoryOffer::Ready(_) => alarm_memory::answers(&self.store),
+            _ => Vec::new(),
+        };
         causes::Case::new(&self.store, context, car, number.as_ref(), &request.codes)
+            .answered(of_the_alarm, CheckPage::AlarmMemory)
     }
 
     /// What is known of this car in the words SDD's menus ask by

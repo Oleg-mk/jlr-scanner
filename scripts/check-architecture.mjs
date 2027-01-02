@@ -992,10 +992,11 @@ const DX_COMMANDS = [
   "adblue_offer", "start_adblue_check", "get_adblue_state", "stop_adblue_check",
   "start_beyond_read", "get_beyond_state",
   "crash_record_offer", "start_crash_record_read", "get_crash_record_state",
+  "alarm_memory_offer", "start_alarm_memory_read", "get_alarm_memory_state",
   "start_car_past_read", "get_car_past_state",
   "start_live_read", "get_live_read_state", "stop_live_read", "live_lists", "get_generic_identifiers", "get_parameter_names",
   "set_service_mode", "clear_dtcs", "start_routine_run", "get_routine_run_state", "stop_routine_run", "start_sub_network_read", "get_sub_network_state", "finish_sub_network_read",
-  "begin_session", "begin_session_for_named_car", "autosave_session_report", "save_session_file", "get_session_history", "get_every_session", "get_kept_session", "is_any_session_kept",
+  "begin_session", "begin_session_for_named_car", "autosave_session_report", "save_session_file", "get_session_history", "get_every_session", "get_kept_session", "pick_session_file", "open_session_file",
 ];
 const dxOther = dxCommands.filter((name) => !DX_COMMANDS.includes(name));
 if (dxCommands.length === 0 || dxOther.length > 0) {

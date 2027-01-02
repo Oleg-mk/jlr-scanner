@@ -82,12 +82,12 @@ built window.
   values of «Пропуски запалювання», of «Коробка передач», of «Паливна суміш» and of «AdBlue» keep one
   line for theirs, and under 1366 points the figure has a line of its own. The longest word has its room beside
   the figure in every language: the space round them gives way, and the two do not touch.
-- Two views of one page have two rows of tiles that are one to the eye (`paired`, «Пробіг і аварії»): of one
+- The views of one page have rows of tiles that are one to the eye (`paired`, «Пам'ять авто»): of one
   height, two lines kept for their words, three under 1280 points, the figure in one place, and both a size
   smaller under 1800 points, whichever has the longer words. «Історія сесій» has them too, and one of its
   tiles is a day and a car's name: under 1920 points neither goes beside the other, so the day stands under
   its caption, at the left as words do, and the name has the whole line under it. Their height is what the
-  longest words of either view need, in the language that needs the most.
+  longest words of any view need, in the language that needs the most.
 - A tile whose figure is asked for says before its words whether it is as it should be, a tick or a cross,
   and not by its colour alone; its words then say how much is asked for. One cross at a time, on what the
   person is told to do first. **T**
@@ -181,20 +181,29 @@ built window.
   it; the map, its zone and the tank beside it stand. **T** The point is hollow while the car stands,
   gold while it is where it is wanted or on its way there, and has a cross's colour together with the
   cross on the tile that says what is off.
-- «Пробіг і аварії» is two views of one page (2026-12-30), the switch in the head of the panel, its two keys of
-  one width. Where a car keeps no record of its crashes the second has a lock, and a press says why. **T** The
+- «Пам'ять авто» is three views of one page (2026-12-30, 2027-01-01), the switch in the head of the panel, its keys
+  of one width. Where a car does not remember one of them its key has a lock, and a press says why. **T** The
   places of a crash are there from the first moment of the reading and are the same for a car that had none:
   the five seconds before the hit, the car from above, what fired, two facts. They are filled when the reading
   is over, both hits at once, and to choose between the two moves nothing.
 - The car from above is drawn as it lies, its front to the right. What fired is gold, thick, and has its number,
   which the list under it repeats; what did not is a thin broken outline; the hit is an arrow and a thick edge
   on its side. So nothing in it is told by colour alone. **T**
+- Where the alarm was set off is on the same car (2027-01-01), each place by a shape of its own: a door stands open, a
+  bonnet or a boot has a thick edge, movement inside is waves from the sensor, a car that rocked has gold wheels. How
+  many times hangs on a thread from it, in two rows, over the car and under it, never one number on another; its words
+  stand beside the number only where there is room for them, for the list beside has them all. **T** The times are one
+  under another, the day said at the first of it; what set it off the most is in full ink and is the head of what is
+  said beside. What is the driver's is not drawn where nobody knows on which side the driver sits, and that is said. **T**
 - What says how a person drove goes into a file for others by a tick alone, and the tick is off each time. **T**
 - The report's window (2026-12-31) has a head and keys that stand, and the paper between them scrolls, the place of
   its bar kept. Its two papers, the check's and the one before buying, have one window: to change between them moves
   nothing but the paper. No half of a paper is shown: what it still waits for is said in its place, under the car it
   is of, with what to do and a key where there is something to press. **T** An earlier session has the first of them
   alone, and no switch.
+- **Why something asked for was not done stands where its result would have stood**: a file that is no session's (2027-01-01)
+  says so in the place of the session's details. **T** It comes into sight by itself where the window is small. What came from
+  outside is marked in its row in words, «з файлу», **T** and is brought into sight as a chosen row is.
 - The details beside a list keep the room for their bar as the list does: nothing in them shifts when
   another row, or another step, makes them longer than the page.
 - The engine of macOS 12 (Safari 15) draws this window too. What it does not know - container queries,

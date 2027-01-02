@@ -17,10 +17,11 @@ import { Mileage, type MileagePart } from "./Mileage";
 import { ModelPage } from "./ModelPage";
 import { Network } from "./Network";
 import { Overview, type EngineChoice } from "./Overview";
+import type { Subject } from "./liveView";
 import { Misfire } from "./Misfire";
-import { isTrialPage, pageOfPlace, type PageId, type Place } from "./pages";
+import { isMemory, isTrialPage, pageOfPlace, type Memory, type PageId, type Place } from "./pages";
 import type { Go } from "./parts";
-import { standing, startScroll, type Scroll } from "./scroll";
+import { bringUp, standAt, standing, startScroll, type Scroll } from "./scroll";
 import { Service, type ServiceTab } from "./Service";
 import type { CarSession } from "./session";
 import type { Sess } from "./sessionsView";
@@ -178,18 +179,19 @@ export function App({ session }: { session: CarSession }) {
     check.open();
     return () => check.close();
   }, [tried, car, session]);
-  // What the airbags' block remembers of crashes is asked for when its view is first opened, and then stands (ADR-0060). A
-  // car read anew begins at the mileage: nothing is asked of it that a person has not opened.
-  const isCrashesClosed = stepsTo("crashes", state) !== null;
+  // What one block alone remembers is asked for when its view is first opened, and then stands (ADR-0060, ADR-0065). A car
+  // read anew begins at the mileage: nothing is asked of it that a person has not opened.
+  const isPartClosed = stepsTo(mileagePart, state) !== null;
   useEffect(() => {
-    if (!isCrashesClosed) return;
+    if (!isPartClosed) return;
     setMileagePart("mileage");
     setCrash(null);
-  }, [isCrashesClosed]);
-  const isCrashesDue = page === "mileage" && mileagePart === "crashes" && !isCrashesClosed && state.crashes === null;
+  }, [isPartClosed]);
+  const recall = useCallback((part: Memory) => void (part === "crashes" ? session.readCrashes() : session.readAlarm()), [session]);
+  const due = page === "mileage" && mileagePart !== "mileage" && !isPartClosed && state[mileagePart] === null ? mileagePart : null;
   useEffect(() => {
-    if (isCrashesDue) void session.readCrashes();
-  }, [isCrashesDue, session]);
+    if (due !== null) recall(due);
+  }, [due, recall]);
   // The service procedures are asked for when their page opens; another engine has others.
   const motor = state.named?.engine?.id ?? null;
   useEffect(() => {
@@ -286,6 +288,12 @@ export function App({ session }: { session: CarSession }) {
     setServiceTab("whole");
   };
 
+  /** To the live values of a code, or to a sensor that is to be tried. */
+  const lookAt = (of: Subject) => {
+    session.lookAt(of);
+    go("live");
+  };
+
   /** From the gearbox's clutches to its gears, the other view of the same page. */
   const showGears = () => {
     go.within(W("Повернутися до фрикціонів коробки"), () => setGearboxPart("clutches"));
@@ -299,9 +307,34 @@ export function App({ session }: { session: CarSession }) {
     setComparing(on);
   };
 
-  /** From a cause to where it is seen or done: the code, the procedure's steps, the block's own test. */
+  /** A session's file from another computer: it is looked at in every car's list, or where its details would stand it is said why not. */
+  const openFile = async () => {
+    const key = await session.openFile(T("Файл сесії ProwlOne"));
+    // The choice was cancelled: what is looked at stays.
+    if (key === null && session.getState().file === null) return;
+    compare(false);
+    setSessionRow(key);
+    if (key !== null) {
+      setEverySession(true);
+      setSessionTyped("");
+    }
+    // Its row may lie under the list's edge, and the words why there is none under the whole list where the window is small.
+    requestAnimationFrame(() => {
+      const row = root.current?.querySelector<HTMLElement>(".sstable tr.sel");
+      const list = row?.closest<HTMLElement>(".tablewrap");
+      const details = root.current?.querySelector<HTMLElement>(".sspanel");
+      if (row && list) standAt(list, row);
+      else if (key === null && details) bringUp(details);
+    });
+  };
+
+  /** From a cause to where it is seen or done: the code, the page of a check or a view of it, the procedure's steps, the block's own test. */
   const follow = (lead: Lead) => {
-    if (lead.to === "page") return go(lead.page);
+    if (lead.to === "page") {
+      if (isRefused(lead.page)) return;
+      if (isMemory(lead.page)) setMileagePart(lead.page);
+      return go(pageOfPlace(lead.page));
+    }
     go(lead.to === "fault" ? "faults" : "tests");
     if (lead.to === "fault") setOpenFault(keyOfFault(lead.fault, view?.faults ?? []));
     else if (lead.to === "procedure") {
@@ -343,7 +376,7 @@ export function App({ session }: { session: CarSession }) {
     if (!isReady || wanted === null) return;
     setDialog(null);
     setTrail([]);
-    if (wanted === "crashes") setMileagePart("crashes");
+    if (isMemory(wanted)) setMileagePart(wanted);
     if (wanted === "own") setEverySession(false);
     show(pageOfPlace(wanted));
   }, [isReady, wanted, show]);
@@ -529,8 +562,10 @@ export function App({ session }: { session: CarSession }) {
                   query={sessionTyped}
                   onQuery={setSessionTyped}
                   onWhole={readWhole}
+                  onFile={() => void openFile()}
                   chosen={sessionRow}
                   onChoose={(key) => {
+                    session.forgetFile();
                     setSessionRow(key);
                     setComparing(false);
                   }}
@@ -559,10 +594,7 @@ export function App({ session }: { session: CarSession }) {
                   onBy={setFaultsBy}
                   onClear={(by, blocks, chosen) => open({ kind: "clear", blocks, chosen, basis: session.basis() }, by)}
                   onRefresh={(blocks) => void session.refreshCodes(blocks)}
-                  onLive={({ block: of, code }) => {
-                    session.lookAt({ block: of, code });
-                    go("live");
-                  }}
+                  onLive={({ block: of, code }) => lookAt({ block: of, code })}
                 />
               ) : page === "cause" ? (
                 <Cause
@@ -592,21 +624,21 @@ export function App({ session }: { session: CarSession }) {
                   state={state}
                   view={view}
                   go={go}
-                  part={isCrashesClosed ? "mileage" : mileagePart}
-                  isCrashesClosed={isCrashesClosed}
+                  part={isPartClosed ? "mileage" : mileagePart}
+                  isClosed={(part) => stepsTo(part, state) !== null}
                   onPart={(next) => {
-                    if (next === "crashes" && isRefused(next)) return;
-                    setMileagePart(next);
+                    if (!isRefused(next)) setMileagePart(next);
                   }}
                   chosen={mileageBlock}
                   onChoose={setMileageBlock}
                   crash={crash}
                   onCrash={setCrash}
-                  onReadCrashes={() => {
+                  onRead={(part) => {
                     setCrash(null);
-                    void session.readCrashes();
+                    recall(part);
                   }}
                   onReport={report}
+                  onLive={lookAt}
                 />
               ) : page === "configuration" ? (
                 <Configuration

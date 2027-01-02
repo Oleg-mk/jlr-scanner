@@ -53,6 +53,21 @@ export const Facts = ({ facts }: { facts: readonly Fact[] }) => (
   </div>
 );
 
+/** What a block writes down, where there is nothing of it to show. */
+export const WouldBe = ({ title, lines }: { title: string; lines: readonly string[] }) => (
+  <section className="crwould">
+    <h4>{title}</h4>
+    <ul>
+      {lines.map((words) => (
+        <li key={words}>
+          <Mark mark="WAITING" words={null} />
+          <span>{words}</span>
+        </li>
+      ))}
+    </ul>
+  </section>
+);
+
 export interface QuarterProps {
   order: Order;
   go: Go;

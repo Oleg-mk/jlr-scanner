@@ -163,7 +163,7 @@ describe("the rows of a code's values", () => {
     const many = Array.from({ length: 18 }, (_, at) => [`RLM|0x${at}|a`, `RLM|0x${at}|b`]).flat();
     const set = atOnce(many);
     expect(set).toHaveLength(32);
-    const fits = roomFor({ set, code: { block: "RLM", code: "U2007-00", usual: { set: [], tiles: [], chart: [] } } });
+    const fits = roomFor({ set, subject: { of: { block: "RLM", code: "U2007-00" }, usual: { set: [], tiles: [], chart: [] } } });
     expect([fits("RLM|0x3|c"), fits("RLM|0x17|a")]).toEqual([true, false]);
   });
 });

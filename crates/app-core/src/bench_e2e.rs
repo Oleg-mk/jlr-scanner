@@ -4603,6 +4603,7 @@ fn a_module_that_is_still_working_is_waited_for() {
 }
 
 mod adblue;
+mod alarm_memory;
 mod beyond;
 mod car_past;
 mod crash_record;

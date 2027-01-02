@@ -4,6 +4,7 @@
 //! transport, operating-system, application-shell, or UI dependency.
 
 mod adblue;
+mod alarm_memory;
 mod applicability;
 /// Which identifiers are the car's battery, and what each one is for
 /// (ADR-0030).
@@ -33,6 +34,10 @@ pub use adblue::{
     AdBlueCheck, AdBlueCode, AdBlueDrive, AdBlueExcept, AdBlueFlag, AdBlueOffered, AdBlueParts,
     AdBlueRange, AdBlueReading, AdBlueSays, AdBlueStored, AdBlueTank, ADBLUE_CLAIM,
     ADBLUE_PARTS_CLAIM, ADBLUE_PARTS_ID,
+};
+pub use alarm_memory::{
+    AlarmCause, AlarmMemoryCheck, AlarmMemoryParts, AlarmMemoryWay, AlarmSwitch,
+    ALARM_MEMORY_CLAIM, ALARM_MEMORY_PARTS_CLAIM, ALARM_MEMORY_PARTS_ID,
 };
 pub use applicability::{
     system_family, Applicability, ApplicabilityResolution, DimensionConstraint, VehicleContext,

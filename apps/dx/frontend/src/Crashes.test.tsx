@@ -10,7 +10,7 @@ import { CarSession, type Pace } from "./session";
 import { crashed, crashesTold, fake, read, struck, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
 
-/** «Аварії», the second view of «Пробіг і аварії» (ADR-0060; the owner's «Так, будуємо» of 2026-12-30). */
+/** «Аварії», the second view of «Пам’ять авто» (ADR-0060; the owner's «Так, будуємо» of 2026-12-30). */
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 20, volts: 5, restart: 1 };
 let session: CarSession;
 const checked = async (more: Parameters<typeof fake>[0] = {}): Promise<Fake> => {
@@ -55,8 +55,8 @@ describe("what the airbags' block remembers of crashes (ADR-0060)", () => {
     ["NOT_KEPT", "Блок подушок не дає запису про аварії", /відповів відмовою/],
   ] as const)("is locked where there is nothing to show, and says why: %s", async (offer, head, words) => {
     const car = await checked({ crashOffer: () => offer });
-    expect(title()).toBe("Пробіг і аварії");
-    expect(views()).toEqual(["Пробіг *", "Аваріїще закрита"]);
+    expect(title()).toBe("Пам’ять авто");
+    expect(views()).toEqual(["Пробіг *", "Аваріїще закрита", "Сигналізація"]);
     fireEvent.click(key(/^Аварії/));
     const window = within(screen.getByRole("dialog"));
     expect(window.getByRole("heading")).toHaveTextContent(head);
@@ -100,7 +100,7 @@ describe("what the airbags' block remembers of crashes (ADR-0060)", () => {
     fireEvent.click(key("Аварії"));
     fireEvent.click(menu("battery"));
     fireEvent.click(menu("mileage"));
-    expect(views()).toEqual(["Пробіг", "Аварії *"]);
+    expect(views()).toEqual(["Пробіг", "Аварії *", "Сигналізація"]);
     expect(asked(car)).toBe(1);
     fireEvent.click(key("Повторити"));
     await waitFor(() => expect(asked(car)).toBe(2));
@@ -176,6 +176,7 @@ describe("what the airbags' block remembers of crashes (ADR-0060)", () => {
       notRead: [],
       codes: [],
       cleared: [],
+      unansweredClears: [],
       checkMillivolts: 12_400,
       runningMillivolts: null,
       mileage: [],
@@ -188,6 +189,7 @@ describe("what the airbags' block remembers of crashes (ADR-0060)", () => {
       fuelTrim: null,
       adblue: null,
       crashRecords: crashesTold().told,
+      alarmMemory: null,
       mayBeGateway: [],
       writtenBy: null,
     };

@@ -2,7 +2,7 @@ import type { CauseAdvice, CauseKind, CauseTurn, CheckPage, HeldFaultCode } from
 import everyday from "./everyday.json";
 import { lastTime } from "./faultTimes";
 import { wording } from "./proceduresView";
-import type { PageId } from "./pages";
+import type { Place } from "./pages";
 import { listed } from "./sayings";
 import type { Causes, Complaints } from "./session";
 import { ANSWERED, isExplained, nameOfBlock, type Fault, type View } from "./view";
@@ -57,9 +57,9 @@ const EVERYDAY = everyday as unknown as Record<Language, ReadonlyArray<readonly 
 
 /** Words that tell nothing about a trouble: nobody is held to them. */
 const SMALL: Record<Language, ReadonlySet<string>> = {
-  uk: new Set("і й та в у на з із зі до при під від час коли дуже авто машина є мене мій бік повний".split(" ")),
-  en: new Set("the a an is are in on of off from when car my does goes it very and".split(" ")),
-  ru: new Set("и в на с со при под от когда очень авто машина есть у меня мой бок полный".split(" ")),
+  uk: new Set("і й та в у на з із зі до при під від час коли дуже авто машина є мене мій бік повний ніч ночі вночі всю".split(" ")),
+  en: new Set("the a an is are in on of off from when car my does goes going keeps it very and at for all night".split(" ")),
+  ru: new Set("и в на с со при под от когда очень авто машина есть у меня мой бок полный ночь ночи ночью всю".split(" ")),
 };
 /** The word that turns the rest round counts only where all that was typed is found together. */
 const NOT: Record<Language, string> = { uk: "не", en: "not", ru: "не" };
@@ -132,11 +132,11 @@ const TURNS: ReadonlyArray<readonly [CauseTurn, string]> = [
   ["GENERAL", W("Загальні перевірки")],
 ];
 
-/** The pages that make a check of SDD's own. */
-const PAGE_OF: Record<CheckPage, PageId> = { STOP_START: "stopstart", MISFIRE: "misfire", GEARBOX: "gearbox", FUEL_TRIM: "fueltrim", AD_BLUE: "adblue" };
+/** The pages that make a check of SDD's own, and the view of what the alarm remembers, to which SDD itself sends nobody (ADR-0065). */
+const PAGE_OF: Record<CheckPage, Place> = { STOP_START: "stopstart", MISFIRE: "misfire", GEARBOX: "gearbox", FUEL_TRIM: "fueltrim", AD_BLUE: "adblue", ALARM_MEMORY: "alarm" };
 
 /** Where a row leads: to the code among the faults, to the check itself, to the procedure step by step, to the block's own test. */
-export type Lead = { to: "fault"; fault: Fault } | { to: "page"; page: PageId } | { to: "procedure"; id: string } | { to: "test"; key: string };
+export type Lead = { to: "fault"; fault: Fault } | { to: "page"; page: Place } | { to: "procedure"; id: string } | { to: "test"; key: string };
 
 export interface Row {
   no: number;
@@ -183,13 +183,15 @@ export function answerOf({ codes, list }: Causes, view: View, tongue: Language):
     return [T("через код {code}", { code: names[0] }), ...(kind === "CHECK" ? placeOf(places[0]) : [])];
   };
   const rowOf = (one: CauseAdvice, no: number): Row => {
-    const { kind, title, number, procedure, selfTest } = one;
-    const said = [...(number === null ? [] : [number]), ...why(one)];
-    let name = title === null ? "" : wording(title, tongue);
+    const { kind, title, number, procedure, selfTest, page } = one;
+    // It is not SDD's, and has its name and its reason from us.
+    const isAlarm = page === "ALARM_MEMORY";
+    const said = isAlarm ? [T("блок кузова пам’ятає останні рази")] : [...(number === null ? [] : [number]), ...why(one)];
+    let name = isAlarm ? T("Що вмикало сигналізацію") : title === null ? "" : wording(title, tongue);
     let lead: Lead | null = null;
     const itself = kind === "CODE" ? faultAt(one.codes[0]) : undefined;
     if (kind === "CODE") name = itself?.text ?? T("Опису цього коду поки немає");
-    if (one.page !== null) lead = { to: "page", page: PAGE_OF[one.page] };
+    if (page !== null) lead = { to: "page", page: PAGE_OF[page] };
     else if (kind === "CODE" || kind === "CHECK") {
       // The code is opened where there is more to read of it than its line.
       const fault = one.codes.map(faultAt).find((fault) => fault !== undefined && isExplained(fault));

@@ -10,7 +10,10 @@ use knowledge::{
     RedistributionStatus, SourceId, SourceLocator, SourceRecord, SourceType, ValidationState,
     YearConstraint, KNOWLEDGE_SCHEMA_VERSION,
 };
-use sdd_ingest::{ConverterCatalogue, LiveKin, LiveLeftOut, LiveListAdapter, LiveWords};
+use sdd_ingest::{
+    AlarmMemoryShelf, ConverterCatalogue, LiveKin, LiveLeftOut, LiveListAdapter, LiveWords,
+    ModelYearTimeline,
+};
 
 const DIESEL_OF_2010: &str = "CM_YEAR_BREAKPOINT=MY10&CM_ENGINE_TYPE=V6DIESEL";
 
@@ -205,21 +208,29 @@ fn read_by_of(
     marker: &str,
     engine: Option<&str>,
 ) -> std::sync::Arc<ReadBy> {
-    let manifests = [
+    let library = library_of(&[
         ("did_catalogue.json", &catalogue(numbers)),
         ("live_list.json", live_list),
-    ]
-    .map(|(name, batch)| (name, serde_json::to_string(batch).unwrap()));
-    let library =
-        KnowledgeLibrary::from_manifests(manifests.iter().map(|(name, text)| (*name, &text[..])));
-    let context = vehicle_context(&app_contracts::VehicleContextInput {
+    ]);
+    library.read_by(&vehicle_context(&car(marker, engine)), "PCM")
+}
+
+fn library_of(manifests: &[(&str, &IngestionBatch)]) -> KnowledgeLibrary {
+    let manifests = manifests
+        .iter()
+        .map(|(name, batch)| (*name, serde_json::to_string(batch).unwrap()));
+    let manifests: Vec<_> = manifests.collect();
+    KnowledgeLibrary::from_manifests(manifests.iter().map(|(name, text)| (*name, &text[..])))
+}
+
+fn car(marker: &str, engine: Option<&str>) -> app_contracts::VehicleContextInput {
+    app_contracts::VehicleContextInput {
         vehicle_program: "SYNTHA".into(),
         model_year: None,
         year_breakpoint: Some(marker.into()),
         powertrain: engine.map(str::to_string),
         ..Default::default()
-    });
-    library.read_by(&context, "PCM")
+    }
 }
 
 /// Every number of the module as `0x0324 name`.
@@ -327,6 +338,45 @@ fn a_byte_the_catalogue_does_not_name_is_the_first_here_as_well() {
             Some(&format!("PCM 0x0301 {name}"))
         );
     }
+}
+
+/// A switch the alarm goes by (`ADR-0065`) is found by the name SDD's list has
+/// for it, whatever it is read by here; where the car shows none, there is none.
+#[test]
+fn the_switch_behind_a_cause_is_found_by_its_name_in_the_list() {
+    let parts = serde_json::json!({
+        "ways": [],
+        "switches": [
+            { "cause": "BONNET", "names": ["Another car's", "Pump"] },
+            { "cause": "TAILGATE", "names": ["Another car's"] },
+        ],
+    });
+    let parts = serde_json::from_value(parts).unwrap();
+    let shelf = AlarmMemoryShelf::new(parts, Vec::new(), ModelYearTimeline::new()).unwrap();
+    let pump = [
+        "0x0301",
+        "Pump of the catalogue",
+        "size=3;mask=0x1;shift=0;scale=1;offset=0;states=0..0=Off|1..1=On",
+        "int",
+    ];
+    let library = library_of(&[
+        ("did_catalogue.json", &catalogue(&[pump])),
+        ("live_list.json", &live_list()),
+        (
+            "alarm_memory.json",
+            &shelf.batch(&source("made-up-alarm")).unwrap(),
+        ),
+    ]);
+    let switches = |marker| {
+        let found = library.alarm_switches(&car(marker, Some("V6DIESEL")), "PCM");
+        let said = found.iter().map(|one| {
+            let value = &one.value;
+            format!("{:?} {} {}", one.cause, value.identifier, value.parameter)
+        });
+        said.collect::<Vec<_>>()
+    };
+    assert_eq!(switches("MY10"), ["Bonnet 0x0301 Pump of the catalogue"]);
+    assert!(switches("MY12").is_empty());
 }
 
 /// What SDD reads of the same module in other cars like this one stands apart

@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it } from "vitest";
 import { App } from "./App";
+import type { KeptSession } from "./contracts.generated";
 import { CarSession, type Pace } from "./session";
 import { fake, keptOf, OTHER, VIN, type Fake } from "./test/fake";
 import { setLanguage } from "./words";
@@ -148,9 +149,12 @@ describe("every car's sessions", () => {
     car.set({ cable: "ADAPTER_DETECTED" });
     await checked();
     fireEvent.click(key("Історія сесій"));
-    fireEvent.click(key("Усі авто · PRO"));
-    expect(within(screen.getByRole("dialog")).getByText("Що дає перехід на Pro")).toBeVisible();
-    expect(car.asked.filter((one) => /^(every|any) session|^session \d/.test(one))).toEqual([]);
+    for (const closed of ["Усі авто · PRO", "Відкрити файл сесії · PRO"]) {
+      fireEvent.click(key(closed));
+      expect(within(screen.getByRole("dialog")).getByText("Що дає перехід на Pro")).toBeVisible();
+      fireEvent.click(inWindow("Закрити"));
+    }
+    expect(car.asked.filter((one) => /^(every|pick) session|^session /.test(one))).toEqual([]);
   });
 
   it("say so where they could not be read, or there are none", async () => {
@@ -162,5 +166,80 @@ describe("every car's sessions", () => {
     expect((await screen.findAllByText(/Минулі сесії не вдалося прочитати/))[0]).toBeVisible();
     // The one under way is here all the same.
     expect(groups()).toEqual([`Land Rover Discovery 4 · 2011 · ${VIN} · 1 сесія`]);
+  });
+});
+
+describe("a session's file from another computer", () => {
+  const holds = (session: KeptSession) => ({ state: "OPENED" as const, session });
+  const theirs = keptOf(day(25), OTHER, "MY12", [["PCM", "P0335-00"]], { unansweredClears: ["ABS"] });
+  const openPage = async () => {
+    await waitFor(() => expect(key("Історія сесій")).not.toHaveClass("closed"));
+    fireEvent.click(key("Історія сесій"));
+  };
+
+  it("opens with no car and no session of this computer's own, and is told whole", async () => {
+    const car = fake({ edition: "PROFESSIONAL", file: holds(theirs) });
+    open(car);
+    await openPage();
+    // Nothing is kept here yet, and the page says what there is to do on it.
+    expect(await screen.findByText(/^На цьому комп’ютері ще немає збережених сесій\./)).toBeVisible();
+    fireEvent.click(key("Відкрити файл сесії"));
+    expect(await screen.findByText(/PCM · P0335-00 — The words of P0335/)).toBeVisible();
+    expect(groups()).toEqual([`Land Rover Discovery 4 · 2012 · ${OTHER} · 1 сесія`]);
+    expect(rows()[1]).toHaveTextContent("з файлу");
+    expect(rows()[1]).toHaveClass("sel");
+    // It is not written here, and a person is told so.
+    expect(screen.getAllByText(/Відкриті з файлу лишаються тут, доки програма відкрита\./)[0]).toBeInTheDocument();
+    fireEvent.click(key("Відкрити звіт"));
+    const report = screen.getByRole("dialog");
+    expect(within(report).getByText(/Звіт сесії · 25 листопада 2026/)).toBeVisible();
+    expect(report).toHaveTextContent(OTHER);
+    // A clear its block did not answer is told, and not as one done (2027-01-01).
+    expect(within(report).getByText("Без відповіді на стирання: ABS. Чи стерто там коди, невідомо.")).toBeVisible();
+    expect(report).not.toHaveTextContent("Стерто коди");
+    // No car is asked anything for it.
+    expect(car.asked.some((what) => /^(identify|survey|codes)/.test(what))).toBe(false);
+  });
+
+  it("stands beside its car's other sessions, and one that is kept here already is that one", async () => {
+    const car = fake({ edition: "PROFESSIONAL", every: EVERY, file: holds(theirs) });
+    open(car);
+    await openPage();
+    await waitFor(() => expect(groups()).toHaveLength(3));
+    fireEvent.click(key("Відкрити файл сесії"));
+    await waitFor(() => expect(groups()[0]).toBe(`Land Rover Discovery 4 · 2012 · ${OTHER} · 2 сесії`));
+    await waitFor(() => expect(key("Порівняти з попередньою")).toBeEnabled());
+    fireEvent.click(key("Порівняти з попередньою"));
+    expect(rows()[0]).toHaveTextContent(/P0335-00.*без змін/);
+    fireEvent.click(key("← Повернутися до переліку сесій"));
+    car.set({ file: holds(EVERY[1]) });
+    fireEvent.click(key("Відкрити файл сесії"));
+    await waitFor(() => expect(document.querySelector("tr.sel")).toHaveTextContent("14 листопада 2026"));
+    expect(rows()).toHaveLength(8);
+    expect(document.querySelector("tr.sel")).not.toHaveTextContent("з файлу");
+  });
+
+  it("that shows no car says why where its details would stand, and a choice that was cancelled says nothing", async () => {
+    const car = fake({ edition: "PROFESSIONAL", every: EVERY, file: null });
+    open(car);
+    await openPage();
+    await waitFor(() => expect(groups()).toHaveLength(3));
+    fireEvent.click(key("Відкрити файл сесії"));
+    await waitFor(() => expect(car.asked).toContain("pick session"));
+    expect(screen.getByText("Оберіть сесію в переліку: «Деталі».")).toBeVisible();
+    for (const [state, told] of [
+      ["NOT_A_SESSION", /^Це не файл сесії ProwlOne/],
+      ["NO_CAR", /^У цьому файлі немає жодного авто/],
+      ["DIGITAL_MODEL", /^У цьому файлі сесія цифрової моделі/],
+      ["UNREADABLE", /^Файл не вдалося прочитати/],
+    ] as const) {
+      car.set({ file: { state, session: null } });
+      fireEvent.click(key("Відкрити файл сесії"));
+      expect(await screen.findByText(told)).toBeVisible();
+      expect(groups()).toHaveLength(3);
+    }
+    // A session that is looked at after it takes its place.
+    fireEvent.click(within(rows()[1]).getByRole("button", { name: "Деталі" }));
+    expect(screen.queryByText(/^Файл не вдалося прочитати/)).toBeNull();
   });
 });

@@ -67,6 +67,9 @@ pub(crate) struct Case<'a> {
     /// Its whole number, where it is known.
     number: Option<String>,
     codes: Vec<Held>,
+    /// The complaints a page of this product answers on this car, whatever
+    /// SDD's rules say to them.
+    ours: Vec<(String, CheckPage)>,
 }
 
 /// One of its codes. The rules name a module by the second of its names
@@ -100,7 +103,21 @@ impl<'a> Case<'a> {
                     status: held.status,
                 })
                 .collect(),
+            ours: Vec::new(),
         }
+    }
+
+    /// These complaints are answered by a page of this product's own.
+    pub fn answered(mut self, complaints: Vec<String>, page: CheckPage) -> Self {
+        self.ours
+            .extend(complaints.into_iter().map(|line| (line, page)));
+        self
+    }
+
+    /// The lines of the list our own pages answer, and by which.
+    fn our_lines<'t>(&'t self, tree: &'t Tree) -> impl Iterator<Item = (usize, CheckPage)> + 't {
+        let ours = self.ours.iter();
+        ours.filter_map(|(line, page)| Some((*tree.places.get(line)?, *page)))
     }
 
     /// The places of the car's codes that a rule's `PCM P0235-94` names;
@@ -608,7 +625,7 @@ impl Rule {
 // -------------------------------------------------------------- the answers
 
 /// The complaints to choose from: those a rule of this car says something
-/// to, by the systems of the car, in SDD's order. SDD's list has a system in
+/// to, or a page of ours, by the systems of the car, in SDD's order. SDD's list has a system in
 /// several parts: here it is one group, where the first of them stands.
 pub(crate) fn complaints(case: &Case) -> ComplaintChoice {
     let Some(tree) = Tree::of(case.store) else {
@@ -618,6 +635,7 @@ pub(crate) fn complaints(case: &Case) -> ComplaintChoice {
     let named: BTreeSet<usize> = rules
         .iter()
         .flat_map(Rule::lines)
+        .chain(case.our_lines(&tree).map(|(line, _)| line))
         .map(|line| tree.said_for(line))
         .collect();
     let mut by_code: BTreeMap<usize, BTreeSet<usize>> = BTreeMap::new();
@@ -804,6 +822,18 @@ pub(crate) fn causes(case: &Case, chosen: &[String], own: &Own) -> CauseList {
         })
         .collect();
     list.advice.splice(first..first, alone);
+    // What the car itself can say to it comes before all of them.
+    let mut ours: Vec<CheckPage> = Vec::new();
+    for (line, page) in case.our_lines(&tree) {
+        if marked.contains(&line) && !ours.contains(&page) {
+            ours.push(page);
+        }
+    }
+    let ours = ours.into_iter().map(|page| CauseAdvice {
+        page: Some(page),
+        ..plain(CauseKind::Check)
+    });
+    list.advice.splice(0..0, ours);
 
     let mut not_done: Vec<(u8, CauseNotDone)> = not_done.into_values().collect();
     not_done.sort_by_key(|(weight, _)| Reverse(*weight));

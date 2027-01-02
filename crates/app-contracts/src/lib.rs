@@ -1273,6 +1273,8 @@ pub enum CheckPage {
     FuelTrim,
     /// The fluid a diesel's exhaust is cleaned with (`ADR-0059`).
     AdBlue,
+    /// What set the alarm off (`ADR-0065`): SDD's rules send nobody to it.
+    AlarmMemory,
 }
 
 /// One thing to look at.
@@ -1282,8 +1284,9 @@ pub enum CheckPage {
 pub struct CauseAdvice {
     pub kind: CauseKind,
     pub turn: CauseTurn,
-    /// Nothing for a code and for a self test: the window has the name of the
-    /// code, and of the module, already.
+    /// Nothing for a code, for a self test and for a check SDD's rules do not
+    /// name: the window has the name of the code, of the module and of its own
+    /// page already.
     pub title: Option<ProcedureWording>,
     /// The number of the maker's document.
     pub number: Option<String>,
@@ -4606,10 +4609,11 @@ pub enum CrashFrom {
     FrontRight,
 }
 
+/// A side of the car, as its driver sits in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(test, derive(ts_rs::TS))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
-pub enum CrashSide {
+pub enum CarSide {
     Left,
     Right,
 }
@@ -4718,7 +4722,7 @@ pub struct CrashRecords {
     /// How many fault codes the module holds; none until it has told them.
     pub faults: Option<u32>,
     /// Where the driver sits, by the car's number.
-    pub driver: Option<CrashSide>,
+    pub driver: Option<CarSide>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -4727,6 +4731,156 @@ pub struct CrashRecords {
 pub struct CrashRecordSnapshot {
     pub state: CrashRecordState,
     pub told: CrashRecords,
+    /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
+// ---------------------------------------------------------------------------
+// What set the alarm off (`ADR-0065`): the last times the module of the car's
+// body remembers. SDD shows them as some fifty numbers in a row. They are
+// read, and nothing is written: to erase them the module is unlocked, which
+// this product does not do.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlarmMemoryRequest {
+    pub context: VehicleContextInput,
+    /// The car's own number: it says the year, by which some are asked another
+    /// way, and on which side the driver sits.
+    #[serde(default)]
+    pub vin: Option<String>,
+}
+
+/// Whether the body's module of this car keeps such a memory.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AlarmMemoryOffer {
+    Ready,
+    NoCheck,
+    /// The module itself has said that it gives none.
+    NotKept,
+    /// The loaded data are older than the reading of it.
+    NotInData,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AlarmMemoryState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// What has come of asking for it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AlarmMemoryRead {
+    Waiting,
+    Read,
+    /// What it gave is not of the kind this car's data describe.
+    NotUnderstood,
+    /// It has one, and does not give it as the car stands now.
+    NotNow,
+    /// It does not give it.
+    Refused,
+    NoAnswer,
+}
+
+/// What can set the alarm off. A door is one that stood open, a lock one that
+/// was unlocked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum AlarmCause {
+    DriverDoor,
+    PassengerDoor,
+    RearLeftDoor,
+    RearRightDoor,
+    DriverLock,
+    PassengerLock,
+    RearLeftLock,
+    RearRightLock,
+    /// The rear one on the driver's side, whichever that is.
+    RearDriverLock,
+    RearPassengerLock,
+    Bonnet,
+    Tailgate,
+    TailgateGlass,
+    LowerTailgate,
+    Roof,
+    /// Something moved inside.
+    Cabin,
+    /// The car was lifted, or rocked.
+    Tilt,
+    /// Somebody tried to start it.
+    Start,
+    /// One of the alarm's own modules was taken off.
+    Module,
+    /// The button on the key.
+    Panic,
+}
+
+/// One time the alarm went off, as the module wrote it down.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlarmEvent {
+    /// None where the module's number for it is not among those known.
+    pub cause: Option<AlarmCause>,
+    /// That number.
+    pub number: u8,
+    /// `2026-12-21`, by the car's own clock. None where the module does not
+    /// keep the day, or what it keeps is no day.
+    pub day: Option<String>,
+    /// `05:47:12`, by the same clock.
+    pub time: Option<String>,
+    /// The clock has twelve hours, and the module does not say which half of
+    /// the day it was.
+    pub half_day: bool,
+}
+
+/// What the body's module has told of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlarmMemory {
+    pub read: AlarmMemoryRead,
+    /// The newest first.
+    pub events: Vec<AlarmEvent>,
+    /// It remembers so many, and forgets the oldest for a new one.
+    pub remembers: u32,
+    /// It writes the day down beside the hour.
+    pub has_days: bool,
+    /// How many fault codes the module holds; none until it has told them.
+    pub faults: Option<u32>,
+    /// Where the driver sits, by the car's number.
+    pub driver: Option<CarSide>,
+}
+
+/// The switch behind a cause, where this car shows it live: whether it sees
+/// the bonnet closed can be looked at.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlarmSwitch {
+    pub cause: AlarmCause,
+    pub value: CodeLiveValue,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct AlarmMemorySnapshot {
+    pub state: AlarmMemoryState,
+    pub told: AlarmMemory,
+    pub switches: Vec<AlarmSwitch>,
     /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
     pub route_validation: String,
     pub error: Option<DiagnosticError>,
@@ -4909,6 +5063,10 @@ pub struct KeptSession {
     pub codes: Vec<KeptCode>,
     /// The blocks whose codes were cleared.
     pub cleared: Vec<String>,
+    /// The blocks a clear went out to and that did not answer it: whether
+    /// they cleared is not known (2027-01-01).
+    #[serde(default)]
+    pub unanswered_clears: Vec<String>,
     /// The cable's voltage when the check began, and with the engine
     /// running where it ran.
     pub check_millivolts: Option<u32>,
@@ -4943,6 +5101,9 @@ pub struct KeptSession {
     /// (`ADR-0060`).
     #[serde(default)]
     pub crash_records: Option<CrashRecords>,
+    /// What set the alarm off, as it was last read (`ADR-0065`).
+    #[serde(default)]
+    pub alarm_memory: Option<AlarmMemory>,
     /// The blocks read through their gateway whose part number was not told
     /// from the gateway's: their codes may be the gateway's own (the re-audit
     /// of 2026-12-22, finding 10).
@@ -4966,6 +5127,34 @@ pub struct SessionHistorySnapshot {
     pub sessions: Vec<KeptSession>,
     /// Files in the folder that are no session of ours, left out.
     pub unreadable: u32,
+}
+
+/// What a file holds that was opened as a session's (`ADR-0049`, 2027-01-01).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SessionFileState {
+    Opened,
+    /// The file is gone, or the system does not give it.
+    Unreadable,
+    /// Another program's file, or only a part of one of ours.
+    NotASession,
+    /// The digital model's session, which is no car's (`ADR-0020`).
+    DigitalModel,
+    /// A session in which no car said a word.
+    NoCar,
+}
+
+/// A session's file opened from where the person keeps it: carried here from
+/// another computer, and not written to this one's history.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct SessionFileSnapshot {
+    pub state: SessionFileState,
+    /// The session, its codes in the words of its own car's data; none
+    /// unless it was opened.
+    pub session: Option<KeptSession>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

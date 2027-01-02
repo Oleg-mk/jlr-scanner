@@ -53,7 +53,8 @@ a used car, or who wants to know what happened to their own, is not told that th
     has the record whole. The file they save to be sent to us has it only where they tick it, each time; the
     tick is off until then, and the file says how many records were left out. A record that was not
     understood counts as one with a crash.
-12. **It is the second view of the page of the mileage**, «Пробіг і аварії». Both tell of the car's past, and
+12. **It is the second view of the page of the mileage**, «Пробіг і аварії» («Пам'ять авто» since the alarm's memory
+    has joined them, `ADR-0065`). Both tell of the car's past, and
     the menu of the window has no room for a sixteenth check. Where the car has no such record the view is
     locked and says why. It is read when it is first opened, and again only on the person's key.
 13. **It is recorded**: `prowlone.crash-record`, operation `CRASH_RECORD`, with every request and answer. The

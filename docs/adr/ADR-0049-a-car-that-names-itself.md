@@ -485,3 +485,29 @@ the guard's list has them. Nothing is written by them, and nothing of them goes 
 
 `IMPLEMENTED`, `FIXTURE_TESTED`: the core's tests, the window's, and the built window with a code of each edition over made-up
 sessions of eight cars. Three hundred files, 571 MB, are read in 0.4 s on the owner's computer, in 1.7 s the first time.
+
+## Amendment, 2027-01-01: a session's file is opened
+
+On the owner's «Так, починаємо» to the first step put to him after the first real car: SDD opens a session carried from another computer,
+and here its file could only be saved. A tester's car is looked at on the developer's own screen now, and a workshop's on its second computer.
+
+- **«Відкрити файл сесії» stands in the head of «Історія сесій»** and opens the computer's own window for choosing a file, at the folder of
+  downloads. The file may be ProwlOne's or ProwlOne DX's, of this version or an older one.
+- **The session stands among its car's own**, by the car's number, marked «з файлу», and is everything a kept one is: looked at, set side by
+  side with another of the same car, printed as the report of its check. It is not written among this computer's sessions and goes when the
+  program is closed; the page says so. A file of a session that is kept here anyway is that session.
+- **Its codes have the words of its own car's data.** Where the part of that model is not on this computer, the code of access brings it, and
+  the file is read once more; without it the codes have their numbers alone.
+- **A file that is not opened says why and what to do**: it cannot be read, it is no session of ours, it is of the digital model, no car was
+  read in it. The words come into sight by themselves, where the window is small and they stand under a long list.
+- **It is Professional's, as every car's sessions are**, and every tester's code has it. With it the page needs no car on the cable and no
+  session kept here, since a file can be opened on a computer that has never seen a car.
+- **Nothing is sent and nothing is written**: DX's shell has two calls more, the window in which a file is chosen and the read of the one that
+  was, and one less, whether any session is kept here; the guard's list has them.
+
+Two things of the history were set right on the way. A clear that got no answer is told, in the row, in the details and in both papers: whether
+the codes were cleared there is not known. And a session in which no module gave its codes says that, where it said «кодів немає у 0 блоках».
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the core's tests and the window's, and the built window on a hidden desktop with the computer's own file window,
+in three languages and five sizes: two files of a tester's real sessions, one of each application, on a computer with no session of its own,
+and made-up ones beside eleven kept.

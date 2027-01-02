@@ -4,7 +4,7 @@ This is the hand-out for a named tester. `TESTER_GUIDE.uk.md` is the same
 text in Ukrainian, the one the community receives. Keep the two in step.
 
 **Since version 2.2.1 our testers use ProwlOne DX**, which finds the car and checks it by
-itself: [its guide](TESTER_GUIDE_DX.md) is one page. This guide is ProwlOne's, the workshop
+itself: [its guide](https://prowlone.com/en/guide) is on our site. This guide is ProwlOne's, the workshop
 over the same core.
 
 ## What this is
@@ -168,7 +168,8 @@ your notes the macOS version and whether the adapter connected and read.
    again; the choice is remembered.
    SDD's own text — module names, fault-type wording — exists in English and
    Russian; Ukrainian gets the interface in Ukrainian and the car's data in
-   English.
+   English. The names of the codes are the exception: a library archive of
+   2 January 2027 or later has them in Ukrainian too.
 2. The library archive is your personal copy: it is issued in your name,
    signed, and valid for one month from the date inside it. The application loads no other library — an
    unstamped, altered or expired copy is refused with a plain message —

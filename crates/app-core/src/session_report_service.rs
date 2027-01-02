@@ -70,6 +70,8 @@ pub struct SessionReportService {
     /// Those of them that hold a crash: how somebody drove before it, and what
     /// it did to them.
     crashes: Vec<Record>,
+    /// Readings of what set the alarm off (`ADR-0065`).
+    alarm_memories: Vec<Record>,
     /// What the car remembers of its past (`ADR-0062`), and the same without
     /// what a module says of a crash.
     car_pasts: Vec<Record>,
@@ -144,6 +146,7 @@ impl SessionReportService {
             adblue_checks: Vec::new(),
             crash_records: Vec::new(),
             crashes: Vec::new(),
+            alarm_memories: Vec::new(),
             car_pasts: Vec::new(),
             pasts_without_crashes: Vec::new(),
             beyond_reads: Vec::new(),
@@ -257,6 +260,7 @@ impl SessionReportService {
             + self.adblue_checks.len()
             + self.crash_records.len()
             + self.crashes.len()
+            + self.alarm_memories.len()
             + self.car_pasts.len()
             + self.beyond_reads.len()
             + self.car_identifications.len();
@@ -357,6 +361,12 @@ impl SessionReportService {
             true => self.crash_records.push(record(json)?),
             false => self.crashes.push(record(json)?),
         }
+        Ok(())
+    }
+
+    /// One reading of what set the alarm off (`ADR-0065`).
+    pub fn add_alarm_memory(&mut self, json: &str) -> Result<(), String> {
+        self.alarm_memories.push(record(json)?);
         Ok(())
     }
 
@@ -529,6 +539,7 @@ impl SessionReportService {
                     many(&[&self.crash_records[..], &self.crashes].concat()),
                 ),
                 (CRASHES_LEFT_OUT, one(&0)?),
+                ("alarm_memories", many(&self.alarm_memories)),
                 (CAR_PASTS, many(&self.car_pasts)),
                 ("beyond_reads", many(&self.beyond_reads)),
                 ("module_passports", many(&self.module_passports)),
@@ -897,6 +908,7 @@ mod tests {
             SessionReportService::add_fuel_trim_check,
             SessionReportService::add_adblue_check,
             SessionReportService::add_crash_record,
+            SessionReportService::add_alarm_memory,
             SessionReportService::add_beyond_read,
             SessionReportService::add_module_passport,
             SessionReportService::add_ccf_read,
@@ -929,6 +941,7 @@ mod tests {
             [
                 "adapter_voltage_reads",
                 "adblue_checks",
+                "alarm_memories",
                 "battery_reads",
                 "beyond_reads",
                 "calibration_reads",

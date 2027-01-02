@@ -21,13 +21,13 @@ import {
 } from "./crashView";
 import { Head, Stat, type Go } from "./parts";
 import type { SessionState } from "./session";
-import { Facts, Mark, Quarter } from "./Trial";
+import { Facts, Quarter, WouldBe } from "./Trial";
 import { T, whole } from "./words";
 
 export interface CrashesProps {
   state: SessionState;
   go: Go;
-  /** The page's two views to choose between: they stand in the head of this one as in the other's. */
+  /** The page's views to choose between: they stand in the head of this one as in the others'. */
   views: React.ReactNode;
   /** Which of the hits is looked at; the last one till another is pressed. */
   at: number | null;
@@ -37,7 +37,7 @@ export interface CrashesProps {
 }
 
 /**
- * «Аварії», the other view of the mileage's page (ADR-0060, the owner's «Так, будуємо» of 2026-12-30): what the airbags'
+ * «Аварії», the second view of what the car remembers (ADR-0060, the owner's «Так, будуємо» of 2026-12-30): what the airbags'
  * block has written down of the hits it lived through. The five seconds before, the car from above, what went off and when,
  * and beside them what it means. SDD hands the same record on to the maker and tells the person nothing of it. Everything
  * has its place from the first moment of the reading, and none of it moves when the record comes.
@@ -63,7 +63,19 @@ export function Crashes({ state, go, views, at, onAt, onBegin, onReport }: Crash
             {views}
           </div>
           <div className="crview">
-            {crash === undefined ? <WouldBe title={wouldText(seen)} /> : <Before crash={crash} />}
+            {crash === undefined ? (
+              <WouldBe
+                title={wouldText(seen)}
+                lines={[
+                  T("Швидкість, газ і гальмо за п’ять секунд до удару"),
+                  T("Силу удару і з якого він боку"),
+                  T("Які подушки й паски спрацювали"),
+                  T("Хто був пристебнутий"),
+                ]}
+              />
+            ) : (
+              <Before crash={crash} />
+            )}
             <section className={isNoted ? "crafter noted" : "crafter"}>
               <h4>
                 {crash === undefined ? T("Подушки й паски авто") : sideText(crash)}
@@ -102,26 +114,6 @@ export function Crashes({ state, go, views, at, onAt, onBegin, onReport }: Crash
     </>
   );
 }
-
-/** What a block writes down of a hit, where there is none to show. */
-const WouldBe = ({ title }: { title: string }) => (
-  <section className="crwould">
-    <h4>{title}</h4>
-    <ul>
-      {[
-        T("Швидкість, газ і гальмо за п’ять секунд до удару"),
-        T("Силу удару і з якого він боку"),
-        T("Які подушки й паски спрацювали"),
-        T("Хто був пристебнутий"),
-      ].map((words) => (
-        <li key={words}>
-          <Mark mark="WAITING" words={null} />
-          <span>{words}</span>
-        </li>
-      ))}
-    </ul>
-  </section>
-);
 
 /** The seconds before it: the speed as a line, and under it the two pedals. */
 function Before({ crash }: { crash: Crash }) {

@@ -1045,18 +1045,27 @@ fn a_kept_session_of_any_car_is_worded_when_it_is_opened() {
         session: Mutex::new(SessionService::with_library(library_from(&all))),
         ..AppCore::new()
     };
-    let is_any = reader.is_any_session_kept(|| Ok(base.clone()));
     let every = reader.get_every_session(|| Ok(base.clone()));
     let one = reader.get_kept_session(1, || Ok(base.clone()));
     let gone = reader.get_kept_session(2, || Ok(base.clone()));
+    // The same session carried here in a file, out of the folder and by another name (2027-01-01).
+    let elsewhere = base.join("from another computer.json");
+    std::fs::rename(folder.join("prowlone-session-1.json"), &elsewhere).unwrap();
+    let carried = reader.open_session_file(&elsewhere).unwrap();
+    let missing = reader.open_session_file(&base.join("none.json")).unwrap();
     std::fs::remove_dir_all(&base).ok();
-    assert_eq!(is_any, Ok(true));
     let every = every.unwrap();
     let [bare] = every.sessions.as_slice() else {
         panic!("{every:?}");
     };
     let one = one.unwrap().expect("its file is there");
     assert_eq!(gone, Ok(None));
+    assert_eq!(carried.state, app_contracts::SessionFileState::Opened);
+    assert_eq!(carried.session.as_ref(), Some(&one));
+    assert_eq!(
+        (missing.state, missing.session),
+        (app_contracts::SessionFileState::Unreadable, None)
+    );
     let car = one.car.as_ref().expect("its file says whose it is");
     assert_eq!(car.vehicle, vehicle());
     let codes = |of: &app_contracts::KeptSession| -> Vec<(String, Option<String>)> {

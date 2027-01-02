@@ -102,3 +102,9 @@ standard the number is taken from (SAE J1979, PID `0x03`) sets a bit where its s
    words of a fuel system's state behind it. They go under the name of the fuel system's state now, and the words for
    the old names say the same, for a library made before.
 3. It is mended where the data are made, so it comes with an edition of them and to both programs.
+
+## Amended 2027-01-01: a sensor that is tried by hand (`ADR-0065`)
+
+What stands in place of the usual values may be of a code or of the sensor behind a cause of the alarm. A sensor stands
+alone, without the engine's speed and the car's, and beside it is how it is tried: opened and shut, its value has to change
+both times. The way back leads to where the person came from, and putting it away brings the usual values back.

@@ -1,4 +1,5 @@
 import type {
+  AlarmSwitch,
   BeyondSnapshot,
   LiveReadEntryRequest,
   LiveReadEntryStatus,
@@ -75,15 +76,19 @@ export interface CodeAt {
   block: string;
   code: string;
 }
+/** What the values that stand in place of the usual ones are of: a code of a block, or the sensor behind a cause of the alarm (ADR-0065). */
+export type Subject = CodeAt | AlarmSwitch;
+export const isSensor = (of: Subject): of is AlarmSwitch => "cause" in of;
+
 export interface CodeValue extends Offer {
   /** A quantity or a count, and not one of a few states. */
   isMeasured: boolean;
 }
 
 /** What SDD looks at live where a block keeps this code, of the blocks that answered: what is measured first. Its lists name no failure type. */
-export function valuesOf(lists: Lists | null, { block, code }: CodeAt): CodeValue[] {
-  const told = lists?.get(block)?.codes.find((one) => one.code === code.split("-")[0]);
-  return (told?.values ?? []).flatMap(({ ecuFamily, identifier, parameter, isMeasured }) => {
+export function valuesOf(lists: Lists | null, of: Subject): CodeValue[] {
+  const told = isSensor(of) ? [of.value] : (lists?.get(of.block)?.codes.find((one) => one.code === of.code.split("-")[0])?.values ?? []);
+  return told.flatMap(({ ecuFamily, identifier, parameter, isMeasured }) => {
     const summary = lists?.get(ecuFamily)?.identifiers.find((one) => one.identifier === identifier);
     const offer = summary && offersOf(ecuFamily, [summary]).find((one) => one.name === parameter);
     return offer === undefined ? [] : [{ ...offer, isMeasured }];
@@ -172,8 +177,8 @@ export interface Watched {
 export interface LiveState extends Watched {
   /** The car the set was made for. */
   car: string;
-  /** The code whose own values stand in place of the usual ones, and those: they are back when the code is put away. */
-  code: (CodeAt & { usual: Watched }) | null;
+  /** What the values are of where they stand in place of the usual ones, and those: they are back when it is put away. */
+  subject: { of: Subject; usual: Watched } | null;
   /** The two dials' parameters: they read while their rows are in the set. */
   dial: { speed: string | null; rpm: string | null };
   /** The person has not stopped the reading. */
@@ -204,7 +209,7 @@ export function opening(car: string, answered: readonly ModuleSurveyEntry[], gen
   const readable = readableOf(answered);
   const live: LiveState = {
     car,
-    code: null,
+    subject: null,
     set: [],
     tiles: [],
     chart: [],
@@ -241,18 +246,19 @@ export function opening(car: string, answered: readonly ModuleSurveyEntry[], gen
 
 /**
  * A code's own values in place of the usual ones (ADR-0061), read at once whatever stood still before: four of what is
- * measured on the tiles, and after them the engine's speed and the car's, by which the rest is judged. `null` puts the
- * code away and brings the usual ones back.
+ * measured on the tiles, and after them the engine's speed and the car's, by which the rest is judged. A sensor that is
+ * tried by hand stands alone. `null` puts either away and brings the usual ones back.
  */
-export function lookingAt(live: LiveState, code: CodeAt | null, values: readonly CodeValue[]): LiveState {
-  const usual: Watched = live.code?.usual ?? { set: live.set, tiles: live.tiles, chart: live.chart };
+export function lookingAt(live: LiveState, of: Subject | null, values: readonly CodeValue[]): LiveState {
+  const usual: Watched = live.subject?.usual ?? { set: live.set, tiles: live.tiles, chart: live.chart };
   const on: LiveState = { ...live, run: true, halt: null, entries: [] };
-  if (code === null) return keeping({ ...on, ...usual, code: null }, live);
+  if (of === null) return keeping({ ...on, ...usual, subject: null }, live);
+  const isAlone = isSensor(of);
   const named = new Set(values.map((one) => one.name.toLowerCase()));
-  const dials = [live.dial.rpm, live.dial.speed].filter((key): key is string => key !== null && !named.has(partsOf(key).name.toLowerCase()));
+  const dials = [live.dial.rpm, live.dial.speed].filter((key): key is string => !isAlone && key !== null && !named.has(partsOf(key).name.toLowerCase()));
   const set = atOnce([...values.map((one) => one.key), ...dials]);
-  const tiles = values.filter((one) => one.isMeasured && set.includes(one.key)).slice(0, MARKS);
-  return keeping({ ...on, code: { ...code, usual }, set, tiles: tiles.map((one) => one.key), chart: [] }, live);
+  const tiles = values.filter((one) => (isAlone || one.isMeasured) && set.includes(one.key)).slice(0, MARKS);
+  return keeping({ ...on, subject: { of, usual }, set, tiles: tiles.map((one) => one.key), chart: [] }, live);
 }
 
 /** What was read of a parameter stays with it only while it is watched: a figure of another hour is not shown for one of now. */
@@ -262,9 +268,9 @@ const keeping = (next: LiveState, before: LiveState): LiveState => ({
 });
 
 /** Whether one more may be watched: sixteen parameters, and with a code's own values as many as sixteen identifiers hold. */
-export function roomFor({ set, code }: Pick<LiveState, "set" | "code">): (key: string) => boolean {
+export function roomFor({ set, subject }: Pick<LiveState, "set" | "subject">): (key: string) => boolean {
   const asked = new Set(set.map(askedFor));
-  return (key) => (code === null ? set.length < MOST : asked.size < MOST || asked.has(askedFor(key)));
+  return (key) => (subject === null ? set.length < MOST : asked.size < MOST || asked.has(askedFor(key)));
 }
 /** How many identifiers more one reading takes. */
 export const roomIn = (set: readonly string[]): number => MOST - new Set(set.map(askedFor)).size;

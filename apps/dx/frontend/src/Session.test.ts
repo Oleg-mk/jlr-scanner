@@ -2,8 +2,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { enginesOf } from "./engines";
 import { LAST_FAULTS, SHORT_OF_FUEL, SILENT_LINE, SLIPPING_GEARBOX, SUCKS_AIR, WORN_GEARBOX, YOUNG_GEARBOX } from "./model";
 import { BATTERY_GONE_AFTER, CarSession, supplyAfter, type Pace, type SessionState } from "./session";
-import { keptSession } from "./sessionsView";
-import { BLOCKS, block, CODE, code, CONFIGURATION, DISCOVERY, fake, gone, named, OTHER, read, silent, sky, VIN, type Fake } from "./test/fake";
+import { keptSession, sessResult } from "./sessionsView";
+import { BLOCKS, block, CODE, code, CONFIGURATION, DISCOVERY, fake, gone, keptOf, named, OTHER, read, silent, sky, VIN, type Fake } from "./test/fake";
+import { language, setLanguage } from "./words";
 
 const QUICK: Pace = { watch: 5, follow: 1, askAgain: 5, askFor: 60, volts: 5, restart: 1 };
 let session: CarSession;
@@ -39,7 +40,8 @@ const engineOf = async (id: string) => {
 const reads = (car: Fake) => car.asked.filter((what) => !["look", "data", "cars"].includes(what));
 
 beforeEach(() => window.localStorage.clear());
-afterEach(() => session.stop());
+// A test of a kept session begins none.
+afterEach(() => (session as CarSession | undefined)?.stop());
 
 describe("a car on the cable", () => {
   it("is met, named, and checked to the end with nothing asked of a person", async () => {
@@ -194,6 +196,25 @@ describe("the data from our server", () => {
     // The engine's words of the number are in that part: it is read again before the blocks are asked.
     const [first, again, survey] = ["identify", `decode ${VIN}`, "survey L319 MY10 V8NA -"].map((what) => car.asked.indexOf(what));
     expect([first >= 0, again > first, survey > again]).toEqual([true, true, true]);
+  });
+
+  it("are asked for the model of a session's file, and its codes have their words then (2027-01-01)", async () => {
+    window.localStorage.setItem("prowlone-dx.code", CODE);
+    const began = new Date(2026, 10, 25);
+    const file = { state: "OPENED", session: keptOf(began, OTHER, "MY12", [["PCM", "P0335-00"]]) } as const;
+    const [car, server] = [fake({ data: "NOT_LOADED", copy: ["contents", "overview", "common"], file }), sky({ models: null })];
+    startWith(car, server);
+    await when((state) => state.data.state === "ready");
+    expect(await session.openFile("Файл")).toBe(`k${began.getTime()}`);
+    expect(server.asked.at(-1)).toBe("part programme/L319");
+    expect(session.getState().opened.map((one) => one.codes[0].dtc.description)).toEqual(["The words of P0335"]);
+    // Where the server does not give it, the session is opened all the same, and its codes have their numbers alone.
+    const [bare, away] = [fake({ data: "NOT_LOADED", copy: ["contents", "overview", "common"], file }), sky({ refuses: "offline" })];
+    session.stop();
+    startWith(bare, away);
+    await when((state) => state.data.state === "ready");
+    await session.openFile("Файл");
+    expect(session.getState().opened.map((one) => one.codes[0].dtc.description)).toEqual([null]);
   });
 
   it("that did not come are said with why, and come at the person's word", async () => {
@@ -677,17 +698,27 @@ describe("a kept session", () => {
       notRead: [],
       codes: [],
       cleared: [],
+      unansweredClears: [],
       checkMillivolts: null,
       runningMillivolts: null,
       mileage: [],
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
       writtenBy: null,
     });
     expect(x.answered).toBe(2);
     expect([...(x.heard ?? [])]).toEqual(["ABS"]);
+  });
+
+  it("says of a session in which no block gave its codes just that, and not that there are none (2027-01-01)", () => {
+    const row = (answered: string[], untold: string[], silent: string[]) => sessResult(keptSession(keptOf(new Date(0), null, "MY10", [], { answered, untold, silent })));
+    const was = language();
+    setLanguage("uk");
+    const rows = [row([], [], ["PCM"]), row([], ["IPC"], ["PCM"]), row(["ABS"], [], ["PCM"])];
+    setLanguage(was);
+    expect(rows).toEqual(["жоден блок не відповів", "жоден блок не дав своїх кодів", "кодів немає у 1 блоці"]);
   });
 
   it("does nothing with a confirmation given before the car on the cable changed (2026-12-22)", async () => {

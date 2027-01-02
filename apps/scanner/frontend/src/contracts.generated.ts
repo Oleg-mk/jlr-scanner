@@ -756,15 +756,16 @@ export type CauseSelfTest = { ecuFamily: string, testId: string, };
 /**
  * One of SDD's own checks this product makes on a page of its own.
  */
-export type CheckPage = "STOP_START" | "MISFIRE" | "GEARBOX" | "FUEL_TRIM" | "AD_BLUE";
+export type CheckPage = "STOP_START" | "MISFIRE" | "GEARBOX" | "FUEL_TRIM" | "AD_BLUE" | "ALARM_MEMORY";
 
 /**
  * One thing to look at.
  */
 export type CauseAdvice = { kind: CauseKind, turn: CauseTurn, 
 /**
- * Nothing for a code and for a self test: the window has the name of the
- * code, and of the module, already.
+ * Nothing for a code, for a self test and for a check SDD's rules do not
+ * name: the window has the name of the code, of the module and of its own
+ * page already.
  */
 title: ProcedureWording | null, 
 /**
@@ -2935,7 +2936,10 @@ export type CrashOutcome = "AIRBAGS" | "OTHERS" | "NOTHING" | "UNTOLD";
  */
 export type CrashFrom = "FRONT" | "FRONT_LEFT" | "LEFT" | "REAR_LEFT" | "REAR" | "REAR_RIGHT" | "RIGHT" | "FRONT_RIGHT";
 
-export type CrashSide = "LEFT" | "RIGHT";
+/**
+ * A side of the car, as its driver sits in it.
+ */
+export type CarSide = "LEFT" | "RIGHT";
 
 /**
  * What was fired. The driver's is on the driver's side, whichever that is.
@@ -3030,9 +3034,98 @@ faults: number | null,
 /**
  * Where the driver sits, by the car's number.
  */
-driver: CrashSide | null, };
+driver: CarSide | null, };
 
 export type CrashRecordSnapshot = { state: CrashRecordState, told: CrashRecords, 
+/**
+ * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+export type AlarmMemoryRequest = { context: VehicleContextInput, 
+/**
+ * The car's own number: it says the year, by which some are asked another
+ * way, and on which side the driver sits.
+ */
+vin: string | null, };
+
+/**
+ * Whether the body's module of this car keeps such a memory.
+ */
+export type AlarmMemoryOffer = "READY" | "NO_CHECK" | "NOT_KEPT" | "NOT_IN_DATA";
+
+export type AlarmMemoryState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * What has come of asking for it.
+ */
+export type AlarmMemoryRead = "WAITING" | "READ" | "NOT_UNDERSTOOD" | "NOT_NOW" | "REFUSED" | "NO_ANSWER";
+
+/**
+ * What can set the alarm off. A door is one that stood open, a lock one that
+ * was unlocked.
+ */
+export type AlarmCause = "DRIVER_DOOR" | "PASSENGER_DOOR" | "REAR_LEFT_DOOR" | "REAR_RIGHT_DOOR" | "DRIVER_LOCK" | "PASSENGER_LOCK" | "REAR_LEFT_LOCK" | "REAR_RIGHT_LOCK" | "REAR_DRIVER_LOCK" | "REAR_PASSENGER_LOCK" | "BONNET" | "TAILGATE" | "TAILGATE_GLASS" | "LOWER_TAILGATE" | "ROOF" | "CABIN" | "TILT" | "START" | "MODULE" | "PANIC";
+
+/**
+ * One time the alarm went off, as the module wrote it down.
+ */
+export type AlarmEvent = { 
+/**
+ * None where the module's number for it is not among those known.
+ */
+cause: AlarmCause | null, 
+/**
+ * That number.
+ */
+number: number, 
+/**
+ * `2026-12-21`, by the car's own clock. None where the module does not
+ * keep the day, or what it keeps is no day.
+ */
+day: string | null, 
+/**
+ * `05:47:12`, by the same clock.
+ */
+time: string | null, 
+/**
+ * The clock has twelve hours, and the module does not say which half of
+ * the day it was.
+ */
+halfDay: boolean, };
+
+/**
+ * What the body's module has told of them.
+ */
+export type AlarmMemory = { read: AlarmMemoryRead, 
+/**
+ * The newest first.
+ */
+events: Array<AlarmEvent>, 
+/**
+ * It remembers so many, and forgets the oldest for a new one.
+ */
+remembers: number, 
+/**
+ * It writes the day down beside the hour.
+ */
+hasDays: boolean, 
+/**
+ * How many fault codes the module holds; none until it has told them.
+ */
+faults: number | null, 
+/**
+ * Where the driver sits, by the car's number.
+ */
+driver: CarSide | null, };
+
+/**
+ * The switch behind a cause, where this car shows it live: whether it sees
+ * the bonnet closed can be looked at.
+ */
+export type AlarmSwitch = { cause: AlarmCause, value: CodeLiveValue, };
+
+export type AlarmMemorySnapshot = { state: AlarmMemoryState, told: AlarmMemory, switches: Array<AlarmSwitch>, 
 /**
  * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
  */
@@ -3158,6 +3251,11 @@ codes: Array<KeptCode>,
  */
 cleared: Array<string>, 
 /**
+ * The blocks a clear went out to and that did not answer it: whether
+ * they cleared is not known (2027-01-01).
+ */
+unansweredClears: Array<string>, 
+/**
  * The cable's voltage when the check began, and with the engine
  * running where it ran.
  */
@@ -3206,6 +3304,10 @@ adblue: KeptAdBlue | null,
  */
 crashRecords: CrashRecords | null, 
 /**
+ * What set the alarm off, as it was last read (`ADR-0065`).
+ */
+alarmMemory: AlarmMemory | null, 
+/**
  * The blocks read through their gateway whose part number was not told
  * from the gateway's: their codes may be the gateway's own (the re-audit
  * of 2026-12-22, finding 10).
@@ -3231,3 +3333,19 @@ kept: boolean, sessions: Array<KeptSession>,
  * Files in the folder that are no session of ours, left out.
  */
 unreadable: number, };
+
+/**
+ * What a file holds that was opened as a session's (`ADR-0049`, 2027-01-01).
+ */
+export type SessionFileState = "OPENED" | "UNREADABLE" | "NOT_A_SESSION" | "DIGITAL_MODEL" | "NO_CAR";
+
+/**
+ * A session's file opened from where the person keeps it: carried here from
+ * another computer, and not written to this one's history.
+ */
+export type SessionFileSnapshot = { state: SessionFileState, 
+/**
+ * The session, its codes in the words of its own car's data; none
+ * unless it was opened.
+ */
+session: KeptSession | null, };

@@ -65,6 +65,15 @@ describe("fault-code wording by language", () => {
     });
   });
 
+  // The data's Ukrainian name of a maker's code is ours too: SDD has none (2027-01-01).
+  it("says the data's Ukrainian name in Ukrainian, whichever language SDD's own text is read in", () => {
+    const named = { ...sdd, ukr: "Лівий датчик температури повітря: коротке замикання на масу" };
+    for (const chosen of ["rus", "eng"] as const)
+      expect(codeText({}, sddEnglish, "uk", named, chosen)).toEqual({ shown: named.ukr, original: sddEnglish });
+    expect(codeText({}, sddEnglish, "ru", named, "rus")).toEqual({ shown: sdd.rus, original: sddEnglish });
+    expect(codeText({}, sddEnglish, "en", named, "eng")).toEqual({ shown: sddEnglish, original: null });
+  });
+
   it("puts our own wording before SDD's Russian for a code we have translated", () => {
     expect(codeText(ours, english, "uk", { rus: "чужое" }, "rus")).toEqual({
       shown: ours.ukr,

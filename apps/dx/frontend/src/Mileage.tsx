@@ -1,21 +1,24 @@
+import { Alarm } from "./Alarm";
+import type { AlarmSwitch } from "./contracts.generated";
 import { Crashes } from "./Crashes";
 import { CLUSTER, mileageOf, type MileageRow, type MileageTable } from "./mileageTable";
+import { MEMORIES, nameOfPlace, type Memory } from "./pages";
 import { Empty, Head, Stat, Views, type Go } from "./parts";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
 import { routeName, type View } from "./view";
 import { blocks as blocksWord, counts, fixed, T, whole } from "./words";
 
-/** What the page shows: how far the car has gone by each of its blocks, or what its airbags' block remembers of crashes. */
-export type MileagePart = "mileage" | "crashes";
+/** What the page shows: how far the car has gone by each of its blocks, or what one of them alone remembers. */
+export type MileagePart = "mileage" | Memory;
 
 export interface MileageProps {
   state: SessionState;
   view: View;
   go: Go;
   part: MileagePart;
-  /** The crashes have steps of their own before them, or this car has no such record: their key says which. */
-  isCrashesClosed: boolean;
+  /** Each of the others has steps of its own before it, or this car has no such memory: its key says which. */
+  isClosed: (part: Memory) => boolean;
   onPart: (part: MileagePart) => void;
   /** The block whose details are open. */
   chosen: string | null;
@@ -23,8 +26,10 @@ export interface MileageProps {
   /** The crash that is looked at, where there were two. */
   crash: number | null;
   onCrash: (at: number) => void;
-  onReadCrashes: () => void;
+  /** The one that is open is asked for anew. */
+  onRead: (part: Memory) => void;
   onReport: (opener: HTMLElement) => void;
+  onLive: (sensor: AlarmSwitch) => void;
 }
 
 const km = (value: number, of: string): string => `${whole(value)}\u00a0${unitText(of)}`;
@@ -158,23 +163,24 @@ function More({ table, view }: { table: MileageTable; view: View }) {
   );
 }
 
-/** «Пробіг і аварії»: the two things a car remembers of its past, each a view of the page («Так, будуємо», 2026-12-30). */
+/** «Пам’ять авто»: what a car remembers of its past, each thing a view of the page («Так, будуємо», 2026-12-30 and 2027-01-01). */
 export function Mileage(props: MileageProps) {
-  const { part, isCrashesClosed, onPart } = props;
+  const { part, isClosed, onPart } = props;
   const views = (
     <Views
       label={T("Що показати з минулого авто")}
       views={[
         { id: "mileage", name: T("Пробіг") },
-        { id: "crashes", name: T("Аварії"), isClosed: isCrashesClosed },
+        ...MEMORIES.map((id) => ({ id, name: nameOfPlace(id), isClosed: isClosed(id) })),
       ]}
       open={part}
       onOpen={onPart}
     />
   );
   if (part === "mileage") return <Distances {...props} views={views} />;
-  const { state, go, crash, onCrash, onReadCrashes, onReport } = props;
-  return <Crashes state={state} go={go} views={views} at={crash} onAt={onCrash} onBegin={onReadCrashes} onReport={onReport} />;
+  const { state, go, crash, onCrash, onRead, onReport, onLive } = props;
+  const shared = { state, go, views, onBegin: () => onRead(part), onReport };
+  return part === "alarm" ? <Alarm {...shared} onLive={onLive} /> : <Crashes {...shared} at={crash} onAt={onCrash} />;
 }
 
 function Distances({ state, view, go, chosen, onChoose, views }: MileageProps & { views: React.ReactNode }) {

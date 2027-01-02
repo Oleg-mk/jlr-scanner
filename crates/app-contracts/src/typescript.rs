@@ -337,7 +337,7 @@ fn contracts() -> Vec<Declared> {
         CrashRecordRead,
         CrashOutcome,
         CrashFrom,
-        CrashSide,
+        CarSide,
         CrashPart,
         CrashSeat,
         CrashMoment,
@@ -346,6 +346,15 @@ fn contracts() -> Vec<Declared> {
         Crash,
         CrashRecords,
         CrashRecordSnapshot,
+        AlarmMemoryRequest,
+        AlarmMemoryOffer,
+        AlarmMemoryState,
+        AlarmMemoryRead,
+        AlarmCause,
+        AlarmEvent,
+        AlarmMemory,
+        AlarmSwitch,
+        AlarmMemorySnapshot,
         CarPastRequest,
         CarPastState,
         CarPastKind,
@@ -358,6 +367,8 @@ fn contracts() -> Vec<Declared> {
         KeptCar,
         KeptSession,
         SessionHistorySnapshot,
+        SessionFileState,
+        SessionFileSnapshot,
     ]
 }
 
