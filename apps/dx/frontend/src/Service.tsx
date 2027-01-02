@@ -360,7 +360,12 @@ export function Service({ state, view, go, engine, tab, onTab, chosen, onChoose,
         <Stat
           label="Калібрування та сервіс"
           value={list === null ? "—" : steps.length}
-          words={[list !== null && steps.length === 0 ? T("для цього авто немає") : T("процедури цього авто, крок за кроком")]}
+          words={[
+            list !== null && steps.length === 0
+              ? T("для цього авто немає")
+              : // Not counted yet, they are spoken of as several.
+                T("{what} цього авто, крок за кроком", { what: counts(steps.length || 2, "процедура", "процедури", "процедур") }),
+          ]}
         />
       </div>
       <div className={tab === "run" ? "split rtsplit prsplit runs" : "split rtsplit prsplit"}>

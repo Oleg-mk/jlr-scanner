@@ -56,7 +56,7 @@ describe("what the airbags' block remembers of crashes (ADR-0060)", () => {
   ] as const)("is locked where there is nothing to show, and says why: %s", async (offer, head, words) => {
     const car = await checked({ crashOffer: () => offer });
     expect(title()).toBe("Пам’ять авто");
-    expect(views()).toEqual(["Пробіг *", "Аваріїще закрита", "Сигналізація"]);
+    expect(views()).toEqual(["Пробіг *", "Аваріїще закрита", "Сигналізація", "Бездоріжжяще закрита"]);
     fireEvent.click(key(/^Аварії/));
     const window = within(screen.getByRole("dialog"));
     expect(window.getByRole("heading")).toHaveTextContent(head);
@@ -100,7 +100,7 @@ describe("what the airbags' block remembers of crashes (ADR-0060)", () => {
     fireEvent.click(key("Аварії"));
     fireEvent.click(menu("battery"));
     fireEvent.click(menu("mileage"));
-    expect(views()).toEqual(["Пробіг", "Аварії *", "Сигналізація"]);
+    expect(views()).toEqual(["Пробіг", "Аварії *", "Сигналізація", "Бездоріжжяще закрита"]);
     expect(asked(car)).toBe(1);
     fireEvent.click(key("Повторити"));
     await waitFor(() => expect(asked(car)).toBe(2));
@@ -188,8 +188,10 @@ describe("what the airbags' block remembers of crashes (ADR-0060)", () => {
       gears: null,
       fuelTrim: null,
       adblue: null,
+      timingChain: null,
       crashRecords: crashesTold().told,
       alarmMemory: null,
+      terrainModes: null,
       mayBeGateway: [],
       writtenBy: null,
     };

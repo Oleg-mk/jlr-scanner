@@ -8,6 +8,7 @@ import { troubleOf, type Model } from "./model";
 import { Sign } from "./parts";
 import { voltsText } from "./sayings";
 import { LISTEN_SECONDS, type SessionState } from "./session";
+import { show } from "./show/show";
 import { lowBattery, LOW_VOLTS, routeName, type View } from "./view";
 import { day, dayShort, decimal, language, LANGUAGES, small, T, type Language } from "./words";
 
@@ -162,7 +163,7 @@ function LanguageSwitch({ onLanguage }: { onLanguage: (language: Language) => vo
 /** Whose car this is not, and what is wrong with it: over every page, and in its report. */
 export const ModelPlate = ({ model }: { model: Model }) => (
   <>
-    <b>{T("Цифрова модель")}</b> — {T("не ваше авто")} · {small(troubleOf(model))}
+    <b>{show() === null ? T("Цифрова модель") : T("Показ у браузері: цифрова модель")}</b> — {T("не ваше авто")} · {small(troubleOf(model))}
   </>
 );
 
@@ -172,11 +173,14 @@ export function Plates({
   view,
   onRecheck,
   onModel,
+  onWhat,
 }: {
   state: SessionState;
   view: View | null;
   onRecheck?: () => void;
   onModel: () => void;
+  /** What a digital model is at all. */
+  onWhat: (by: HTMLElement) => void;
 }) {
   const low = lowBattery(state.volts);
   const quiet = view !== null && state.stage === 3 ? state.quiet : [];
@@ -213,6 +217,9 @@ export function Plates({
           <span role="status">
             <ModelPlate model={model} />
           </span>
+          <button type="button" onClick={(event) => onWhat(event.currentTarget)}>
+            {T("Що це?")}
+          </button>
           <button type="button" onClick={onModel}>
             {T("Змінити")}
           </button>

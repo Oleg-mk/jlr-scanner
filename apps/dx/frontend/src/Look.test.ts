@@ -18,7 +18,7 @@ describe("the page's own stylesheet", () => {
   it("asks for nothing the look does not have", () => {
     const given = new Set([...`${look}${page}`.matchAll(/(--[\w-]+)\s*:/g)].map((found) => found[1]));
     // Measured and set by the page while it stands.
-    for (const name of ["--under", "--headat", "--thh", "--endgap", "--dcol", "--dsz", "--lvfill", "--lvh", "--a", "--row", "--col"]) given.add(name);
+    for (const name of ["--under", "--headat", "--thh", "--endgap", "--dcol", "--dsz", "--lvfill", "--lvh", "--a", "--row", "--col", "--k"]) given.add(name);
     const asked = [...page.matchAll(/var\((--[\w-]+)/g)].map((found) => found[1]);
     expect([...new Set(asked)].filter((name) => !given.has(name))).toEqual([]);
   });

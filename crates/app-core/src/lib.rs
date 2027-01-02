@@ -37,6 +37,8 @@ mod session_service;
 mod standard_obd_service;
 mod stop_start_service;
 mod sub_network_service;
+mod terrain_modes_service;
+mod timing_chain_service;
 
 use adapter_service::{
     lock_service, shared_service, AdapterService, NotSent, SharedAdapterService,
@@ -64,13 +66,16 @@ use app_contracts::{
     ModuleReadState, ReadTiming, RoutineRunRequest, RoutineRunSnapshot, RoutineRunState,
     ServiceProcedureList, SessionReportSnapshot, StandardObdRequest, StandardObdSnapshot,
     StopStartOffer, StopStartRequest, StopStartSnapshot, StopStartState, StopStartVerdict,
-    SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState, VehicleCatalogueSnapshot,
-    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    SubNetworkReadRequest, SubNetworkReadSnapshot, SubNetworkReadState, TerrainModesOffer,
+    TerrainModesRequest, TerrainModesSnapshot, TerrainModesState, TimingChainOffer,
+    TimingChainRequest, TimingChainSnapshot, TimingChainState, TimingChainVerdict,
+    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use battery_service::{BatteryService, BATTERY_READ_TIMEOUT};
 use bench_vehicle::BenchVehicle;
 pub use bench_vehicle::{
-    BenchAdBlue, BenchAlarm, BenchCrashes, BenchGearbox, BenchMixture, BenchMood, BenchPast,
+    BenchAdBlue, BenchAlarm, BenchChain, BenchCrashes, BenchEngine, BenchGearbox, BenchMixture,
+    BenchMood, BenchPast, BenchTerrain,
 };
 use beyond_service::{BeyondService, BEYOND_TIMEOUT};
 use both_ways::{EitherRequest, EitherResult};
@@ -88,6 +93,8 @@ use diagnostic_session::gearbox::GearboxOffer as CarGearboxOffer;
 use diagnostic_session::misfire::CylinderOffer;
 use diagnostic_session::server_copy::ServerCopy;
 use diagnostic_session::stop_start::CheckOffer;
+use diagnostic_session::terrain_modes::TerrainModesOffer as CarTerrainModesOffer;
+use diagnostic_session::timing_chain::TimingChainOffer as CarTimingChainOffer;
 use diagnostic_session::{issue, parameter_text};
 use dtc_clear_service::{
     not_offered, ClearResult, DtcClearService, PreparedDtcClear, DTC_CLEAR_TIMEOUT,
@@ -127,6 +134,8 @@ use std::sync::{Mutex, MutexGuard, TryLockError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use stop_start_service::{StopStartService, StopStartStep, STOP_START_TIMEOUT};
 use sub_network_service::{SubNetworkDue, SubNetworkService, SUB_NETWORK_STEP_TIMEOUT};
+use terrain_modes_service::{TerrainModesService, TERRAIN_MODES_TIMEOUT};
+use timing_chain_service::{TimingChainService, TimingChainStep, TIMING_CHAIN_TIMEOUT};
 use transport_api::{BenchBus, EmptyBench};
 use uds_execution::PreparedUdsTransaction;
 
@@ -166,9 +175,11 @@ type SharedMisfireService = Mutex<MisfireService>;
 type SharedGearboxService = Mutex<GearboxService>;
 type SharedGearsService = Mutex<GearsService>;
 type SharedFuelTrimService = Mutex<FuelTrimService>;
+type SharedTimingChainService = Mutex<TimingChainService>;
 type SharedAdBlueService = Mutex<AdBlueService>;
 type SharedCrashRecordService = Mutex<CrashRecordService>;
 type SharedAlarmMemoryService = Mutex<AlarmMemoryService>;
+type SharedTerrainModesService = Mutex<TerrainModesService>;
 type SharedBeyondService = Mutex<BeyondService>;
 type SharedCarPastService = Mutex<CarPastService>;
 
@@ -244,6 +255,14 @@ fn lock_fuel_trim<'a>(state: &'a SharedFuelTrimService) -> MutexGuard<'a, FuelTr
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
+fn lock_timing_chain<'a>(
+    state: &'a SharedTimingChainService,
+) -> MutexGuard<'a, TimingChainService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 fn lock_adblue<'a>(state: &'a SharedAdBlueService) -> MutexGuard<'a, AdBlueService> {
     state
         .lock()
@@ -267,6 +286,14 @@ fn lock_crash_record<'a>(
 fn lock_alarm_memory<'a>(
     state: &'a SharedAlarmMemoryService,
 ) -> MutexGuard<'a, AlarmMemoryService> {
+    state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
+fn lock_terrain_modes<'a>(
+    state: &'a SharedTerrainModesService,
+) -> MutexGuard<'a, TerrainModesService> {
     state
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -348,7 +375,23 @@ impl From<u32> for BenchPicture {
 /// minutes with nothing on screen but the adapter card (the owner,
 /// 2026-09-18). The build is now done when what it is built from changes, and
 /// not otherwise.
-struct BenchBuild(Mutex<Option<(VehicleContextInput, BenchPicture)>>);
+struct BenchBuild(Mutex<Option<BuiltBench>>);
+
+struct BuiltBench {
+    of: (VehicleContextInput, BenchPicture),
+    /// How the car that stands there is equipped, by its own configuration.
+    equipped: Option<BTreeMap<String, String>>,
+}
+
+impl BenchBuild {
+    fn equipped(&self) -> Option<BTreeMap<String, String>> {
+        let built = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        built.as_ref().and_then(|built| built.equipped.clone())
+    }
+}
 
 fn bench_scenario(state: &BenchScenario) -> BenchPicture {
     *state
@@ -375,25 +418,30 @@ fn refresh_bench(
         .unwrap_or_else(std::sync::PoisonError::into_inner);
     // The bench already standing is the bench being asked for: rebuilding it
     // would read the library again for the same answers.
-    if *built == wanted {
+    if built.as_ref().map(|built| &built.of) == wanted.as_ref() {
         return false;
     }
+    let mut equipped = None;
     let vehicle: Box<dyn BenchBus> = match wanted.as_ref() {
         // The car calls itself by a number its own tables read (ADR-0049);
         // where they hold none for it, by the bench's own.
-        Some((context, picture)) => Box::new(BenchVehicle::in_a_mood(
-            session.library(),
-            context,
-            session.library().example_number(context).as_deref(),
-            picture.scenario,
-            picture.mood,
-        )),
+        Some((context, picture)) => {
+            let vehicle = BenchVehicle::in_a_mood(
+                session.library(),
+                context,
+                session.library().example_number(context).as_deref(),
+                picture.scenario,
+                picture.mood,
+            );
+            equipped = vehicle.equipped().cloned();
+            Box::new(vehicle)
+        }
         None => Box::new(EmptyBench),
     };
     *bench
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = vehicle;
-    *built = wanted;
+    *built = wanted.map(|of| BuiltBench { of, equipped });
     true
 }
 
@@ -493,7 +541,7 @@ fn connect_bench_now(
      * модулі оглядаються"). A survey in flight is now answered at once, with
      * the reason, and the adapter is let go.
      */
-    let session = match session_state.try_lock() {
+    let mut session = match session_state.try_lock() {
         Ok(session) => session,
         Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
         Err(TryLockError::WouldBlock) => return service.refuse_bench_while_busy(),
@@ -503,8 +551,11 @@ fn connect_bench_now(
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner) = picture;
     let _ = refresh_bench(bench, build_state, &session, picture);
-    drop(session);
     let snapshot = service.connect_bench(scenario);
+    if snapshot.state == AdapterState::Connected {
+        session.model_is_equipped(build_state.equipped(), service.car_link());
+    }
+    drop(session);
     if snapshot.state == AdapterState::Connected {
         let mut report = lock_session_report(report_state);
         report.set_mode(SESSION_MODE_BENCH);
@@ -2048,6 +2099,8 @@ struct Asked {
     outcome: Result<MongooseUdsReadResult, DiagnosticError>,
     trace: Option<ExchangeTrace>,
     bench: bool,
+    /// The link to the car it went over.
+    link: u64,
     /// False where the adapter is gone: it will not come back for the next read.
     connected: bool,
 }
@@ -2077,6 +2130,7 @@ fn ask_in_a_run(
         outcome,
         trace,
         bench,
+        link,
         connected,
     }
 }
@@ -2344,6 +2398,18 @@ fn record_fuel_trim(
     );
 }
 
+fn record_timing_chain(
+    check_state: &SharedTimingChainService,
+    report_state: &SharedSessionReportService,
+) {
+    let report = { lock_timing_chain(check_state).take_report_json() };
+    record_check(
+        report,
+        report_state,
+        SessionReportService::add_timing_chain_check,
+    );
+}
+
 fn record_adblue(check_state: &SharedAdBlueService, report_state: &SharedSessionReportService) {
     let report = { lock_adblue(check_state).take_report_json() };
     record_check(report, report_state, SessionReportService::add_adblue_check);
@@ -2383,6 +2449,18 @@ fn record_alarm_memory(
     record_check(report, report_state, SessionReportService::add_alarm_memory);
 }
 
+fn record_terrain_modes(
+    modes_state: &SharedTerrainModesService,
+    report_state: &SharedSessionReportService,
+) {
+    let report = { lock_terrain_modes(modes_state).take_report_json() };
+    record_check(
+        report,
+        report_state,
+        SessionReportService::add_terrain_modes,
+    );
+}
+
 /// The reads that repeat themselves: one of them at a time has the cable. And
 /// what a module is being asked beside one of them.
 struct Repeated<'a> {
@@ -2393,6 +2471,7 @@ struct Repeated<'a> {
     gearbox: &'a SharedGearboxService,
     gears: &'a SharedGearsService,
     fuel_trim: &'a SharedFuelTrimService,
+    timing_chain: &'a SharedTimingChainService,
     adblue: &'a SharedAdBlueService,
     report: &'a SharedSessionReportService,
 }
@@ -2411,6 +2490,8 @@ impl Repeated<'_> {
         record_gears(self.gears, self.report);
         lock_fuel_trim(self.fuel_trim).finish(FuelTrimVerdict::Ended);
         record_fuel_trim(self.fuel_trim, self.report);
+        lock_timing_chain(self.timing_chain).finish(TimingChainVerdict::Ended);
+        record_timing_chain(self.timing_chain, self.report);
         lock_adblue(self.adblue).finish(AdBlueVerdict::Ended, Instant::now());
         record_adblue(self.adblue, self.report);
         if lock_live_read(self.live).is_running() {
@@ -2740,6 +2821,101 @@ fn fuel_trim_step_now(
     is_running
 }
 
+fn start_timing_chain_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    repeated: &Repeated<'_>,
+    request: &TimingChainRequest,
+) -> TimingChainSnapshot {
+    let check_state = repeated.timing_chain;
+    let (adapter, bench, link) = {
+        let service = lock_service(adapter_state);
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
+    };
+    let Some(adapter) = adapter else {
+        return lock_timing_chain(check_state).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    lock_module_read(module_read_state).forget_a_silent_car(link);
+    let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
+    let offer = session.timing_chain(request);
+    let mut check = lock_timing_chain(check_state);
+    let reason = match offer {
+        CarTimingChainOffer::Ready(its) => {
+            let library = session.library();
+            let now = Instant::now();
+            return check.start(library, Some(&adapter), &request.context, *its, now);
+        }
+        CarTimingChainOffer::NoCheck => "the loaded data has no such check for this engine",
+        CarTimingChainOffer::NotInData => "the loaded data are older than the check",
+        CarTimingChainOffer::EngineNotStated => "which engine the car has is not stated",
+    };
+    check.refuse(timing_chain_service::not_offered(reason))
+}
+
+fn timing_chain_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    check_state: &SharedTimingChainService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let step = { lock_timing_chain(check_state).next_step(Instant::now()) };
+    match step {
+        TimingChainStep::Ask(due) => {
+            let asked = ask_in_a_run(
+                adapter_state,
+                module_read_state,
+                &due.ecu_family,
+                &due.transaction,
+                TIMING_CHAIN_TIMEOUT,
+            );
+            let mut check = lock_timing_chain(check_state);
+            let (trace, now) = (asked.trace, Instant::now());
+            check.record(
+                due.index,
+                asked.outcome,
+                trace,
+                asked.bench,
+                asked.link,
+                now,
+            );
+            if !asked.connected {
+                check.finish(TimingChainVerdict::NoAnswer);
+            }
+        }
+        TimingChainStep::Measure(due) => {
+            let (sent, trace, bench) = {
+                let mut service = lock_service(adapter_state);
+                let sent = service.execute_memory_read(due.link, &due.read, TIMING_CHAIN_TIMEOUT);
+                let trace = service.last_exchange_trace();
+                (sent, trace, service.is_bench())
+            };
+            let mut check = lock_timing_chain(check_state);
+            match sent {
+                Ok(result) => {
+                    let result =
+                        result.map_err(|error| map_live_error_with_trace(error, trace.as_ref()));
+                    check.measure(result, trace, bench, Instant::now());
+                }
+                Err(NotSent::LinkMoved) => check.ask_anew(),
+                Err(NotSent::NoAdapter) => check.finish(TimingChainVerdict::NoAnswer),
+            }
+        }
+        TimingChainStep::Rest | TimingChainStep::Ended => {}
+    }
+    let is_running = { lock_timing_chain(check_state).is_running() };
+    if !is_running {
+        record_timing_chain(check_state, report_state);
+    }
+    is_running
+}
+
 fn start_adblue_now(
     adapter_state: &SharedAdapterService,
     session_state: &SharedSessionService,
@@ -2959,6 +3135,68 @@ fn alarm_memory_step_now(
         memory.finish();
     }
     record_alarm_memory(memory_state, report_state);
+    false
+}
+
+fn start_terrain_modes_now(
+    adapter_state: &SharedAdapterService,
+    session_state: &SharedSessionService,
+    module_read_state: &SharedModuleReadService,
+    modes_state: &SharedTerrainModesService,
+    repeated: &Repeated<'_>,
+    request: &TerrainModesRequest,
+) -> TerrainModesSnapshot {
+    let (adapter, bench, link) = {
+        let service = lock_service(adapter_state);
+        (
+            service.connected_adapter(),
+            service.is_bench(),
+            service.car_link(),
+        )
+    };
+    let Some(adapter) = adapter else {
+        return lock_terrain_modes(modes_state).refuse(adapter_unavailable());
+    };
+    repeated.give_way(bench);
+    lock_module_read(module_read_state).forget_a_silent_car(link);
+    let mut session = lock_session(session_state);
+    session.forget_configuration_unless_on(link);
+    let offer = session.terrain_modes(request);
+    let mut modes = lock_terrain_modes(modes_state);
+    let reason = match offer {
+        CarTerrainModesOffer::Ready(its) => {
+            return modes.start(session.library(), Some(&adapter), request, *its);
+        }
+        CarTerrainModesOffer::NoCheck => "the loaded data has no such numbers for this car",
+        CarTerrainModesOffer::NotInData => "the loaded data are older than the reading of them",
+    };
+    modes.refuse(terrain_modes_service::not_offered(reason))
+}
+
+fn terrain_modes_step_now(
+    adapter_state: &SharedAdapterService,
+    module_read_state: &SharedModuleReadService,
+    modes_state: &SharedTerrainModesService,
+    report_state: &SharedSessionReportService,
+) -> bool {
+    let due = { lock_terrain_modes(modes_state).next_due() };
+    if let Some(due) = due {
+        let asked = ask_in_a_run(
+            adapter_state,
+            module_read_state,
+            &due.ecu_family,
+            &due.transaction,
+            TERRAIN_MODES_TIMEOUT,
+        );
+        let mut modes = lock_terrain_modes(modes_state);
+        modes.record(due.index, asked.outcome, asked.trace, asked.bench);
+        // An adapter that is gone will not come back for the next of them.
+        if asked.connected {
+            return true;
+        }
+        modes.finish();
+    }
+    record_terrain_modes(modes_state, report_state);
     false
 }
 
@@ -3665,9 +3903,11 @@ pub struct AppCore {
     gearbox: SharedGearboxService,
     gears: SharedGearsService,
     fuel_trim: SharedFuelTrimService,
+    timing_chain: SharedTimingChainService,
     adblue: SharedAdBlueService,
     crash_record: SharedCrashRecordService,
     alarm_memory: SharedAlarmMemoryService,
+    terrain_modes: SharedTerrainModesService,
     car_past: SharedCarPastService,
     passport: SharedPassportService,
     ccf: SharedCcfService,
@@ -3728,9 +3968,11 @@ impl AppCore {
             gearbox: Mutex::new(GearboxService::new()),
             gears: Mutex::new(GearsService::new()),
             fuel_trim: Mutex::new(FuelTrimService::new()),
+            timing_chain: Mutex::new(TimingChainService::new()),
             adblue: Mutex::new(AdBlueService::new()),
             crash_record: Mutex::new(CrashRecordService::new()),
             alarm_memory: Mutex::new(AlarmMemoryService::new()),
+            terrain_modes: Mutex::new(TerrainModesService::new()),
             car_past: Mutex::new(CarPastService::new()),
             passport: Mutex::new(PassportService::new()),
             ccf: Mutex::new(CcfService::new()),
@@ -4600,6 +4842,7 @@ impl AppCore {
             gearbox: &self.gearbox,
             gears: &self.gears,
             fuel_trim: &self.fuel_trim,
+            timing_chain: &self.timing_chain,
             adblue: &self.adblue,
             report: &self.session_report,
         }
@@ -4805,6 +5048,64 @@ impl AppCore {
     }
 
     // ---------------------------------------------------------------------------
+    // SDD's check of an engine's timing chain (ADR-0067): two angles out of the
+    // memory of the engine's module, once it is warm and running. Read only.
+    // ---------------------------------------------------------------------------
+    /// Whether SDD has the check for the engine described, from the data alone.
+    pub fn timing_chain_offer(
+        &self,
+        request: TimingChainRequest,
+    ) -> Result<TimingChainOffer, String> {
+        let link = { lock_service(&self.adapter).car_link() };
+        let mut session = lock_session(&self.session);
+        session.forget_configuration_unless_on(link);
+        Ok(match session.timing_chain(&request) {
+            CarTimingChainOffer::Ready(_) => TimingChainOffer::Ready,
+            CarTimingChainOffer::NoCheck => TimingChainOffer::NoCheck,
+            CarTimingChainOffer::NotInData => TimingChainOffer::NotInData,
+            CarTimingChainOffer::EngineNotStated => TimingChainOffer::EngineNotStated,
+        })
+    }
+
+    pub fn get_timing_chain_state(&self) -> Result<TimingChainSnapshot, String> {
+        Ok(lock_timing_chain(&self.timing_chain).snapshot())
+    }
+
+    pub fn start_timing_chain_check(
+        self: &Arc<Self>,
+        request: TimingChainRequest,
+    ) -> Result<TimingChainSnapshot, String> {
+        let snapshot = start_timing_chain_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.repeated(),
+            &request,
+        );
+        if snapshot.state == TimingChainState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::TimingChain, LIVE_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    timing_chain_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.timing_chain,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    /// The person ends the check.
+    pub fn stop_timing_chain_check(&self) -> Result<TimingChainSnapshot, String> {
+        lock_timing_chain(&self.timing_chain).finish(TimingChainVerdict::Ended);
+        record_timing_chain(&self.timing_chain, &self.session_report);
+        self.get_timing_chain_state()
+    }
+
+    // ---------------------------------------------------------------------------
     // What the airbags' module remembers of a crash (ADR-0060). SDD reads the record
     // out for the maker; here the person is told what it says. Read only.
     // ---------------------------------------------------------------------------
@@ -4905,6 +5206,60 @@ impl AppCore {
                         &core.adapter,
                         &core.module_read,
                         &core.alarm_memory,
+                        &core.session_report,
+                    )
+                });
+        }
+        Ok(snapshot)
+    }
+
+    // ---------------------------------------------------------------------------
+    // How far and how long the car was driven in each of its modes for rough ground
+    // (ADR-0068), by the module that counts it. Read only: it is never erased from here.
+    // ---------------------------------------------------------------------------
+    /// Whether a module of the car described counts them, by the data and by what it
+    /// has said itself.
+    pub fn terrain_modes_offer(
+        &self,
+        request: TerrainModesRequest,
+    ) -> Result<TerrainModesOffer, String> {
+        let link = { lock_service(&self.adapter).car_link() };
+        let has_none = { lock_terrain_modes(&self.terrain_modes).has_said_none(&request.context) };
+        let mut session = lock_session(&self.session);
+        session.forget_configuration_unless_on(link);
+        Ok(match session.terrain_modes(&request) {
+            CarTerrainModesOffer::Ready(_) if has_none => TerrainModesOffer::NotKept,
+            CarTerrainModesOffer::Ready(_) => TerrainModesOffer::Ready,
+            CarTerrainModesOffer::NoCheck => TerrainModesOffer::NoCheck,
+            CarTerrainModesOffer::NotInData => TerrainModesOffer::NotInData,
+        })
+    }
+
+    pub fn get_terrain_modes_state(&self) -> Result<TerrainModesSnapshot, String> {
+        Ok(lock_terrain_modes(&self.terrain_modes).snapshot())
+    }
+
+    pub fn start_terrain_modes_read(
+        self: &Arc<Self>,
+        request: TerrainModesRequest,
+    ) -> Result<TerrainModesSnapshot, String> {
+        let snapshot = start_terrain_modes_now(
+            &self.adapter,
+            &self.session,
+            &self.module_read,
+            &self.terrain_modes,
+            &self.repeated(),
+            &request,
+        );
+        if snapshot.state == TerrainModesState::Running {
+            let core = Arc::clone(self);
+            self.drivers
+                .drive(RunKind::TerrainModes, LIST_READ_STEP_EVERY, move || {
+                    let _reading = core.reading();
+                    terrain_modes_step_now(
+                        &core.adapter,
+                        &core.module_read,
+                        &core.terrain_modes,
                         &core.session_report,
                     )
                 });
@@ -5492,9 +5847,11 @@ impl AppCore {
         replace(&self.gearbox, GearboxService::new());
         replace(&self.gears, GearsService::new());
         replace(&self.fuel_trim, FuelTrimService::new());
+        replace(&self.timing_chain, TimingChainService::new());
         replace(&self.adblue, AdBlueService::new());
         replace(&self.crash_record, CrashRecordService::new());
         replace(&self.alarm_memory, AlarmMemoryService::new());
+        replace(&self.terrain_modes, TerrainModesService::new());
         replace(&self.car_past, CarPastService::new());
         replace(&self.passport, PassportService::new());
         replace(&self.ccf, CcfService::new());

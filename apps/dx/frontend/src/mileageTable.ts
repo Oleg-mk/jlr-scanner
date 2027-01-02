@@ -1,5 +1,5 @@
 import type { MileageReading, MileageSurveySnapshot } from "./contracts.generated";
-import type { Block } from "./view";
+import type { Block, View } from "./view";
 
 /**
  * «Пробіг по блоках» (the owner, 2026-12-08; ADR-0024 and its amendments): every
@@ -139,4 +139,16 @@ export function mileageOf(blocks: Block[], survey: MileageSurveySnapshot | null)
     notRead,
     quiet,
   };
+}
+
+/** How far the car has gone: what its panel shows, or where that has told nothing, what the most of its blocks count. */
+export interface Gone {
+  value: number;
+  unit: string;
+  isPanel: boolean;
+}
+export function goneOf(view: View, survey: MileageSurveySnapshot | null): Gone | null {
+  const panel = mileageOf(view.blocks, survey).compared.find(({ block }) => block.id === CLUSTER);
+  if (panel?.km != null) return { value: panel.km, unit: panel.unit, isPanel: true };
+  return view.mileage === null ? null : { value: view.mileage.value, unit: view.mileage.unit, isPanel: false };
 }

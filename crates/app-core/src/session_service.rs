@@ -8,8 +8,8 @@ use app_contracts::{
     AdBlueRequest, AlarmMemoryRequest, CauseList, CauseRequest, ComplaintChoice,
     ConfiguredModuleRoutines, ConfiguredRoutines, CrashRecordRequest, FaultCausesList,
     FaultCausesRequest, GearboxRequest, LibrarySnapshot, LiveLists, LiveListsRequest,
-    ServiceProcedureList, StopStartRequest, VehicleCatalogueSnapshot, VehicleContextInput,
-    VehicleSurveySnapshot, VinDecodeSnapshot,
+    ServiceProcedureList, StopStartRequest, TerrainModesRequest, TimingChainRequest,
+    VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
 };
 use diagnostic_session::adblue::AdBlueOffer;
 use diagnostic_session::alarm_memory::AlarmMemoryOffer;
@@ -19,6 +19,8 @@ use diagnostic_session::gearbox::GearboxOffer;
 use diagnostic_session::gears::CarGears;
 use diagnostic_session::misfire::CylinderOffer;
 use diagnostic_session::stop_start::CheckOffer;
+use diagnostic_session::terrain_modes::TerrainModesOffer;
+use diagnostic_session::timing_chain::TimingChainOffer;
 use diagnostic_session::{has_battery_sensor, KnowledgeLibrary};
 use std::collections::BTreeMap;
 use std::ops::Deref;
@@ -70,6 +72,9 @@ pub struct SessionService {
     last_survey: Option<Arc<KeptSurvey>>,
     last_context: Option<VehicleContextInput>,
     configuration: Option<ReadConfiguration>,
+    /// What the digital model on the link is equipped with. Nobody has read
+    /// it: it is what a read of it will say.
+    model: Option<ReadConfiguration>,
 }
 
 impl SessionService {
@@ -85,6 +90,7 @@ impl SessionService {
             last_survey: None,
             last_context: None,
             configuration: None,
+            model: None,
         }
     }
 
@@ -163,6 +169,7 @@ impl SessionService {
         self.last_survey = None;
         self.last_context = None;
         self.configuration = None;
+        self.model = None;
         // The application's loader: nothing loads but under a valid, signed,
         // unexpired issue stamp (ADR-0019).
         // Quotation marks come with a path copied in the file manager.
@@ -210,6 +217,30 @@ impl SessionService {
             .as_ref()
             .filter(|read| read.programme == context.vehicle_program.trim())
             .map(|read| &read.options)
+    }
+
+    /// What the car described is equipped with, for the checks it is offered:
+    /// its configuration where that was read, and of the digital model what a
+    /// read of it will say. Any other may have whatever its year may: what is
+    /// not known closes nothing.
+    fn equipment_of(&self, context: &VehicleContextInput) -> Option<&BTreeMap<String, String>> {
+        let its = |model: &&ReadConfiguration| model.programme == context.vehicle_program.trim();
+        self.configuration_of(context)
+            .or_else(|| self.model.as_ref().filter(its).map(|model| &model.options))
+    }
+
+    /// The digital model of the car described last stands on this link,
+    /// equipped so.
+    pub fn model_is_equipped(&mut self, options: Option<BTreeMap<String, String>>, link: u64) {
+        let programme = self.last_context.as_ref();
+        let programme = programme.map(|context| context.vehicle_program.trim().to_string());
+        self.model = options
+            .zip(programme)
+            .map(|(options, programme)| ReadConfiguration {
+                programme,
+                options,
+                link,
+            });
     }
 
     /// SDD's service procedures for the car described, to be read
@@ -270,7 +301,7 @@ impl SessionService {
         self.library
             .ensure_programme(&request.context.vehicle_program);
         self.library
-            .stop_start(request, self.configuration_of(&request.context))
+            .stop_start(request, self.equipment_of(&request.context))
     }
 
     /// SDD's check of the mixture the engine described burns (ADR-0058).
@@ -279,12 +310,21 @@ impl SessionService {
         self.library.fuel_trim(context)
     }
 
+    /// SDD's check of the timing chain of the engine described (ADR-0067).
+    pub fn timing_chain(&mut self, request: &TimingChainRequest) -> TimingChainOffer {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        let configuration = self.equipment_of(&request.context);
+        self.library
+            .timing_chain(&request.context, request.vin.as_deref(), configuration)
+    }
+
     /// SDD's two checks of the fluid the exhaust of the car described is
     /// cleaned with (ADR-0059).
     pub fn adblue(&mut self, request: &AdBlueRequest) -> AdBlueOffer {
         self.library
             .ensure_programme(&request.context.vehicle_program);
-        let configuration = self.configuration_of(&request.context);
+        let configuration = self.equipment_of(&request.context);
         self.library
             .adblue(&request.context, request.vin.as_deref(), configuration)
     }
@@ -294,7 +334,7 @@ impl SessionService {
     pub fn crash_record(&mut self, request: &CrashRecordRequest) -> CrashRecordOffer {
         self.library
             .ensure_programme(&request.context.vehicle_program);
-        let configuration = self.configuration_of(&request.context);
+        let configuration = self.equipment_of(&request.context);
         self.library
             .crash_record(&request.context, request.vin.as_deref(), configuration)
     }
@@ -304,9 +344,19 @@ impl SessionService {
     pub fn alarm_memory(&mut self, request: &AlarmMemoryRequest) -> AlarmMemoryOffer {
         self.library
             .ensure_programme(&request.context.vehicle_program);
-        let configuration = self.configuration_of(&request.context);
+        let configuration = self.equipment_of(&request.context);
         self.library
             .alarm_memory(&request.context, request.vin.as_deref(), configuration)
+    }
+
+    /// Which module of the car described counts how far it was driven in each of
+    /// its modes for rough ground (ADR-0068).
+    pub fn terrain_modes(&mut self, request: &TerrainModesRequest) -> TerrainModesOffer {
+        self.library
+            .ensure_programme(&request.context.vehicle_program);
+        let configuration = self.equipment_of(&request.context);
+        self.library
+            .terrain_modes(&request.context, request.vin.as_deref(), configuration)
     }
 
     /// What SDD checks of the automatic gearbox of the car described
@@ -317,7 +367,7 @@ impl SessionService {
         self.library.gearbox(
             &request.context,
             request.vin.as_deref(),
-            self.configuration_of(&request.context),
+            self.equipment_of(&request.context),
         )
     }
 
@@ -328,7 +378,7 @@ impl SessionService {
         self.library.gears(
             &request.context,
             request.vin.as_deref(),
-            self.configuration_of(&request.context),
+            self.equipment_of(&request.context),
         )
     }
 
@@ -383,12 +433,10 @@ impl SessionService {
     /// and the next check reads the car in hand. Describing the same car again
     /// on the same link keeps it, as the rule of 2026-12-19 wants.
     pub fn forget_configuration_unless_on(&mut self, link: u64) {
-        if self
-            .configuration
-            .as_ref()
-            .is_some_and(|read| read.link != link)
-        {
-            self.configuration = None;
+        for held in [&mut self.configuration, &mut self.model] {
+            if held.as_ref().is_some_and(|one| one.link != link) {
+                *held = None;
+            }
         }
     }
 

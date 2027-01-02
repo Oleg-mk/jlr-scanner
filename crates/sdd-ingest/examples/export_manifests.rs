@@ -16,7 +16,8 @@
 //! [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>]
 //! [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>]
 //! [--adblue <folder>] [--crash-record <folder>] [--alarm-memory <folder>]
-//! [--live-lists <folder>] [--code-names <folder>] <out dir> <root>...`
+//! [--timing-chain <folder>] [--terrain-modes <folder>] [--live-lists <folder>]
+//! [--code-names <folder>] <out dir> <root>...`
 //!
 //! SDD's service procedures are told in reviewed words (`ADR-0051`), which
 //! are kept with the library and not in the tree. `--procedures` names the
@@ -61,6 +62,15 @@
 //! folder of a `check.json` with the few ways it is asked for and laid out;
 //! which car is asked in which, the menus say.
 //!
+//! Its check of the timing chain (`ADR-0067`) goes by a table of the software
+//! it knows. `--timing-chain` names the folder of that table, `software.xml`,
+//! with a `check.json` of what is asked for and the limits beside it.
+//!
+//! How far a car was driven in each of its modes for rough ground (`ADR-0068`)
+//! a program of SDD's reads. `--terrain-modes` names the folder of a
+//! `check.json` with the numbers it asks for and the cars that have fewer
+//! modes; which cars are asked, the menus say.
+//!
 //! What SDD draws live, and what of it goes with each fault code (`ADR-0061`),
 //! is handed in by `--live-lists`: a folder with a file for each programme in
 //! `lists`, and `words.json` with the Ukrainian of the names and the states.
@@ -74,6 +84,7 @@ use knowledge::{
     sha256_bytes, AdBlueParts, AlarmMemoryParts, ContentFingerprint, CrashRecordParts,
     DimensionConstraint, FuelTrimParts, IngestionAdapter, IngestionBatch, JsonManifestAdapter,
     KnowledgeError, KnowledgeStore, RedistributionStatus, SourceId, SourceRecord, SourceType,
+    TerrainModesParts, TimingChainParts,
 };
 use sdd_ingest::{
     ccf_document_qualification, is_text_item_id, AdBlueExcepted, AdBlueShelf, AlarmMemoryAsked,
@@ -86,14 +97,17 @@ use sdd_ingest::{
     ModelYearTimeline, ModuleAccessAdapter, ModuleDefinitionAdapter, ModuleLayouts,
     ModuleTextAdapter, NamesInWords, OdstInfoAdapter, PlatformAdapter, ProcedureOffers,
     ProcedureWords, RoutineProfileAdapter, RuleShelf, ScreenLookup, ServiceProcedureAdapter,
-    StopStartAdapter, StopStartWords, TextLookup, VariantQualifiersAdapter, VinDecodeAdapter,
-    ADBLUE_PARSER_ID, ADBLUE_PARSER_VERSION, ALARM_MEMORY_PARSER_ID, ALARM_MEMORY_PARSER_VERSION,
-    CLUSTER_ODOMETER, CRASH_RECORD_PARSER_ID, CRASH_RECORD_PARSER_VERSION, DIAGNOSIS_PARSER_ID,
+    StopStartAdapter, StopStartWords, TerrainModesExcepted, TerrainModesShelf, TextLookup,
+    TimingChainShelf, VariantQualifiersAdapter, VinDecodeAdapter, ADBLUE_PARSER_ID,
+    ADBLUE_PARSER_VERSION, ALARM_MEMORY_PARSER_ID, ALARM_MEMORY_PARSER_VERSION, CLUSTER_ODOMETER,
+    CRASH_RECORD_PARSER_ID, CRASH_RECORD_PARSER_VERSION, DIAGNOSIS_PARSER_ID,
     DIAGNOSIS_PARSER_VERSION, DTC_HELP_LANGUAGE_RUSSIAN, FAULT_CAUSES_PARSER_ID,
     FAULT_CAUSES_PARSER_VERSION, FUEL_TRIM_PARSER_ID, FUEL_TRIM_PARSER_VERSION, GEARBOX_PARSER_ID,
     GEARBOX_PARSER_VERSION, GEARBOX_WEAR_PARSER_ID, GEARBOX_WEAR_PARSER_VERSION, GEARS_PARSER_ID,
     GEARS_PARSER_VERSION, LIVE_LIST_PARSER_ID, LIVE_LIST_PARSER_VERSION, PARAMETER_TEXT_NAMESPACE,
-    STOP_START_PARSER_ID, STOP_START_PARSER_VERSION, YEAR_BREAKPOINT_DIMENSION,
+    STOP_START_PARSER_ID, STOP_START_PARSER_VERSION, TERRAIN_MODES_PARSER_ID,
+    TERRAIN_MODES_PARSER_VERSION, TIMING_CHAIN_PARSER_ID, TIMING_CHAIN_PARSER_VERSION,
+    YEAR_BREAKPOINT_DIMENSION,
 };
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
@@ -1412,6 +1426,24 @@ const ALARM_MEMORY: OfMenus = OfMenus {
     ],
     parser: (ALARM_MEMORY_PARSER_ID, ALARM_MEMORY_PARSER_VERSION),
 };
+const TIMING_CHAIN: OfMenus = OfMenus {
+    file: "timing_chain.json",
+    source: [
+        "sdd-169-timing-chain",
+        "SDD check of the timing chain",
+        "its program, its table of the software it knows and the menus that start it",
+    ],
+    parser: (TIMING_CHAIN_PARSER_ID, TIMING_CHAIN_PARSER_VERSION),
+};
+const TERRAIN_MODES: OfMenus = OfMenus {
+    file: "terrain_modes.json",
+    source: [
+        "sdd-169-terrain-modes",
+        "SDD reading of the modes for rough ground",
+        "its program and the menus that start it",
+    ],
+    parser: (TERRAIN_MODES_PARSER_ID, TERRAIN_MODES_PARSER_VERSION),
+};
 
 /// What `check.json` of the mixture's check holds.
 #[derive(serde::Deserialize)]
@@ -1439,6 +1471,13 @@ struct CrashRecordWritten {
 struct AlarmMemoryWritten {
     parts: AlarmMemoryParts,
     asked: Vec<AlarmMemoryAsked>,
+}
+
+/// And that of the modes for rough ground.
+#[derive(serde::Deserialize)]
+struct TerrainModesWritten {
+    parts: TerrainModesParts,
+    excepted: Vec<TerrainModesExcepted>,
 }
 
 /// One such check as its shelf has it, with the cars whose menus have it.
@@ -1486,12 +1525,13 @@ fn read(found: &Found) -> std::io::Result<String> {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str =
-        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>] [--adblue <folder>] [--crash-record <folder>] [--alarm-memory <folder>] [--live-lists <folder>] [--code-names <folder>] <out dir> <root>...";
+        "usage: export_manifests [--procedures <folder>] [--diagnosis <folder>] [--causes <folder>] [--stop-start <folder>] [--gearbox <folder>] [--fuel-trims <folder>] [--adblue <folder>] [--crash-record <folder>] [--alarm-memory <folder>] [--timing-chain <folder>] [--terrain-modes <folder>] [--live-lists <folder>] [--code-names <folder>] <out dir> <root>...";
     let args: Vec<String> = std::env::args().skip(1).collect();
     let (mut procedures, mut diagnosis, mut causes) = (None, None, None);
     let (mut stop_start, mut gearbox, mut fuel_trims) = (None, None, None);
     let (mut adblue, mut crash_record, mut live_lists) = (None, None, None);
-    let (mut alarm_memory, mut code_names) = (None, None);
+    let (mut alarm_memory, mut timing_chain, mut terrain_modes) = (None, None, None);
+    let mut code_names = None;
     let mut args = &args[..];
     while let [option, folder, rest @ ..] = args {
         match option.as_str() {
@@ -1504,6 +1544,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             "--adblue" => adblue = Some(Path::new(folder)),
             "--crash-record" => crash_record = Some(Path::new(folder)),
             "--alarm-memory" => alarm_memory = Some(Path::new(folder)),
+            "--timing-chain" => timing_chain = Some(Path::new(folder)),
+            "--terrain-modes" => terrain_modes = Some(Path::new(folder)),
             "--live-lists" => live_lists = Some(Path::new(folder)),
             "--code-names" => code_names = Some(Path::new(folder)),
             _ => break,
@@ -2085,6 +2127,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             )?);
         }
         None => println!("  no ways of the alarm's memory given: it is not exported"),
+    }
+    match timing_chain {
+        Some(folder) => {
+            let written = std::fs::read_to_string(folder.join("check.json"))?;
+            let table = std::fs::read_to_string(folder.join("software.xml"))?;
+            let parts: TimingChainParts = serde_json::from_str(&written)?;
+            let mut shelf = TimingChainShelf::new(parts, &table, timeline.clone())?;
+            let prints = sha256_bytes(written.as_bytes())
+                + &sha256_bytes(table.as_bytes())
+                + &menus.each(|menu, program, marker| shelf.insert(menu, program, marker))?;
+            let batch = |source: &SourceRecord| shelf.batch(source);
+            summary.push(export_of_menus(
+                &TIMING_CHAIN,
+                &prints,
+                batch,
+                out,
+                &mut store,
+            )?);
+        }
+        None => println!("  no table of the timing chain given: its check is not exported"),
+    }
+    match terrain_modes {
+        Some(folder) => {
+            let written = std::fs::read_to_string(folder.join("check.json"))?;
+            let TerrainModesWritten { parts, excepted } = serde_json::from_str(&written)?;
+            let mut shelf = TerrainModesShelf::new(parts, excepted, timeline.clone())?;
+            let prints = sha256_bytes(written.as_bytes())
+                + &menus.each(|menu, program, marker| shelf.insert(menu, program, marker))?;
+            let batch = |source: &SourceRecord| shelf.batch(source);
+            summary.push(export_of_menus(
+                &TERRAIN_MODES,
+                &prints,
+                batch,
+                out,
+                &mut store,
+            )?);
+        }
+        None => println!("  no numbers of the modes for rough ground given: not exported"),
     }
     match live_lists {
         Some(folder) => summary.push(export_live_lists(

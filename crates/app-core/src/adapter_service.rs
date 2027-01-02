@@ -20,8 +20,9 @@ pub const CONNECTOR_VOLTAGE_UNSUPPORTED: u32 = 1;
 /// tester's car. A reading under it is not handed on as the battery's.
 pub const NO_BATTERY_BELOW_MILLIVOLTS: u32 = 9_000;
 use mongoose_jlr::{
-    ExchangeTrace, MongooseSubNetworkResult, MongooseUdsReadResult, MongooseUdsServiceResult,
-    ProtocolError, RouteCapture, CAPTURE_IDLE_TIMEOUT, CAPTURE_MAX_FRAMES,
+    ExchangeTrace, MongooseMemoryResult, MongooseSubNetworkResult, MongooseUdsReadResult,
+    MongooseUdsServiceResult, ProtocolError, RouteCapture, CAPTURE_IDLE_TIMEOUT,
+    CAPTURE_MAX_FRAMES,
 };
 use mongoose_jlr::{MongooseCalibrationIdentificationResult, MongooseDiagnosticError};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -32,7 +33,9 @@ use transport_serial::{
     matching_devices, vendor_devices, SerialDevice, SerialTransport, SystemSerialDeviceEnumerator,
     MONGOOSE_JLR_USB_PID, MONGOOSE_JLR_USB_VID,
 };
-use uds_execution::{PreparedSubNetworkRead, PreparedUdsService, PreparedUdsTransaction};
+use uds_execution::{
+    PreparedMemoryRead, PreparedSubNetworkRead, PreparedUdsService, PreparedUdsTransaction,
+};
 
 const ADAPTER_NAME: &str = "MongoosePro JLR";
 const TRANSPORT_NAME: &str = "USB CDC / Serial";
@@ -221,6 +224,15 @@ impl Link {
         timeout: Duration,
     ) -> Result<MongooseSubNetworkResult, MongooseDiagnosticError> {
         on_link!(self, device => device.execute_prepared_sub_network_read(read, timeout))
+    }
+
+    /// The declared places of a module's memory (`ADR-0067`), on any link.
+    fn execute_prepared_memory_read(
+        &mut self,
+        read: &PreparedMemoryRead,
+        timeout: Duration,
+    ) -> Result<MongooseMemoryResult, MongooseDiagnosticError> {
+        on_link!(self, device => device.execute_prepared_memory_read(read, timeout))
     }
 
     /// One service operation on a serial line (`ADR-0036`), on any link.
@@ -1105,8 +1117,7 @@ impl AdapterService<SystemAdapterBackend> {
 
     /// One prepared service operation over UDS, live (`ADR-0036`): the
     /// device method accepts nothing but a service `uds-execution` prepared
-    /// from a resolved plan, and it is the one place that opens the
-    /// extended session. Over `link`, once.
+    /// from a resolved plan. Over `link`, once.
     pub fn execute_uds_command(
         &mut self,
         link: u64,
@@ -1166,6 +1177,24 @@ impl AdapterService<SystemAdapterBackend> {
             connection
                 .device
                 .execute_prepared_sub_network_read(read, timeout)
+        })
+    }
+
+    /// The declared places of one module's memory, live (`ADR-0067`): the
+    /// device method accepts nothing but a reading `uds-execution` prepared,
+    /// and the extended session it opens for it is left before it returns.
+    /// Over `link`, once: the places are those of the software named over it,
+    /// and at the end of another link there may be another car.
+    pub fn execute_memory_read(
+        &mut self,
+        link: u64,
+        read: &PreparedMemoryRead,
+        timeout: Duration,
+    ) -> Result<Result<MongooseMemoryResult, MongooseDiagnosticError>, NotSent> {
+        self.once_over(link, |connection| {
+            connection
+                .device
+                .execute_prepared_memory_read(read, timeout)
         })
     }
 

@@ -10,12 +10,13 @@
 //! `uds_execution::decode_response` the offline paths use.
 //!
 //! A service operation reaches this code only as a `PreparedUdsService`, a
-//! class that is not read-only, and only through its own function. That
-//! function is the one place in the product that opens the extended
-//! diagnostic session: it tries the operation where the data allows it,
-//! opens `0x10 03` when the module asks for it, and always returns the module
-//! to the default session before the route is closed. The read function
-//! opens no session - the guard reads its body to make sure.
+//! class that is not read-only, and only through its own function: it tries
+//! the operation where the data allows it, opens `0x10 03` when the module asks
+//! for it, and always returns the module to the default session before the
+//! route is closed. The read function opens no session - the guard reads its
+//! body to make sure. Besides the service function two others open the extended
+//! session, each in a file of its own and for a prepared type of its own: the
+//! reading behind a gateway and the reading of a module's memory (`ADR-0067`).
 
 use crate::busy::{is_busy, Busy};
 use crate::device::{ExchangeTrace, MongooseDiagnosticError, MongooseJlrDevice, ReceiveFilter};
@@ -450,7 +451,7 @@ impl<T: ByteTransport> MongooseJlrDevice<T> {
     /// is not waited for longer than a read's and decides nothing, as SDD's
     /// does not; what matters is that the module was spoken to. Nothing is
     /// asked while a conversation with the same module is still going on.
-    fn open_the_conversation(
+    pub(crate) fn open_the_conversation(
         &mut self,
         transaction: &PreparedUdsTransaction,
         route_id: VehicleRouteId,
@@ -672,6 +673,14 @@ pub(crate) fn validate_uds_transaction(
             "capability is not an allowlisted UDS service for this class",
         ));
     }
+    validate_route(transaction)
+}
+
+/// The part of it that is the same for everything sent this way: the protocol,
+/// the addressing and the route.
+pub(crate) fn validate_route(
+    transaction: &PreparedUdsTransaction,
+) -> Result<VehicleRouteId, MongooseDiagnosticError> {
     if transaction.protocol_family() != UDS_PROTOCOL_FAMILY {
         return Err(MongooseDiagnosticError::UnsupportedTransaction(
             "protocol is not ISO 14229",
@@ -710,6 +719,7 @@ pub(crate) fn validate_uds_transaction(
 mod tests {
     use super::*;
     use crate::device::ReceiveFilterEntry;
+    use crate::memory::MongooseMemoryResult;
     use crate::passive::{
         command_response, command_response_with_text, inbound_can_frame, indication,
         outbound_acknowledgement, table_entry_accepted, CAN_29BIT_ID, CLOSE_CHANNEL_RESPONSE,
@@ -732,8 +742,9 @@ mod tests {
     use transport_api::CanId;
     use transport_api::TransportError;
     use uds_execution::{
-        prepare_read_only_transaction, prepare_service_transaction, prepare_sub_network_read,
-        DiagnosticTargetIdentity, DtcStatusMask, GatewaysWord, PreparedSubNetworkRead,
+        prepare_memory_read, prepare_read_only_transaction, prepare_service_transaction,
+        prepare_sub_network_read, DiagnosticTargetIdentity, DtcStatusMask, GatewaysWord,
+        MemoryPlace, MemoryReadStep, PreparedMemoryRead, PreparedSubNetworkRead,
         PreparedUdsService, ReadOnlyUdsIntent, ServiceUdsIntent, SubNetworkNode, SubNetworkStep,
         GATEWAY_OPENED_BY_ROUTINE,
     };
@@ -1597,10 +1608,9 @@ mod tests {
     const STOPPED: &[u8; 8] = &[0x04, 0x71, 0x02, 0x03, 0x00, 0, 0, 0];
     const ONE_CODE: &[u8; 8] = &[0x07, 0x59, 0x02, 0xFF, 0xC1, 0x40, 0x00, 0x08];
 
-    /// The adapter's side of a reading behind a gateway, question by
-    /// question: every request acknowledged, then the frames that come with
-    /// the gateway's identifier. After `silence` nothing comes until the next
-    /// request.
+    /// The adapter's side of questions put one after another on an open route:
+    /// every request acknowledged, then the frames that come with the module's
+    /// identifier. After `silence` nothing comes until the next request.
     struct Script {
         steps: Vec<Step>,
         sequence: u16,
@@ -1647,11 +1657,22 @@ mod tests {
             self
         }
 
-        fn plays(mut self, read: &PreparedSubNetworkRead) -> MongooseSubNetworkResult {
+        fn device(mut self) -> MongooseJlrDevice<ScriptedTransport> {
             self.steps.push(answered(self.sequence));
             let (transport, _) = ScriptedTransport::new(self.steps);
             MongooseJlrDevice::open(transport)
+        }
+
+        fn plays(self, read: &PreparedSubNetworkRead) -> MongooseSubNetworkResult {
+            self.device()
                 .execute_prepared_sub_network_read(read, Duration::from_millis(60))
+                .unwrap()
+        }
+
+        /// The same of a reading of two places of the module's memory.
+        fn reads_memory(self) -> MongooseMemoryResult {
+            self.device()
+                .execute_prepared_memory_read(&memory_read(), Duration::from_millis(60))
                 .unwrap()
         }
     }
@@ -1957,6 +1978,168 @@ mod tests {
                 sub_network_read().transaction(),
                 Duration::from_millis(50)
             ),
+            Err(MongooseDiagnosticError::UnsupportedTransaction(_))
+        ));
+        assert!(writes.lock().unwrap().is_empty(), "nothing was written");
+    }
+
+    /// ADR-0067: two places made up for the test.
+    fn memory_read() -> PreparedMemoryRead {
+        let places = ["0xA0000010", "0xA0000020"];
+        prepare_memory_read(
+            &plan(READ_DATA_BY_IDENTIFIER_CAPABILITY, "normal", "hs-can"),
+            DiagnosticTargetIdentity::family(ECU_FAMILY).unwrap(),
+            &places.map(|one| MemoryPlace::declared(one, 2).unwrap()),
+        )
+        .unwrap()
+    }
+
+    const TWO_BYTES: &[u8; 8] = &[0x03, 0x63, 0x9B, 0x00, 0, 0, 0, 0];
+    const TWO_OTHERS: &[u8; 8] = &[0x03, 0x63, 0xF0, 0xFF, 0, 0, 0, 0];
+    const NO_SUCH_PLACE: &[u8; 8] = &[0x03, 0x7F, 0x23, 0x31, 0, 0, 0, 0];
+
+    /// The steps that were asked, each with what was answered.
+    fn read_of(result: &MongooseMemoryResult) -> Vec<(MemoryReadStep, Option<&[u8]>)> {
+        let exchanges = result.exchanges.iter();
+        exchanges
+            .map(|one| (one.step, one.answer.as_deref()))
+            .collect()
+    }
+
+    /// ADR-0067: the session, each place, and the way back, on one route; what
+    /// goes out is that and nothing else.
+    #[test]
+    fn places_of_a_memory_are_read_in_a_session_that_is_left_after_it() {
+        let result = Script::new()
+            .question(&[SESSION_OPENED])
+            .question(&[TWO_BYTES])
+            .question(&[TWO_OTHERS])
+            .question(&[SESSION_LEFT])
+            .reads_memory();
+        let requests: Vec<&[u8]> = result
+            .exchanges
+            .iter()
+            .map(|one| one.request.as_slice())
+            .collect();
+        assert_eq!(
+            requests,
+            [
+                &[0x10, 0x03][..],
+                &[0x23, 0x14, 0xA0, 0x00, 0x00, 0x10, 0x02],
+                &[0x23, 0x14, 0xA0, 0x00, 0x00, 0x20, 0x02],
+                &[0x10, 0x01],
+            ]
+        );
+        assert_eq!(
+            read_of(&result)[1..3],
+            [
+                (MemoryReadStep::Place(0), Some(&[0x63, 0x9B, 0x00][..])),
+                (MemoryReadStep::Place(1), Some(&[0x63, 0xF0, 0xFF])),
+            ]
+        );
+        assert!(result.session_left && !result.link_lost);
+        assert_eq!(result.trace.transmits, 4);
+    }
+
+    /// A module that does not take the session is asked nothing in it. One that
+    /// says nothing may have taken it, and is brought back.
+    #[test]
+    fn a_memory_is_not_read_outside_the_session() {
+        let refused: &[u8; 8] = &[0x03, 0x7F, 0x10, 0x22, 0, 0, 0, 0];
+        let result = Script::new().question(&[refused]).reads_memory();
+        assert_eq!(
+            read_of(&result),
+            [(MemoryReadStep::OpenSession, Some(&[0x7F, 0x10, 0x22][..]))]
+        );
+        assert!(result.session_left);
+
+        let result = Script::new()
+            .question(&[])
+            .silence()
+            .question(&[SESSION_LEFT])
+            .reads_memory();
+        let asked: Vec<_> = read_of(&result).into_iter().map(|(step, _)| step).collect();
+        assert_eq!(
+            asked,
+            [MemoryReadStep::OpenSession, MemoryReadStep::CloseSession]
+        );
+        assert!(result.session_left);
+    }
+
+    /// The answer does not say whose place it is. So after a silence nothing
+    /// more is read: the late answer would be taken for the next place's. And
+    /// the module is brought back all the same.
+    #[test]
+    fn after_a_silent_place_no_other_is_read_and_the_session_is_left() {
+        let result = Script::new()
+            .question(&[SESSION_OPENED])
+            .question(&[])
+            .silence()
+            .question(&[TWO_BYTES, SESSION_LEFT])
+            .reads_memory();
+        let asked: Vec<_> = read_of(&result)
+            .into_iter()
+            .map(|(step, answer)| (step, answer.is_some()))
+            .collect();
+        assert_eq!(
+            asked,
+            [
+                (MemoryReadStep::OpenSession, true),
+                (MemoryReadStep::Place(0), false),
+                (MemoryReadStep::CloseSession, true),
+            ]
+        );
+        assert_eq!(result.exchanges[2].late, [vec![0x63, 0x9B, 0x00]]);
+        assert!(result.session_left);
+    }
+
+    /// A refusal is an answer, and the next place is asked; a busy module is
+    /// asked again; one that does not confirm the way back is not told as
+    /// being in its default session.
+    #[test]
+    fn a_refused_place_and_a_busy_module_do_not_end_the_reading() {
+        let busy: &[u8; 8] = &[0x03, 0x7F, 0x23, 0x21, 0, 0, 0, 0];
+        let result = Script::new()
+            .question(&[SESSION_OPENED])
+            .question(&[NO_SUCH_PLACE])
+            .question(&[busy])
+            .question(&[TWO_OTHERS])
+            .question(&[])
+            .silence()
+            .reads_memory();
+        assert_eq!(
+            read_of(&result)[1..],
+            [
+                (MemoryReadStep::Place(0), Some(&[0x7F, 0x23, 0x31][..])),
+                (MemoryReadStep::Place(1), Some(&[0x63, 0xF0, 0xFF])),
+                (MemoryReadStep::CloseSession, None),
+            ]
+        );
+        assert!(!result.session_left && !result.link_lost);
+    }
+
+    #[test]
+    fn a_link_that_dies_ends_the_reading_of_a_memory() {
+        let result = Script::new()
+            .question(&[SESSION_OPENED])
+            .question(&[TWO_BYTES])
+            .then_the_link_dies()
+            .reads_memory();
+        assert_eq!(result.exchanges.len(), 3);
+        assert!(result.link_lost && !result.session_left);
+        assert!(result.exchanges[2].failure.is_some());
+    }
+
+    /// A reading of a memory has one way to the cable, and an ordinary read
+    /// none to it, though both only read.
+    #[test]
+    fn a_reading_of_a_memory_never_runs_as_an_ordinary_read() {
+        let (transport, writes) = ScriptedTransport::new(Vec::new());
+        let mut device = MongooseJlrDevice::open(transport);
+        let refused = device
+            .execute_prepared_uds_read(memory_read().transaction(), Duration::from_millis(50));
+        assert!(matches!(
+            refused,
             Err(MongooseDiagnosticError::UnsupportedTransaction(_))
         ));
         assert!(writes.lock().unwrap().is_empty(), "nothing was written");

@@ -12,7 +12,7 @@ import { setLanguage, small } from "./words";
  * between English ones, and nobody would be told.
  */
 const sources = Object.entries(
-  import.meta.glob<string>(["./*.ts", "./*.tsx", "!./*.test.*", "!./contracts.generated.ts"], { query: "?raw", import: "default", eager: true }),
+  import.meta.glob<string>(["./*.ts", "./*.tsx", "./show/*.ts", "./show/*.tsx", "!./*.test.*", "!./contracts.generated.ts"], { query: "?raw", import: "default", eager: true }),
 );
 const text = sources.map(([, source]) => source).join("\n");
 const STRING = String.raw`"((?:[^"\\]|\\.)*)"`;

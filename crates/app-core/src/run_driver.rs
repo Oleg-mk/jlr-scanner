@@ -50,15 +50,19 @@ pub enum RunKind {
     Misfire,
     Gearbox,
     FuelTrim,
+    TimingChain,
     AdBlue,
     Gears,
     CrashRecord,
     AlarmMemory,
+    TerrainModes,
     CarPast,
     Beyond,
 }
 
-const KINDS: usize = 18;
+/// As many as there are kinds: a new one goes before the last, and is counted
+/// by itself (2027-01-02, when one was not).
+const KINDS: usize = RunKind::Beyond as usize + 1;
 
 /// One counter per kind: a new run of a kind takes the next number, and a
 /// thread still driving the run before it sees the number has moved and

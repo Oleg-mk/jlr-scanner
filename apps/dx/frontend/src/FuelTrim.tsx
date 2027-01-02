@@ -2,7 +2,7 @@ import { Fragment, type CSSProperties, type ReactNode } from "react";
 import type { FuelTrimSnapshot } from "./contracts.generated";
 import { isGoing } from "./course";
 import { barsOf, factsOf, fieldsOf, heldOf, isTable, legendOf, orderOf, tilesOf, type Cell } from "./fuelTrimView";
-import { Head, type Go } from "./parts";
+import type { Go } from "./parts";
 import type { SessionState } from "./session";
 import { Facts, Mark, Quarter, Tiles } from "./Trial";
 import type { View } from "./view";
@@ -12,6 +12,8 @@ export interface FuelTrimProps {
   state: SessionState;
   view: View;
   go: Go;
+  /** The keys of the engine's checks: this is one of them. */
+  keys: ReactNode;
   onBegin: () => void;
   onStop: () => void;
   onReport: (opener: HTMLElement) => void;
@@ -22,7 +24,7 @@ export interface FuelTrimProps {
  * it, or takes away, on SDD's limits. An engine that keeps it all in its memory is read at rest; the others are measured
  * while they run, at idle and then at speed, and the page leads the person through it.
  */
-export function FuelTrim({ state, view, go, onBegin, onStop, onReport }: FuelTrimProps) {
+export function FuelTrim({ state, view, go, keys, onBegin, onStop, onReport }: FuelTrimProps) {
   const { fuelTrim, model, saveFailed } = state;
   const seen = fuelTrim === "failed" ? null : fuelTrim;
   const held = heldOf(state, view);
@@ -30,12 +32,15 @@ export function FuelTrim({ state, view, go, onBegin, onStop, onReport }: FuelTri
   const table = seen !== null && isTable(seen);
   return (
     <>
-      <Head page="fueltrim" go={go} />
       <Tiles tiles={tilesOf(seen)} />
       <div className="split rtsplit spsplit">
         <div className="panel mfpanel ftpanel">
           <div className="panelhead">
-            <h3>{table ? T("Скільки палива двигун додає (+) чи забирає (−), %") : T("Скільки палива двигун додає чи забирає")}</h3>
+            <h3>{T("Паливна суміш")}</h3>
+            {keys}
+          </div>
+          <div className="enginesay">
+            <p className="mfsay">{table ? T("Скільки палива двигун додає (+) чи забирає (−), %") : T("Скільки палива двигун додає чи забирає")}</p>
             {seen === null ? null : <Legend check={seen} />}
           </div>
           {seen === null || seen.rows.length === 0 ? (

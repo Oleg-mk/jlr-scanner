@@ -87,6 +87,11 @@ beforeEach(() => {
 });
 
 describe("the service procedures, whole (ADR-0051)", () => {
+  it("are counted as the language counts them (2027-01-02)", async () => {
+    await second([1, 2, 3, 4, 5].map((n) => ({ ...LAST, id: `last-${n}` })));
+    expect(tile("Калібрування та сервіс")).toHaveTextContent(/5\s*процедур цього авто, крок за кроком/);
+  });
+
   it("stand by the car's systems, and each is told from its first step to its last", async () => {
     await second([LAST, PADS]);
     expect(tile("Калібрування та сервіс")).toHaveTextContent(/2.*процедури цього авто, крок за кроком/);

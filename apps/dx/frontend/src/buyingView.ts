@@ -1,10 +1,13 @@
 import { ageText, batteryOf, CHARGE, DRAIN_MA, FULL_COUNT } from "./batteryView";
+import { degrees } from "./chainView";
 import type { CarPastKind, CarPastReading, CarPastSnapshot, CrashRecords, CrashRecordSnapshot } from "./contracts.generated";
+import { keptChain } from "./course";
 import { cameOfCrashes, factsOfHit, hitInShort, hitSentence, keptCrashes, lookAfterHits } from "./crashView";
-import { CLUSTER, mileageOf, type MileageRow } from "./mileageTable";
+import { CLUSTER, goneOf, mileageOf, type MileageRow } from "./mileageTable";
 import { listed, unitText, voltsText } from "./sayings";
 import type { SessionState } from "./session";
 import { currentSession } from "./sessionsView";
+import { countedPast, keptTerrain, terrainForBuyer } from "./terrainView";
 import { howOften, unbroken } from "./trialView";
 import { ANSWERED, nameOfBlock, type Block, type Fault, type FaultState, type View } from "./view";
 import { codes, counts, dayShort, inBlocks, raised, small, T, unit, W, whole } from "./words";
@@ -161,6 +164,9 @@ function mileageTopic(known: Known): Topic {
   if (last !== undefined && isAheadOfPanel(last.km, known)) {
     return ask(name, T("На панелі приладів {shown}, а код {code} записано на {km}.", { shown, code: last.fault.code, km: kmText(last.km) }), papers);
   }
+  // What the modes for rough ground were driven comes out of the same kilometres.
+  const counted = countedPast(groundOf(known), goneOf(view, known.state.mileage));
+  if (counted !== null) return ask(name, T("На панелі приладів {shown}, а лічильники режимів їзди нарахували {km}.", { shown, km: kmText(counted) }), papers);
   const behind = rows.filter((row) => aheadOf(row, known) < -APART_KM);
   if (behind.length === 1) {
     const [{ block }] = behind;
@@ -273,8 +279,9 @@ function faultsTopic({ view, faults, state }: Known): Topic {
   const active = faults.filter((fault) => fault.state === "active");
   const cleared = state.cleared.size > 0 ? ` ${T("Після перевірки їх стерто: {list}.", { list: [...state.cleared.keys()].join(", ") })}` : "";
   if (active.length > 0) {
-    const texts = active.slice(0, 2).map(({ text }) => small(text));
-    const more = active.length - texts.length;
+    // Two codes are often called alike, and say it once.
+    const texts = [...new Set(active.map(({ text }) => small(text)))].slice(0, 2);
+    const more = active.filter(({ text }) => !texts.includes(small(text))).length;
     const words = `${active.length} ${counts(active.length, "активний код", "активні коди", "активних кодів")}: ${texts.join("; ")}${more > 0 ? ` ${T("і ще {n}", { n: more })}` : ""}.`;
     return ask(name, words + cleared, active.length === 1 ? T("Спитайте, чи його вже шукали й що міняли.") : T("Спитайте, чи їх уже шукали й що міняли."));
   }
@@ -392,6 +399,37 @@ function batteryTopic(known: Known): Topic {
   return fine(name, words);
 }
 
+/** The timing chain, for an engine whose chain can be measured (ADR-0067): its own line of the sheet, and none for any other. */
+function chainTopic({ state }: Known): Topic | null {
+  if (state.chainOffer !== "READY") return null;
+  const name = T("Ланцюг ГРМ");
+  const kept = keptChain(state.chain, state.chainBefore);
+  if (kept?.stretch == null) {
+    return blind(name, T("Ще не виміряно, наскільки він розтягнувся."), T("Відкрийте «Двигун», заведіть і прогрійте авто: DX виміряє сам."));
+  }
+  const n = degrees(kept.stretch);
+  if (kept.finding === "GOOD") return fine(name, T("У нормі: розтягнення {n}.", { n }));
+  const words =
+    kept.finding === "STRETCHED"
+      ? T("Розтягнувся на {n}: час міняти.", { n })
+      : kept.finding === "VALVES"
+        ? T("Вал стоїть далеко від свого місця: поршень може дістати клапан.")
+        : T("Вал стоїть не так, як має: розтягнення {n}.", { n });
+  return ask(name, words, T("Спитайте, чи його міняли, і врахуйте заміну в ціні."));
+}
+
+const groundOf = ({ state }: Known) => keptTerrain(state.terrain, state.terrainBefore);
+
+/** On what ground the car was driven, for one that counts it (ADR-0068): its own line of the sheet, and none for any other. */
+function terrainTopic(known: Known): Topic | null {
+  const { state, view } = known;
+  if (state.terrainOffer !== "READY") return null;
+  const name = T("Бездоріжжя");
+  const told = terrainForBuyer(groundOf(known), goneOf(view, state.mileage));
+  if (told === null) return blind(name, T("Блок, що рахує режими їзди, не відповів."), T("Огляньте авто знизу: захист, пороги й важелі."));
+  return told.isToAsk ? ask(name, told.words, told.todo) : fine(name, told.words, told.todo);
+}
+
 // ------------------------------------------------------------------ the second sheet
 
 function happeningsOf(known: Known): { list: Happening[]; more: number; isAhead: boolean } {
@@ -494,7 +532,7 @@ export function buyingOf(state: SessionState, view: View): Buying {
   const unread = view.blocks.filter((block) => UNREAD.has(block.state) && block.presence !== "out");
   const { list, more, isAhead } = happeningsOf(known);
   return {
-    topics: [mileageTopic, crashTopic, erasedTopic, faultsTopic, numberTopic, heatTopic, oilTopic, batteryTopic].map((of) => of(known)),
+    topics: [mileageTopic, crashTopic, erasedTopic, faultsTopic, numberTopic, heatTopic, oilTopic, batteryTopic, chainTopic, terrainTopic].flatMap((of) => of(known) ?? []),
     dash: dash === null ? null : mileText(dash),
     answered,
     known: answered + unread.length,

@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import { buyingOf, type Buying } from "./buyingView";
@@ -253,6 +253,18 @@ describe("the report before buying (ADR-0062)", () => {
     expect(says([], { ownTests: { done: 5, left: 3 } })).toBe(`ASK | Двигун ще не закінчив 3 із 8 власних перевірок: так буває після стирання кодів або від’єднання акумулятора. | ${again}`);
     expect(says([], { ownTests: { done: 8, left: 0 } })).toMatch(/^FINE \| Двигун закінчив усі власні перевірки\./);
     expect(says([])).toBe(`BLIND | Коли їх стирали, авто не каже. | ${again}`);
+  });
+
+  it("says what two codes are called alike once", async () => {
+    const called = (name: string, text: string) => code(name, "09", { descriptionTexts: { ukr: text } });
+    const first = [called("C0051-62", "Датчик А"), called("C0051-04", "Датчик А")];
+    const says = async (dtcs: ReturnType<typeof code>[]) => {
+      cleanup();
+      await checked({ answers: { ...answers, ABS: read("ABS", { dtcs }) } });
+      return said(paper(), /^Несправності$/);
+    };
+    expect(await says(first)).toMatch(/^ASK \| 2 активні коди: датчик А\. \| Спитайте/);
+    expect(await says([...first, called("C0052-00", "Датчик Б"), called("C0053-00", "Датчик В")])).toMatch(/^ASK \| 4 активні коди: датчик А; датчик Б і ще 1\. \|/);
   });
 
   it("tells whose car the blocks are of, what overheated, the oil and the battery", async () => {

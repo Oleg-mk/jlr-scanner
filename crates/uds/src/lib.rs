@@ -2,7 +2,9 @@
 //! the reads of stage 1, the session control and tester present that keep a
 //! session, and - since ADR-0036 - the service operations its steps name:
 //! clearing the diagnostic information (0x14) and controlling a routine
-//! (0x31). Nothing here writes an identifier, drives an output or touches
+//! (0x31). Since ADR-0067 a read by address (0x23) is among the reads: a few
+//! bytes of a module's memory, in the one form SDD asks for them in. Nothing
+//! here writes an identifier or the memory, drives an output or touches
 //! security; those constructors do not exist until their own step adds them.
 
 use std::fmt;
@@ -20,6 +22,11 @@ pub const SID_DIAGNOSTIC_SESSION_CONTROL: u8 = 0x10;
 pub const SID_CLEAR_DIAGNOSTIC_INFORMATION: u8 = 0x14;
 pub const SID_READ_DTC_INFORMATION: u8 = 0x19;
 pub const SID_READ_DATA_BY_IDENTIFIER: u8 = 0x22;
+/// ReadMemoryByAddress (`ADR-0067`).
+pub const SID_READ_MEMORY_BY_ADDRESS: u8 = 0x23;
+/// How long the two numbers of such a read are, as ISO 14229-1 writes it: one
+/// byte for the size and four for the address.
+const ONE_BYTE_OF_SIZE_FOUR_OF_ADDRESS: u8 = 0x14;
 pub const SID_TESTER_PRESENT: u8 = 0x3e;
 /// `RoutineControl`: a routine a module runs on request (`ADR-0036`, step 2).
 pub const SID_ROUTINE_CONTROL: u8 = 0x31;
@@ -59,6 +66,17 @@ impl UdsRequest {
                 identifier as u8,
             ],
         }
+    }
+
+    /// Read so many bytes of a module's memory from this address on
+    /// (`ADR-0067`): `0x23 0x14`, the address with its high byte first, the
+    /// size. It reads and nothing more. Which address and how many bytes is
+    /// the data's to say: only a place the library declares is ever asked for.
+    pub fn read_memory_by_address(address: u32, size: u8) -> Self {
+        let mut bytes = vec![SID_READ_MEMORY_BY_ADDRESS, ONE_BYTE_OF_SIZE_FOUR_OF_ADDRESS];
+        bytes.extend(address.to_be_bytes());
+        bytes.push(size);
+        Self { bytes }
     }
 
     /// Clear the diagnostic information of one group of codes -
@@ -224,6 +242,10 @@ pub enum TypedDiagnosticResult {
         identifier: u16,
         data: Vec<u8>,
     },
+    /// So many bytes as were asked for. The answer does not say from where.
+    ReadMemoryByAddress {
+        data: Vec<u8>,
+    },
     TesterPresent {
         sub_function: u8,
         data: Vec<u8>,
@@ -362,6 +384,17 @@ pub fn typed_result(
                 data: positive.payload[2..].to_vec(),
             })
         }
+        SID_READ_MEMORY_BY_ADDRESS => {
+            // ISO 14229-1: nothing but the bytes comes back. One more or less
+            // than was asked for is an answer to something else.
+            let size = request.as_bytes().last().copied().map(usize::from);
+            if Some(positive.payload.len()) != size {
+                return Err(UdsError::MalformedPositiveResponse);
+            }
+            Ok(TypedDiagnosticResult::ReadMemoryByAddress {
+                data: positive.payload,
+            })
+        }
         SID_CLEAR_DIAGNOSTIC_INFORMATION => {
             // ISO 14229-1: the positive response to a clear carries nothing
             // but its own service identifier.
@@ -434,6 +467,35 @@ mod tests {
             UdsRequest::clear_diagnostic_information(ALL_DTC_GROUPS).as_bytes(),
             &[0x14, 0xff, 0xff, 0xff]
         );
+    }
+
+    /// ADR-0067: the form, the address with its high byte first, the size; and
+    /// an answer of so many bytes and of no other number.
+    #[test]
+    fn a_read_by_address_asks_for_so_many_bytes_and_takes_no_other_number_of_them() {
+        let request = UdsRequest::read_memory_by_address(0xA012_3456, 2);
+        assert_eq!(
+            request.as_bytes(),
+            &[0x23, 0x14, 0xA0, 0x12, 0x34, 0x56, 0x02]
+        );
+        assert_eq!(
+            decode(&request, &[0x63, 0xBE, 0xEF]).unwrap(),
+            TypedDiagnosticResult::ReadMemoryByAddress {
+                data: vec![0xBE, 0xEF]
+            }
+        );
+        for other in [&[0x63, 0xBE][..], &[0x63, 0xBE, 0xEF, 0x00], &[0x63]] {
+            assert_eq!(
+                decode(&request, other),
+                Err(UdsError::MalformedPositiveResponse)
+            );
+        }
+        assert!(matches!(
+            decode(&request, &[0x7F, 0x23, 0x31]).unwrap(),
+            TypedDiagnosticResult::Negative(_)
+        ));
+        // The bytes of an ordinary read are not taken for it.
+        assert!(decode(&request, &[0x62, 0xBE, 0xEF]).is_err());
     }
 
     /// ADR-0036, amendment of 2026-12-17: the address goes out high byte

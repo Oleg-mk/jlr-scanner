@@ -2741,6 +2741,73 @@ export type KeptFuelTrim = { verdict: FuelTrimVerdict, finding: FuelTrimFinding,
  */
 loads: number, speeds: Array<FuelTrimSpeeds>, rows: Array<FuelTrimRow>, off: FuelTrimOff | null, apart: FuelTrimFigure | null, after: FuelTrimFigure | null, };
 
+export type TimingChainRequest = { context: VehicleContextInput, 
+/**
+ * The car's own number: it says the engine's capacity where SDD's menu
+ * asks for it.
+ */
+vin: string | null, };
+
+/**
+ * Whether SDD has the check for the engine of this car.
+ */
+export type TimingChainOffer = "READY" | "NO_CHECK" | "NOT_IN_DATA" | "ENGINE_NOT_STATED";
+
+export type TimingChainState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * How the check ended.
+ */
+export type TimingChainVerdict = "DONE" | "ENDED" | "NO_ANSWER";
+
+/**
+ * What the check found.
+ */
+export type TimingChainFinding = "GOOD" | "STRETCHED" | "VALVES" | "SET_WRONG" | "NOT_BELIEVABLE" | "UNKNOWN_SOFTWARE" | "NOT_TOLD";
+
+/**
+ * What the check waits for, the first thing that is not so; `HOLD` where
+ * nothing is missing.
+ */
+export type TimingChainHint = "START_THE_ENGINE" | "WARM_UP" | "HOLD";
+
+export type TimingChainMoment = { 
+/**
+ * In rpm and °C.
+ */
+revs: CheckReading, coolant: CheckReading, };
+
+export type TimingChainSnapshot = { state: TimingChainState, verdict: TimingChainVerdict | null, finding: TimingChainFinding | null, 
+/**
+ * How far the chain has stretched and how far the camshaft stands from
+ * where it was set, in degrees: the limits at once, the number once it was
+ * read.
+ */
+stretch: CheckReading, shift: CheckReading, 
+/**
+ * What the module calls its software, as it was last asked.
+ */
+software: string | null, 
+/**
+ * Whether SDD knows where that software keeps the angles; nothing until
+ * the module has named it.
+ */
+isKnown: boolean | null, moment: TimingChainMoment, 
+/**
+ * None once the check is over.
+ */
+hint: TimingChainHint | null, 
+/**
+ * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
+/**
+ * The check of a session kept on this computer: what it found, and the two
+ * angles in degrees.
+ */
+export type KeptTimingChain = { verdict: TimingChainVerdict, finding: TimingChainFinding | null, stretch: number | null, shift: number | null, };
+
 export type AdBlueRequest = { context: VehicleContextInput, 
 /**
  * The car's own number: it says the year where SDD's menu asks for one.
@@ -3131,6 +3198,56 @@ export type AlarmMemorySnapshot = { state: AlarmMemoryState, told: AlarmMemory, 
  */
 routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
 
+export type TerrainModesRequest = { context: VehicleContextInput, 
+/**
+ * The car's own number: it says what some of SDD's menus ask of a car.
+ */
+vin: string | null, };
+
+/**
+ * Whether a module of this car counts them.
+ */
+export type TerrainModesOffer = "READY" | "NO_CHECK" | "NOT_KEPT" | "NOT_IN_DATA";
+
+export type TerrainModesState = "IDLE" | "RUNNING" | "FINISHED";
+
+/**
+ * What has come of asking for the distances: of all of them, for without one
+ * the sum of the rest says nothing.
+ */
+export type TerrainModesRead = "WAITING" | "READ" | "NOT_UNDERSTOOD" | "NOT_NOW" | "REFUSED" | "NO_ANSWER";
+
+export type TerrainMode = "STANDARD" | "GRASS_GRAVEL_SNOW" | "MUD_RUTS" | "SAND" | "ROCK_CRAWL" | "DYNAMIC";
+
+/**
+ * How far and how long the car was driven in one of them.
+ */
+export type TerrainModeDriven = { mode: TerrainMode, km: number, 
+/**
+ * None where the module has not said, or what it counts the time in
+ * cannot be told from the car's own numbers.
+ */
+seconds: number | null, };
+
+/**
+ * What the module has told of them.
+ */
+export type TerrainModes = { read: TerrainModesRead, 
+/**
+ * The road first. A mode this car has not is not among them.
+ */
+modes: Array<TerrainModeDriven>, 
+/**
+ * How many fault codes the module holds; none until it has told them.
+ */
+faults: number | null, };
+
+export type TerrainModesSnapshot = { state: TerrainModesState, told: TerrainModes, 
+/**
+ * `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+ */
+routeValidation: string, error: DiagnosticError | null, reportAvailable: boolean, };
+
 export type CarPastRequest = { context: VehicleContextInput, 
 /**
  * The car's own number: each module is this car's if it holds the same.
@@ -3294,6 +3411,10 @@ gears: KeptGears | null,
  */
 fuelTrim: KeptFuelTrim | null, 
 /**
+ * The last check of the timing chain (`ADR-0067`).
+ */
+timingChain: KeptTimingChain | null, 
+/**
  * The last check of the exhaust fluid, or the drive after it
  * (`ADR-0059`).
  */
@@ -3307,6 +3428,11 @@ crashRecords: CrashRecords | null,
  * What set the alarm off, as it was last read (`ADR-0065`).
  */
 alarmMemory: AlarmMemory | null, 
+/**
+ * How far it was driven in each of its modes for rough ground, as it was
+ * last read (`ADR-0068`).
+ */
+terrainModes: TerrainModes | null, 
 /**
  * The blocks read through their gateway whose part number was not told
  * from the gateway's: their codes may be the gateway's own (the re-audit

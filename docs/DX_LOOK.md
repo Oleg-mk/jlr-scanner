@@ -65,6 +65,8 @@ built window.
 - A panel has 18 px above and 20 at its sides, 14 and 20 in a laptop's window.
 - Two panels side by side have their titles on one line, whatever key or plate stands in either.
 - A group's name in a list is gold small capitals, on every page alike. **T**
+- Rows that belong to no group stand first: under a group's last row such a one is read as its own. **T**
+- A value in our own words begins with a capital letter, as SDD's beside it do; a unit keeps its small one. **T**
 
 ## Tiles
 
@@ -79,7 +81,7 @@ built window.
   lighter ground, and its words say what to do. The words of such a row change while it is looked at,
   so the page keeps the room for them (`steady`) and the row never steps down a size; under 1700
   points a step's name has the whole of its line, and two lines are kept for its words. **T** The four
-  values of «Пропуски запалювання», of «Коробка передач», of «Паливна суміш» and of «AdBlue» keep one
+  values of «Пропуски запалювання», of «Паливна суміш», of «Ланцюг ГРМ», of «Коробка передач» and of «AdBlue» keep one
   line for theirs, and under 1366 points the figure has a line of its own. The longest word has its room beside
   the figure in every language: the space round them gives way, and the two do not touch.
 - The views of one page have rows of tiles that are one to the eye (`paired`, «Пам'ять авто»): of one
@@ -114,9 +116,10 @@ built window.
   side column is 34, and in a window under 970 px high less, down to 28, and under 793 px to 24; what
   stands round the names draws closer below 1018, 880 and 793 px, each where one of them would no longer
   go in whole with a car's plate over them, which is higher than the empty one, and below 736 px the
-  first group's own name gives way. So all fifteen are in sight from 696 px, what a laptop of 768 lines
-  leaves to a window. A sixteenth would not go in there: before it is added the names are to be grouped
-  anew. It is measured with a car connected. The switch of day and night is drawn 36 and
+  first group's own name gives way. So every name is in sight from 696 px, what a laptop of 768 lines
+  leaves to a window. Fifteen go in there, and there are fourteen since 2027-01-02, when «Двигун» took the
+  place of two: a check that is made of the same thing as another is a view of its page, and not a name more.
+  It is measured with a car connected. The switch of day and night is drawn 36 and
   pressed on 44. Agreed exceptions, in windows up to 1100 px high: the overview's links, 28 and 40; the
   engines on the car's own plate share the height it has; on «Цифрова модель» the fields 40, what is
   wrong with the car 36 a row and the keys beside a number 28, and up to 800 px high 34 and 30, so that
@@ -125,7 +128,9 @@ built window.
   of them go into a laptop's window with little to scroll.
 - The digital model is one line of the side column, a page's name like the others, over «Перейти на
   Pro» and always in sight (2026-12-28; its box there had left room for eight names of twelve on a
-  laptop). Its plate stands over every page but its own, and has the key that leads there. **T**
+  laptop). Its plate stands over every page but its own, and has two keys of words: the one that leads there, and
+  «Що це?», a small window with what such a model stands on, what it is for and what of it is made up
+  (2027-01-02). **T**
 - Gold is for the one step a page is for, dark metal for the rest; what is switched lies flat.
 - A plate is 28 px high, 12 px semibold, and plates of one kind keep one width, 108 px, as «Деталі»
   beside them does.
@@ -181,11 +186,20 @@ built window.
   it; the map, its zone and the tank beside it stand. **T** The point is hollow while the car stands,
   gold while it is where it is wanted or on its way there, and has a cross's colour together with the
   cross on the tile that says what is off.
-- «Пам'ять авто» is three views of one page (2026-12-30, 2027-01-01), the switch in the head of the panel, its keys
-  of one width. Where a car does not remember one of them its key has a lock, and a press says why. **T** The
+- «Пам'ять авто» is four views of one page (2026-12-30 to 2027-01-02), the switch in the head of the panel, its keys
+  of one width, a little narrower in a window under 1400 px so that the head keeps one row. Where a car does not remember one of them its key has a lock, and a press says why. **T** The
   places of a crash are there from the first moment of the reading and are the same for a car that had none:
   the five seconds before the hit, the car from above, what fired, two facts. They are filled when the reading
   is over, both hits at once, and to choose between the two moves nothing.
+- «Двигун» is what is made of the engine itself (2027-01-02): the misfires, the mixture and the timing chain, three views of
+  one page, their keys in the head of the panel, of one width, in one place under each. No engine has all three: the page opens
+  with the first this one has, a key that is not for it has the lock and says why, and where none is for it the page itself
+  is closed. **T** What explains a view is a line of its own under the head, and never stands between its name and the keys.
+  The two a petrol engine has are as high as each other in every window.
+- «Ланцюг ГРМ» stands whole while the engine warms up: the two wheels with the chain between them, both angles' limits and
+  the sessions before, each where it will be with its number. The figure on the wheel is said again beside it. A chain past
+  its limit hangs slack, its mark is heavier, its figure has the cross and its point on the chart is a square: none of it is
+  told by the red alone. **T** Where a laptop has no height for the chart, its figures stand in a line over their days.
 - The car from above is drawn as it lies, its front to the right. What fired is gold, thick, and has its number,
   which the list under it repeats; what did not is a thin broken outline; the hit is an arrow and a thick edge
   on its side. So nothing in it is told by colour alone. **T**
@@ -195,6 +209,11 @@ built window.
   stand beside the number only where there is room for them, for the list beside has them all. **T** The times are one
   under another, the day said at the first of it; what set it off the most is in full ink and is the head of what is
   said beside. What is the driver's is not drawn where nobody knows on which side the driver sits, and that is said. **T**
+- «Бездоріжжя» is the whole way as one bar and what of it lay off the road drawn larger under it (2027-01-02), a beam from
+  the one to the other. Every ground is told by its drawing and its name, never by a colour alone; the columns stand on the
+  drawings, and each number on its column. Where a mode is under a pixel of the bar it keeps its name and its number. The
+  panel's mileage is a mark on the bar where the counters do not agree with it. Where there is nothing to draw the module's
+  numbers are named in the same place. A mode a car has not got has no column. **T**
 - What says how a person drove goes into a file for others by a tick alone, and the tick is off each time. **T**
 - The report's window (2026-12-31) has a head and keys that stand, and the paper between them scrolls, the place of
   its bar kept. Its two papers, the check's and the one before buying, have one window: to change between them moves
@@ -245,6 +264,14 @@ built window.
 - The paper before buying is two sheets where the car's codes let it be: the first for the talk, with the place for a
   name, the second with what it rests on. What only paper needs is not drawn on the screen.
 - A paper kept as a file is called what it is: the report, the car, the day. **T**
+
+## In a browser (2027-01-02)
+
+- The show on prowlone.com is this window and no other (`ADR-0066`), so every rule here is its rule too. What it has beside
+  the application's: two keys in one row at the foot of the side column, gold to the download and dark to the site, in the
+  place of the edition's one; the cars of the catalogue it does not have, dimmed and not to be pressed; and by a list that is
+  a part of the application's one quiet line of 12 px that says how many there are. **T**
+- A window under 1000 points has words in its place, with the key back to the site.
 
 ## The windows it is seen in
 

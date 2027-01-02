@@ -605,7 +605,7 @@ describe("the window", () => {
     expect(car.asked.filter((what) => what.startsWith("passports"))).toEqual([]);
     fireEvent.click(key("Конфігурація"));
     expect(screen.getByRole("heading", { name: "Конфігурація і програми блоків", level: 2 })).toBeVisible();
-    expect(tile("Конфігурація")).toHaveTextContent(/1.*параметрів у 1 групі/);
+    expect(tile("Конфігурація")).toHaveTextContent(/1\s*параметр у 1 групі/);
     fireEvent.click(within(screen.getByRole("row", { name: /Програвач/ })).getByRole("button", { name: "Деталі" }));
     expect(screen.getByText("Австралія", { selector: ".optlist li" })).toHaveClass("cur");
     expect(screen.getByText("Не встановлено", { selector: ".optlist li" })).not.toHaveClass("cur");
@@ -681,7 +681,7 @@ describe("the window", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, timingChain: null, crashRecords: null, alarmMemory: null, terrainModes: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [earlier], unreadable: 0 } });
@@ -801,6 +801,12 @@ describe("the window", () => {
     await checked();
     fireEvent.click(key("Модулі / мережа"));
     expect(document.querySelector(".plate")).toHaveTextContent("Цифрова модель — не ваше авто · несправності №2");
+    // What it is and what it is made of is a press away from every page (the owner, 2027-01-02).
+    fireEvent.click(key("Що це?"));
+    const told = screen.getByRole("dialog", { name: "Що таке цифрова модель" });
+    expect(told).toHaveTextContent(/з тих самих даних, за якими працює зі справжнім.*Що вигаданоЛише те, що в кожного авто своє/);
+    expect(told).not.toHaveTextContent("записано");
+    fireEvent.click(within(told).getByRole("button", { name: "Закрити" }));
     // From any page to the model and back to that page, also with something else wrong.
     fireEvent.click(key("Змінити"));
     expect(screen.getByRole("heading", { name: "Цифрова модель", level: 2 })).toBeVisible();
@@ -995,7 +1001,7 @@ describe("the cable taken out of the car (2026-12-25)", () => {
       gateways: [],
       liveRead: false,
       mayBeGateway: [],
-      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
+      stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, timingChain: null, crashRecords: null, alarmMemory: null, terrainModes: null,
       writtenBy: null,
     };
     const car = fake({ cable: "ADAPTER_DETECTED", history: { kept: true, sessions: [kept], unreadable: 0 } });
@@ -1148,7 +1154,7 @@ describe("what came of an operation (2026-12-22)", () => {
     gateways: [],
     liveRead: false,
     mayBeGateway: [],
-    stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
+    stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, timingChain: null, crashRecords: null, alarmMemory: null, terrainModes: null,
     writtenBy: null,
     ...more,
   });
@@ -1376,7 +1382,7 @@ describe("the session's file (2026-12-26)", () => {
             gateways: [],
             liveRead: false,
             mayBeGateway: [],
-            stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
+            stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, timingChain: null, crashRecords: null, alarmMemory: null, terrainModes: null,
             writtenBy: null,
           },
         ],

@@ -10,15 +10,18 @@ import {
   canShow,
   CRASHED,
   DRESSED,
+  ERASED_COUNTERS,
   HEALTHY,
   isFaults,
   LAST_FAULTS,
   MISFIRING,
   NIGHT_OF_ALARMS,
+  ROUGH_GROUND,
   SHORT_OF_FUEL,
   SILENT_LINE,
   SLIPPING_GEARBOX,
   SLOW_ENGINE,
+  STRETCHED_CHAIN,
   STRUCK,
   SUCKS_AIR,
   TWICE_CRASHED,
@@ -30,6 +33,8 @@ import {
 import { Head, Sign, type Go } from "./parts";
 import { checkWords } from "./sayings";
 import type { SessionState } from "./session";
+import { InProgram } from "./show/InProgram";
+import { isShown, show } from "./show/show";
 import type { View } from "./view";
 import { T, W } from "./words";
 
@@ -102,8 +107,10 @@ function Catalogue({ cars, chosen, onCar }: { cars: Car[]; chosen: Car | null; o
   // A year typed finds the car of that year, not only the model.
   const found = kinds.flatMap((kind) => {
     const fits = kind.cars.filter((car) => carFits(car, asked));
-    return fits.length === 0 ? [] : [{ ...kind, newest: fits[fits.length - 1] }];
+    const own = fits.filter(isShown);
+    return fits.length === 0 ? [] : [{ ...kind, newest: own.length > 0 ? own[own.length - 1] : fits[fits.length - 1] }];
   });
+  const first = found.find(({ newest }) => isShown(newest));
   return (
     <div className="panel mcat">
       <div className="panelhead">
@@ -117,12 +124,13 @@ function Catalogue({ cars, chosen, onCar }: { cars: Car[]; chosen: Car | null; o
           autoComplete="off"
           onChange={(event) => setAsked(event.target.value)}
           onKeyDown={(event) => {
-            if (event.key !== "Enter" || found.length === 0) return;
+            if (event.key !== "Enter" || first === undefined) return;
             event.preventDefault();
-            onCar(found[0].newest);
+            onCar(first.newest);
           }}
         />
       </div>
+      <InProgram of="models" />
       <div className="mlist" role="group" aria-labelledby="mcatt">
         {(["Jaguar", "Land Rover"] as const).map((make) => {
           const own = found.filter((kind) => kind.make === make);
@@ -141,6 +149,7 @@ function Catalogue({ cars, chosen, onCar }: { cars: Car[]; chosen: Car | null; o
                     type="button"
                     key={name}
                     aria-pressed={on}
+                    disabled={!isShown(newest)}
                     onClick={() => {
                       if (!on || !carFits(chosen, asked)) onCar(newest);
                     }}
@@ -174,6 +183,7 @@ const TROUBLES: ReadonlyArray<{ scenario: number; name: string; why: string }> =
   { scenario: MISFIRING, name: W("Пропуски запалювання"), why: NOT_THIS_ENGINE },
   { scenario: SUCKS_AIR, name: W("Підсмоктується повітря"), why: NOT_THIS_ENGINE },
   { scenario: SHORT_OF_FUEL, name: W("Бракує палива"), why: NOT_THIS_ENGINE },
+  { scenario: STRETCHED_CHAIN, name: W("Розтягнутий ланцюг ГРМ"), why: NOT_THIS_ENGINE },
   { scenario: WORN_GEARBOX, name: W("Зношений фрикціон коробки"), why: NOT_THIS_GEARBOX },
   { scenario: YOUNG_GEARBOX, name: W("Коробка ще вчиться"), why: NOT_THIS_GEARBOX },
   { scenario: SLIPPING_GEARBOX, name: W("Четверта передача не вмикається"), why: NOT_THIS_GEARBOX },
@@ -185,6 +195,8 @@ const TROUBLES: ReadonlyArray<{ scenario: number; name: string; why: string }> =
   { scenario: ANOTHERS_AIRBAGS, name: W("Блок подушок від іншого авто"), why: NOT_THIS_CAR },
   { scenario: NIGHT_OF_ALARMS, name: W("Сигналізація вночі"), why: NOT_THIS_CAR },
   { scenario: BONNET_SWITCH, name: W("Датчик капота"), why: NOT_THIS_CAR },
+  { scenario: ROUGH_GROUND, name: W("Їздило бездоріжжям"), why: NOT_THIS_CAR },
+  { scenario: ERASED_COUNTERS, name: W("Стерті лічильники бездоріжжя"), why: NOT_THIS_CAR },
   { scenario: DRESSED, name: W("Скручений пробіг"), why: NOT_THIS_CAR },
   { scenario: SLOW_ENGINE, name: W("Двигун відповідає довго"), why: NOT_THIS_CAR },
   { scenario: SILENT_LINE, name: W("Мовчить лінія {line}"), why: NOT_THIS_CAR },
@@ -193,11 +205,12 @@ const TROUBLES: ReadonlyArray<{ scenario: number; name: string; why: string }> =
 function Chosen({ state, view, model, ...hands }: ModelHands & { state: SessionState; view: View | null; model: Model }) {
   const { car, engine, scenario, shows } = model;
   const id = useId();
-  const years = state.cars.filter((one) => one.make === car.make && one.model === car.model);
+  const years = state.cars.filter((one) => one.make === car.make && one.model === car.model && isShown(one));
   const engines = engineRows(car);
   // What this car can show stands first, and what it cannot after it: the list grows with every check, and a low window has the
   // first of it in sight.
-  const troubles = [true, false].flatMap((can) => TROUBLES.filter(({ scenario: of }) => canShow(of, shows) === can));
+  const offered = TROUBLES.filter(({ scenario: of }) => show()?.troubles.includes(of) ?? true);
+  const troubles = [true, false].flatMap((can) => offered.filter(({ scenario: of }) => canShow(of, shows) === can));
   const option = (of: number, name: string, why?: string) => {
     const has = canShow(of, shows);
     return (
@@ -272,10 +285,11 @@ function Chosen({ state, view, model, ...hands }: ModelHands & { state: SessionS
 
 /** Which of its sets of faults the model has: stepped, or typed. */
 function Stepper({ model, onScenario }: { model: Model; onScenario: (scenario: number) => void }) {
+  const last = show()?.faults ?? LAST_FAULTS;
   const [typed, setTyped] = useState(String(model.faults));
   useEffect(() => setTyped(String(model.faults)), [model.faults]);
   const settle = (pressed: boolean) => {
-    const asked = Math.max(1, Math.min(LAST_FAULTS, Number.parseInt(typed, 10) || model.faults));
+    const asked = Math.max(1, Math.min(last, Number.parseInt(typed, 10) || model.faults));
     setTyped(String(asked));
     // The field was only passed through: what is wrong with the car stays.
     if (pressed || asked !== model.faults) onScenario(asked);
@@ -288,18 +302,18 @@ function Stepper({ model, onScenario }: { model: Model; onScenario: (scenario: n
       <input
         type="number"
         min={1}
-        max={LAST_FAULTS}
+        max={last}
         step={1}
         inputMode="numeric"
         value={typed}
-        aria-label={T("Набір несправностей, від 1 до {n}", { n: LAST_FAULTS })}
+        aria-label={T("Набір несправностей, від 1 до {n}", { n: last })}
         onChange={(event) => setTyped(event.target.value)}
         onBlur={() => settle(false)}
         onKeyDown={(event) => {
           if (event.key === "Enter") settle(true);
         }}
       />
-      <Sign says={T("Наступний набір несправностей")} disabled={model.faults >= LAST_FAULTS} onClick={() => onScenario(model.faults + 1)}>
+      <Sign says={T("Наступний набір несправностей")} disabled={model.faults >= last} onClick={() => onScenario(model.faults + 1)}>
         ›
       </Sign>
     </span>
@@ -331,9 +345,11 @@ function Foot({ state, view, model, onIgnition, onAgain, onDisconnect }: ModelHa
         </button>
       )}
       <p role="status">{says}</p>
-      <button className="secondary" type="button" onClick={onDisconnect}>
-        {T("Від’єднати модель")}
-      </button>
+      {show() === null ? (
+        <button className="secondary" type="button" onClick={onDisconnect}>
+          {T("Від’єднати модель")}
+        </button>
+      ) : null}
     </div>
   );
 }

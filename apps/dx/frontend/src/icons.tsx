@@ -69,11 +69,11 @@ const SHAPES: Record<PageId, React.ReactNode> = {
       <path d="M9.3 15.4 12 8.6l2.7 6.8M10.3 13.1h3.4" />
     </>
   ),
-  // A spark in a cylinder seen from above.
-  misfire: (
+  // A piston on its rod.
+  engine: (
     <>
-      <circle cx="12" cy="12" r="8.2" />
-      <path d="M13 6.9l-3.7 5.9h3.3l-1.5 4.4 4.3-6h-3.4z" />
+      <path d="M6.8 3.6h10.4v7.6H6.8zM6.8 6.1h10.4M6.8 8.5h10.4M10.4 11.2l-.9 5M13.6 11.2l.9 5" />
+      <circle cx="12" cy="18.3" r="2.9" />
     </>
   ),
   // The gate a gear lever goes through.
@@ -85,13 +85,6 @@ const SHAPES: Record<PageId, React.ReactNode> = {
       <circle cx="5" cy="19" r="1.9" />
       <circle cx="12" cy="19" r="1.9" />
       <path d="M5 6.9v10.2M12 6.9v10.2M5 12h12.6a1.4 1.4 0 0 0 1.4-1.4V6.9" />
-    </>
-  ),
-  // A drop of fuel, and what is added to it.
-  fueltrim: (
-    <>
-      <path d="M12 3.2c3.9 4.6 6.2 7.7 6.2 11a6.2 6.2 0 0 1-12.4 0c0-3.3 2.3-6.4 6.2-11z" />
-      <path d="M12 11.4v5.6M9.2 14.2h5.6" />
     </>
   ),
   // A can of the fluid, and how much of it there is.

@@ -28,7 +28,7 @@ use knowledge::{
     live_list_id, ApplicabilityResolution, EntityKind, KnowledgeEntity, KnowledgeStore, LiveList,
     LivePlace, LiveScale, LiveValue, LiveValueOf, ValidationState, VehicleContext, LIVE_LIST_CLAIM,
 };
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// What a module may be read by on this car.
 #[derive(Clone, Debug, Default)]
@@ -83,6 +83,17 @@ pub(crate) fn called<'a>(
         })
     };
     numbers.map(|names| names.iter().find_map(named)).collect()
+}
+
+/// The identifiers a module is read by on this car.
+pub(crate) fn identifiers(
+    store: &KnowledgeStore,
+    context: &VehicleContext,
+    car: &CarQualifiers,
+    ecu_family: &str,
+) -> BTreeSet<u16> {
+    let module = Module::of(store, context, car, ecu_family);
+    module.identifiers.into_keys().collect()
 }
 
 pub(crate) fn of_module(

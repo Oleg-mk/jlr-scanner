@@ -186,3 +186,12 @@ OCS and the AHCM, on the X760 of MY16 the AAM and the FCDIM, were ruled out
 before by the other statements and are ruled out now by the platform's; those
 that were asked were silent. The X152 of MY14 has no such condition. What is
 gained is on models no tester has brought yet.
+
+## Amendment, 2027-01-02: a name that two options share
+
+What the car holds is known by the option's name, and SDD calls two options of one list by one name here and there, with a different value of
+the same qualifier beside each. The name was read as the first of them. It says what both do now: where they agree the verdict is as
+before, and where they do not it is a qualifier set two ways, which rules nothing out. Found on the bench's car, whose rear climate's
+module was missing beside a configuration that had it (`ADR-0049`, the second amendment of that day). On 10 programme-years such a name
+decides about a module; the configurations of the three testers' cars read so far are of none of them. To say which of the two it is, the
+raw value would have to go with the name; it does not yet.

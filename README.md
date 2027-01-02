@@ -34,8 +34,9 @@ They stand side by side on one computer.
 - Checks one thing at a time as SDD's own programs do, reading only (ProwlOne DX): why the
   engine does not stop at the lights, which cylinder misfires, whether a clutch of the
   automatic gearbox is past its limit or a bush inside it is worn, whether every gear of the
-  nine-speed one engages, whether the engine sucks in air or is short of fuel, and how much
-  AdBlue is in the tank and why its warning stays on.
+  nine-speed one engages, whether the engine sucks in air or is short of fuel, how far the
+  timing chain of the 2.0 diesel has stretched, and how much AdBlue is in the tank and why
+  its warning stays on.
 - Leads from a fault code to the live values that concern it, and back to the code
   (ProwlOne DX).
 - Asks a module, at a press, for what SDD reads of the same module in other cars like it and its
@@ -45,6 +46,8 @@ They stand side by side on one computer.
   module keeps such a record).
 - Tells what set the alarm off the last times, when, and where on the car, and lets the
   switch behind it be tried by hand (ProwlOne DX, on the models that remember it).
+- Tells how far and how long the car was driven in each mode of Terrain Response, and what part
+  of its whole way that is (ProwlOne DX, on the Land Rovers and Range Rovers that count it).
 - Listens to a bus without sending anything, and saves the traffic (ProwlOne).
 - Saves the whole session as one report, readable on screen, printable or
   saved as PDF.
@@ -99,10 +102,10 @@ read its first on 1 January 2027, a Jaguar F-Type V8 of 2014: the car named itse
 31 modules asked answered with their fault codes, every code with the date and the kilometres
 it was set at where its module keeps them, one mileage in all 26 modules that count it, the
 configuration and live values. Its separate checks - the gearbox, misfires, the fuel mixture,
-stop-start, AdBlue, the record of a crash, what set the alarm off - have brought no car's values
-yet, only those of the digital model. What is confirmed and what is not is listed in
-[docs/CURRENT_STATE.md](docs/CURRENT_STATE.md). Every report from a car helps:
-[what to send](https://prowlone.com/en/guide#send).
+the timing chain, stop-start, AdBlue, the record of a crash, what set the alarm off, the terrain
+modes - have brought no car's values yet, only those of the digital model. What is confirmed and
+what is not is listed in [docs/CURRENT_STATE.md](docs/CURRENT_STATE.md). Every report from a car
+helps: [what to send](https://prowlone.com/en/guide#send).
 
 ## Contributing
 

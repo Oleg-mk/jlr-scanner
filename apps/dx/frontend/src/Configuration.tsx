@@ -70,7 +70,7 @@ function ConfigTable({ groups, chosen, onChoose }: { groups: ConfigGroup[]; chos
                 return (
                   <tr key={row.key} className={on ? "sel" : undefined}>
                     <td data-l={T("Параметр")}>{row.title}</td>
-                    <td data-l={T("Значення")}>{row.fitted ? T("встановлено") : row.value}</td>
+                    <td data-l={T("Значення")}>{row.value}</td>
                     <td data-l="">
                       <button className="secondary detbtn" type="button" aria-pressed={on} onClick={() => onChoose(key)}>
                         {T("Деталі")}
@@ -166,7 +166,7 @@ function Details({ chosen, groups, rows, view, onChoose }: { chosen: string | nu
           <dt>{T("Група")}</dt>
           <dd>{group.title}</dd>
           <dt>{T("Значення")}</dt>
-          <dd>{row.fitted ? T("встановлено") : row.value}</dd>
+          <dd>{row.value}</dd>
         </dl>
         {row.options.length ? (
           <>
@@ -247,7 +247,11 @@ export function Configuration({ state, view, go, tab, onTab, chosen, onChoose, o
           value={parameters || "—"}
           words={[
             parameters
-              ? T("параметрів у {n} {where}", { n: groups.length, where: counts(groups.length, "групі", "групах", "групах") })
+              ? T("{what} у {n} {where}", {
+                  what: counts(parameters, "параметр", "параметри", "параметрів"),
+                  n: groups.length,
+                  where: counts(groups.length, "групі", "групах", "групах"),
+                })
               : why.replace(/\.$/, "").toLowerCase(),
           ]}
         />

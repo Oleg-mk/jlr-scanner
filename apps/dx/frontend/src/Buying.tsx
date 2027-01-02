@@ -284,9 +284,9 @@ export function Paper({ state, view, above }: PaperOf & { above: ReactNode }) {
 }
 
 /** How far the reading for the report has come. */
-export function Reading({ state: { past, crashes } }: { state: SessionState }) {
+export function Reading({ state: { past, crashes, terrain } }: { state: SessionState }) {
   const [asked, planned] = past === null || past === "failed" ? [0, 0] : [past.asked, past.planned];
-  const words = isGoing(crashes) ? T("Читаю пам’ять блока подушок") : T("Читаю пам’ять блоків");
+  const words = isGoing(crashes) ? T("Читаю пам’ять блока подушок") : isGoing(terrain) ? T("Читаю лічильники режимів") : T("Читаю пам’ять блоків");
   return (
     <div className="progress byreads" role="progressbar" aria-label={words} aria-valuemin={0} aria-valuemax={planned || undefined} aria-valuenow={asked}>
       {planned > 0 ? `${words}: ${T("{i} з {n}", { i: asked, n: planned })}` : words}

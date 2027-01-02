@@ -3,6 +3,7 @@ import { CauseLines } from "./CauseLines";
 import { answerOf, complaintsOf, matching, only, type Answer, type Complaint, type Lead, type System } from "./causesView";
 import { Empty, Head, type Go } from "./parts";
 import type { SessionState } from "./session";
+import { InProgram } from "./show/InProgram";
 import type { View } from "./view";
 import { counts, language, T } from "./words";
 
@@ -105,6 +106,7 @@ export function Cause({ state, view, go, chosen, onChoose, all, onAll, typed, on
               if (event.target.value !== "") onAll(true);
             }}
           />
+          <InProgram of="complaints" />
           {rows.length === 0 ? (
             <Empty>{T("Такої скарги в переліку немає. Спробуйте коротше або іншими словами.")}</Empty>
           ) : (

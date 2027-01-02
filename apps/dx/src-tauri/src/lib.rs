@@ -12,11 +12,13 @@
 //! set against those codes by SDD's own rules (ADR-0053), and SDD's checks are
 //! made: of the engine's own stops and starts (ADR-0055), of the misfires of
 //! each cylinder (ADR-0056), of what the automatic gearbox has learned and of
-//! whether its gears engage (ADR-0057), of the mixture the engine burns (ADR-0058), and of the
-//! fluid a diesel's exhaust is cleaned with (ADR-0059). The airbags' module is
-//! asked for its records of a crash (ADR-0060), the body's for what set the
-//! alarm off (ADR-0065), and all of them for what they remember of the car's
-//! past (ADR-0062).
+//! whether its gears engage (ADR-0057), of the mixture the engine burns
+//! (ADR-0058), of the fluid a diesel's exhaust is cleaned with (ADR-0059) and
+//! of its timing chain (ADR-0067). The airbags' module is asked for its
+//! records of a crash (ADR-0060), the body's for what set the alarm off
+//! (ADR-0065), the one that counts rough ground for how far the car was driven
+//! on it (ADR-0068), and all of them for what they remember of the car's past
+//! (ADR-0062).
 
 use app_contracts::{
     AdBlueOffer, AdBlueRequest, AdBlueSnapshot, AdapterSnapshot, AdapterVoltageSnapshot,
@@ -31,28 +33,34 @@ use app_contracts::{
     MileageSurveySnapshot, MisfireOffer, MisfireSnapshot, ModulePassportRequest,
     ModulePassportSnapshot, ModuleReadRequest, ModuleReadSnapshot, ReadableIdentifierSummary,
     ServiceProcedureList, SessionReportSnapshot, StopStartOffer, StopStartRequest,
-    StopStartSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot, VehicleCatalogueSnapshot,
-    VehicleContextInput, VehicleSurveySnapshot, VinDecodeSnapshot,
+    StopStartSnapshot, SubNetworkReadRequest, SubNetworkReadSnapshot, TerrainModesOffer,
+    TerrainModesRequest, TerrainModesSnapshot, TimingChainOffer, TimingChainRequest,
+    TimingChainSnapshot, VehicleCatalogueSnapshot, VehicleContextInput, VehicleSurveySnapshot,
+    VinDecodeSnapshot,
 };
 use app_core::{
-    AppCore, BenchAdBlue, BenchAlarm, BenchCrashes, BenchGearbox, BenchMixture, BenchMood,
-    BenchPast,
+    AppCore, BenchAdBlue, BenchAlarm, BenchChain, BenchCrashes, BenchEngine, BenchGearbox,
+    BenchMixture, BenchMood, BenchPast, BenchTerrain,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::State;
 
-/// The numbers under which the digital model shows more than faults: an alarm
-/// that a switch of the bonnet sets off and one that howled all night, a car
-/// dressed for a sale, its odometer turned back over a crash and its codes
-/// erased, a module of the airbags out of another car, two crashes in its memory, one the
-/// airbags stayed still in and one they went off in, a gearbox whose fourth
-/// gear and fifth do not engage, an engine
-/// that warns of its exhaust fluid and a tank of it that is too full, an engine
-/// that sucks in air and one short of fuel, a gearbox that is still learning
-/// and one that is worn, a cylinder that misfires, an engine's block that takes
-/// its time, and a line on which nobody answers.
+/// The numbers under which the digital model shows more than faults: counters of
+/// rough ground that were erased and a life spent on it, an engine whose timing
+/// chain has stretched, an alarm that a switch of the bonnet sets
+/// off and one that howled all night, a car dressed for a sale, its odometer
+/// turned back over a crash and its codes erased, a module of the airbags out
+/// of another car, two crashes in its memory, one the airbags stayed still in
+/// and one they went off in, a gearbox whose fourth gear and fifth do not
+/// engage, an engine that warns of its exhaust fluid and a tank of it that is
+/// too full, an engine that sucks in air and one short of fuel, a gearbox that
+/// is still learning and one that is worn, a cylinder that misfires, an
+/// engine's block that takes its time, and a line on which nobody answers.
+const ERASED_COUNTERS: u32 = 980;
+const ROUGH_GROUND: u32 = 981;
+const STRETCHED_CHAIN: u32 = 982;
 const BONNET_SWITCH: u32 = 983;
 const NIGHT_OF_ALARMS: u32 = 984;
 const DRESSED_FOR_A_SALE: u32 = 985;
@@ -93,6 +101,10 @@ fn mood_of(scenario: u32, low_battery: bool) -> BenchMood {
             SHORT_OF_FUEL => BenchMixture::Starved,
             _ => BenchMixture::Sound,
         },
+        chain: match scenario {
+            STRETCHED_CHAIN => BenchChain::Stretched,
+            _ => BenchChain::Sound,
+        },
         adblue: match scenario {
             WARNS_OF_ADBLUE => BenchAdBlue::Warns,
             ADBLUE_OVERFULL => BenchAdBlue::Overfull,
@@ -110,10 +122,17 @@ fn mood_of(scenario: u32, low_battery: bool) -> BenchMood {
             BONNET_SWITCH => BenchAlarm::Switch,
             _ => BenchAlarm::None,
         },
+        terrain: match scenario {
+            ROUGH_GROUND => BenchTerrain::Rough,
+            ERASED_COUNTERS => BenchTerrain::Erased,
+            _ => BenchTerrain::Roads,
+        },
         past: match scenario {
             DRESSED_FOR_A_SALE => BenchPast::Dressed,
             _ => BenchPast::Honest,
         },
+        // No number says it: the window does, beside the number.
+        engine: None,
     }
 }
 
@@ -247,14 +266,20 @@ async fn connect_adapter(
 }
 
 /// The digital model: the bench of ADR-0020 in the words of this application.
+/// Its engine is told by JLR's code, as the window's catalogue has it.
 #[tauri::command]
 async fn connect_model(
     core: State<'_, Arc<AppCore>>,
     scenario: u32,
     low_battery: bool,
+    engine: Option<String>,
 ) -> Result<AdapterSnapshot, String> {
     at_work(&core, move |core| {
-        core.connect_model(scenario, mood_of(scenario, low_battery))
+        let mood = BenchMood {
+            engine: engine.as_deref().and_then(BenchEngine::named),
+            ..mood_of(scenario, low_battery)
+        };
+        core.connect_model(scenario, mood)
     })
     .await
 }
@@ -561,6 +586,39 @@ async fn stop_fuel_trim_check(core: State<'_, Arc<AppCore>>) -> Result<FuelTrimS
     at_work(&core, move |core| core.stop_fuel_trim_check()).await
 }
 
+/// SDD's check of an engine's timing chain (ADR-0067): whether it has one for
+/// this engine, then two angles out of the memory of the engine's module, once
+/// it is warm and running. Nothing is written to the car.
+#[tauri::command]
+async fn timing_chain_offer(
+    core: State<'_, Arc<AppCore>>,
+    request: TimingChainRequest,
+) -> Result<TimingChainOffer, String> {
+    at_work(&core, move |core| core.timing_chain_offer(request)).await
+}
+
+#[tauri::command]
+async fn start_timing_chain_check(
+    core: State<'_, Arc<AppCore>>,
+    request: TimingChainRequest,
+) -> Result<TimingChainSnapshot, String> {
+    at_work(&core, move |core| core.start_timing_chain_check(request)).await
+}
+
+#[tauri::command]
+async fn get_timing_chain_state(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<TimingChainSnapshot, String> {
+    at_work(&core, move |core| core.get_timing_chain_state()).await
+}
+
+#[tauri::command]
+async fn stop_timing_chain_check(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<TimingChainSnapshot, String> {
+    at_work(&core, move |core| core.stop_timing_chain_check()).await
+}
+
 /// What a module knows beyond its list (ADR-0064): asked once, when the person
 /// asks. Nothing is written to the car.
 #[tauri::command]
@@ -624,6 +682,32 @@ async fn get_alarm_memory_state(
     core: State<'_, Arc<AppCore>>,
 ) -> Result<AlarmMemorySnapshot, String> {
     at_work(&core, move |core| core.get_alarm_memory_state()).await
+}
+
+/// How far the car was driven in each of its modes for rough ground (ADR-0068):
+/// whether a module of this car counts it, the reading of it, and what it has
+/// told so far.
+#[tauri::command]
+async fn terrain_modes_offer(
+    core: State<'_, Arc<AppCore>>,
+    request: TerrainModesRequest,
+) -> Result<TerrainModesOffer, String> {
+    at_work(&core, move |core| core.terrain_modes_offer(request)).await
+}
+
+#[tauri::command]
+async fn start_terrain_modes_read(
+    core: State<'_, Arc<AppCore>>,
+    request: TerrainModesRequest,
+) -> Result<TerrainModesSnapshot, String> {
+    at_work(&core, move |core| core.start_terrain_modes_read(request)).await
+}
+
+#[tauri::command]
+async fn get_terrain_modes_state(
+    core: State<'_, Arc<AppCore>>,
+) -> Result<TerrainModesSnapshot, String> {
+    at_work(&core, move |core| core.get_terrain_modes_state()).await
 }
 
 /// What the car's modules remember of its past, and whose car each says it is
@@ -1011,6 +1095,10 @@ pub fn run() {
             start_fuel_trim_check,
             get_fuel_trim_state,
             stop_fuel_trim_check,
+            timing_chain_offer,
+            start_timing_chain_check,
+            get_timing_chain_state,
+            stop_timing_chain_check,
             start_beyond_read,
             get_beyond_state,
             crash_record_offer,
@@ -1019,6 +1107,9 @@ pub fn run() {
             alarm_memory_offer,
             start_alarm_memory_read,
             get_alarm_memory_state,
+            terrain_modes_offer,
+            start_terrain_modes_read,
+            get_terrain_modes_state,
             start_car_past_read,
             get_car_past_state,
             adblue_offer,
@@ -1059,7 +1150,7 @@ pub fn run() {
 mod tests {
     use super::*;
 
-    /// A number of the model's is a set of faults; only the last seventeen are
+    /// A number of the model's is a set of faults; only the last twenty are
     /// more, and none of them is a low battery.
     #[test]
     fn the_models_numbers_say_what_they_say_and_no_more() {
@@ -1089,6 +1180,28 @@ mod tests {
         assert_eq!(dressed.crashes, BenchCrashes::Fired);
         assert_eq!(mood_of(984, false).alarm, BenchAlarm::Night);
         assert_eq!(mood_of(983, false).alarm, BenchAlarm::Switch);
-        assert_eq!(mood_of(982, false), ordinary);
+        assert_eq!(mood_of(982, false).chain, BenchChain::Stretched);
+        assert_eq!(mood_of(981, false).terrain, BenchTerrain::Rough);
+        assert_eq!(mood_of(980, false).terrain, BenchTerrain::Erased);
+        assert_eq!(mood_of(979, false), ordinary);
+    }
+
+    /// Every engine the window's catalogue offers is one the model can have:
+    /// one it did not know would leave its configuration naming any of them.
+    #[test]
+    fn every_engine_of_the_catalogue_is_known_to_the_model() {
+        let catalogue = include_str!("../../frontend/src/engines.json");
+        let table: serde_json::Value = serde_json::from_str(catalogue).unwrap();
+        let cars = table["cars"].as_object().unwrap().values();
+        let codes: std::collections::BTreeSet<&str> = cars
+            .flat_map(|engines| engines.as_array().unwrap())
+            .map(|engine| engine[0].as_str().unwrap())
+            .collect();
+        assert!(codes.len() > 30, "{}", codes.len());
+        let strange = |code: &&str| BenchEngine::named(code).is_none();
+        assert_eq!(
+            codes.into_iter().filter(strange).collect::<Vec<_>>(),
+            [""; 0]
+        );
     }
 }

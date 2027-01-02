@@ -22,16 +22,17 @@ use transport_api::CanId;
 use transport_replay::{PlaybackMode, ReplaySource};
 use uds::NegativeResponseCode;
 use uds_execution::{
-    decode_response, decode_service_response, decode_sub_network_answer, execute_replay,
-    execute_simulator, prepare_read_only_transaction, prepare_service_transaction,
-    prepare_sub_network_read, reviewed_routine, DiagnosticTargetIdentity, DtcStatusMask, KeptOfDtc,
+    decode_memory_answer, decode_response, decode_service_response, decode_sub_network_answer,
+    execute_replay, execute_simulator, prepare_memory_read, prepare_read_only_transaction,
+    prepare_service_transaction, prepare_sub_network_read, reviewed_routine,
+    DiagnosticTargetIdentity, DtcStatusMask, KeptOfDtc, MemoryAnswer, MemoryPlace, MemoryReadStep,
     OfflineExecutionSource, PreparationError, ProvenanceField, ReadOnlyUdsIntent, RoutineKind,
     RoutineRun, RoutineSession, RoutineStep, ServiceUdsIntent, SessionUse, StageTwoRoutine,
     SubNetworkAnswer, SubNetworkNode, SubNetworkStep, TransactionSafetyClass, UdsReadOutcome,
     UdsServiceOutcome, ALL_DTC_GROUPS, CLEAR_DIAGNOSTIC_INFORMATION_CAPABILITY,
     DTC_CLEAR_OPERATION, GATEWAY_MODE_CAPABILITY, GATEWAY_OPENED_BY_ROUTINE,
-    READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY, STAGE_2_ROUTINES,
-    SUB_NETWORK_READ_OPERATION,
+    READ_DATA_BY_IDENTIFIER_CAPABILITY, READ_DTC_INFORMATION_CAPABILITY, READ_MEMORY_CAPABILITY,
+    STAGE_2_ROUTINES, SUB_NETWORK_READ_OPERATION,
 };
 
 const PLATFORM: &str = include_str!("../../../fixtures/knowledge/synthetic/f9_platform.xml");
@@ -839,6 +840,81 @@ fn a_reading_behind_a_gateway_prepares_on_the_gateways_route_with_its_own_class(
         told(SubNetworkStep::FaultCodes, &[0x62, 0x19, 0x45, 0x41]).is_err(),
         "the part number's late answer is not the fault codes'"
     );
+}
+
+/// ADR-0067: a reading of a module's memory takes the module's own route, the
+/// class of a read and a capability of its own, and asks for the places it was
+/// given, in their order.
+#[test]
+fn a_reading_of_a_memory_prepares_on_the_modules_route_as_a_read_of_its_own_kind() {
+    let place = |address: &str, size| MemoryPlace::declared(address, size).unwrap();
+    let prepared = |places: &[MemoryPlace]| {
+        prepare_memory_read(
+            &resolved(READ_DATA_BY_IDENTIFIER_CAPABILITY),
+            family(),
+            places,
+        )
+    };
+    let read = prepared(&[place("0xA0000010", 2), place("0xA0000020", 4)]).unwrap();
+
+    let transaction = read.transaction();
+    assert_eq!(transaction.safety_class(), TransactionSafetyClass::ReadOnly);
+    assert_eq!(transaction.capability_id(), READ_MEMORY_CAPABILITY);
+    let ordinary = prepared_did_read(0x1945);
+    assert_eq!(
+        transaction.physical_request_id(),
+        ordinary.physical_request_id()
+    );
+    assert_eq!(transaction.backend_route(), ordinary.backend_route());
+
+    let asked: Vec<_> = read
+        .steps()
+        .into_iter()
+        .map(|step| (step.name(), read.payload(step)))
+        .collect();
+    assert_eq!(
+        asked,
+        [
+            // The sessions are not this crate's to build.
+            ("OPEN_SESSION", None),
+            (
+                "READ_MEMORY",
+                Some(&[0x23, 0x14, 0xA0, 0, 0, 0x10, 0x02][..])
+            ),
+            ("READ_MEMORY", Some(&[0x23, 0x14, 0xA0, 0, 0, 0x20, 0x04])),
+            ("CLOSE_SESSION", None),
+        ]
+    );
+
+    let told = |step, bytes: &[u8]| decode_memory_answer(&read, step, bytes);
+    let [first, second] = [0, 1].map(MemoryReadStep::Place);
+    assert_eq!(
+        told(MemoryReadStep::OpenSession, &[0x50, 0x03, 0, 0x32, 1, 0xF4]).unwrap(),
+        MemoryAnswer::Done
+    );
+    assert_eq!(
+        told(first, &[0x63, 0x9B, 0x00]).unwrap(),
+        MemoryAnswer::Bytes(vec![0x9B, 0x00])
+    );
+    assert!(
+        told(second, &[0x63, 0x9B, 0x00]).is_err(),
+        "two bytes are not the four asked for"
+    );
+    match told(second, &[0x7F, 0x23, 0x31]).unwrap() {
+        MemoryAnswer::Negative(negative) => {
+            assert_eq!(negative.code, NegativeResponseCode::RequestOutOfRange)
+        }
+        other => panic!("a refusal was expected, got {other:?}"),
+    }
+    assert!(told(MemoryReadStep::Place(2), &[0x63, 0x9B, 0x00]).is_err());
+
+    // None, or more than one reading has.
+    for count in [0, 5] {
+        assert!(matches!(
+            prepared(&vec![place("0xA0000010", 2); count]),
+            Err(PreparationError::MemoryPlacesOutOfBounds(found)) if found == count
+        ));
+    }
 }
 
 /// The node is made from what the data declares and from nothing else: the

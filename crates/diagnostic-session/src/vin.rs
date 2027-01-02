@@ -341,6 +341,22 @@ impl Draft {
 }
 
 impl VinTables {
+    /// [`Self::example`] for the year the car is described as of, where that
+    /// is one of its `years` and the tables know it; else for the first they
+    /// know of these years.
+    pub fn example_of_year(
+        &self,
+        programme: &str,
+        described: Option<u16>,
+        years: RangeInclusive<u16>,
+        engines: &[String],
+    ) -> Option<String> {
+        described
+            .filter(|year| years.contains(year))
+            .and_then(|year| self.example(programme, year..=year, engines))
+            .or_else(|| self.example(programme, years, engines))
+    }
+
     /// A number these tables read as `programme` in one of `years`: what the
     /// bench's car calls itself (ADR-0049), so that it is recognised by the
     /// very tables that recognise a real one. The serial number is zeros, and
@@ -710,6 +726,23 @@ mod tests {
         // No such car, or no such year of it: no number.
         assert_eq!(tables.example("SYNTHZ", 2010..=2011, &engines), None);
         assert_eq!(tables.example("SYNTHA", 1999..=2001, &engines), None);
+    }
+
+    #[test]
+    fn an_example_number_says_the_year_of_the_car_described() {
+        let tables = tables();
+        let year_of = |described: Option<u16>| {
+            let number = tables
+                .example_of_year("SYNTHA", described, 2009..=2012, &[])
+                .unwrap();
+            tables.decode(&number).model_year
+        };
+        assert_eq!(year_of(Some(2011)), Some(2011));
+        // No year said, one the tables do not know, one of another car: the
+        // first they know of these years.
+        for described in [None, Some(2012), Some(2014)] {
+            assert_eq!(year_of(described), Some(2010), "{described:?}");
+        }
     }
 
     #[test]

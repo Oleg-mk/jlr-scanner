@@ -511,3 +511,85 @@ the codes were cleared there is not known. And a session in which no module gave
 `IMPLEMENTED`, `FIXTURE_TESTED`: the core's tests and the window's, and the built window on a hidden desktop with the computer's own file window,
 in three languages and five sizes: two files of a tester's real sessions, one of each application, on a computer with no session of its own,
 and made-up ones beside eleven kept.
+
+## Amendment, 2027-01-02: the digital model says which engine and which year it has
+
+On the owner's «Так, виправ», to a fault seen while the window was being recorded for prowlone.com (`ADR-0066`): the model of a Discovery with
+the 3.0 V6 said in its configuration that it has 4.2 litres. Three things stood behind it.
+
+1. **A setting was not written where the product reads it.** Since 2026-11-23 the product takes a setting's options as they stand in the byte, the
+   way SDD lists most of them, and shifted down for the few it lists so. The bench went on shifting every one. Of the settings whose bits do not
+   begin at nought two in three came out otherwise than they were meant, as another option of the list or as its "undefined". An option is
+   written by the same rule it is read by now (`ccf::lists_shifted`).
+2. **The engine was drawn from the list like any other setting.** The window tells the model its engine by JLR's code (`AJ126`, `306DT`), as
+   its own catalogue has it: the kind alone, which described the car until now, makes one engine of a 2.7 diesel and a 3.0. The bench looks the
+   code up in one table (`crates/bench-vehicle/src/engine.rs`): what the engine burns, how it breathes, and what SDD's lists call it. Where a
+   car's list has none of those names it says "undefined", and no other engine is named. The car's number stays as it was; it speaks of one
+   engine whichever was chosen, so the fuel goes by the engine too. An engine the table does not know fails the shell's test.
+3. **One list was read in the wrong form, on a real car as well.** SDD lists the two engines of the F-Type of MY14 shifted down (`0x0C`, `0x10`),
+   and the same two for MY16 as they stand (`0x60`, `0x80`). The form is chosen by which more of a list's options fit, and with the error's mark
+   counted the two came out even. The mark is the whole field in either form, and is not counted now. Of 16,378 settings of one byte whose
+   bits do not begin at nought this changes that list alone; a tester's F-Type had answered `0x60` and had no name for its engine.
+
+**Its year had the second of these faults too**, seen in a picture of the mended page: an F-Type of 2014 said 2009.5. SDD calls a year
+`MY201400` and on half of the cars puts no words beside it, and the bench knew it by its words. It goes by the name first now, and by
+the words after that: on one car SDD puts 2012 in words beside the option of 2010.
+
+**The model is never without its gearbox's module, nor without the screen its multimedia network is read through.** With every setting
+in its place some drawn ones ruled them out: eight gears beside an engine whose gearbox SDD defines for six. The setting that
+decides about either holds an option the module is there with. Every other module is there or not as the car is equipped.
+
+**An engine SDD leaves without words has ours**: «AJ133 5,0 л» where the page said `AJ133_50`. A real car's page says so as well.
+
+Counted over the catalogue, 150 pairs of a car's years and an engine whose configuration is read and lists engines: 2.2.9 has the right engine
+in 7, another one in 24 and none in 119; now 136 are named and 14 are undefined, SDD having no name for them. The fuel was another in 18 and is
+the engine's own in all. Of the 9,771 settings the window shows, 488 had been undefined; 17 are, those 14 engines and three that have nothing
+else in their list. The model is as large as it was: 34 modules of 41 answer, on the average.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the tests of the bench, of the core, of the shell and of the window, and the built window on a hidden
+desktop on six cars in three languages. No car was asked anything new.
+
+## Amendment, 2027-01-02, the second: the digital model is one car of one country
+
+On the owner's «Так, впорядкуй». What neither its number nor its engine says was still drawn, every setting by itself, out of the list SDD
+has for it, and made a car that nobody sold: a Discovery with two driven wheels, maps of South America beside a radio for Australia, an
+alarm without the sensors its own memory names, a battery of 90 A·h on one page and of 70 on the next. The show on prowlone.com is open to
+everybody, and who knows the make sees it at once.
+
+1. **One table for every car of the catalogue** (`crates/bench-vehicle/src/equipment.rs`). The side of the wheel, which the car's number
+   says, decides the country, Britain or Germany, and with it the tongue, the measures, the maps, the radio and the lamps. The number and the
+   make say the driven wheels. What another page of the model speaks of is fitted. Where the settings of the testers' cars all said the same, a
+   European car's say it too. What a buyer may have either way is drawn as before.
+2. **One battery.** It is of a type that every module that watches the battery has in its own list; the configuration names it, and the module
+   answers with it.
+3. **What was chosen is written last.** SDD has two settings in the same bits here and there, the telephone and the weight of a passenger in
+   one byte, and the second was drawn over the first. And where SDD keeps the two bytes of one number as two settings, they are of one
+   number: 26,000 km and 365 days to a service.
+4. **Its number says the year of the car described**, where SDD's tables know that year of it. It said the first year of the car's
+   generation whichever was asked. The window's list asks for that first year, so nothing in it changed; it was seen when the show on the site
+   was recorded as a car of 2015 (`ADR-0066`).
+
+**A fault of the product came to light by it.** SDD calls two options of one list by one name: of a Range Rover of 2016 "rear air
+conditioning" stands for two values, one with a module of its own and one without. What a configuration says of the car's modules is worked
+out by the option's name, the name was read as the first of the two, and a silent module could be said not to be in the car although
+it is. Such a name says what both do now, and where they disagree nothing is claimed, as with two settings that disagree. On 10 of the 44
+programme-years whose configuration is read such a name decides about a module: about the camera's on six, the transfer case's and the rear
+climate's on two each, the parking aid's and the soft top's on one each. None of them is a tester's car (`ADR-0046`, its amendment of this
+day).
+
+**A value SDD leaves without words has some in the window**, on a real car too: a number that stands in a name is said as one («26 000 км»,
+«30 с», «235/60 R18»), and the driven wheels, the region of the maps and the cooling fan are named. The two bytes of a number are one row,
+called what it is: how far and how long the car goes between two services. SDD calls the first a distance recorded on some cars, and beside
+«26 000 км» that would have been read as the car's mileage.
+
+**Eight settings are called what they are.** SDD gives 103 settings no name of their own, and the name of their group says what each of them
+is; of eight it says something else: the cooling fan stood under "Trailer/towing", the side of the wheel under "Drive type". And a setting
+without a heading of its own stands before the groups that have one: after them «Ліве кермо» was read as a part of the tyre pressure.
+
+Counted over the catalogue, 167 pairs of a car's years and an engine whose configuration is read: on 149 something was of another
+country, on 137 the alarm lacked a sensor its memory names, on 135 one question was answered two ways in two places, on 73 the two bytes
+of one number were of two; 48 were Land Rovers with two driven wheels. None is so now. Every page that opened opens, and 34 modules of 41
+answer on the average, as before.
+
+`IMPLEMENTED`, `FIXTURE_TESTED`: the tests of the bench, of the library and of the window, each seen to fail first, and the built window on a
+hidden desktop on six cars in three languages. No car was asked anything.

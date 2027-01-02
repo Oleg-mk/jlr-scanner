@@ -1,6 +1,6 @@
 import { Fragment, useRef, useState, type ComponentProps } from "react";
 import { Lock } from "./icons";
-import { CAR_PAGES, PAGES, type PageId, type PageName } from "./pages";
+import { CAR_PAGES, PAGES, type Goal, type PageId, type PageName } from "./pages";
 import { faultWord } from "./sayings";
 import { ANSWER, routeName, type Block, type BlockState, type Fault, type FaultState, type View } from "./view";
 import { T } from "./words";
@@ -10,14 +10,14 @@ export const Sign = ({ says, ...rest }: { says: string } & Omit<ComponentProps<"
 
 /** What a page may ask of the application. */
 export interface Go {
-  /** One of the page's own keys leads to another page: over that one a key leads back here. */
-  (page: PageId): void;
+  /** One of the page's own keys leads to another page, or to one of the engine's checks: over that one a key leads back here. */
+  (goal: Goal): void;
   /** To the page beside it in the menu's order, as by the menu itself. */
   turn: (page: PageId) => void;
   /** One of the page's own keys leads to another of its lists: the way back is over it, under the name given. */
   within: (label: string, undo: () => void) => void;
-  /** Whether a page has nothing for this car, whatever is done: no key turns to it, and the page after it is turned to. */
-  lacks: (page: PageId) => boolean;
+  /** Whether a page, or a check, has nothing for this car, whatever is done: no key turns to it, and the page after it is turned to. */
+  lacks: (goal: Goal) => boolean;
   /** The page whose key led to the one open now, and the way back to it; null where the person came by the menu. */
   back: { page: PageId; label: string | null; press: () => void } | null;
 }

@@ -7,7 +7,12 @@ import { T } from "./words";
 
 /** What is wrong with a digital model, by the core's own numbers of it; every number between is a set of faults of its own. */
 export const HEALTHY = 0;
-export const LAST_FAULTS = 982;
+export const LAST_FAULTS = 979;
+/** On what ground it was driven (ADR-0068), and every other model on roads alone: counters that were erased and begun anew, and one that saw mud, sand and rocks. */
+export const ERASED_COUNTERS = 980;
+export const ROUGH_GROUND = 981;
+/** The timing chain of its engine has stretched farther than it may (ADR-0067). */
+export const STRETCHED_CHAIN = 982;
 /** What its alarm remembers (ADR-0065), of every other model nothing: two weeks of a switch that takes a closed bonnet for an open one, and one night. */
 export const BONNET_SWITCH = 983;
 export const NIGHT_OF_ALARMS = 984;
@@ -47,9 +52,11 @@ export interface Shows {
   gearbox: boolean;
   gears: boolean;
   mixture: boolean;
+  chain: boolean;
   adblue: boolean;
   crashes: boolean;
   alarm: boolean;
+  terrain: boolean;
   dressed: boolean;
   slow: boolean;
   silent: boolean;
@@ -85,9 +92,11 @@ export function showsOf(asked: ModuleSurveyEntry[], offers: Offers): Shows {
     gearbox: offers.gearboxOffer === "READY",
     gears: offers.gearboxOffer === "READY" && offers.gearsOffer,
     mixture: engine && offers.fuelTrimOffer === "READY",
+    chain: engine && offers.chainOffer === "READY",
     adblue: engine && offers.adblueOffer === "READY",
     crashes: offers.crashOffer === "READY",
     alarm: offers.alarmOffer === "READY",
+    terrain: offers.terrainOffer === "READY",
     dressed: asked.some(({ ecuFamily }) => ecuFamily === CLUSTER) && asked.some(({ ecuFamily }) => FORGOTTEN.includes(ecuFamily)),
     slow: engine,
     silent: asked.filter((block) => block.backendRoute === "ms-can").length >= LINE_BLOCKS,
@@ -100,9 +109,11 @@ export function canShow(scenario: number, shows: Shows | null): boolean {
   if (scenario === YOUNG_GEARBOX || scenario === WORN_GEARBOX) return shows.gearbox;
   if (scenario === SLIPPING_GEARBOX) return shows.gears;
   if (scenario === SUCKS_AIR || scenario === SHORT_OF_FUEL) return shows.mixture;
+  if (scenario === STRETCHED_CHAIN) return shows.chain;
   if (scenario === WARNS_OF_ADBLUE || scenario === ADBLUE_OVERFULL) return shows.adblue;
   if (scenario >= ANOTHERS_AIRBAGS && scenario <= CRASHED) return shows.crashes;
   if (scenario === NIGHT_OF_ALARMS || scenario === BONNET_SWITCH) return shows.alarm;
+  if (scenario === ROUGH_GROUND || scenario === ERASED_COUNTERS) return shows.terrain;
   return scenario === MISFIRING ? shows.misfire : scenario === SLOW_ENGINE ? shows.slow : shows.silent;
 }
 
@@ -112,6 +123,7 @@ export function troubleOf({ scenario }: Model): string {
   if (scenario === MISFIRING) return T("Пропуски запалювання");
   if (scenario === SUCKS_AIR) return T("Підсмоктується повітря");
   if (scenario === SHORT_OF_FUEL) return T("Бракує палива");
+  if (scenario === STRETCHED_CHAIN) return T("Розтягнутий ланцюг ГРМ");
   if (scenario === WORN_GEARBOX) return T("Зношений фрикціон коробки");
   if (scenario === YOUNG_GEARBOX) return T("Коробка ще вчиться");
   if (scenario === SLIPPING_GEARBOX) return T("Четверта передача не вмикається");
@@ -124,6 +136,8 @@ export function troubleOf({ scenario }: Model): string {
   if (scenario === ANOTHERS_AIRBAGS) return T("Блок подушок від іншого авто");
   if (scenario === NIGHT_OF_ALARMS) return T("Сигналізація вночі");
   if (scenario === BONNET_SWITCH) return T("Датчик капота");
+  if (scenario === ROUGH_GROUND) return T("Їздило бездоріжжям");
+  if (scenario === ERASED_COUNTERS) return T("Стерті лічильники бездоріжжя");
   if (scenario === SLOW_ENGINE) return T("Двигун відповідає довго");
   if (scenario === SILENT_LINE) return T("Мовчить лінія {line}", { line: "MS-CAN" });
   return T("Несправності №{n}", { n: scenario });

@@ -15,18 +15,22 @@ import type {
   KeptGears,
   KeptMisfire,
   KeptStopStart,
+  KeptTimingChain,
   MisfireOffer,
   MisfireSnapshot,
   StopStartOffer,
   StopStartSnapshot,
+  TerrainModesOffer,
+  TimingChainOffer,
+  TimingChainSnapshot,
 } from "./contracts.generated";
 import type { Named } from "./session";
 
 /**
- * A check made with the car in hand while its page is open: the core repeats its reads, and the window looks. Six go this
+ * A check made with the car in hand while its page is open: the core repeats its reads, and the window looks. Seven go this
  * way: of the engine's own stops and starts (ADR-0055), of the misfires of its cylinders (ADR-0056), of what the automatic
- * gearbox has learned and of whether its gears engage (ADR-0057), of the mixture the engine burns (ADR-0058), and of the fluid
- * that cleans its exhaust (ADR-0059).
+ * gearbox has learned and of whether its gears engage (ADR-0057), of the mixture the engine burns (ADR-0058), of the fluid
+ * that cleans its exhaust (ADR-0059), and of its timing chain (ADR-0067).
  */
 interface Made {
   state: "IDLE" | "RUNNING" | "FINISHED";
@@ -43,10 +47,13 @@ export interface Offers {
   gearsOffer: boolean;
   fuelTrimOffer: FuelTrimOffer;
   adblueOffer: AdBlueOffer;
+  chainOffer: TimingChainOffer;
   /** No check, but asked of the car as they are: what the airbags' block remembers of crashes (ADR-0060). */
   crashOffer: CrashRecordOffer;
   /** Nor this: what the body's block remembers of the alarm (ADR-0065). */
   alarmOffer: AlarmMemoryOffer;
+  /** Nor this: on what ground the car was driven (ADR-0068). */
+  terrainOffer: TerrainModesOffer;
 }
 
 /** Whether the core is making it, by what was last heard of it. */
@@ -90,6 +97,12 @@ export const keptAdBlue = (seen: Seen<AdBlueSnapshot>, before: KeptAdBlue | null
   seen === null || seen === "failed" || seen.finding === null || seen.finding === "NOT_TOLD" || seen.finding === "NOT_FITTED"
     ? before
     : { finding: seen.finding, level: seen.level, faults: seen.faults, drove: seen.road?.seconds ?? null };
+
+/** The chain's is one in which its stretch was read: what an engine unknown or still cold has to say is of no chain. */
+export const keptChain = (seen: Seen<TimingChainSnapshot>, before: KeptTimingChain | null): KeptTimingChain | null =>
+  seen === null || seen === "failed" || seen.verdict === null || seen.stretch.value === null
+    ? before
+    : { verdict: seen.verdict, finding: seen.finding, stretch: seen.stretch.value, shift: seen.shift.value };
 
 export interface Hands<S extends Made> {
   /** The car, where it is in hand and has been read; nothing is begun without it. */

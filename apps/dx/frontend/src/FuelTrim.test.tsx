@@ -22,6 +22,13 @@ const holding = (...names: string[]) => ({ answers: { PCM: read("PCM", { dtcs: n
 const key = (name: string | RegExp) => screen.getByRole("button", { name });
 const menu = (id: PageId) => [...document.querySelectorAll<HTMLElement>(".nav button")][PAGES.findIndex((page) => page.id === id)];
 const title = () => document.querySelector(".head h2")?.textContent;
+/** The engine's checks are views of one page (2027-01-02): the name of the open one, and the key of each. */
+const view = () => document.querySelector(".split .panelhead h3")?.textContent;
+const tab = (name: RegExp) => within(screen.getByRole("group", { name: "Перевірки двигуна" })).getByRole("button", { name });
+const open = () => {
+  fireEvent.click(menu("engine"));
+  fireEvent.click(tab(/^Суміш/));
+};
 const plain = (text: string | null | undefined) => (text ?? "").replaceAll("\u00a0", " ").replaceAll("\u2060", "");
 const said = () => plain(document.querySelector(".spdo")?.textContent);
 const heads = () => [...document.querySelectorAll(".headbtns button")].map((one) => one.textContent);
@@ -101,8 +108,9 @@ describe("the mixture the engine burns (ADR-0058)", () => {
     ["NOT_IN_DATA", "Перевірки паливної суміші в даних ще немає", /старші за програму/],
   ] as const)("is closed where there is nothing to show, and says why: %s", async (offer, head, words) => {
     const car = await checked({ fuelTrimOffer: () => offer });
-    expect(menu("fueltrim")).toHaveClass("closed");
-    fireEvent.click(menu("fueltrim"));
+    open();
+    expect(view()).toBe("Пропуски запалювання");
+    expect(tab(/^Суміш/)).toHaveAccessibleName(/ще закрита$/);
     const window = within(screen.getByRole("dialog"));
     expect(window.getByRole("heading")).toHaveTextContent(head);
     expect(window.getByText(words)).toBeVisible();
@@ -111,7 +119,7 @@ describe("the mixture the engine burns (ADR-0058)", () => {
 
   it("leads the person through the two measurements, and says that the mixture is in order", async () => {
     const car = await checked({ fuelTrim: measuring() });
-    fireEvent.click(menu("fueltrim"));
+    open();
     await waitFor(() => expect(said()).toContain("Холостий хід виміряно"));
     expect(tiles()).toEqual([
       "Оберти | ✓треба 2 000 | 2 040 об/хв",
@@ -134,15 +142,15 @@ describe("the mixture the engine burns (ADR-0058)", () => {
     expect(plain(document.querySelector(".gbfacts")?.textContent)).toBe("Кодів про суміш немаєу блоці двигунаРізниця між рядами 1,6 %норма до 3");
     // Not all is told by these numbers: the two pages that go on from here lead back.
     fireEvent.click(within(document.querySelector(".spdo") as HTMLElement).getByRole("button", { name: "Пропуски запалювання" }));
-    expect(title()).toBe("Пропуски запалювання");
+    expect([title(), view()]).toEqual(["Двигун", "Пропуски запалювання"]);
     expect(heads()[0]).toBe("← Повернутися до паливної суміші");
     fireEvent.click(key("← Повернутися до паливної суміші"));
-    expect(title()).toBe("Паливна суміш");
+    expect([title(), view()]).toEqual(["Двигун", "Паливна суміш"]);
   });
 
   it("leads to no page that this engine has closed for good", async () => {
     await checked({ misfireOffer: () => "NO_CHECK", fuelTrim: memory() });
-    fireEvent.click(menu("fueltrim"));
+    open();
     await waitFor(() => expect(said()).toContain("Суміш у нормі"));
     expect(said()).toContain("Подивіться коди.");
     const keys = [...document.querySelectorAll(".spdo .sptodo button")].map((one) => one.textContent);
@@ -151,7 +159,7 @@ describe("the mixture the engine burns (ADR-0058)", () => {
 
   it("names the row that is short of fuel, sends to the code with every cause, and puts every number into the report", async () => {
     await checked({ fuelTrim: starved(), ...holding("P0174-00") });
-    fireEvent.click(menu("fueltrim"));
+    open();
     await waitFor(() => expect(said()).toContain("Ряд 2: бідна суміш"));
     expect(tiles()).toEqual([
       "Оберти | двигун стоїть | 0 об/хв",
@@ -178,7 +186,7 @@ describe("the mixture the engine burns (ADR-0058)", () => {
 
   it("shows by the load and the speed what the older engines keep so, a table for each row of cylinders", async () => {
     await checked({ fuelTrim: older(), ...holding("P0171-00", "P0174-00") });
-    fireEvent.click(menu("fueltrim"));
+    open();
     await waitFor(() => expect(said()).toContain("Схоже на підсмокт повітря"));
     expect(said()).toContain("Обидва ряди бідні лише за малого навантаження і низьких обертів: двигун додає до +19,3 % палива, норма до +8,5. Під навантаженням усе гаразд.");
     expect(tiles()[2]).toBe("Навчено | ділянок в обох рядах | 30 з 32");
@@ -222,13 +230,15 @@ describe("the mixture the engine burns (ADR-0058)", () => {
       gears: null,
       fuelTrim: kept(leaking()),
       adblue: null,
+      timingChain: null,
       crashRecords: null,
       alarmMemory: null,
+      terrainModes: null,
       mayBeGateway: [],
       writtenBy: null,
     };
     await checked({ history: { kept: true, sessions: [earlier], unreadable: 0 } });
-    fireEvent.click(menu("fueltrim"));
+    open();
     await waitFor(() => expect(said()).toContain("Суміш у нормі"));
     fireEvent.click(menu("sessions"));
     await waitFor(() => expect(document.querySelectorAll("tbody tr").length).toBeGreaterThan(1));
@@ -249,7 +259,7 @@ describe("the mixture the engine burns (ADR-0058)", () => {
     fireEvent.click(menu("cause"));
     fireEvent.click(await screen.findByLabelText("Тягне погано"));
     fireEvent.click(await screen.findByRole("button", { name: "Відкрити" }));
-    expect(title()).toBe("Паливна суміш");
+    expect(view()).toBe("Паливна суміш");
   });
 });
 

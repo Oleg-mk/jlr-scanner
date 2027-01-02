@@ -19,6 +19,7 @@ import {
   type NameTables,
   type Offer,
 } from "./liveView";
+import { InProgram } from "./show/InProgram";
 import { clock, counts, T, whole, type Language } from "./words";
 
 interface SaidProps {
@@ -251,6 +252,7 @@ export const Pick = memo(function Pick({
         value={query}
         onChange={(event) => onQuery(event.target.value)}
       />
+      <InProgram of="parameters" />
       <div className="lvseg" role="group" aria-label={T("Що показати")}>
         <button type="button" aria-pressed={!isBeyond} onClick={() => onBeyond(null)}>
           {T("Перелік")}

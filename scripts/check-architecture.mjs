@@ -662,8 +662,8 @@ if (
 // called: a rule by the name's beginning sees only the names it expects.
 const udsRequestBlock = udsSource.slice(udsSource.indexOf("impl UdsRequest {"));
 const udsRequests = [...udsRequestBlock.slice(0, udsRequestBlock.indexOf(String.fromCharCode(10) + "}")).matchAll(/^ {4}pub fn (\w+)\([^)]*\) -> (?:Self|Option<Self>|Result<Self)/gm)].map((found) => found[1]).sort().join(" ");
-if (udsRequests !== "clear_diagnostic_information diagnostic_session_control read_data_by_identifier read_dtc_information routine_control routine_start_for_node routine_start_with_option tester_present") {
-  failures.push(`UDS makes other requests than the eight its ADRs name: ${udsRequests}`);
+if (udsRequests !== "clear_diagnostic_information diagnostic_session_control read_data_by_identifier read_dtc_information read_memory_by_address routine_control routine_start_for_node routine_start_with_option tester_present") {
+  failures.push(`UDS makes other requests than the nine its ADRs name: ${udsRequests}`);
 }
 
 // ADR-0029 decision 7, amended by ADR-0036 step 1: the K-line protocol
@@ -907,6 +907,57 @@ for (const path of [
     failures.push(`${path} builds a reading behind a gateway by hand; only uds-execution may (ADR-0036, 2026-12-17)`);
   }
 }
+// ADR-0067: a module's memory is read at the places the loaded data declares
+// for the software the module has named, and at no other. A place is made one
+// way, of the data's own words; the reading is a prepared type of its own,
+// which the ordinary read path refuses; the cable's side takes that and a time;
+// one service of the core makes the places; and what the window may say of it
+// is the car. No address ever comes from a caller.
+const inUnix = async (path) => (await readFile(new URL(path, root), "utf8")).replaceAll("\r\n", "\n");
+const codeOf = (source) => source.split("#[cfg(test)]")[0].split("\n").filter((line) => !line.trim().startsWith("//")).join("\n");
+const blockOf = (source, head) => {
+  const start = source.indexOf(head);
+  return start < 0 ? "" : source.slice(start, source.indexOf("\n}", start));
+};
+const memoryPrepared = codeOf(await inUnix("crates/uds-execution/src/memory.rs"));
+const placeBlock = blockOf(memoryPrepared, "impl MemoryPlace {");
+const placeMakers = [...placeBlock.matchAll(/^ {4}pub fn (\w+)\([^)]*\) -> (?:Self|Option<Self>|Result<Self)/gm)].map((found) => found[1]);
+if (placeMakers.join(" ") !== "declared" ||
+    (memoryPrepared.match(/\bimpl MemoryPlace\b/g) ?? []).length !== 1 ||
+    !/pub fn declared\(address: &str, size: u8\) -> Result<Self, PreparationError>/.test(placeBlock)) {
+  failures.push("uds-execution's MemoryPlace must be made one way, of the data's own words: declared(address, size) (ADR-0067)");
+}
+for (const closed of ["MemoryPlace", "PreparedMemoryRead"]) {
+  const body = blockOf(memoryPrepared, `pub struct ${closed} {`);
+  if (body === "" || /^\s{4}pub /m.test(body)) {
+    failures.push(`uds-execution's ${closed} must keep its fields private (ADR-0067)`);
+  }
+}
+const memoryLive = codeOf(await inUnix("crates/mongoose-jlr/src/memory.rs"));
+if (!/pub fn execute_prepared_memory_read\(\s*&mut self,\s*read: &PreparedMemoryRead,\s*timeout: Duration,\s*\)/.test(memoryLive) ||
+    (memoryLive.match(/\bpub(?:\([^)]*\))?\s+fn\b/g) ?? []).length !== 1 ||
+    /UdsRequest::(?!diagnostic_session_control\()/.test(memoryLive)) {
+  failures.push("the live reading of a module's memory must be the one function that takes a PreparedMemoryRead and a time, and make no request of its own but the two sessions (ADR-0067)");
+}
+if ([...blockOf(contractsSource.replaceAll("\r\n", "\n"), "pub struct TimingChainRequest {").matchAll(/^ {4}pub (\w+):/gm)].map((found) => found[1]).join(" ") !== "context vin") {
+  failures.push("the request to check the timing chain must name the car and nothing else (ADR-0067)");
+}
+const readsByAddress = [], placesMade = [];
+for (const name of (await readdir(fileURLToPath(new URL("crates/", root)))).sort()) {
+  const source = fileURLToPath(new URL(`crates/${name}/src/`, root));
+  for (const path of await rustFiles(source)) {
+    const text = codeOf((await readFile(path, "utf8")).replaceAll("\r\n", "\n"));
+    const at = path.replaceAll("\\", "/").split("/crates/").at(-1);
+    if (/\bread_memory_by_address\(/.test(text) && name !== "uds") readsByAddress.push(at);
+    if (/\bMemoryPlace::declared\b/.test(text)) placesMade.push(at);
+    if (name !== "uds-execution" && /(?<!-> )\b(MemoryPlace|PreparedMemoryRead)\s*\{/.test(text)) {
+      failures.push(`${at} builds a reading of a module's memory by hand; only uds-execution may (ADR-0067)`);
+    }
+  }
+}
+if (readsByAddress.join(" ") !== "uds-execution/src/memory.rs" || placesMade.join(" ") !== "app-core/src/timing_chain_service.rs") {
+  failures.push(`a read by address is made in uds-execution's memory.rs alone, of places made in the chain's check alone: ${readsByAddress.join(", ")}; ${placesMade.join(", ")} (ADR-0067)`);
+}
 // The application core and the shell may look a declaration up in the table
 // and may not build the type any other way: no struct literal of it anywhere
 // outside uds-execution. The routine service and its composition moved from
@@ -989,10 +1040,12 @@ const DX_COMMANDS = [
   "gearbox_offer", "start_gearbox_check", "get_gearbox_state", "stop_gearbox_check",
   "gears_offer", "start_gears_check", "get_gears_state", "stop_gears_check",
   "fuel_trim_offer", "start_fuel_trim_check", "get_fuel_trim_state", "stop_fuel_trim_check",
+  "timing_chain_offer", "start_timing_chain_check", "get_timing_chain_state", "stop_timing_chain_check",
   "adblue_offer", "start_adblue_check", "get_adblue_state", "stop_adblue_check",
   "start_beyond_read", "get_beyond_state",
   "crash_record_offer", "start_crash_record_read", "get_crash_record_state",
   "alarm_memory_offer", "start_alarm_memory_read", "get_alarm_memory_state",
+  "terrain_modes_offer", "start_terrain_modes_read", "get_terrain_modes_state",
   "start_car_past_read", "get_car_past_state",
   "start_live_read", "get_live_read_state", "stop_live_read", "live_lists", "get_generic_identifiers", "get_parameter_names",
   "set_service_mode", "clear_dtcs", "start_routine_run", "get_routine_run_state", "stop_routine_run", "start_sub_network_read", "get_sub_network_state", "finish_sub_network_read",
@@ -1021,13 +1074,21 @@ if (serverAddress === undefined || (await connects("dx")) !== `${OWN} ${serverAd
 if ((await connects("scanner")) !== OWN) {
   failures.push("ProwlOne's window may ask nothing of the internet (ADR-0050)");
 }
+// The show of its window in a browser (ADR-0066) is built apart and asks the site it stands on for its own recording. The application takes
+// from it what says where the two differ, and neither the core that plays a recording nor the page that asks for one.
 const WAYS_OUT = /\bfetch\(|XMLHttpRequest|new WebSocket|EventSource|sendBeacon|importScripts/g;
+const ASKS_ONCE = ["apps/dx/frontend/src/cloud.ts", "apps/dx/frontend/src/show/main.tsx"];
 for (const directory of ["apps/scanner/frontend/src/", "apps/dx/frontend/src/", "apps/look/"]) {
   for (const path of await sourceFiles(fileURLToPath(new URL(directory, root)))) {
     if (/\.test\.tsx?$/.test(path)) continue;
-    const ways = ((await readFile(path, "utf8")).match(WAYS_OUT) ?? []).length;
-    const allowed = path.replaceAll("\\", "/").endsWith("apps/dx/frontend/src/cloud.ts") ? 1 : 0;
+    const text = await readFile(path, "utf8");
+    const at = path.replaceAll("\\", "/");
+    const ways = (text.match(WAYS_OUT) ?? []).length;
+    const allowed = ASKS_ONCE.some((one) => at.endsWith(one)) ? 1 : 0;
     if (ways !== allowed) failures.push(`${path} asks the internet in ${ways} places, where ${allowed} may (ADR-0050)`);
+    const taken = at.includes("/src/show/") ? [] : [...text.matchAll(/["']\.\/show\/(\w+)["']/g)].map(([, name]) => name);
+    const other = taken.filter((name) => name !== "show" && name !== "InProgram");
+    if (other.length > 0) failures.push(`${path} takes ${other.join(", ")} of the show in a browser into the application (ADR-0066)`);
   }
 }
 const crateFolders = (await readdir(fileURLToPath(new URL("crates/", root)))).map((name) => `crates/${name}`);

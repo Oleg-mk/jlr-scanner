@@ -45,7 +45,9 @@ mod procedure;
 mod routine_profile;
 mod scales;
 mod stop_start;
+mod terrain_modes;
 mod text;
+mod timing_chain;
 mod variant;
 mod vin;
 mod xml;
@@ -134,11 +136,15 @@ pub use stop_start::{
     ConditionWords, ReasonWords, StopStartAdapter, StopStartLeftOut, StopStartWords,
     STOP_START_PARSER_ID, STOP_START_PARSER_VERSION,
 };
+pub use terrain_modes::{
+    TerrainModesExcepted, TerrainModesShelf, TERRAIN_MODES_PARSER_ID, TERRAIN_MODES_PARSER_VERSION,
+};
 pub use text::{
     is_failure_type_id, is_module_description_id, is_text_item_id, ModuleTextAdapter,
     FAILURE_TYPE_NAME_CLAIM_PREFIX, LEGACY_MODULE_NAME_CLAIM_PREFIX, MODULE_NAME_CLAIM_PREFIX,
     MODULE_TEXT_PARSER_ID,
 };
+pub use timing_chain::{TimingChainShelf, TIMING_CHAIN_PARSER_ID, TIMING_CHAIN_PARSER_VERSION};
 pub use variant::{
     CarList, VariantQualifiersAdapter, VARIANT_QUALIFIERS_CLAIM, VARIANT_QUALIFIERS_PARSER_ID,
 };

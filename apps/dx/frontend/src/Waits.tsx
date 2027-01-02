@@ -47,6 +47,14 @@ const LACK: Record<Made, Partial<Record<Lack, readonly [title: string, words: st
     data: [W("Читання пам’яті сигналізації в даних ще немає"), OLD_DATA],
     none: [W("Блок кузова не дає пам’яті сигналізації"), W("На запит він відповів відмовою. Що вмикало сигналізацію, звідси не видно.")],
   },
+  terrain: {
+    car: [
+      W("Це авто не рахує, де ним їздили"),
+      W("Кілометри й години бездоріжжям рахують Land Rover і Range Rover з перемикачем Terrain Response, і то не всі. Цього авто серед них немає."),
+    ],
+    data: [W("Читання лічильників бездоріжжя в даних ще немає"), OLD_DATA],
+    none: [W("Блок не дає лічильників бездоріжжя"), W("На запит він відповів відмовою. Чи їздило авто бездоріжжям, звідси не видно.")],
+  },
   stopstart: {
     car: [
       W("Для цього авто перевірки стоп-старту немає"),
@@ -79,6 +87,13 @@ const LACK: Record<Made, Partial<Record<Lack, readonly [title: string, words: st
     ],
     data: [W("Перевірки паливної суміші в даних ще немає"), OLD_DATA],
   },
+  chain: {
+    car: [
+      W("Для цього двигуна такої перевірки немає"),
+      W("Виміряти, наскільки розтягнувся ланцюг ГРМ, можна лише в дизеля 2.0, який ставили приблизно від 2015 року. Двигун цього авто інший."),
+    ],
+    data: [W("Перевірки ланцюга ГРМ у даних ще немає"), OLD_DATA],
+  },
   adblue: {
     car: [
       W("Для цього авто такої перевірки немає"),
@@ -92,10 +107,18 @@ const LACK: Record<Made, Partial<Record<Lack, readonly [title: string, words: st
   },
 };
 
+/** The engine has none of the three. */
+const NO_ENGINE_CHECKS = [
+  W("Для цього двигуна таких перевірок немає"),
+  W("Пропуски запалювання й паливну суміш показують бензинові двигуни, і то не всі, а розтягнення ланцюга ГРМ — дизель 2.0. Двигуна цього авто серед них немає."),
+] as const;
+
 /** The same of the page asked for; nothing where steps lead to it. */
 function lackWords(place: Place, state: SessionState): readonly [title: string, words: string] | null {
   const lack = lackOf(place, state);
-  return lack === null || !isMade(place) ? null : (LACK[place][lack] ?? null);
+  if (lack === null) return null;
+  if (place === "engine") return lack === "data" ? LACK.chain.data! : NO_ENGINE_CHECKS;
+  return isMade(place) ? (LACK[place][lack] ?? null) : null;
 }
 
 /** The same step once it is done. */

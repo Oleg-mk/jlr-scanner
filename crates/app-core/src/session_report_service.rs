@@ -63,6 +63,8 @@ pub struct SessionReportService {
     gears_checks: Vec<Record>,
     /// Checks of the mixture the engine burns (`ADR-0058`).
     fuel_trim_checks: Vec<Record>,
+    /// Checks of the timing chain (`ADR-0067`).
+    timing_chain_checks: Vec<Record>,
     /// Checks of the exhaust fluid, and the drives after them (`ADR-0059`).
     adblue_checks: Vec<Record>,
     /// Readings of what the airbags' module remembers of crashes (`ADR-0060`).
@@ -72,6 +74,8 @@ pub struct SessionReportService {
     crashes: Vec<Record>,
     /// Readings of what set the alarm off (`ADR-0065`).
     alarm_memories: Vec<Record>,
+    /// And of the modes for rough ground (`ADR-0068`).
+    terrain_modes: Vec<Record>,
     /// What the car remembers of its past (`ADR-0062`), and the same without
     /// what a module says of a crash.
     car_pasts: Vec<Record>,
@@ -143,10 +147,12 @@ impl SessionReportService {
             gearbox_checks: Vec::new(),
             gears_checks: Vec::new(),
             fuel_trim_checks: Vec::new(),
+            timing_chain_checks: Vec::new(),
             adblue_checks: Vec::new(),
             crash_records: Vec::new(),
             crashes: Vec::new(),
             alarm_memories: Vec::new(),
+            terrain_modes: Vec::new(),
             car_pasts: Vec::new(),
             pasts_without_crashes: Vec::new(),
             beyond_reads: Vec::new(),
@@ -257,10 +263,12 @@ impl SessionReportService {
             + self.gearbox_checks.len()
             + self.gears_checks.len()
             + self.fuel_trim_checks.len()
+            + self.timing_chain_checks.len()
             + self.adblue_checks.len()
             + self.crash_records.len()
             + self.crashes.len()
             + self.alarm_memories.len()
+            + self.terrain_modes.len()
             + self.car_pasts.len()
             + self.beyond_reads.len()
             + self.car_identifications.len();
@@ -337,6 +345,12 @@ impl SessionReportService {
         Ok(())
     }
 
+    /// One check of the timing chain (`ADR-0067`).
+    pub fn add_timing_chain_check(&mut self, json: &str) -> Result<(), String> {
+        self.timing_chain_checks.push(record(json)?);
+        Ok(())
+    }
+
     /// One check of the exhaust fluid, or a drive after it (`ADR-0059`).
     pub fn add_adblue_check(&mut self, json: &str) -> Result<(), String> {
         self.adblue_checks.push(record(json)?);
@@ -367,6 +381,13 @@ impl SessionReportService {
     /// One reading of what set the alarm off (`ADR-0065`).
     pub fn add_alarm_memory(&mut self, json: &str) -> Result<(), String> {
         self.alarm_memories.push(record(json)?);
+        Ok(())
+    }
+
+    /// One reading of how far the car was driven in each of its modes for
+    /// rough ground (`ADR-0068`).
+    pub fn add_terrain_modes(&mut self, json: &str) -> Result<(), String> {
+        self.terrain_modes.push(record(json)?);
         Ok(())
     }
 
@@ -533,6 +554,7 @@ impl SessionReportService {
                 ("gearbox_checks", many(&self.gearbox_checks)),
                 ("gears_checks", many(&self.gears_checks)),
                 ("fuel_trim_checks", many(&self.fuel_trim_checks)),
+                ("timing_chain_checks", many(&self.timing_chain_checks)),
                 ("adblue_checks", many(&self.adblue_checks)),
                 (
                     CRASH_RECORDS,
@@ -540,6 +562,7 @@ impl SessionReportService {
                 ),
                 (CRASHES_LEFT_OUT, one(&0)?),
                 ("alarm_memories", many(&self.alarm_memories)),
+                ("terrain_modes", many(&self.terrain_modes)),
                 (CAR_PASTS, many(&self.car_pasts)),
                 ("beyond_reads", many(&self.beyond_reads)),
                 ("module_passports", many(&self.module_passports)),
@@ -906,9 +929,11 @@ mod tests {
             SessionReportService::add_gearbox_check,
             SessionReportService::add_gears_check,
             SessionReportService::add_fuel_trim_check,
+            SessionReportService::add_timing_chain_check,
             SessionReportService::add_adblue_check,
             SessionReportService::add_crash_record,
             SessionReportService::add_alarm_memory,
+            SessionReportService::add_terrain_modes,
             SessionReportService::add_beyond_read,
             SessionReportService::add_module_passport,
             SessionReportService::add_ccf_read,
@@ -966,6 +991,8 @@ mod tests {
                 "standard_obd_reads",
                 "stop_start_checks",
                 "sub_network_reads",
+                "terrain_modes",
+                "timing_chain_checks",
             ]
         );
         assert_eq!(

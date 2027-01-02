@@ -1,5 +1,5 @@
 import { enginesOf } from "./engines";
-import { isMade, type Made, type Place } from "./pages";
+import { ENGINE_CHECKS, isMade, type Made, type Place } from "./pages";
 import type { Named, SessionState } from "./session";
 
 /**
@@ -28,11 +28,14 @@ const NEEDS: Record<Place, "nothing" | "data" | "car" | "check"> = {
   mileage: "check",
   crashes: "check",
   alarm: "check",
+  terrain: "check",
   battery: "check",
   stopstart: "check",
+  engine: "check",
   misfire: "check",
-  gearbox: "check",
   fueltrim: "check",
+  chain: "check",
+  gearbox: "check",
   adblue: "check",
   model: "data",
 };
@@ -45,12 +48,22 @@ const NEEDS: Record<Place, "nothing" | "data" | "car" | "check"> = {
 export const isEngineAwaited = ({ engine, car }: Named): boolean => engine === null && enginesOf(car).length > 1;
 
 /** Whether this car has the check of that page, and what of it is still to be said where it has. */
-export const offerOf = (place: Made, { stopStartOffer, misfireOffer, gearboxOffer, fuelTrimOffer, adblueOffer, crashOffer, alarmOffer }: SessionState) =>
-  ({ stopstart: stopStartOffer, misfire: misfireOffer, gearbox: gearboxOffer, fueltrim: fuelTrimOffer, adblue: adblueOffer, crashes: crashOffer, alarm: alarmOffer })[place];
+export const offerOf = (place: Made, state: SessionState) =>
+  ({
+    stopstart: state.stopStartOffer,
+    misfire: state.misfireOffer,
+    fueltrim: state.fuelTrimOffer,
+    chain: state.chainOffer,
+    gearbox: state.gearboxOffer,
+    adblue: state.adblueOffer,
+    crashes: state.crashOffer,
+    alarm: state.alarmOffer,
+    terrain: state.terrainOffer,
+  })[place];
 /** That check as it was last seen. */
-const seenOf = (place: Made, { stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, alarm }: SessionState) =>
+const seenOf = (place: Made, { stopStart, misfire, fuelTrim, chain, gearbox, gears, adblue, crashes, alarm, terrain }: SessionState) =>
   // The gearbox's page has two of them: either is something to show.
-  ({ stopstart: stopStart, misfire, gearbox: gearbox ?? gears, fueltrim: fuelTrim, adblue, crashes, alarm })[place];
+  ({ stopstart: stopStart, misfire, fueltrim: fuelTrim, chain, gearbox: gearbox ?? gears, adblue, crashes, alarm, terrain })[place];
 
 /**
  * A page may have nothing for this car, whatever is done: SDD has no such check for it, the data of this computer are older
@@ -59,6 +72,11 @@ const seenOf = (place: Made, { stopStart, misfire, gearbox, gears, fuelTrim, adb
  */
 export type Lack = "car" | "data" | "silent" | "none";
 export function lackOf(place: Place, state: SessionState): Lack | null {
+  if (place === "engine") {
+    // Its page has nothing where none of its checks is for this car; of one the data may be too old to say.
+    const lacks = ENGINE_CHECKS.map((one) => lackOf(one, state));
+    return lacks.includes(null) ? null : lacks.includes("data") ? "data" : "car";
+  }
   if (!isMade(place)) return null;
   const offer = offerOf(place, state);
   if (offer === "NO_ANSWER") return "silent";
@@ -72,6 +90,11 @@ export function lackOf(place: Place, state: SessionState): Lack | null {
  */
 export function stepsTo(place: Place, state: SessionState): Step[] | null {
   if (lackOf(place, state) !== null) return [];
+  if (place === "engine") {
+    // It opens with the first of its checks that has something to show; until then the steps to them are the same.
+    const all = ENGINE_CHECKS.map((one) => stepsTo(one, state));
+    return all.includes(null) ? null : (all.find((steps) => steps !== null && steps.length > 0) ?? []);
+  }
   // Professional has every car's sessions there, and opens one from a file (2027-01-01): no car is wanted for those.
   if (place === "sessions" && state.isPro) return null;
   const need = NEEDS[place];

@@ -376,20 +376,9 @@ pub fn decode(parameter: &CcfParameter, block: &[u8]) -> CcfValue {
     value
 }
 
-/// The number a span holds under a mask: one byte masked and shifted down
-/// to its first set bit, several bytes read big-endian whole.
-/// The value an enumeration's or a boolean's options are matched against.
-///
-/// SDD writes most options IN PLACE — the field's bits where they sit in the
-/// byte: speed control at mask `0xE0` lists `0x20`, `0x40`, `0x60`. A few
-/// parameters list them SHIFTED down to bit 0 instead: the coolant warning
-/// of the L319 and L320 of MY10 at mask `0xF0` lists `0x01`, `0x02`, …
-/// Across SDD's configuration documents 15,240 one-byte fields read in
-/// place, 23 shifted, and the rest the same either way. Which form a
-/// parameter uses is read from its own options: the form more of its
-/// non-zero options fit, and in place when as many fit both. An option
-/// neither form can hold — SDD's `0xFF` error sentinel under a nibble mask —
-/// simply never matches.
+/// The value an enumeration's or a boolean's options are matched against:
+/// the field's bits as they stand in the byte or, where the parameter lists
+/// its options so, shifted down to bit 0.
 fn option_value(span: &[u8], parameter: &CcfParameter) -> u64 {
     if span.len() != 1 {
         return number(span, parameter.mask);
@@ -399,25 +388,48 @@ fn option_value(span: &[u8], parameter: &CcfParameter) -> u64 {
         return u64::from(span[0]);
     }
     let in_place = u64::from(span[0] & mask);
-    let shift = mask.trailing_zeros();
-    if shift == 0 {
-        return in_place;
+    if lists_shifted(parameter) {
+        in_place >> mask.trailing_zeros()
+    } else {
+        in_place
     }
-    let mask = u64::from(mask);
-    let options = parameter.options.iter().filter(|option| option.value != 0);
+}
+
+/// Whether a parameter of one byte lists its options shifted down to bit 0.
+///
+/// SDD writes most options IN PLACE — the field's bits where they sit in the
+/// byte: speed control at mask `0xE0` lists `0x20`, `0x40`, `0x60`. A few
+/// parameters list them SHIFTED down to bit 0 instead: the coolant warning
+/// of the L319 and L320 of MY10 at mask `0xF0` lists `0x01`, `0x02`, …
+/// Across SDD's configuration documents 15,240 one-byte fields read in
+/// place, 23 shifted, and the rest the same either way. Which form a
+/// parameter uses is read from its own options: the form more of its
+/// non-zero options fit, and in place when as many fit both. The error's mark
+/// is not asked: it is the whole field in either form, and counted it decided
+/// one list wrongly, the engines of the F-Type of MY14 (2027-01-02). An option
+/// neither form can hold — SDD's `0xFF` error sentinel under a nibble mask —
+/// simply never matches.
+pub fn lists_shifted(parameter: &CcfParameter) -> bool {
+    let mask = parameter.mask & 0xFF;
+    if mask == 0 || mask & 1 == 1 {
+        return false;
+    }
+    let shift = mask.trailing_zeros();
+    let options = parameter
+        .options
+        .iter()
+        .filter(|option| option.value != 0 && !option.name.starts_with("ERR"));
     let (fit_in_place, fit_shifted) = options.fold((0usize, 0usize), |(here, down), option| {
         (
             here + usize::from(option.value & !mask == 0),
             down + usize::from(option.value <= mask >> shift),
         )
     });
-    if fit_shifted > fit_in_place {
-        in_place >> shift
-    } else {
-        in_place
-    }
+    fit_shifted > fit_in_place
 }
 
+/// The number a span holds under a mask: one byte masked and shifted down
+/// to its first set bit, several bytes read big-endian whole.
 fn number(span: &[u8], mask: u64) -> u64 {
     if span.len() == 1 {
         let mask = (mask & 0xFF) as u8;
@@ -728,6 +740,21 @@ mod tests {
         )
         .unwrap();
         assert_eq!(decode(&high, &[0x2F]).option_name.as_deref(), Some("TWO"));
+        // The error's mark is the whole field either way and says nothing of
+        // the form. With it counted, the one option that fits only shifted
+        // down came out even with the mark, and the list was read in place.
+        // SDD writes the F-Type's two engines so for MY14, and for MY16 the
+        // same two as they stand in the byte, 0x60 and 0x80.
+        let engine = parse_parameter(
+            "CCF-CCF-PARAM_SYNTH_ENGINE",
+            "block=CCF;bytes=0..0;bits=3..7;mask=0xF8;type=ENUM;display=true;edit=false;scope=base;group=G;group_title=;group_title_ru=;title=;title_ru=;options=0x00=UNDEF===|0x0C=EIGHT===|0x10=SIX===|0xF8=ERR===",
+        )
+        .unwrap();
+        assert_eq!(
+            decode(&engine, &[0x63]).option_name.as_deref(),
+            Some("EIGHT")
+        );
+        assert_eq!(decode(&engine, &[0x83]).option_name.as_deref(), Some("SIX"));
         // An error sentinel outside a nibble mask never decides the form,
         // and never matches.
         let display = parse_parameter(

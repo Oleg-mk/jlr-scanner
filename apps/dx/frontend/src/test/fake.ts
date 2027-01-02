@@ -93,6 +93,15 @@ import type {
   StopStartSnapshot,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
+  TerrainMode,
+  TerrainModeDriven,
+  TerrainModes,
+  TerrainModesOffer,
+  TerrainModesRequest,
+  TerrainModesSnapshot,
+  TimingChainOffer,
+  TimingChainRequest,
+  TimingChainSnapshot,
   VehicleContextInput,
   VinDecodeSnapshot,
 } from "../contracts.generated";
@@ -189,7 +198,7 @@ export const keptOf = (began: Date, vin: string | null, marker: string, codes: A
   gateways: [],
   liveRead: false,
   mayBeGateway: [],
-  stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, crashRecords: null, alarmMemory: null,
+  stopStart: null, misfire: null, gearbox: null, gears: null, fuelTrim: null, adblue: null, timingChain: null, crashRecords: null, alarmMemory: null, terrainModes: null,
   writtenBy: "ProwlOne DX 2.2.9",
   ...more,
 });
@@ -931,6 +940,23 @@ export const memory = (more: Partial<FuelTrimSnapshot> = {}): FuelTrimSnapshot =
     ...more,
   });
 
+/** The check of the timing chain at one look: over, and both its angles in order (ADR-0067). */
+export const chained = (more: Partial<TimingChainSnapshot> = {}): TimingChainSnapshot => ({
+  state: "FINISHED",
+  verdict: "DONE",
+  finding: "GOOD",
+  stretch: now(3.4, -1, 7),
+  shift: now(4.1, -6, 10),
+  software: "TEST-14C204-AA",
+  isKnown: true,
+  moment: { revs: now(791), coolant: now(74, 60) },
+  hint: null,
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
+
 /** The check of the exhaust fluid at one look: standing, over, with room in the tank and nothing to warn of (ADR-0059). */
 export const exhaust = (more: Partial<AdBlueSnapshot> = {}): AdBlueSnapshot => ({
   state: "FINISHED",
@@ -1036,6 +1062,22 @@ export const alarmTold = (told: Partial<AlarmMemory> = {}, more: Partial<AlarmMe
   state: "FINISHED",
   told: { read: "READ", events: [], remembers: 8, hasDays: true, faults: 0, driver: "LEFT", ...told },
   switches: [],
+  routeValidation: "SOURCE_BACKED",
+  error: null,
+  reportAvailable: true,
+  ...more,
+});
+/** So many kilometres and hours in a mode (ADR-0068). */
+export const driven = (mode: TerrainMode, km: number, hours: number | null): TerrainModeDriven => ({ mode, km, seconds: hours === null ? null : Math.round(hours * 3600) });
+/** What the block that counts the modes has told: a car of 118 000 km driven on roads alone, unless a test says otherwise. */
+export const terrainTold = (told: Partial<TerrainModes> = {}, more: Partial<TerrainModesSnapshot> = {}): TerrainModesSnapshot => ({
+  state: "FINISHED",
+  told: {
+    read: "READ",
+    modes: [driven("STANDARD", 117_660, 2868), ...(["GRASS_GRAVEL_SNOW", "MUD_RUTS", "SAND", "ROCK_CRAWL"] as const).map((mode) => driven(mode, 0, 0))],
+    faults: 0,
+    ...told,
+  },
   routeValidation: "SOURCE_BACKED",
   error: null,
   reportAvailable: true,
@@ -1154,6 +1196,9 @@ interface Car {
   /** And of its check of the mixture. */
   fuelTrimOffer: (context: VehicleContextInput) => FuelTrimOffer;
   fuelTrim: FuelTrimSnapshot;
+  /** And of its check of the timing chain: a diesel has it, and an engine with the checks above has none unless a test says so. */
+  chainOffer: (request: TimingChainRequest) => TimingChainOffer;
+  chain: TimingChainSnapshot;
   /** And of its checks of the exhaust fluid. */
   adblueOffer: (request: AdBlueRequest) => AdBlueOffer;
   adblue: AdBlueSnapshot;
@@ -1163,6 +1208,9 @@ interface Car {
   /** What the body's block remembers of the alarm (ADR-0065). */
   alarmOffer: (request: AlarmMemoryRequest) => AlarmMemoryOffer;
   alarm: AlarmMemorySnapshot;
+  /** And of the modes for rough ground (ADR-0068): the cars of these tests have none unless one says so. */
+  terrainOffer: (request: TerrainModesRequest) => TerrainModesOffer;
+  terrain: TerrainModesSnapshot;
   /** What its blocks remember of its past. */
   past: CarPastSnapshot;
   /** The car's sessions this computer kept. */
@@ -1230,12 +1278,16 @@ export function fake(more: Partial<Car> = {}): Fake {
     gears: gearsCheck(),
     fuelTrimOffer: () => "READY",
     fuelTrim: mixture(),
+    chainOffer: () => "NO_CHECK",
+    chain: chained(),
     adblueOffer: () => "READY",
     adblue: exhaust(),
     crashOffer: () => "READY",
     crashes: crashesTold(),
     alarmOffer: () => "READY",
     alarm: alarmTold(),
+    terrainOffer: () => "NO_CHECK",
+    terrain: terrainTold(),
     past: pastTold(),
     ...more,
   };
@@ -1494,12 +1546,20 @@ export function fake(more: Partial<Car> = {}): Fake {
     fuelTrim: () => Promise.resolve().then(() => car.fuelTrim),
     stopFuelTrim: () =>
       did("mixture stop", (): FuelTrimSnapshot => (car.fuelTrim.state === "RUNNING" ? { ...car.fuelTrim, state: "FINISHED", verdict: "ENDED", lead: null } : car.fuelTrim)),
+    chainOffer: (request) => Promise.resolve().then(() => car.chainOffer(request)),
+    startChain: () => did("chain", () => car.chain),
+    chain: () => Promise.resolve().then(() => car.chain),
+    stopChain: () =>
+      did("chain stop", (): TimingChainSnapshot => (car.chain.state === "RUNNING" ? { ...car.chain, state: "FINISHED", verdict: "ENDED", hint: null } : car.chain)),
     crashOffer: (request) => Promise.resolve().then(() => car.crashOffer(request)),
     startCrashes: () => did("crashes", () => car.crashes),
     crashes: () => Promise.resolve().then(() => car.crashes),
     alarmOffer: (request) => Promise.resolve().then(() => car.alarmOffer(request)),
     startAlarm: () => did("alarm", () => car.alarm),
     alarm: () => Promise.resolve().then(() => car.alarm),
+    terrainOffer: (request) => Promise.resolve().then(() => car.terrainOffer(request)),
+    startTerrain: () => did("terrain", () => car.terrain),
+    terrain: () => Promise.resolve().then(() => car.terrain),
     startPast: (request) =>
       did("past", () => {
         requests.pasts.push(request);

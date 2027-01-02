@@ -22,6 +22,7 @@ import {
   type Sess,
   type Who,
 } from "./sessionsView";
+import { show } from "./show/show";
 import { ourName, type View } from "./view";
 import { counts, day, T, W, whole } from "./words";
 
@@ -412,9 +413,11 @@ export function History({ isEvery, onEvery, query, onQuery, onWhole, onFile, onP
   const { isPro } = rest.state;
   const head = (
     <Head page="sessions" go={go}>
-      <button className="secondary" type="button" onClick={(event) => (isPro ? onFile() : onPro(event.currentTarget))}>
-        {T(isPro ? "Відкрити файл сесії" : "Відкрити файл сесії · PRO")}
-      </button>
+      {show() === null ? (
+        <button className="secondary" type="button" onClick={(event) => (isPro ? onFile() : onPro(event.currentTarget))}>
+          {T(isPro ? "Відкрити файл сесії" : "Відкрити файл сесії · PRO")}
+        </button>
+      ) : null}
     </Head>
   );
   const views = (

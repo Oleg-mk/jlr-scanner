@@ -4262,6 +4262,138 @@ pub struct KeptFuelTrim {
 }
 
 // ---------------------------------------------------------------------------
+// SDD's check of an engine's timing chain (`ADR-0067`): how far it has
+// stretched, and how far the camshaft has shifted. Two angles are read out of
+// the memory of the engine's module, with the engine warm and running.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TimingChainRequest {
+    pub context: VehicleContextInput,
+    /// The car's own number: it says the engine's capacity where SDD's menu
+    /// asks for it.
+    #[serde(default)]
+    pub vin: Option<String>,
+}
+
+/// Whether SDD has the check for the engine of this car.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TimingChainOffer {
+    Ready,
+    NoCheck,
+    /// The loaded data are older than the check.
+    NotInData,
+    /// Some of its engines have it, and which it is has not been said.
+    EngineNotStated,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TimingChainState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// How the check ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TimingChainVerdict {
+    /// By itself: there is a finding.
+    Done,
+    /// The person ended it, or its time was up.
+    Ended,
+    /// The engine's module was silent, or the cable was gone.
+    NoAnswer,
+}
+
+/// What the check found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TimingChainFinding {
+    /// Both angles are within SDD's limits.
+    Good,
+    /// The chain has stretched farther than it may.
+    Stretched,
+    /// The camshaft stands so far from where it was set that a piston may meet
+    /// a valve.
+    Valves,
+    /// The angle is off the other way, which no wear does.
+    SetWrong,
+    /// The numbers are none that an engine can have.
+    NotBelievable,
+    /// SDD does not know where this software of the module's keeps them.
+    UnknownSoftware,
+    /// The module refused to give them, or said nothing when it was asked.
+    NotTold,
+}
+
+/// What the check waits for, the first thing that is not so; `HOLD` where
+/// nothing is missing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TimingChainHint {
+    StartTheEngine,
+    WarmUp,
+    Hold,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TimingChainMoment {
+    /// In rpm and °C.
+    pub revs: CheckReading,
+    pub coolant: CheckReading,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TimingChainSnapshot {
+    pub state: TimingChainState,
+    pub verdict: Option<TimingChainVerdict>,
+    pub finding: Option<TimingChainFinding>,
+    /// How far the chain has stretched and how far the camshaft stands from
+    /// where it was set, in degrees: the limits at once, the number once it was
+    /// read.
+    pub stretch: CheckReading,
+    pub shift: CheckReading,
+    /// What the module calls its software, as it was last asked.
+    pub software: Option<String>,
+    /// Whether SDD knows where that software keeps the angles; nothing until
+    /// the module has named it.
+    pub is_known: Option<bool>,
+    pub moment: TimingChainMoment,
+    /// None once the check is over.
+    pub hint: Option<TimingChainHint>,
+    /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
+/// The check of a session kept on this computer: what it found, and the two
+/// angles in degrees.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct KeptTimingChain {
+    pub verdict: TimingChainVerdict,
+    pub finding: Option<TimingChainFinding>,
+    pub stretch: Option<f64>,
+    pub shift: Option<f64>,
+}
+
+// ---------------------------------------------------------------------------
 // SDD's two checks of the fluid a diesel's exhaust is cleaned with
 // (`ADR-0059`): how much of it is in the tank, and the drive on which the
 // engine tries whether the catalyst cleans. All of it is read.
@@ -4888,6 +5020,113 @@ pub struct AlarmMemorySnapshot {
 }
 
 // ---------------------------------------------------------------------------
+// How far and how long the car was driven in each of its modes for rough
+// ground (`ADR-0068`), by the module that counts it. SDD shows the numbers one
+// under another. They are read, and nothing is written: SDD can have them
+// erased, which this product does not do.
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TerrainModesRequest {
+    pub context: VehicleContextInput,
+    /// The car's own number: it says what some of SDD's menus ask of a car.
+    #[serde(default)]
+    pub vin: Option<String>,
+}
+
+/// Whether a module of this car counts them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TerrainModesOffer {
+    Ready,
+    NoCheck,
+    /// The module itself has said that it gives none.
+    NotKept,
+    /// The loaded data are older than the reading of them.
+    NotInData,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TerrainModesState {
+    Idle,
+    Running,
+    Finished,
+}
+
+/// What has come of asking for the distances: of all of them, for without one
+/// the sum of the rest says nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TerrainModesRead {
+    Waiting,
+    Read,
+    /// What it gave is no distance a car can have gone.
+    NotUnderstood,
+    /// It counts, and does not say as the car stands now.
+    NotNow,
+    /// It does not give them.
+    Refused,
+    /// It was silent to one of them, or to all.
+    NoAnswer,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum TerrainMode {
+    /// On the road, or with nothing set.
+    Standard,
+    GrassGravelSnow,
+    MudRuts,
+    Sand,
+    RockCrawl,
+    /// For the road too, and a lively drive.
+    Dynamic,
+}
+
+/// How far and how long the car was driven in one of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TerrainModeDriven {
+    pub mode: TerrainMode,
+    pub km: u32,
+    /// None where the module has not said, or what it counts the time in
+    /// cannot be told from the car's own numbers.
+    pub seconds: Option<u32>,
+}
+
+/// What the module has told of them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TerrainModes {
+    pub read: TerrainModesRead,
+    /// The road first. A mode this car has not is not among them.
+    pub modes: Vec<TerrainModeDriven>,
+    /// How many fault codes the module holds; none until it has told them.
+    pub faults: Option<u32>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(test, derive(ts_rs::TS))]
+#[serde(rename_all = "camelCase")]
+pub struct TerrainModesSnapshot {
+    pub state: TerrainModesState,
+    pub told: TerrainModes,
+    /// `SOURCE_BACKED`, or `SYNTHETIC` on the bench.
+    pub route_validation: String,
+    pub error: Option<DiagnosticError>,
+    pub report_available: bool,
+}
+
+// ---------------------------------------------------------------------------
 // What the car remembers of its past (`ADR-0062`): the numbers a person wants
 // to see before buying it. SDD lists each of them and gathers them nowhere.
 // They are read, and nothing is written.
@@ -5093,6 +5332,9 @@ pub struct KeptSession {
     /// The last check of the mixture the engine burns (`ADR-0058`).
     #[serde(default)]
     pub fuel_trim: Option<KeptFuelTrim>,
+    /// The last check of the timing chain (`ADR-0067`).
+    #[serde(default)]
+    pub timing_chain: Option<KeptTimingChain>,
     /// The last check of the exhaust fluid, or the drive after it
     /// (`ADR-0059`).
     #[serde(default)]
@@ -5104,6 +5346,10 @@ pub struct KeptSession {
     /// What set the alarm off, as it was last read (`ADR-0065`).
     #[serde(default)]
     pub alarm_memory: Option<AlarmMemory>,
+    /// How far it was driven in each of its modes for rough ground, as it was
+    /// last read (`ADR-0068`).
+    #[serde(default)]
+    pub terrain_modes: Option<TerrainModes>,
     /// The blocks read through their gateway whose part number was not told
     /// from the gateway's: their codes may be the gateway's own (the re-audit
     /// of 2026-12-22, finding 10).

@@ -2,17 +2,20 @@ import codeWords from "./codes.json";
 import { endOfAdBlue, figuresOfAdBlue } from "./adblueView";
 import { endOfAlarm, figuresOfAlarm, keptAlarm } from "./alarmView";
 import { carFits, carName, yearsOf, type Car } from "./cars";
-import type { AlarmMemory, CrashRecords, KeptAdBlue, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, MileageReading } from "./contracts.generated";
-import { keptAdBlue, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart } from "./course";
+import { endOfChain, figuresOfChain } from "./chainView";
+import type { AlarmMemory, CrashRecords, KeptAdBlue, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession, KeptStopStart, KeptTimingChain, MileageReading, TerrainModes } from "./contracts.generated";
+import { keptAdBlue, keptChain, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart } from "./course";
 import { endOfCrashes, figuresOfCrashes, keptCrashes } from "./crashView";
 import { engineOf, modelWithEngine } from "./engines";
 import { endOfFuelTrim, tableOf } from "./fuelTrimView";
 import { endOfGearbox, figuresOf } from "./gearboxView";
 import { endOfGears, figuresOfGears } from "./gearsView";
 import { endOfMisfire } from "./misfireView";
+import { STRETCHED_CHAIN, type Model } from "./model";
 import { gatewaysOf, voltsText } from "./sayings";
 import { keyOfKept, type Named, type SessionState } from "./session";
 import { endOfTrial } from "./stopStartView";
+import { endOfTerrain, figuresOfTerrain, keptTerrain } from "./terrainView";
 import { PROGRAM } from "./version";
 import { ANSWERED, faultsOf, routeName, SILENT, type Block, type Fault, type FaultState, type View } from "./view";
 import { blocks as blocksWord, counts, said, T, W, type Wording } from "./words";
@@ -72,10 +75,14 @@ export interface Sess {
   fuelTrim: KeptFuelTrim | null;
   /** The checks of the exhaust fluid: the tank, its codes, and the drive (ADR-0059). */
   adblue: KeptAdBlue | null;
+  /** The check of the timing chain, and both its angles (ADR-0067). */
+  timingChain: KeptTimingChain | null;
   /** What the airbags' block remembers of crashes (ADR-0060). */
   crashRecords: CrashRecords | null;
   /** What the body's block remembers of the alarm (ADR-0065). */
   alarmMemory: AlarmMemory | null;
+  /** On what ground the car was driven, by the block that counts it (ADR-0068). */
+  terrainModes: TerrainModes | null;
   /** The program and the version that read the car; none for the digital model's own past (2026-12-26). */
   writtenBy: string | null;
   /** It was opened from a file, and this computer does not keep it (2027-01-01). */
@@ -89,7 +96,7 @@ export interface Figures {
   /** Its cells are sentences, which may take more than one line. */
   isSaid?: boolean;
 }
-type Tried = Pick<Sess, "stopStart" | "misfire" | "gearbox" | "gears" | "fuelTrim" | "adblue" | "crashRecords" | "alarmMemory">;
+type Tried = Pick<Sess, "stopStart" | "misfire" | "gearbox" | "gears" | "fuelTrim" | "adblue" | "timingChain" | "crashRecords" | "alarmMemory" | "terrainModes">;
 /** What was asked of the car on its own page, as the history and the report tell of it: a name, how it ended, and its numbers where there are any. */
 export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) => string | null; figures?: (x: Tried) => Figures | undefined }> = [
   { name: W("Стоп-старт"), did: W("стоп-старт"), end: (x) => endOfTrial(x.stopStart) },
@@ -102,6 +109,7 @@ export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) =
   },
   { name: W("Передачі коробки"), did: W("передачі коробки"), end: (x) => endOfGears(x.gears), figures: (x) => figuresOfGears(x.gears) },
   { name: W("Паливна суміш"), did: W("паливна суміш"), end: (x) => endOfFuelTrim(x.fuelTrim), figures: (x) => tableOf(x.fuelTrim) },
+  { name: W("Ланцюг ГРМ"), did: W("ланцюг ГРМ"), end: (x) => endOfChain(x.timingChain), figures: (x) => figuresOfChain(x.timingChain) },
   { name: W("AdBlue"), did: W("AdBlue"), end: (x) => endOfAdBlue(x.adblue), figures: (x) => figuresOfAdBlue(x.adblue) },
   {
     name: W("Запис про аварію"),
@@ -110,6 +118,7 @@ export const TRIED: ReadonlyArray<{ name: string; did: string; end: (x: Tried) =
     figures: (x) => figuresOfCrashes(x.crashRecords),
   },
   { name: W("Сигналізація"), did: W("пам’ять сигналізації"), end: (x) => endOfAlarm(x.alarmMemory), figures: (x) => figuresOfAlarm(x.alarmMemory) },
+  { name: W("Бездоріжжя"), did: W("режими бездоріжжя"), end: (x) => endOfTerrain(x.terrainModes), figures: (x) => figuresOfTerrain(x.terrainModes) },
 ];
 /** Which of them came to an end that is told. */
 const triedIn = (x: Tried): string[] => TRIED.filter((one) => one.end(x) !== null).map((one) => T(one.did));
@@ -150,8 +159,10 @@ export function currentSession(state: SessionState, view: View): Sess {
     gears: keptGears(state.gears, state.gearsBefore),
     fuelTrim: keptFuelTrim(state.fuelTrim, state.fuelTrimBefore),
     adblue: keptAdBlue(state.adblue, state.adblueBefore),
+    timingChain: keptChain(state.chain, state.chainBefore),
     crashRecords: keptCrashes(state.crashes, state.crashesBefore),
     alarmMemory: keptAlarm(state.alarm, state.alarmBefore),
+    terrainModes: keptTerrain(state.terrain, state.terrainBefore),
   };
   did.push(...triedIn(tried));
   return {
@@ -245,8 +256,10 @@ export function keptSession(kept: KeptSession, isFromFile = false): Sess {
     gears: kept.gears,
     fuelTrim: kept.fuelTrim,
     adblue: kept.adblue,
+    timingChain: kept.timingChain,
     crashRecords: kept.crashRecords,
     alarmMemory: kept.alarmMemory,
+    terrainModes: kept.terrainModes,
     writtenBy: kept.writtenBy,
     isFromFile,
   };
@@ -269,7 +282,7 @@ const POOL = Object.entries(codeWords as unknown as Record<string, { block: stri
  * two earlier sessions, weeks apart, fewer kilometres, some of today's codes and one gone since, now and then a block
  * silent that day. The blocks read through a gateway today were not then.
  */
-export function modelSessions(current: Sess, view: View, car: string): Sess[] {
+export function modelSessions(current: Sess, view: View, car: string, chainBefore: readonly KeptTimingChain[] = []): Sess[] {
   const through = new Set(view.blocks.filter((block) => block.viaGateway).map((block) => block.id));
   const throughAnswered = view.blocks.filter((block) => block.viaGateway && ANSWERED.has(block.state)).length;
   const usual = view.blocks.filter((block) => ANSWERED.has(block.state) && !block.viaGateway).map((block) => block.id);
@@ -300,7 +313,7 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       key: `m${i}`,
       current: false,
       date: new Date(current.date.getTime() - back * 86_400_000),
-      did: wiped ? [T("перевірка блоків"), T("стерто коди")] : [T("перевірка блоків")],
+      did: [T("перевірка блоків"), ...(wiped ? [T("стерто коди")] : []), ...(chainBefore[i] === undefined ? [] : [T("ланцюг ГРМ")])],
       faults: codes,
       found: codes,
       km,
@@ -329,8 +342,10 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
       gears: null,
       fuelTrim: null,
       adblue: null,
+      timingChain: chainBefore[i] ?? null,
       crashRecords: null,
       alarmMemory: null,
+      terrainModes: null,
       writtenBy: null,
       isFromFile: false,
     });
@@ -338,10 +353,19 @@ export function modelSessions(current: Sess, view: View, car: string): Sess[] {
   return out;
 }
 
+/**
+ * The stretch of a model's chain in its two earlier sessions, the nearer first: made up as the rest of its past is, and short
+ * of what its engine tells now (ADR-0067).
+ */
+function chainBeforeOf({ scenario }: Model): KeptTimingChain[] {
+  const stretches = scenario === STRETCHED_CHAIN ? [6.1, 4.9] : [3.0, 2.6];
+  return stretches.map((stretch) => ({ verdict: "DONE", finding: "GOOD", stretch, shift: Number((stretch + 0.5).toFixed(1)) }));
+}
+
 /** This car's sessions, newest first: this one, then those this computer kept, or the model's own. */
 export function sessionsOf(state: SessionState, view: View): Sess[] {
   const current = currentSession(state, view);
-  if (state.model !== null) return [current, ...modelSessions(current, view, view.named.car.key)];
+  if (state.model !== null) return [current, ...modelSessions(current, view, view.named.car.key, state.chainOffer === "READY" ? chainBeforeOf(state.model) : [])];
   return [current, ...(state.history?.sessions ?? []).map((kept) => keptSession(kept))];
 }
 

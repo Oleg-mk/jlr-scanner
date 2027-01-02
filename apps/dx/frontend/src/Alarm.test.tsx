@@ -77,7 +77,7 @@ describe("what set the alarm off, as the body's block remembers it (ADR-0065)", 
   ] as const)("is locked where there is nothing to show, and says why: %s", async (offer, head, words) => {
     const car = await checked({ alarmOffer: () => offer });
     expect(document.querySelector(".head h2")).toHaveTextContent("Пам’ять авто");
-    expect(views()).toEqual(["Пробіг *", "Аварії", "Сигналізаціяще закрита"]);
+    expect(views()).toEqual(["Пробіг *", "Аварії", "Сигналізаціяще закрита", "Бездоріжжяще закрита"]);
     fireEvent.click(key(/^Сигналізація/));
     const window = within(screen.getByRole("dialog"));
     expect(window.getByRole("heading")).toHaveTextContent(head);
@@ -109,7 +109,7 @@ describe("what set the alarm off, as the body's block remembers it (ADR-0065)", 
     expect(facts()).toEqual(["Час — за годинником авто | якщо він збитий, дата й година теж", "Кодів у блоці кузова немає | "]);
     fireEvent.click(menu("battery"));
     fireEvent.click(menu("mileage"));
-    expect(views()).toEqual(["Пробіг", "Аварії", "Сигналізація *"]);
+    expect(views()).toEqual(["Пробіг", "Аварії", "Сигналізація *", "Бездоріжжяще закрита"]);
     expect(asked(car)).toBe(1);
     fireEvent.click(key("Повторити"));
     await waitFor(() => expect(asked(car)).toBe(2));

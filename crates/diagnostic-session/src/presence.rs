@@ -110,21 +110,22 @@ fn reachable(layout: &[CcfParameter]) -> Setters {
 }
 
 /// The values this car's configuration sets: per parameter, the option it
-/// holds (by SDD's option name), through that option's maps.
+/// holds (by SDD's option name), through that option's maps. A name that two
+/// options of one list share says what both do: which of them the car holds,
+/// the name does not tell.
 fn held(layout: &[CcfParameter], options: &BTreeMap<String, String>) -> Setters {
     let mut found = Setters::new();
     for parameter in layout {
         let Some(chosen) = options.get(&parameter.name) else {
             continue;
         };
-        let Some(option) = parameter
+        let those = parameter
             .options
             .iter()
-            .find(|option| &option.name == chosen)
-        else {
-            continue;
-        };
-        for (qualifier, value) in &option.qualifiers {
+            .filter(|option| &option.name == chosen);
+        for (option, (qualifier, value)) in
+            those.flat_map(|option| option.qualifiers.iter().map(move |said| (option, said)))
+        {
             found
                 .entry(qualifier.clone())
                 .or_default()
@@ -689,6 +690,35 @@ mod tests {
             ("PARAM_SYNTH_TUNER", "GONE"),
         ]);
         assert_eq!(undefined["SYNTHTV"].0, Verdict::Undetermined);
+    }
+
+    /// SDD calls two options of one setting by one name: of a Range Rover of
+    /// 2016 "rear air conditioning" says both that there is none and that there
+    /// is, and a transfer box of one speed is called as the one of two. The
+    /// name was read as the first of them, and the module that answers for the
+    /// second was said not to be in the car (2027-01-02).
+    #[test]
+    fn a_name_two_options_share_rules_nothing_out() {
+        let layout = [parameter(
+            "PARAM_SYNTH_REAR",
+            vec![
+                option("NONE", 1, &[("CM_QUAL_SYNTH_REAR", "VAL_N_REAR")]),
+                option("REAR", 9, &[("CM_QUAL_SYNTH_REAR", "VAL_N_REAR")]),
+                option("REAR", 10, &[("CM_QUAL_SYNTH_REAR", "VAL_REAR")]),
+            ],
+        )];
+        let mut rules = PresenceRules::default();
+        rules.families.insert(
+            "SYNTHREAR".to_string(),
+            FamilyStatements {
+                fitments: vec![alternative("", &[("CM_QUAL_SYNTH_REAR", "VAL_REAR")])],
+                ..FamilyStatements::default()
+            },
+        );
+        let verdict =
+            |said: &str| evaluate(&rules, &layout, &car(&[("PARAM_SYNTH_REAR", said)]))[0].verdict;
+        assert_eq!(verdict("REAR"), Verdict::Undetermined);
+        assert_eq!(verdict("NONE"), Verdict::NotFitted);
     }
 
     /// The platform document's own condition on a module says both that it is

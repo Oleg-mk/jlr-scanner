@@ -7,8 +7,17 @@
 //! Since ADR-0036 the first service operation, ClearDiagnosticInformation,
 //! compiles to a [`PreparedUdsService`]: the same route, a class that is not
 //! read-only, and the session it may need. It runs live only, after the
-//! person's confirmation, and the read path refuses it by its class. There is
-//! still no arbitrary payload and no CAN transmission API.
+//! person's confirmation, and the read path refuses it by its class. Since
+//! ADR-0067 a module's memory is read at the places the data declares, by a
+//! type of its own ([`memory`]). There is still no arbitrary payload and no CAN
+//! transmission API.
+
+mod memory;
+
+pub use memory::{
+    decode_memory_answer, prepare_memory_read, MemoryAnswer, MemoryPlace, MemoryReadStep,
+    PreparedMemoryRead, READ_MEMORY_CAPABILITY,
+};
 
 use diagnostic_environment::{
     CanIdFormat, DiagnosticEnvironmentResolution, PlanEvidenceTrace, ReadableIdentifier,
@@ -1049,6 +1058,13 @@ pub enum PreparationError {
     GatewayNotOpenedByRoutine(String),
     /// The data gives the module no address behind its gateway.
     InvalidNodeAddress(String),
+    /// What the data has for a place in a module's memory is none (`ADR-0067`).
+    InvalidMemoryPlace {
+        address: String,
+        size: u8,
+    },
+    /// No place to read, or more of them than one reading has.
+    MemoryPlacesOutOfBounds(usize),
     EnvironmentIndeterminate(Vec<UnresolvedFact>),
     EnvironmentConflict(Vec<ResolutionConflict>),
     EmptyTargetIdentity,
@@ -1094,6 +1110,14 @@ impl fmt::Display for PreparationError {
             Self::InvalidNodeAddress(address) => write!(
                 formatter,
                 "the module has no usable address behind its gateway: {address:?}"
+            ),
+            Self::InvalidMemoryPlace { address, size } => write!(
+                formatter,
+                "no place in a module's memory: {address:?}, {size} bytes"
+            ),
+            Self::MemoryPlacesOutOfBounds(count) => write!(
+                formatter,
+                "a reading of a module's memory of {count} places"
             ),
             Self::EnvironmentIndeterminate(_) => {
                 formatter.write_str("diagnostic environment is INDETERMINATE")

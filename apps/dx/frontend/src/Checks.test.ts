@@ -247,8 +247,8 @@ describe("the configuration", () => {
 
   it("shows what SDD's editor shows, by group, in our words, and never the VIN", () => {
     const groups = configOf(read);
-    expect(groups.map((group) => [group.title, group.solo, group.rows.map((row) => [row.title, row.fitted ? "встановлено" : row.value])])).toEqual([
-      ["Програвач", true, [["Програвач", "встановлено"]]],
+    expect(groups.map((group) => [group.title, group.solo, group.rows.map((row) => [row.title, row.value])])).toEqual([
+      ["Програвач", true, [["Програвач", "Встановлено"]]],
       [
         "Аудіо й відео — 2",
         false,
@@ -279,9 +279,91 @@ describe("the configuration", () => {
       ],
     });
     const [row] = groups[0].rows;
-    expect(row.value).toBe("без окремого блоку");
+    expect(row.value).toBe("Встановлено");
     // The options with no words are left out of the list, but for the one the car holds.
-    expect(row.options).toEqual([{ text: "без окремого блоку", current: true }]);
+    expect(row.options).toEqual([{ text: "Встановлено", current: true }]);
+    // What SDD has in words stands as it is: a unit keeps its small letter.
+    const unit = setting("UNIT", ["Unit", "Единица"], ["x/y", "x/y"], { options: [{ name: "XY", textEn: "x/y", textRu: "x/y" }] });
+    expect(configOf({ ...CONFIGURATION, readings: [unit] })[0].rows[0]).toMatchObject({ value: "x/y", options: [{ text: "x/y" }] });
+  });
+
+  it("says a value in words though another of its name has SDD's own, and lists the name once (2027-01-02)", () => {
+    const named = { name: "REAR_AIRCON", textEn: "Rear air conditioning", textRu: "Задний кондиционер" };
+    const options = [{ name: "N_REAR_AIRCON", textEn: "Without rear air conditioning", textRu: "" }, named, named, { name: "REAR_AIRCON", textEn: "", textRu: "" }];
+    const held = (value: string) =>
+      configOf({
+        ...CONFIGURATION,
+        readings: [setting("PARAM_CCF_EUCD_AIR_CONDITION_REAR", ["Rear air conditioning", "Задний кондиционер"], [value, value], { optionName: "REAR_AIRCON", options })],
+      })[0].rows[0];
+    expect(held("REAR_AIRCON").value).toBe("Встановлено");
+    expect(held("Rear air conditioning").value).toBe("Встановлено");
+    expect(held("Rear air conditioning").options.map((one) => one.current)).toEqual([false, true]);
+  });
+
+  it("says a year and a number that SDD has as a name alone", () => {
+    const named = (parameter: string, title: string, name: string) =>
+      setting(parameter, [title, title], [name, name], { optionName: name, options: [{ name, textEn: "", textRu: "" }] });
+    const said = (name: string) => configOf({ ...CONFIGURATION, readings: [named("PARAM_CCF_MODEL_YEAR", "Model year", name)] })[0].rows[0].value;
+    expect(["MY201400", "MY201450", "MY2014", "NUM_03", "PATTERN_X"].map(said)).toEqual(["2014", "2014,5", "2014", "3", "PATTERN_X"]);
+    // Kilometres to a service, the seconds a lamp stays on, and a tyre.
+    expect(["26K", "DELAY_30S", "15_SECS", "HOMESAFE_LIGHTING_90", "235_60_R18", "225_50_R17_V_AS"].map(said)).toEqual([
+      "26 000 км",
+      "30 с",
+      "15 с",
+      "90 с",
+      "235/60 R18",
+      "225/50 R17 V AS",
+    ]);
+  });
+
+  it("says the two bytes of one number once, and calls them what they are: a distance and a time between services (2027-01-02)", () => {
+    const byte = (parameter: string, title: string, group: string, name: string) =>
+      setting(parameter, [title, title], [name, name], { group, groupTitleEn: title, groupTitleRu: title, optionName: name, options: [{ name, textEn: "", textRu: "" }] });
+    // As a real XE of 2016 holds them: SDD calls the first two a distance recorded.
+    const readings = (second: string) => [
+      byte("PARAM_CCF_SERV_INT_KM_MSB", "Instrument cluster record distance 1", "A", "26K"),
+      byte("PARAM_CCF_SERV_INT_KM_LSB", "Instrument cluster record distance 2", "B", second),
+      byte("PARAM_CCF_IPK_REC_SERV_FUEL_1", "Instrument cluster service fuel 1", "C", "365"),
+      byte("PARAM_CCF_IPK_REC_SERV_FUEL_2", "Instrument cluster service fuel 2", "D", "365"),
+    ];
+    const said = (second: string) => configOf({ ...CONFIGURATION, readings: readings(second) }).map((group) => [group.solo, ...group.rows.map((row) => `${row.title}: ${row.value}`)]);
+    const time = [true, "Час між обслуговуваннями: 365 днів"];
+    expect(said("26K")).toEqual([[true, "Пробіг між обслуговуваннями: 26 000 км"], time]);
+    // Bytes of two numbers are no number of ours: they stay as SDD has them.
+    expect(said("16K")).toEqual([[true, "Записаний пробіг на панелі приладів 1: 26 000 км"], [true, "Записаний пробіг на панелі приладів 2: 16 000 км"], time]);
+  });
+
+  it("calls a setting by what it is where SDD has the group's name alone, and puts none under another group's heading (2027-01-02)", () => {
+    const of = (group: string, groupTitle: string, parameter: string, title: string, value: string) =>
+      setting(parameter, [title, title], [value, value], { group, groupTitleEn: groupTitle, groupTitleRu: groupTitle, optionName: "ONE", options: [{ name: "ONE", textEn: value, textRu: value }] });
+    const readings = [
+      of("TOW", "TRAILER/TOWING.", "PARAM_CCF_TOW_BALL", "Tow ball.", "Fitted"),
+      of("TOW", "TRAILER/TOWING.", "PARAM_CCF_TOWING_ENG_COOLING_FAN", "", "One cooling fan"),
+      of("TYRES", "TIRE PRESSURE MONITORING", "PARAM_CCF_SPARE_WHEEL", "Spare wheel", "No"),
+      of("HAND", "Drive type", "PARAM_CCF_HAND_OF_DRIVE", "", "Left hand drive"),
+    ];
+    setLanguage("en");
+    const said = configOf({ ...CONFIGURATION, readings }).map((group) => [group.solo ? "" : group.title, ...group.rows.map((row) => `${row.title}: ${row.value}`)]);
+    setLanguage("uk");
+    expect(said).toEqual([
+      ["", "Steering wheel side: Left hand drive"],
+      ["TRAILER/TOWING.", "Tow ball.: Fitted", "Engine cooling fan: One cooling fan"],
+      ["TIRE PRESSURE MONITORING", "Spare wheel: No"],
+    ]);
+  });
+
+  it("names an engine that SDD has as a name alone, as a real Discovery 4 says its own (2027-01-02)", () => {
+    const named = (name: string) =>
+      setting("PARAM_CCF_ENGINE_TYPE_FAMILY", ["Engine type", "Тип двигателя"], [name, name], { optionName: name, options: [{ name, textEn: "", textRu: "" }] });
+    const said = (name: string) => configOf({ ...CONFIGURATION, readings: [named(name)] })[0].rows[0].value;
+    expect(["AJ133_50", "AJ126_30", "LIONV6_30", "DW12C_2_2L", "V6SC", "200D"].map(said)).toEqual([
+      "AJ133 5,0 л",
+      "AJ126 3,0 л",
+      "Lion V6 3,0 л",
+      "DW12C 2,2 л",
+      "V6 з нагнітачем",
+      "AJ200D 2,0 л",
+    ]);
   });
 
   it("says SDD's own English and Russian where those are chosen", () => {
@@ -291,6 +373,9 @@ describe("the configuration", () => {
     };
     expect([said("uk"), said("en"), said("ru")]).toEqual(["Програвач", "Audio player", "Проигрыватель"]);
     // A text we have no words for stays SDD's English in the Ukrainian window.
+    // A note the translator of SDD left in a text is not a part of it.
+    setLanguage("ru");
+    expect(configText("With iPod", "с поддержкой Reviewer preferential term changeiPod в блоке")).toBe("с поддержкой iPod в блоке");
     setLanguage("uk");
     expect(configText("Amplifier", "Усилитель")).toBe("Amplifier");
   });

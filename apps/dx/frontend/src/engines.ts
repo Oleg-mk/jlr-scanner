@@ -1,6 +1,7 @@
 import type { VehicleContextInput, VinDecodeSnapshot } from "./contracts.generated";
 import type { Car } from "./cars";
 import table from "./engines.json";
+import { show } from "./show/show";
 import { decimal, T, unit, W } from "./words";
 
 /** One engine a car had in the years of its marker, from the owner's table. */
@@ -24,7 +25,9 @@ const FUEL = { P: W("бензин"), D: W("дизель") };
 const BREATH = { NA: W("атмосферний"), T: W("турбо"), SC: W("компресор"), TE: W("турбо + ел. компресор") };
 
 export function enginesOf(car: Car): Engine[] {
-  return (CARS[car.key] ?? []).map(([id, picture, kind, litres, layout, fuel, hybrid, breath]) => ({
+  const only = show()?.engine;
+  const rows = (CARS[car.key] ?? []).filter(([id]) => only === undefined || id === only);
+  return rows.map(([id, picture, kind, litres, layout, fuel, hybrid, breath]) => ({
     id,
     picture,
     kind,
@@ -57,7 +60,7 @@ export function engineRows(car: Car): Array<{ engine: Engine; words: string }> {
 export function enginePicture(engine: Engine | null): { url: string; name: string; width: number; height: number } | null {
   const picture = engine?.picture ? PICTURES[engine.picture] : undefined;
   if (engine === null || picture === undefined) return null;
-  return { url: `/engines/${engine.picture}.webp`, name: picture[0], width: picture[1], height: picture[2] };
+  return { url: `${import.meta.env.BASE_URL}engines/${engine.picture}.webp`, name: picture[0], width: picture[1], height: picture[2] };
 }
 
 /** What a decoded number says of the engine: its litres, its cylinders and its breath where they are written, its fuel. */

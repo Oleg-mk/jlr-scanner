@@ -11,7 +11,9 @@ mod j1979_live;
 /// (ADR-0029).
 pub mod kline;
 mod kline_live;
+mod memory;
 mod passive;
+mod series;
 mod status;
 mod sub_network;
 mod uds_live;
@@ -29,6 +31,7 @@ pub use device::{
 pub use error::ProtocolError;
 pub use j1979_live::{MongooseJ1979ReadResult, J1979_PENDING_TIMEOUT};
 pub use kline_live::{MongooseKlineReadResult, KLINE_QUIET_GAP};
+pub use memory::{MemoryExchange, MongooseMemoryResult};
 pub use passive::{
     list_vehicle_routes, CanIdFormat, NetworkType, OpenReceiveRoute, PassiveCapability,
     RawCanFrame, VehicleRoute, VehicleRouteId,

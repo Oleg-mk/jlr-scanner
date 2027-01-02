@@ -29,6 +29,8 @@ mod procedure;
 mod source;
 mod stop_start;
 mod store;
+mod terrain_modes;
+mod timing_chain;
 
 pub use adblue::{
     AdBlueCheck, AdBlueCode, AdBlueDrive, AdBlueExcept, AdBlueFlag, AdBlueOffered, AdBlueParts,
@@ -102,4 +104,13 @@ pub use stop_start::{
 pub use store::{
     ConflictReport, EvidenceTrace, KnowledgeQuery, KnowledgeQueryResult, KnowledgeStore,
     ResolvedKnowledge, MODULE_NAME_IN_WORDS_CLAIM, MODULE_SECOND_NAME_CLAIM,
+};
+pub use terrain_modes::{
+    TerrainMode, TerrainModeNumbers, TerrainModesCheck, TerrainModesParts, TERRAIN_MODES_CLAIM,
+    TERRAIN_MODES_PARTS_CLAIM, TERRAIN_MODES_PARTS_ID,
+};
+pub use timing_chain::{
+    TimingChainCheck, TimingChainLimit, TimingChainLimits, TimingChainParts, TimingChainPlaces,
+    TimingChainReading, TimingChainSoftware, TIMING_CHAIN_CLAIM, TIMING_CHAIN_PARTS_CLAIM,
+    TIMING_CHAIN_PARTS_ID,
 };

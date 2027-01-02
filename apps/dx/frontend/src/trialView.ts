@@ -1,6 +1,8 @@
 import type { CheckReading } from "./contracts.generated";
 import { unitWord } from "./liveView";
-import type { PageId } from "./pages";
+import type { Gone } from "./mileageTable";
+import type { Goal, PageId } from "./pages";
+import { unitText } from "./sayings";
 import { counts, fixed, T, whole } from "./words";
 
 /** What the pages of the checks made with the car in hand say beside what they show (ADR-0055 to ADR-0059). */
@@ -20,6 +22,8 @@ export interface Tile {
   isWord?: boolean;
   /** Whether it is as the check asks for: a tick or a cross before its words. */
   mark?: MarkId | null;
+  /** The check waits for this one: a rim round it. */
+  isNow?: boolean;
 }
 
 /** What stands under a page's numbers, with its mark. */
@@ -47,11 +51,11 @@ export interface Todo {
   rest?: { words: string; page: PageId };
   /** The report is asked for by one of the steps: its key stands with them, in one word where another key stands beside it. */
   hasReport?: boolean | "BRIEF";
-  /** What the page begins from here beside its check, and whether it is the one step it is for now. */
-  start?: { words: string; isMain: boolean };
-  /** The pages it leads to. */
-  page: PageId | null;
-  also?: PageId;
+  /** What the page begins from here beside its check, and whether it is the one step it is for now; what is here already wants no car. */
+  start?: { words: string; isMain: boolean; isHere?: boolean };
+  /** Where it leads. */
+  page: Goal | null;
+  also?: Goal;
 }
 
 /** What the person does now, or what the check has found. */
@@ -93,3 +97,9 @@ export function numberTile(title: string, reading: CheckReading | null, unit: st
   if (mark === "GOOD") return { title, words: says.right, figure, mark };
   return { title, words: value < min ? T("від {n}", { n: fixed(min, 0) }) : T("до {n}", { n: fixed(max, 0) }), figure, mark };
 }
+
+/** How far the car has gone, where a page's own numbers are set against it. */
+export const mileageTile = (gone: Gone | null): Tile =>
+  gone === null
+    ? { title: T("Пробіг"), figure: NONE, words: T("авто не назвало") }
+    : { title: T("Пробіг"), figure: unbroken(`${whole(gone.value)} ${unitText(gone.unit)}`), words: gone.isPanel ? T("за панеллю приладів") : T("за блоками авто") };

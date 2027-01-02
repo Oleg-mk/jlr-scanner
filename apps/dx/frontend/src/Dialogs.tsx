@@ -7,6 +7,7 @@ import { KeptReport, Report } from "./Report";
 import { gatewaysOf, remain } from "./sayings";
 import type { Basis, CarSession, NotDone, SessionState } from "./session";
 import type { Sess, Who } from "./sessionsView";
+import { show } from "./show/show";
 import { stepsTo } from "./steps";
 import { blockTitleOf, faultsOf, type Fault, type View } from "./view";
 import { First, type Hands } from "./Waits";
@@ -26,6 +27,8 @@ export type Dialog =
   | { kind: "routine"; proc: Proc; name: string; basis: Basis }
   /** A digital model was pressed while the car on the cable is being checked, or was read (2026-12-28). */
   | { kind: "model"; car: Car }
+  /** What the digital model is made of, asked at the plate that says it is one (2027-01-02). */
+  | { kind: "what" }
   /** What Professional gives; `back`: the window it was asked for in. */
   | { kind: "pro"; back?: Dialog };
 
@@ -42,7 +45,7 @@ interface Props {
 }
 
 /** What takes the focus when a window opens: the step that waits, the main key of the plan, else the key that only closes. */
-const FIRST_KEY: Partial<Record<Dialog["kind"], string>> = { first: ".steplist button", pro: ".dialogbtns .primary" };
+const FIRST_KEY: Partial<Record<Dialog["kind"], string>> = { first: ".steplist button", pro: ".dialogbtns .primary", what: ".dialogbtns .primary" };
 
 /** A window over the page: what is in it takes the keys until it closes. */
 export function DialogWindow(props: Props) {
@@ -106,6 +109,7 @@ export function DialogWindow(props: Props) {
         {dialog.kind === "kept" ? <KeptReport x={dialog.session} who={dialog.who} onClose={onClose} /> : null}
         {dialog.kind === "routine" ? <Routine {...props} proc={dialog.proc} name={dialog.name} basis={dialog.basis} onBusy={setBusy} /> : null}
         {dialog.kind === "model" ? <FromCar {...props} car={dialog.car} /> : null}
+        {dialog.kind === "what" ? <WhatModel onClose={onClose} /> : null}
         {dialog.kind === "pro" ? <Pro onClose={onClose} /> : null}
       </div>
     </div>
@@ -135,6 +139,44 @@ function FromCar({ session, state, car, onClose }: Props & { car: Car }) {
           }}
         >
           {T("Перейти")}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/**
+ * What a person asks of the digital model: how it came to be, what it stands on, and whether it is figures made up for a fine show
+ * (the owner, 2027-01-02). The last of it is said too: a model is no proof of a car.
+ */
+const WHAT: ReadonlyArray<readonly [string, string]> = [
+  [
+    W("Що в основі"),
+    W("DX складає її з тих самих даних, за якими працює зі справжнім авто: які блоки має ця модель цих років із таким двигуном, на якій лінії стоїть кожен, що в нього можна запитати, як він відповідає і які коди несправностей знає. Чого на такому авто немає, того немає й у моделі."),
+  ],
+  [W("Для чого вона"), W("Зроблено її не заради гарної картинки. Це наш випробувальний стенд: на ній ми перевіряємо кожну зміну програми, перш ніж віддати її тестерам.")],
+  [W("Що вигадано"), W("Лише те, що в кожного авто своє: номер кузова, комплектація, пробіг, покази датчиків і те, що саме зламалося.")],
+  [W("Чого вона не доводить"), W("Що справжнє авто в усьому відповідає так само. Для цього й потрібні тестери.")],
+];
+
+function WhatModel({ onClose }: { onClose: () => void }) {
+  const shown = show();
+  return (
+    <>
+      <h3 id="dlgtitle">{T("Що таке цифрова модель")}</h3>
+      <p id="dlgdesc">{T("Це не намальовані екрани, а віртуальне авто, з яким DX розмовляє так само, як зі справжнім.")}</p>
+      {WHAT.map(([asked, told]) => (
+        <section className="asked" key={asked}>
+          <h4 className="eyebrow">{T(asked)}</h4>
+          <p>{T(told)}</p>
+        </section>
+      ))}
+      {shown === null ? null : (
+        <p className="muted">{T("У браузері відповіді записано заздалегідь, тож авто тут одне. У програмі їх {n}.", { n: shown.whole.models })}</p>
+      )}
+      <div className="dialogbtns">
+        <button className="primary" type="button" onClick={onClose}>
+          {T("Закрити")}
         </button>
       </div>
     </>

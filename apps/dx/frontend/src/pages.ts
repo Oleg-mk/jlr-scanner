@@ -1,6 +1,6 @@
 import { T, W } from "./words";
 
-export type PageId = "overview" | "faults" | "cause" | "network" | "live" | "tests" | "configuration" | "sessions" | "mileage" | "battery" | "stopstart" | "misfire" | "gearbox" | "fueltrim" | "adblue" | "model";
+export type PageId = "overview" | "faults" | "cause" | "network" | "live" | "tests" | "configuration" | "sessions" | "mileage" | "battery" | "stopstart" | "engine" | "gearbox" | "adblue" | "model";
 
 export interface PageName {
   id: PageId;
@@ -36,17 +36,10 @@ export const CHECKS: readonly PageName[] = [
   },
   { id: "battery", label: W("Акумулятор"), over: W("10 / Перевірки"), title: W("Акумулятор"), back: W("Повернутися до акумулятора"), ready: true },
   { id: "stopstart", label: W("Стоп-старт"), over: W("11 / Перевірки"), title: W("Стоп-старт"), back: W("Повернутися до стоп-старту"), ready: true },
-  {
-    id: "misfire",
-    label: W("Пропуски запалювання"),
-    over: W("12 / Перевірки"),
-    title: W("Пропуски запалювання"),
-    back: W("Повернутися до пропусків запалювання"),
-    ready: true,
-  },
+  // Three checks of the engine itself, each a view of its own (the owner, 2027-01-02).
+  { id: "engine", label: W("Двигун"), over: W("12 / Перевірки"), title: W("Двигун"), back: W("Повернутися до двигуна"), ready: true },
   { id: "gearbox", label: W("Коробка передач"), over: W("13 / Перевірки"), title: W("Коробка передач"), back: W("Повернутися до коробки передач"), ready: true },
-  { id: "fueltrim", label: W("Паливна суміш"), over: W("14 / Перевірки"), title: W("Паливна суміш"), back: W("Повернутися до паливної суміші"), ready: true },
-  { id: "adblue", label: W("AdBlue"), over: W("15 / Перевірки"), title: W("AdBlue"), back: W("Повернутися до AdBlue"), ready: true },
+  { id: "adblue", label: W("AdBlue"), over: W("14 / Перевірки"), title: W("AdBlue"), back: W("Повернутися до AdBlue"), ready: true },
 ];
 /** What is looked at of a car, in the menu's order: a page's keys turn to the ones beside it. */
 export const CAR_PAGES: readonly PageName[] = [...WORKSPACE, ...CHECKS];
@@ -54,36 +47,54 @@ export const CAR_PAGES: readonly PageName[] = [...WORKSPACE, ...CHECKS];
 export const MODEL: PageName = {
   id: "model",
   label: W("Цифрова модель"),
-  over: W("16 / Без авто"),
+  over: W("15 / Без авто"),
   title: W("Цифрова модель"),
   back: W("Повернутися до цифрової моделі"),
   ready: true,
 };
 export const PAGES: readonly PageName[] = [...CAR_PAGES, MODEL];
 
-/** The checks made with the car in hand while their page is open, one car having them and another not (ADR-0055 to ADR-0059). */
-const TRIALS = ["stopstart", "misfire", "gearbox", "fueltrim", "adblue"] as const;
-export type TrialPage = (typeof TRIALS)[number];
-export const isTrialPage = (page: Place): page is TrialPage => (TRIALS as readonly string[]).includes(page);
+/**
+ * The checks of the engine itself, each a view of its page: which cylinder misfires (ADR-0056), what it makes of its mixture
+ * (ADR-0058), and how far its timing chain has stretched (ADR-0067). One engine has one of them and another has two.
+ */
+export const ENGINE_CHECKS = ["misfire", "fueltrim", "chain"] as const;
+export type EngineCheck = (typeof ENGINE_CHECKS)[number];
+export const isEngineCheck = (place: Place): place is EngineCheck => (ENGINE_CHECKS as readonly string[]).includes(place);
+/** Each by its name where it stands alone, by the word on its key, and the key that leads back to it. */
+export const ENGINE_NAMES: Record<EngineCheck, { name: string; key: string; back: string }> = {
+  misfire: { name: W("Пропуски запалювання"), key: W("Пропуски"), back: W("Повернутися до пропусків запалювання") },
+  fueltrim: { name: W("Паливна суміш"), key: W("Суміш"), back: W("Повернутися до паливної суміші") },
+  chain: { name: W("Ланцюг ГРМ"), key: W("Ланцюг ГРМ"), back: W("Повернутися до ланцюга ГРМ") },
+};
+
+/** The checks made with the car in hand while they are open, one car having them and another not (ADR-0055 to ADR-0059, ADR-0067). */
+const TRIALS = ["stopstart", "gearbox", "adblue", ...ENGINE_CHECKS] as const;
+export type Trial = (typeof TRIALS)[number];
+const isTrial = (place: Place): place is Trial => (TRIALS as readonly string[]).includes(place);
 
 /**
  * What one block alone remembers, each a view beside the mileage on the page of what the car remembers: the crashes, of the
- * airbags' block (ADR-0060), and what set the alarm off, of the body's (ADR-0065). It is asked for when its view is opened, and
- * not every car has it.
+ * airbags' block (ADR-0060), what set the alarm off, of the body's (ADR-0065), and on what ground the car was driven, of the one
+ * that has the modes for it (ADR-0068). It is asked for when its view is opened, and not every car has it.
  */
-export const MEMORIES = ["crashes", "alarm"] as const;
+export const MEMORIES = ["crashes", "alarm", "terrain"] as const;
 export type Memory = (typeof MEMORIES)[number];
 export const isMemory = (place: Place): place is Memory => (MEMORIES as readonly string[]).includes(place);
-const MEMORY_NAMES: Record<Memory, string> = { crashes: W("Аварії"), alarm: W("Сигналізація") };
+const MEMORY_NAMES: Record<Memory, string> = { crashes: W("Аварії"), alarm: W("Сигналізація"), terrain: W("Бездоріжжя") };
 
 /**
- * What may be asked for and has steps of its own before it: a page, or one of the memories beside the mileage; or the sessions
- * of the car in hand, "own", where those of every car stand open without one (ADR-0049, Professional).
+ * What may be asked for and has steps of its own before it: a page, one of the memories beside the mileage, or one of the
+ * engine's checks; or the sessions of the car in hand, "own", where those of every car stand open without one (ADR-0049,
+ * Professional).
  */
-export type Place = PageId | Memory | "own";
+export type Place = PageId | Memory | EngineCheck | "own";
+/** Where a page's own key may lead: to a page, or to one of the engine's checks on theirs. */
+export type Goal = PageId | EngineCheck;
 /** What is made with the car in hand, and one car has it and another not. */
-export type Made = TrialPage | Memory;
-export const isMade = (place: Place): place is Made => isMemory(place) || isTrialPage(place);
+export type Made = Trial | Memory;
+export const isMade = (place: Place): place is Made => isMemory(place) || isTrial(place);
 /** The page it is, or is a view of. */
-export const pageOfPlace = (place: Place): PageId => (isMemory(place) ? "mileage" : place === "own" ? "sessions" : place);
-export const nameOfPlace = (place: Place): string => T(isMemory(place) ? MEMORY_NAMES[place] : (PAGES.find((one) => one.id === pageOfPlace(place))?.label ?? ""));
+export const pageOfPlace = (place: Place): PageId => (isMemory(place) ? "mileage" : isEngineCheck(place) ? "engine" : place === "own" ? "sessions" : place);
+export const nameOfPlace = (place: Place): string =>
+  T(isMemory(place) ? MEMORY_NAMES[place] : isEngineCheck(place) ? ENGINE_NAMES[place].name : (PAGES.find((one) => one.id === pageOfPlace(place))?.label ?? ""));

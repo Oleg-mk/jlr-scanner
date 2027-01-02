@@ -1171,9 +1171,10 @@ the correction in its own text rather than quietly.
 elements. 6,576 of them stand under a `<DID>` and are the readable half the
 DID catalogue and the platform documents already hold; the other **1,428**
 stand under a `<MEMORY_AREA>`, an area of memory read with `0x23`
-ReadMemoryByAddress. That service is not in this product and this ingest did
-not take those rows; they are counted here so that the next reader of these
-documents knows they are there.
+ReadMemoryByAddress. This ingest did not take those rows; they are counted
+here so that the next reader of these documents knows they are there. The
+service itself was not in this product then. Since 2027-01-02 it is, for two
+places of one module, and those come from another table of SDD's (`ADR-0067`).
 
 Nothing sends any of this. Each row carries the safety class it would have to
 be granted — `PERSISTENT_CHANGE` for a write, `VOLATILE_CONTROL` for a

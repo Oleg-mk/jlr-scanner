@@ -56,6 +56,12 @@ import type {
   StopStartRequest,
   StopStartSnapshot,
   SubNetworkReadSnapshot,
+  TerrainModesOffer,
+  TerrainModesRequest,
+  TerrainModesSnapshot,
+  TimingChainOffer,
+  TimingChainRequest,
+  TimingChainSnapshot,
   VehicleCatalogueSnapshot,
   VehicleContextInput,
   VehicleSurveySnapshot,
@@ -80,7 +86,8 @@ export interface Core {
 
   lookForCable(): Promise<AdapterSnapshot>;
   connect(port: string | null): Promise<AdapterSnapshot>;
-  connectModel(scenario: number, lowBattery: boolean): Promise<AdapterSnapshot>;
+  /** The digital model; its engine is told by JLR's code for it, as the catalogue has it. */
+  connectModel(scenario: number, lowBattery: boolean, engine: string | null): Promise<AdapterSnapshot>;
   disconnect(): Promise<AdapterSnapshot>;
   voltage(): Promise<AdapterVoltageSnapshot>;
   /** How the car's ignition stands, by its own word (ADR-0063). */
@@ -138,6 +145,12 @@ export interface Core {
   startAdBlue(request: AdBlueRequest, drives: boolean): Promise<AdBlueSnapshot>;
   adblue(): Promise<AdBlueSnapshot>;
   stopAdBlue(): Promise<AdBlueSnapshot>;
+  /** SDD's check of the engine's timing chain (ADR-0067): whether it has one for this engine, by the data alone. */
+  chainOffer(request: TimingChainRequest): Promise<TimingChainOffer>;
+  /** The core waits until the engine is warm and runs, reads two angles out of its block's memory, and the window looks. */
+  startChain(request: TimingChainRequest): Promise<TimingChainSnapshot>;
+  chain(): Promise<TimingChainSnapshot>;
+  stopChain(): Promise<TimingChainSnapshot>;
   /** What the airbags' block remembers of crashes (ADR-0060): whether this car has such a record, by the data and by what the block has said. */
   crashOffer(request: CrashRecordRequest): Promise<CrashRecordOffer>;
   /** The core asks the block for its records, one after another, and the window looks. */
@@ -148,6 +161,11 @@ export interface Core {
   /** The core asks the block for it, and the window looks. */
   startAlarm(request: AlarmMemoryRequest): Promise<AlarmMemorySnapshot>;
   alarm(): Promise<AlarmMemorySnapshot>;
+  /** How far and how long the car was driven in each of its modes for rough ground (ADR-0068): whether a block of this car counts them, by the data and by what it has said. */
+  terrainOffer(request: TerrainModesRequest): Promise<TerrainModesOffer>;
+  /** The core asks the block for its counters, and the window looks. */
+  startTerrain(request: TerrainModesRequest): Promise<TerrainModesSnapshot>;
+  terrain(): Promise<TerrainModesSnapshot>;
   /** What the car's blocks remember of its past, and whose car each says it is of (ADR-0062): asked for the report before buying. */
   startPast(request: CarPastRequest): Promise<CarPastSnapshot>;
   past(): Promise<CarPastSnapshot>;
@@ -221,7 +239,7 @@ export const core: Core = {
   decode: (vin) => invoke("decode_vin", { vin }),
   lookForCable: () => invoke("discover_adapters"),
   connect: (port) => invoke("connect_adapter", { port }),
-  connectModel: (scenario, lowBattery) => invoke("connect_model", { scenario, lowBattery }),
+  connectModel: (scenario, lowBattery, engine) => invoke("connect_model", { scenario, lowBattery, engine }),
   disconnect: () => invoke("disconnect_adapter"),
   voltage: () => invoke("read_adapter_voltage"),
   ignition: (context) => invoke("read_ignition", { context }),
@@ -262,12 +280,19 @@ export const core: Core = {
   startAdBlue: (request, drives) => invoke("start_adblue_check", { request, drives }),
   adblue: () => invoke("get_adblue_state"),
   stopAdBlue: () => invoke("stop_adblue_check"),
+  chainOffer: (request) => invoke("timing_chain_offer", { request }),
+  startChain: (request) => invoke("start_timing_chain_check", { request }),
+  chain: () => invoke("get_timing_chain_state"),
+  stopChain: () => invoke("stop_timing_chain_check"),
   crashOffer: (request) => invoke("crash_record_offer", { request }),
   startCrashes: (request) => invoke("start_crash_record_read", { request }),
   crashes: () => invoke("get_crash_record_state"),
   alarmOffer: (request) => invoke("alarm_memory_offer", { request }),
   startAlarm: (request) => invoke("start_alarm_memory_read", { request }),
   alarm: () => invoke("get_alarm_memory_state"),
+  terrainOffer: (request) => invoke("terrain_modes_offer", { request }),
+  startTerrain: (request) => invoke("start_terrain_modes_read", { request }),
+  terrain: () => invoke("get_terrain_modes_state"),
   startPast: (request) => invoke("start_car_past_read", { request }),
   past: () => invoke("get_car_past_state"),
   startPassports: (context, ecuFamilies) => invoke("start_module_passport", { request: { context, ecuFamilies } }),

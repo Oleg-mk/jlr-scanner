@@ -1,5 +1,5 @@
 import { CauseLines } from "./CauseLines";
-import { PAGES } from "./pages";
+import { nameOfPlace } from "./pages";
 import { Stat, type Go } from "./parts";
 import type { Fact, MarkId, Order, Tile } from "./trialView";
 import { T } from "./words";
@@ -32,8 +32,8 @@ export function Mark({ mark, words }: { mark: MarkId; words: string | null }) {
 /** The numbers of this moment, a tile for each: they keep their places and their height while the check goes on. */
 export const Tiles = ({ tiles }: { tiles: readonly Tile[] }) => (
   <div className="stats steady brief">
-    {tiles.map(({ title, figure, words, isWord, mark }) => (
-      <Stat key={title} label={title} value={figure} words={[words]} tone={isWord ? "word" : undefined} fits={mark == null ? null : mark === "GOOD"} />
+    {tiles.map(({ title, figure, words, isWord, mark, isNow }) => (
+      <Stat key={title} label={title} value={figure} words={[words]} tone={isWord ? "word" : undefined} fits={mark == null ? null : mark === "GOOD"} now={isNow} />
     ))}
   </div>
 );
@@ -129,7 +129,7 @@ export function Quarter({ order, go, isGoing, isReady, onBegin, onStart, onStop,
         </dl>
       )}
       {order.todo.map((one, at) => {
-        const pages = [one.page, one.also].flatMap((id) => PAGES.find((each) => each.id === id) ?? []);
+        const goals = [one.page, one.also].filter((goal) => goal != null);
         const { rest, start } = one;
         const hasReport = one.hasReport === true || one.hasReport === "BRIEF";
         return (
@@ -150,10 +150,10 @@ export function Quarter({ order, go, isGoing, isReady, onBegin, onStart, onStop,
                 </button>
               )}
             </CauseLines>
-            {pages.length === 0 && !hasReport && start === undefined ? null : (
+            {goals.length === 0 && !hasReport && start === undefined ? null : (
               <div className="spkeys">
                 {start === undefined || onStart === undefined ? null : (
-                  <button className={start.isMain ? "primary" : "secondary"} type="button" onClick={onStart} disabled={!isReady}>
+                  <button className={start.isMain ? "primary" : "secondary"} type="button" onClick={onStart} disabled={!isReady && start.isHere !== true}>
                     {start.words}
                   </button>
                 )}
@@ -162,9 +162,9 @@ export function Quarter({ order, go, isGoing, isReady, onBegin, onStart, onStop,
                     {one.hasReport === "BRIEF" ? T("Звіт") : T("Звіт перевірки")}
                   </button>
                 )}
-                {pages.map((page) => (
-                  <button className="secondary" type="button" onClick={() => go(page.id)} key={page.id}>
-                    {T(page.label)}
+                {goals.map((goal) => (
+                  <button className="secondary" type="button" onClick={() => go(goal)} key={goal}>
+                    {nameOfPlace(goal)}
                   </button>
                 ))}
               </div>

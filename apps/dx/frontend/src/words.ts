@@ -115,6 +115,7 @@ const UNITS = {
   W: ["Вт", "W", "Вт"],
   km: ["км", "km", "км"],
   L: ["л", "l", "л"],
+  s: ["с", "s", "с"],
 } as const satisfies Record<string, Wording>;
 
 export const unit = (code: keyof typeof UNITS): string => said(UNITS[code]);

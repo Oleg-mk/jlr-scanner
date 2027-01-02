@@ -14,6 +14,7 @@ use app_contracts::{
     VehicleContextInput,
 };
 use mongoose_jlr::{status_name, status_words, ExchangeTrace, MongooseUdsReadResult};
+use serde_json::{json, Value};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
 use uds_execution::PreparedUdsTransaction;
@@ -162,6 +163,44 @@ pub fn read_record(
         execution_stage: error
             .map(|value| value.stage)
             .unwrap_or(DiagnosticExecutionStage::Completed),
+    }
+}
+
+/// One exchange of an operation that asks several things on one open route:
+/// what was asked, and what came of it.
+pub(crate) fn exchange_record(
+    step: &str,
+    request: &[u8],
+    answer: Option<&[u8]>,
+    late: &[Vec<u8>],
+    failure: Option<&str>,
+) -> Value {
+    let mut record = json!({
+        "step": step,
+        "request": hex(request),
+        "answer": answer.map(hex),
+    });
+    if !late.is_empty() {
+        record["late"] = late.iter().map(|one| hex(one)).collect();
+    }
+    if let Some(failure) = failure {
+        record["failure"] = json!(failure);
+    }
+    record
+}
+
+/// A part number or a name as text: what the module wrote, its padding taken
+/// off; the bytes, where it is no text.
+pub(crate) fn text_of(bytes: &[u8]) -> String {
+    let end = bytes
+        .iter()
+        .rposition(|byte| !matches!(byte, 0x00 | 0x20 | 0xFF))
+        .map_or(0, |last| last + 1);
+    let kept = &bytes[..end];
+    if kept.iter().all(|byte| (0x20..0x7F).contains(byte)) {
+        String::from_utf8_lossy(kept).trim().to_string()
+    } else {
+        hex(kept)
     }
 }
 

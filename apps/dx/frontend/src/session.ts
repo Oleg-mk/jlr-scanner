@@ -38,6 +38,7 @@ import type {
   KeptMisfire,
   KeptSession,
   KeptStopStart,
+  KeptTimingChain,
   LibraryPart,
   LibrarySnapshot,
   LiveReadEntryRequest,
@@ -60,13 +61,18 @@ import type {
   StopStartSnapshot,
   SubNetworkModuleRead,
   SubNetworkReadSnapshot,
+  TerrainModes,
+  TerrainModesOffer,
+  TerrainModesSnapshot,
+  TimingChainOffer,
+  TimingChainSnapshot,
   VehicleContextInput,
   VehicleSurveySnapshot,
   VinDecodeSnapshot,
 } from "./contracts.generated";
 import type { Core } from "./core";
 import { keptCrashes, mayTellOfCrash, tellsOfCrash, unanswered } from "./crashView";
-import { Course, isGoing, keptAdBlue, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart, withoutItsCar, type Offers } from "./course";
+import { Course, isGoing, keptAdBlue, keptChain, keptFuelTrim, keptGearbox, keptGears, keptMisfire, keptStopStart, withoutItsCar, type Offers } from "./course";
 import { engineByNumber, enginesOf, variantOf, type Engine } from "./engines";
 import { LINES } from "./lines";
 import { canShow, firstEngineOf, HEALTHY, isFaults, LINE_BLOCKS, showsOf, SILENT_LINE, type Model } from "./model";
@@ -93,6 +99,7 @@ import type { Proc, ProcKind } from "./routinesView";
 import { FIRST_KEEPER, keepsBattery } from "./monitor";
 import type { Memory } from "./pages";
 import { isEngineAwaited } from "./steps";
+import { keptTerrain, terrainUnanswered } from "./terrainView";
 
 /**
  * The session of one car, from the cable to the results (ADR-0049). The order
@@ -284,6 +291,10 @@ export interface SessionState {
   adblueOffer: AdBlueOffer | null;
   adblue: AdBlueSnapshot | "failed" | null;
   adblueBefore: KeptAdBlue | null;
+  /** SDD's check of the engine's timing chain (ADR-0067): the same three. */
+  chainOffer: TimingChainOffer | null;
+  chain: TimingChainSnapshot | "failed" | null;
+  chainBefore: KeptTimingChain | null;
   /**
    * What the airbags' block remembers of crashes (ADR-0060): the same three. No check of a car that is driven: it is read
    * when it is first asked for, and then stands.
@@ -295,6 +306,10 @@ export interface SessionState {
   alarmOffer: AlarmMemoryOffer | null;
   alarm: AlarmMemorySnapshot | "failed" | null;
   alarmBefore: AlarmMemory | null;
+  /** On what ground the car was driven, by the block that has the modes for it (ADR-0068): the same three. */
+  terrainOffer: TerrainModesOffer | null;
+  terrain: TerrainModesSnapshot | "failed" | null;
+  terrainBefore: TerrainModes | null;
   /**
    * What the car's blocks remember of its past, and whose car each says it is of (ADR-0062): asked when the report before buying
    * is first opened, once a check. One that was broken off is no answer: it is asked anew.
@@ -343,10 +358,14 @@ const UNMADE = {
   fuelTrimBefore: null,
   adblue: null,
   adblueBefore: null,
+  chain: null,
+  chainBefore: null,
   crashes: null,
   crashesBefore: null,
   alarm: null,
   alarmBefore: null,
+  terrain: null,
+  terrainBefore: null,
   past: null,
 } as const;
 const UNTRIED = {
@@ -357,8 +376,10 @@ const UNTRIED = {
   gearsOffer: null,
   fuelTrimOffer: null,
   adblueOffer: null,
+  chainOffer: null,
   crashOffer: null,
   alarmOffer: null,
+  terrainOffer: null,
 } as const;
 
 /** A block whose asking has just begun. */
@@ -616,8 +637,8 @@ interface Recall<S> {
 }
 
 /** Whether the core is making a check with the car in hand, by what was last heard of it. */
-const isTried = ({ stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, alarm, past }: SessionState): boolean =>
-  [stopStart, misfire, gearbox, gears, fuelTrim, adblue, crashes, alarm, past].some((seen) => isGoing(seen));
+const isTried = ({ stopStart, misfire, gearbox, gears, fuelTrim, adblue, chain, crashes, alarm, terrain, past }: SessionState): boolean =>
+  [stopStart, misfire, gearbox, gears, fuelTrim, adblue, chain, crashes, alarm, terrain, past].some((seen) => isGoing(seen));
 
 /**
  * The blocks were not asked of the past, or not one of them said a word: an ignition that is off, most likely. A car the data
@@ -968,7 +989,7 @@ export class CarSession {
 
   /** What was being read of a car that was read already: it is waited for no longer, and can be asked for again (2026-12-25). */
   private brokenOff(): Partial<SessionState> {
-    const { software, stopStart, misfire, gearbox, gears, fuelTrim, adblue, past } = this.state;
+    const { software, stopStart, misfire, gearbox, gears, fuelTrim, adblue, chain, past } = this.state;
     const crashes = unanswered(this.state.crashes);
     return {
       ignition: null,
@@ -982,8 +1003,10 @@ export class CarSession {
       gears: withoutItsCar(gears),
       fuelTrim: withoutItsCar(fuelTrim),
       adblue: withoutItsCar(adblue),
+      chain: withoutItsCar(chain),
       crashes,
       alarm: alarmUnanswered(this.state.alarm),
+      terrain: terrainUnanswered(this.state.terrain),
       // One that failed, or was broken off, is no answer: it is asked anew when the car is back.
       past: past === "failed" || isGoing(past) ? null : past,
       isCrashKept: this.state.isCrashKept || mayTellOfCrash(crashes),
@@ -1890,6 +1913,17 @@ export class CarSession {
       // Its engine has said that there is no such tank: the page closes, and says so.
       tell: (adblue) => this.set(adblue !== "failed" && adblue.finding === "NOT_FITTED" ? { adblue, adblueOffer: "NOT_FITTED" } : { adblue }),
     }),
+    chain: new Course<TimingChainSnapshot>({
+      ...this.handsOfChecks(),
+      start: (car) => {
+        this.set({ chainBefore: keptChain(this.state.chain, this.state.chainBefore) });
+        return this.inTurn(() => this.core.startChain(this.memoryOf(car)));
+      },
+      look: () => this.core.chain(),
+      stop: () => this.inTurn(() => this.core.stopChain()),
+      seen: () => this.state.chain,
+      tell: (chain) => this.set({ chain }),
+    }),
   };
 
   private handsOfChecks() {
@@ -1986,10 +2020,20 @@ export class CarSession {
     });
   }
 
+  /** How far and how long the car was driven in each of its modes for rough ground (ADR-0068): asked the same way. */
+  readTerrain(): Promise<void> {
+    return this.recall("terrain", {
+      before: () => this.set({ terrainBefore: keptTerrain(this.state.terrain, this.state.terrainBefore) }),
+      start: (named) => this.core.startTerrain(this.memoryOf(named)),
+      look: () => this.core.terrain(),
+      tell: (terrain) => this.set({ terrain }),
+    });
+  }
+
   /**
    * What the car remembers of its past (ADR-0062), for the report before buying: asked when that is first opened, and again on
-   * the person's word where it failed. The report is made of the crashes too, so the airbags' block is asked first where it keeps
-   * a record and was not asked yet.
+   * the person's word where it failed. The report is made of the crashes too, and of the ground the car was driven on: the blocks
+   * that keep those are asked first, where they were not asked yet.
    */
   readPast(): Promise<void> {
     return this.recall("past", {
@@ -1999,6 +2043,10 @@ export class CarSession {
         if (crashOffer === "READY" && !isGoing(crashes) && keptCrashes(crashes, crashesBefore) === null) await this.readCrashes();
         // Its own page may have begun it.
         while (!isOver() && isGoing(this.state.crashes)) await wait(this.pace.follow);
+        if (isOver()) return;
+        const { terrainOffer, terrain, terrainBefore } = this.state;
+        if (terrainOffer === "READY" && !isGoing(terrain) && keptTerrain(terrain, terrainBefore) === null) await this.readTerrain();
+        while (!isOver() && isGoing(this.state.terrain)) await wait(this.pace.follow);
       },
       start: (named) => this.core.startPast(this.memoryOf(named)),
       look: () => this.core.past(),
@@ -2026,12 +2074,13 @@ export class CarSession {
     if (named.engine !== null && context.powertrain === null) {
       // In most cars the gearbox is one and the same with any engine: there it is not asked about.
       const request = { ...this.gearboxOf(named), context: { ...context, variant: null } };
-      const [gearbox, gearsOffer, crashOffer, alarmOffer] = await Promise.all([
+      const [gearbox, gearsOffer, crashOffer, alarmOffer, terrainOffer] = await Promise.all([
         this.core.gearboxOffer(request).catch(() => unsaid),
         this.core.gearsOffer(request).catch(() => false),
-        // The airbags and the alarm go by no engine.
+        // The airbags, the alarm and the ground go by no engine.
         this.core.crashOffer(request).catch(() => unsaid),
         this.core.alarmOffer(request).catch(() => unsaid),
+        this.core.terrainOffer(request).catch(() => unsaid),
       ]);
       return {
         stopStartOffer: "NO_CHECK",
@@ -2040,11 +2089,13 @@ export class CarSession {
         gearsOffer,
         fuelTrimOffer: "NO_CHECK",
         adblueOffer: "NO_CHECK",
+        chainOffer: "NO_CHECK",
         crashOffer,
         alarmOffer,
+        terrainOffer,
       };
     }
-    const [stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer, crashOffer, alarmOffer] = await Promise.all([
+    const [stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer, chainOffer, crashOffer, alarmOffer, terrainOffer] = await Promise.all([
       this.core.stopStartOffer(this.stopStartOf(named)).catch(() => unsaid),
       this.core.misfireOffer(context).catch(() => unsaid),
       this.core.gearboxOffer(this.gearboxOf(named)).catch(() => unsaid),
@@ -2052,10 +2103,12 @@ export class CarSession {
       this.core.gearsOffer(this.gearboxOf(named)).catch(() => false),
       this.core.fuelTrimOffer(context).catch(() => unsaid),
       this.core.adblueOffer(this.adblueOf(named)).catch(() => unsaid),
+      this.core.chainOffer(this.memoryOf(named)).catch(() => unsaid),
       this.core.crashOffer(this.memoryOf(named)).catch(() => unsaid),
       this.core.alarmOffer(this.memoryOf(named)).catch(() => unsaid),
+      this.core.terrainOffer(this.memoryOf(named)).catch(() => unsaid),
     ]);
-    return { stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer, crashOffer, alarmOffer };
+    return { stopStartOffer, misfireOffer, gearboxOffer, gearsOffer, fuelTrimOffer, adblueOffer, chainOffer, crashOffer, alarmOffer, terrainOffer };
   }
 
   /** The gearbox, where nothing the car says of itself tells it: asked once a car, for this window. */
@@ -2396,6 +2449,8 @@ export class CarSession {
     if (over()) return;
     // What stands on the bench is the car the session describes last.
     const { modules } = await this.core.survey(this.contextOf(named));
+    // Which checks it has, it is asked as it stands: how it is equipped the core knows only then (2027-01-02).
+    await this.stand(over);
     if (over()) return;
     const shows = showsOf(modules.filter(isAsked), await this.offersOf(named, "NO_CHECK"));
     const now = this.state.model;
@@ -2406,24 +2461,36 @@ export class CarSession {
     if (!over()) this.set({ stage: 1 });
   }
 
-  /** The core's model is brought to what is wanted of it now, and once more where another press has changed that meanwhile. */
-  private async putModelOn(): Promise<void> {
+  /** Whether what stands in the core is the model as it is wanted now. */
+  private standsAsWanted({ scenario, lowBattery }: Model): boolean {
+    return this.standing !== null && alike(this.standing, { scenario, lowBattery });
+  }
+
+  /** The core's model, as it is wanted at this moment, in the place of what stands there; `standing` says whether it is. */
+  private async stand(isOver: () => boolean): Promise<void> {
     const { model } = this.state;
-    // None is wanted any more, or another car: that one is put together in its own turn.
-    if (model === null || model.shows === null) return;
-    const wanted = { scenario: model.scenario, lowBattery: model.lowBattery };
-    if (this.standing !== null && alike(this.standing, wanted)) return;
-    const seen = await this.core.connectModel(wanted.scenario, wanted.lowBattery);
+    if (isOver() || model === null || this.standsAsWanted(model)) return;
+    const { scenario, lowBattery, engine } = model;
+    const seen = await this.core.connectModel(scenario, lowBattery, engine?.id ?? null);
     // The core was looking up the blocks for the check that this press has ended: nothing was changed yet (2026-12-28).
     if (seen.error?.code === "SESSION_BUSY") {
       await wait(this.pace.follow);
-      return this.putModelOn();
+      return this.stand(isOver);
     }
-    const connected = seen.state === "CONNECTED";
-    this.standing = connected ? wanted : null;
+    this.standing = seen.state === "CONNECTED" ? { scenario, lowBattery } : null;
+  }
+
+  /** The core's model is brought to what is wanted of it now, and once more where another press has changed that meanwhile. */
+  private async putModelOn(): Promise<void> {
+    // None is wanted any more, or another car: that one is put together in its own turn.
+    const isOver = () => (this.state.model?.shows ?? null) === null;
+    const { model } = this.state;
+    if (isOver() || model === null || (this.state.connected && this.standsAsWanted(model))) return;
+    await this.stand(isOver);
     const now = this.state.model;
-    if (now === null || now.shows === null) return;
-    if (connected && !alike(wanted, { scenario: now.scenario, lowBattery: now.lowBattery })) return this.putModelOn();
+    if (isOver() || now === null) return;
+    const connected = this.standing !== null;
+    if (connected && !this.standsAsWanted(now)) return this.putModelOn();
     this.set({ connected, volts: [], trouble: connected ? null : "model" });
     if (!connected) return;
     // A low battery is said after two readings.

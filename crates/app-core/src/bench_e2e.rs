@@ -180,6 +180,30 @@ fn library_from(manifests: &[(String, String)]) -> KnowledgeLibrary {
     )
 }
 
+/// The catalogue, and in it these numbers of SYNTHMOD's: the identifier, its
+/// bytes, the mask and SDD's name.
+fn dids_with(numbers: &[(u16, usize, u32, &str)]) -> String {
+    let more: String = numbers
+        .iter()
+        .map(|(identifier, size, mask, name)| {
+            format!(
+                "<KeyedData id=\"DID 0x{identifier:04X} SYNTHMOD\"><Properties><enable>\
+                 <STRING-TEST-TACTIC id=\"module\"><Properties>\
+                 <string1 xlink:href=\"../snapshot.xml#ModuleId\"/><string2>SYNTHMOD</string2>\
+                 </Properties></STRING-TEST-TACTIC></enable><keySize>{identifier}</keySize>\
+                 <dataSize>{size}</dataSize></Properties>\
+                 <ReadParameter id=\"1\" mask=\"{mask}\" lsbNumber=\"0\" msbNumber=\"{}\">\
+                 <Properties><name><![CDATA[{name}]]></name></Properties>\
+                 <SHORTCUT id=\"CVT_SYNTH_KM\" xlink:href=\"../Converters/CVT_SYNTH_KM.xml#CVT_SYNTH_KM\"/>\
+                 </ReadParameter></KeyedData>",
+                size - 1
+            )
+        })
+        .collect();
+    let end = "</KeyedDataRecordContainer>";
+    DIDS.replacen(end, &format!("{more}{end}"), 1)
+}
+
 fn manifests(
     platform_text: &str,
     profile: &str,
@@ -422,7 +446,9 @@ fn a_car_on_a_cable_does_not_wait_for_the_digital_model_to_be_built() {
     let core = core_at(library(), vehicle());
     let built_of = || {
         let built = core.bench_build.0.lock().unwrap();
-        built.as_ref().map(|(car, _)| car.year_breakpoint.clone())
+        built
+            .as_ref()
+            .map(|built| built.of.0.year_breakpoint.clone())
     };
     assert_eq!(built_of(), Some(Some("MY10".into())));
     let another = VehicleContextInput {
@@ -4616,3 +4642,5 @@ mod misfire;
 /// to the car, one another, and a new session.
 mod operations;
 mod stop_start;
+mod terrain_modes;
+mod timing_chain;

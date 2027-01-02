@@ -1,13 +1,15 @@
 import { Fragment, useMemo, type ReactNode } from "react";
 import { CauseLines } from "./CauseLines";
+import { isOfChain } from "./chainView";
 import { areAtOdds, countersOf, eventsOf, firstTime, isTold, lastTime, momentsOf, type InShort } from "./faultTimes";
 import { parameterName, titlesOf, unitWord, valuesOf, type CodeValue, type NameTables } from "./liveView";
 import { isMisfire } from "./misfireView";
+import { nameOfPlace, type EngineCheck } from "./pages";
 import { Empty, FaultPill, Head, type Go } from "./parts";
 import { noCodes } from "./sayings";
 import { readOver, type SessionState } from "./session";
 import { isExplained, keyOfFault, type Block, type Fault, type View } from "./view";
-import { codes, inBlocks, T } from "./words";
+import { codes, inBlocks, T, W } from "./words";
 
 /** What the codes are gathered by: the blocks that hold them, or the kilometres they came at. */
 export type FaultsBy = "blocks" | "distance";
@@ -116,8 +118,10 @@ export function Faults({ state, view, go, ticked, onTick, open, onOpen, by, onBy
     />
   );
   const firstCell = (told: InShort | null, rows?: number) => <TimeCell key="first" label={T("Вперше")} told={told} rows={rows} />;
-  const isCounted = (fault: Fault) => isMisfire(state, fault) && !go.lacks("misfire");
-  const rest = { view, open, onOpen, ticked, names: state.names, lasts, looks, onLive, isCounted, onCounts: () => go("misfire") };
+  /** The engine's check made for such a code, where this engine has it (ADR-0056, ADR-0067). */
+  const checkOf = (fault: Fault): EngineCheck | null =>
+    isMisfire(state, fault) && !go.lacks("misfire") ? "misfire" : isOfChain(state, fault) && !go.lacks("chain") ? "chain" : null;
+  const rest = { view, open, onOpen, ticked, names: state.names, lasts, looks, onLive, checkOf, onCheck: go };
   return (
     <>
       <Head page="faults" go={go} />
@@ -267,24 +271,24 @@ interface CodeRowsProps extends Pick<FaultsProps, "open" | "onOpen" | "ticked" |
   names: NameTables;
   /** What there is to look at live for each code. */
   looks: ReadonlyMap<Fault, readonly CodeValue[]>;
-  /** Whether the code speaks of misfires and the engine counts them by cylinder (ADR-0056); the key to those counts. */
-  isCounted: (fault: Fault) => boolean;
-  onCounts: () => void;
+  /** The engine's own check that says more of what this code speaks of, where there is one; the key to it. */
+  checkOf: (fault: Fault) => EngineCheck | null;
+  onCheck: (check: EngineCheck) => void;
 }
 
 /** The codes gathered by one block or by one distance, each with its words under it when it is open. */
-function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, names, looks, onLive, isCounted, onCounts }: CodeRowsProps) {
+function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, names, looks, onLive, checkOf, onCheck }: CodeRowsProps) {
   const rows = faults.map((fault) => {
     const key = keyOfFault(fault, view.faults);
     const values = looks.get(fault) ?? [];
-    const counted = isCounted(fault);
-    const leads = counted || values.length > 0;
+    const check = checkOf(fault);
+    const leads = check !== null || values.length > 0;
     const told = isExplained(fault) || leads;
-    return { fault, key, values, counted, leads, told, isOpen: told && open === key };
+    return { fault, key, values, check, leads, told, isOpen: told && open === key };
   });
   const height = rows.length + rows.filter(({ isOpen }) => isOpen).length;
   const columns = 3 + Number(beside !== null) + Number(lasts);
-  return rows.map(({ fault, key, values, counted, leads, told, isOpen }, at) => {
+  return rows.map(({ fault, key, values, check, leads, told, isOpen }, at) => {
     const on = ticked.has(fault.block);
     return (
       <Fragment key={key}>
@@ -321,7 +325,7 @@ function CodeRows({ view, faults, over, beside, open, onOpen, ticked, lasts, nam
                     </div>
                   ) : null}
                   <aside className="lvlook">
-                    {counted ? <Counted onCounts={onCounts} /> : null}
+                    {check === null ? null : <Checked check={check} onCheck={onCheck} />}
                     {values.length > 0 ? <Looked values={values} names={names} onLive={() => onLive(fault)} /> : null}
                   </aside>
                 </div>
@@ -361,15 +365,21 @@ function Told({ fault, names }: { fault: Fault; names: NameTables }) {
   );
 }
 
-/** The check made for a code of misfires: it stands first, for it says of every cylinder what the code says of one. */
-function Counted({ onCounts }: { onCounts: () => void }) {
+/** What a check says of the thing its codes only point to. */
+const SHOWS: Partial<Record<EngineCheck, string>> = {
+  misfire: W("Покаже, який циліндр пропускає і скільки разів."),
+  chain: W("Покаже, на скільки градусів розтягнувся ланцюг і чи час його міняти."),
+};
+
+/** The check made for such a code: it stands first, for it measures what the code only speaks of. */
+function Checked({ check, onCheck }: { check: EngineCheck; onCheck: (check: EngineCheck) => void }) {
   return (
     <div>
       <h4>{T("Перевірка до коду")}</h4>
-      <button className="secondary" type="button" onClick={onCounts}>
-        {T("Пропуски запалювання")}
+      <button className="secondary" type="button" onClick={() => onCheck(check)}>
+        {nameOfPlace(check)}
       </button>
-      <p>{T("Покаже, який циліндр пропускає і скільки разів.")}</p>
+      <p>{T(SHOWS[check] ?? "")}</p>
     </div>
   );
 }

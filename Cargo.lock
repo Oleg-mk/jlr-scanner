@@ -2694,6 +2694,7 @@ version = "2.2.9"
 dependencies = [
  "app-contracts",
  "app-core",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

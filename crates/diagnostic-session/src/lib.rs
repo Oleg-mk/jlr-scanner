@@ -41,6 +41,8 @@ mod routine_steps;
 pub mod server_copy;
 mod service_procedures;
 pub mod stop_start;
+pub mod terrain_modes;
+pub mod timing_chain;
 pub mod vin;
 
 pub use issue::ISSUE_STAMP_FILE;
@@ -1327,8 +1329,9 @@ impl KnowledgeLibrary {
         let from = marker.model_year_from?;
         // The tables may begin a programme a year after its platform does.
         let to = marker.model_year_to.unwrap_or(from.saturating_add(2));
-        self.indexes.vin_tables.example(
+        self.indexes.vin_tables.example_of_year(
             car_number::name_in_the_tables(&entry.program),
+            car.model_year,
             from..=to,
             &self.engines_of(car),
         )
@@ -1866,6 +1869,21 @@ impl KnowledgeLibrary {
         fuel_trim::of_car(&self.store, &context, &self.car_qualifiers(&context, None))
     }
 
+    /// SDD's check of this engine's timing chain (`ADR-0067`), or why there is
+    /// none to begin. `configuration` is as [`Self::survey_configured`] takes
+    /// it.
+    pub fn timing_chain(
+        &self,
+        input: &VehicleContextInput,
+        vin: Option<&str>,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> timing_chain::TimingChainOffer {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, configuration);
+        let number = vin.map(|vin| self.decode_vin(vin));
+        timing_chain::of_car(&self.store, &context, car, number.as_ref())
+    }
+
     /// What this car's airbags' module remembers of a crash (`ADR-0060`), or
     /// why it cannot be asked. `configuration` is as
     /// [`Self::survey_configured`] takes it.
@@ -1894,6 +1912,22 @@ impl KnowledgeLibrary {
         let car = self.car_qualifiers(&context, configuration);
         let number = vin.map(|vin| self.decode_vin(vin));
         alarm_memory::of_car(&self.store, &context, car, number.as_ref())
+    }
+
+    /// How far this car was driven in each of its modes for rough ground: which
+    /// of its modules counts it, and what that is asked for (`ADR-0068`), or why
+    /// there is nothing to read. `configuration` is as
+    /// [`Self::survey_configured`] takes it.
+    pub fn terrain_modes(
+        &self,
+        input: &VehicleContextInput,
+        vin: Option<&str>,
+        configuration: Option<&BTreeMap<String, String>>,
+    ) -> terrain_modes::TerrainModesOffer {
+        let context = vehicle_context(input);
+        let car = self.car_qualifiers(&context, configuration);
+        let number = vin.map(|vin| self.decode_vin(vin));
+        terrain_modes::of_car(&self.store, &context, car, number.as_ref())
     }
 
     /// The switches of the doors, the bonnet and the tailgate that this module

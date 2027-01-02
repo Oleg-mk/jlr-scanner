@@ -22,8 +22,8 @@ use app_contracts::{
     AdBlueFinding, AlarmMemory, AlarmMemoryRead, CrashRecordRead, CrashRecords, CylinderMark,
     DtcSummary, FaultRecords, FuelTrimFinding, FuelTrimVerdict, GearboxFinding, GearsMark,
     KeptAdBlue, KeptCar, KeptCode, KeptFuelTrim, KeptGearbox, KeptGears, KeptMisfire, KeptSession,
-    KeptStopStart, MileageKind, MileageReading, SessionFileState, SessionHistorySnapshot,
-    StopStartVerdict, VehicleContextInput,
+    KeptStopStart, KeptTimingChain, MileageKind, MileageReading, SessionFileState,
+    SessionHistorySnapshot, StopStartVerdict, TerrainModes, TerrainModesRead, VehicleContextInput,
 };
 use diagnostic_session::KnowledgeLibrary;
 use serde::de::DeserializeOwned;
@@ -58,9 +58,11 @@ struct Bundle {
     gearbox_checks: Vec<serde_json::Value>,
     gears_checks: Vec<serde_json::Value>,
     fuel_trim_checks: Vec<serde_json::Value>,
+    timing_chain_checks: Vec<serde_json::Value>,
     adblue_checks: Vec<serde_json::Value>,
     crash_records: Vec<serde_json::Value>,
     alarm_memories: Vec<serde_json::Value>,
+    terrain_modes: Vec<serde_json::Value>,
 }
 
 /// A reading of what the airbags' module remembers, as the session kept it.
@@ -73,6 +75,12 @@ struct CrashReading {
 #[derive(Deserialize)]
 struct AlarmReading {
     told: AlarmMemory,
+}
+
+/// And one of the modes for rough ground.
+#[derive(Deserialize)]
+struct TerrainReading {
+    told: TerrainModes,
 }
 
 #[derive(Default, Deserialize)]
@@ -814,6 +822,10 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
                 let is_whole = one.verdict == FuelTrimVerdict::Done;
                 one.off.is_some() || is_whole && one.finding != FuelTrimFinding::NotTold
             }),
+            // What is kept of it is what the chain was found to be.
+            timing_chain: last_end(&bundle.timing_chain_checks, |one: &KeptTimingChain| {
+                one.stretch.is_some()
+            }),
             // Of a drive too that ended before its time the level is kept.
             adblue: last_end(&bundle.adblue_checks, |one: &KeptAdBlue| {
                 one.finding != AdBlueFinding::NotTold
@@ -835,6 +847,16 @@ fn summary(bundle: Bundle, started: u64) -> RawSession {
                 !matches!(
                     read,
                     AlarmMemoryRead::Waiting | AlarmMemoryRead::NoAnswer | AlarmMemoryRead::NotNow
+                )
+            })
+            .map(|one| one.told),
+            terrain_modes: last_end(&bundle.terrain_modes, |one: &TerrainReading| {
+                let read = one.told.read;
+                !matches!(
+                    read,
+                    TerrainModesRead::Waiting
+                        | TerrainModesRead::NoAnswer
+                        | TerrainModesRead::NotNow
                 )
             })
             .map(|one| one.told),
@@ -866,7 +888,7 @@ fn last_end<T: DeserializeOwned>(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use app_contracts::GearsFinding;
+    use app_contracts::{GearsFinding, TimingChainFinding, TimingChainVerdict};
     use serde_json::json;
 
     const VIN: &str = "SALLAAA43AA000000";
@@ -1033,6 +1055,11 @@ mod tests {
                 } },
                 { "verdict": "ENDED", "finding": "GOOD", "after": null, "apart": null, "loads": 1, "speeds": [], "rows": [], "off": null }
             ],
+            // The second was left while the engine was still warming up.
+            "timing_chain_checks": [
+                { "verdict": "DONE", "finding": "GOOD", "stretch": 3.4, "shift": 2.8 },
+                { "verdict": "ENDED", "finding": null, "stretch": null, "shift": null }
+            ],
             // The level, the drive, and a check broken off before it said anything.
             "adblue_checks": [
                 { "finding": "DRIVE_NEEDED", "level": { "litres": 15.2, "full": 16.0, "orFull": null, "room": 0.8, "settlesIn": 0, "isFromBefore": false }, "faults": [], "drove": null },
@@ -1057,6 +1084,13 @@ mod tests {
             ] } },
             { "told": { "read": "NOT_NOW", "remembers": 8, "hasDays": true, "faults": null, "driver": null, "events": [] } }
         ]);
+        // And the module that counts the ground was asked once.
+        whole["terrain_modes"] = json!([
+            { "told": { "read": "READ", "faults": 0, "modes": [
+                { "mode": "STANDARD", "km": 114320, "seconds": 10044000 },
+                { "mode": "SAND", "km": 90, "seconds": null }
+            ] } }
+        ]);
         whole
     }
 
@@ -1079,9 +1113,12 @@ mod tests {
         newer["gearbox_checks"] =
             json!([{ "finding": "A_NEWER_WORD", "outside": [], "clutches": [] }]);
         newer["gears_checks"] = json!([{ "finding": "A_NEWER_WORD", "gears": [] }]);
+        newer["timing_chain_checks"] =
+            json!([{ "verdict": "DONE", "finding": "A_NEWER_WORD", "stretch": 3.0, "shift": 3.0 }]);
         newer["adblue_checks"] = json!([{ "finding": "A_NEWER_WORD" }]);
         newer["crash_records"] = json!([{ "told": { "records": ["A_NEWER_WORD"] } }]);
         newer["alarm_memories"] = json!([{ "told": { "read": "A_NEWER_WORD" } }]);
+        newer["terrain_modes"] = json!([{ "told": { "read": "A_NEWER_WORD" } }]);
         newer["fuel_trim_checks"] = json!([{ "verdict": "DONE", "finding": "A_NEWER_WORD", "loads": 1, "speeds": [], "rows": [] }]);
         write("prowlone-session-100.json", &newer);
         write("prowlone-session-200.json", &session(VIN, 200, "real"));
@@ -1188,6 +1225,17 @@ mod tests {
         assert_eq!(mixture.finding, FuelTrimFinding::Lean);
         assert_eq!(mixture.off.as_ref().unwrap().rows, [2]);
         assert_eq!(history.sessions[1].fuel_trim, None);
+        // The chain as the first of its checks read it; the second was left while the engine was warming up.
+        assert_eq!(
+            one.timing_chain,
+            Some(KeptTimingChain {
+                verdict: TimingChainVerdict::Done,
+                finding: Some(TimingChainFinding::Good),
+                stretch: Some(3.4),
+                shift: Some(2.8),
+            })
+        );
+        assert_eq!(history.sessions[1].timing_chain, None);
         let fluid = one.adblue.as_ref().unwrap();
         assert_eq!(fluid.finding, AdBlueFinding::CatalystGood);
         assert_eq!(fluid.level.as_ref().unwrap().litres, Some(15.2));
@@ -1200,6 +1248,10 @@ mod tests {
         let alarm = one.alarm_memory.as_ref().unwrap();
         assert_eq!(alarm.events[0].day.as_deref(), Some("2026-12-21"));
         assert_eq!(history.sessions[1].alarm_memory, None);
+        let ground = one.terrain_modes.as_ref().unwrap();
+        assert_eq!((ground.modes.len(), ground.modes[1].km), (2, 90));
+        assert_eq!(ground.modes[0].seconds, Some(10_044_000));
+        assert_eq!(history.sessions[1].terrain_modes, None);
     }
 
     /// Every car's sessions (2026-12-31): newest first, each with its own car and its codes by their numbers alone.

@@ -6,6 +6,7 @@ import { MEMORIES, nameOfPlace, type Memory } from "./pages";
 import { Empty, Head, Stat, Views, type Go } from "./parts";
 import { unitText } from "./sayings";
 import type { SessionState } from "./session";
+import { Terrain } from "./Terrain";
 import { routeName, type View } from "./view";
 import { blocks as blocksWord, counts, fixed, T, whole } from "./words";
 
@@ -30,6 +31,8 @@ export interface MileageProps {
   onRead: (part: Memory) => void;
   onReport: (opener: HTMLElement) => void;
   onLive: (sensor: AlarmSwitch) => void;
+  /** From what one block counts to the mileage of them all. */
+  onMileage: () => void;
 }
 
 const km = (value: number, of: string): string => `${whole(value)}\u00a0${unitText(of)}`;
@@ -163,7 +166,7 @@ function More({ table, view }: { table: MileageTable; view: View }) {
   );
 }
 
-/** «Пам’ять авто»: what a car remembers of its past, each thing a view of the page («Так, будуємо», 2026-12-30 and 2027-01-01). */
+/** «Пам’ять авто»: what a car remembers of its past, each thing a view of the page («Так, будуємо», 2026-12-30, 2027-01-01 and 2027-01-02). */
 export function Mileage(props: MileageProps) {
   const { part, isClosed, onPart } = props;
   const views = (
@@ -178,8 +181,9 @@ export function Mileage(props: MileageProps) {
     />
   );
   if (part === "mileage") return <Distances {...props} views={views} />;
-  const { state, go, crash, onCrash, onRead, onReport, onLive } = props;
+  const { state, view, go, crash, onCrash, onRead, onReport, onLive, onMileage } = props;
   const shared = { state, go, views, onBegin: () => onRead(part), onReport };
+  if (part === "terrain") return <Terrain {...shared} view={view} onMileage={onMileage} />;
   return part === "alarm" ? <Alarm {...shared} onLive={onLive} /> : <Crashes {...shared} at={crash} onAt={onCrash} />;
 }
 

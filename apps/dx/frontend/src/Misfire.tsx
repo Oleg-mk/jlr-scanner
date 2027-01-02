@@ -1,9 +1,10 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { useEffect, type CSSProperties, type ReactNode } from "react";
 import type { CylinderReading, HeldFaultCode, MisfireSnapshot } from "./contracts.generated";
 import { isGoing } from "./course";
 import { averageOf, codeOf, countOf, heldOf, orderOf, shareOf, tilesOf } from "./misfireView";
-import { Head, Stat, type Go } from "./parts";
+import { Stat, type Go } from "./parts";
 import { wording } from "./proceduresView";
+import { useRoom, type Room } from "./room";
 import { nameOfCode, type SessionState } from "./session";
 import { Mark, Quarter } from "./Trial";
 import { NONE } from "./trialView";
@@ -14,6 +15,8 @@ export interface MisfireProps {
   state: SessionState;
   view: View;
   go: Go;
+  /** The keys of the engine's checks: this is one of them. */
+  keys: ReactNode;
   onBegin: () => void;
   onStop: () => void;
   /** Ask what may be wrong where a block keeps these codes. */
@@ -26,7 +29,7 @@ export interface MisfireProps {
  * 2010 says itself which it counts, and where nothing says how they stand they are listed by their numbers («Так, додаємо»,
  * 2026-12-29).
  */
-export function Misfire({ state, view, go, onBegin, onStop, onCauses }: MisfireProps) {
+export function Misfire({ state, view, go, keys, onBegin, onStop, onCauses }: MisfireProps) {
   const { misfire, model, saveFailed, faultCauses } = state;
   const seen = misfire === "failed" ? null : misfire;
   const code = codeOf(state, view);
@@ -42,7 +45,6 @@ export function Misfire({ state, view, go, onBegin, onStop, onCauses }: MisfireP
   const isListed = isKnown && seen.rows.length === 0;
   return (
     <>
-      <Head page="misfire" go={go} />
       <div className="stats steady brief">
         {tilesOf(seen).map((tile) => (
           <Stat key={tile.title} label={tile.title} value={tile.figure} words={[tile.words]} />
@@ -51,13 +53,16 @@ export function Misfire({ state, view, go, onBegin, onStop, onCauses }: MisfireP
       <div className="split rtsplit spsplit">
         <div className="panel mfpanel">
           <div className="panelhead">
-            <h3>{!isKnown ? T("Циліндри") : isListed ? T("Циліндри за номерами") : T("Двигун згори")}</h3>
-            {isKnown ? (
+            <h3>{T("Пропуски запалювання")}</h3>
+            {keys}
+          </div>
+          {isKnown ? (
+            <div className="enginesay">
               <p className="mfsay">
                 {isListed ? T("Де стоїть кожен циліндр, для цього двигуна невідомо.") : T("Велике число: від запуску двигуна. Мале: у середньому за десять запусків.")}
               </p>
-            ) : null}
-          </div>
+            </div>
+          ) : null}
           {!isKnown ? (
             <div className="empty">{isOn ? T("Зчитую…") : T("Лічильників не зчитано.")}</div>
           ) : isListed ? (
@@ -75,7 +80,7 @@ export function Misfire({ state, view, go, onBegin, onStop, onCauses }: MisfireP
 // ------------------------------------------------------------------ the engine from above
 
 /** The least a plan of four rows needs, and what a row more takes. */
-const LOW = 340;
+const LOW = 320;
 const ROW = 66;
 /** Under the bores: the cover of the chain, its pulley, and where the front of the car is. */
 const FRONT = 70;
@@ -83,32 +88,6 @@ const FRONT = 70;
 const SIDES = 336;
 const VALLEY = 0.74;
 const between = (least: number, value: number, greatest: number): number => Math.max(least, Math.min(greatest, value));
-
-interface Room {
-  width: number;
-  height: number;
-}
-
-/** The room the plan has, followed as the window changes: the engine is drawn as large as it allows, its figures always of one size. */
-function useRoom(): [RefObject<HTMLDivElement | null>, Room] {
-  const box = useRef<HTMLDivElement>(null);
-  const [room, setRoom] = useState<Room>({ width: 0, height: 0 });
-  useLayoutEffect(() => {
-    const plan = box.current;
-    if (plan === null) return;
-    const measure = () => {
-      const { width, height } = plan.getBoundingClientRect();
-      setRoom((was) => (was.width === width && was.height === height ? was : { width, height }));
-    };
-    measure();
-    // The tests' page has no layout, and nothing to follow.
-    if (typeof ResizeObserver === "undefined") return;
-    const follow = new ResizeObserver(measure);
-    follow.observe(plan);
-    return () => follow.disconnect();
-  }, []);
-  return [box, room];
-}
 
 function Above({ check }: { check: MisfireSnapshot }) {
   const [box, room] = useRoom();

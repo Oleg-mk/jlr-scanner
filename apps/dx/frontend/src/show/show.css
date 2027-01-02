@@ -1,0 +1,9 @@
+/* What the show has beside the program's own look (ADR-0066). */
+#root > p,noscript > p{display:grid;place-content:center;min-height:100vh;margin:0;padding:24px;font-size:16px;color:var(--ink-quiet);text-align:center}
+.narrow{display:none}
+@media (max-width:999px){
+#root > :not(.narrow){display:none}
+.narrow{display:grid;justify-items:center;align-content:center;gap:16px;min-height:100vh;max-width:480px;margin:0 auto;padding:24px;text-align:center}
+.narrow h1{margin:0;font-size:20px;line-height:1.3}
+.narrow p{margin:0;font-size:16px;line-height:1.5;color:var(--ink-quiet)}
+}

@@ -173,8 +173,10 @@ describe("whether every gear engages (ADR-0057)", () => {
       gears: { finding: "FAILS", gears: gearsOf(FOURTH, ...waiting("5")) },
       fuelTrim: null,
       adblue: null,
+      timingChain: null,
       crashRecords: null,
       alarmMemory: null,
+      terrainModes: null,
       mayBeGateway: [],
       writtenBy: null,
     };

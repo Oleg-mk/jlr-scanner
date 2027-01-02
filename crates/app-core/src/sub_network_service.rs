@@ -20,6 +20,7 @@
 //! still passing requests on: it is told to stop, and the run ends there.
 
 use crate::module_read_service::{dtc_summaries, hex, idle, preparation_error};
+use crate::read_record::{exchange_record, text_of};
 use app_contracts::{
     AdapterInfo, DiagnosticError, DiagnosticErrorCategory, DiagnosticExecutionStage,
     ModuleReadSnapshot, ModuleReadState, ModuleSurveyEntry, SubNetworkModuleRead,
@@ -595,7 +596,7 @@ impl Run {
         let mut ended = None;
         match result {
             Ok(result) => {
-                exchanges = result.exchanges.iter().map(exchange_record).collect();
+                exchanges = result.exchanges.iter().map(recorded).collect();
                 gateway_left = result.gateway_left;
                 row.read.request_reached_bus = result.trace.reached_the_bus();
                 tell(&mut row, read, &result, library, &self.context);
@@ -709,19 +710,14 @@ fn row_of(read: &PreparedSubNetworkRead, outcome: SubNetworkOutcome) -> SubNetwo
     row
 }
 
-fn exchange_record(exchange: &SubNetworkExchange) -> Value {
-    let mut record = json!({
-        "step": exchange.step.name(),
-        "request": hex(&exchange.request),
-        "answer": exchange.answer.as_deref().map(hex),
-    });
-    if !exchange.late.is_empty() {
-        record["late"] = exchange.late.iter().map(|late| hex(late)).collect();
-    }
-    if let Some(failure) = &exchange.failure {
-        record["failure"] = json!(failure);
-    }
-    record
+fn recorded(exchange: &SubNetworkExchange) -> Value {
+    exchange_record(
+        exchange.step.name(),
+        &exchange.request,
+        exchange.answer.as_deref(),
+        &exchange.late,
+        exchange.failure.as_deref(),
+    )
 }
 
 /// What the gateway answered when it was asked for its own part number, and
@@ -760,7 +756,7 @@ fn tell(
             .map(|bytes| decode_sub_network_answer(read, step, bytes))
     };
     let part_number = |step: SubNetworkStep| match decoded(step) {
-        Some(Ok(SubNetworkAnswer::PartNumber(bytes))) => Some(part_number_text(&bytes)),
+        Some(Ok(SubNetworkAnswer::PartNumber(bytes))) => Some(text_of(&bytes)),
         _ => None,
     };
     let refusal = |step: SubNetworkStep| match decoded(step) {
@@ -892,21 +888,6 @@ fn end(category: DiagnosticErrorCategory, message: &str) -> DiagnosticError {
     }
 }
 
-/// A part number as text: what the module wrote, its padding taken off; the
-/// bytes, where it is no text.
-fn part_number_text(bytes: &[u8]) -> String {
-    let end = bytes
-        .iter()
-        .rposition(|byte| !matches!(byte, 0x00 | 0x20 | 0xFF))
-        .map_or(0, |last| last + 1);
-    let kept = &bytes[..end];
-    if kept.iter().all(|byte| (0x20..0x7F).contains(byte)) {
-        String::from_utf8_lossy(kept).trim().to_string()
-    } else {
-        hex(kept)
-    }
-}
-
 pub fn not_offered(details: &str) -> DiagnosticError {
     let mut error = preparation_error(details.to_string());
     error.message = "The modules behind the gateway are not read".into();
@@ -926,8 +907,8 @@ mod tests {
 
     #[test]
     fn a_part_number_is_the_text_the_module_wrote() {
-        assert_eq!(part_number_text(b"SYNT-00A000-AA  \0\0"), "SYNT-00A000-AA");
-        assert_eq!(part_number_text(&[0x41, 0x01, 0x42, 0x00]), "41 01 42");
-        assert_eq!(part_number_text(&[0xFF, 0xFF]), "");
+        assert_eq!(text_of(b"SYNT-00A000-AA  \0\0"), "SYNT-00A000-AA");
+        assert_eq!(text_of(&[0x41, 0x01, 0x42, 0x00]), "41 01 42");
+        assert_eq!(text_of(&[0xFF, 0xFF]), "");
     }
 }

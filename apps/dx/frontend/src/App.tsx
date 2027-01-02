@@ -6,9 +6,9 @@ import { heldOf, type Lead } from "./causesView";
 import { Configuration, type ConfigTab } from "./Configuration";
 import type { HeldFaultCode, KeptSession } from "./contracts.generated";
 import { DialogWindow, type Dialog } from "./Dialogs";
+import { EnginePage } from "./EnginePage";
 import type { Engine } from "./engines";
 import { Faults, type FaultsBy } from "./Faults";
-import { FuelTrim } from "./FuelTrim";
 import { Gearbox, type GearboxPart } from "./Gearbox";
 import { History } from "./History";
 import { InWork } from "./InWork";
@@ -18,8 +18,7 @@ import { ModelPage } from "./ModelPage";
 import { Network } from "./Network";
 import { Overview, type EngineChoice } from "./Overview";
 import type { Subject } from "./liveView";
-import { Misfire } from "./Misfire";
-import { isMemory, isTrialPage, pageOfPlace, type Memory, type PageId, type Place } from "./pages";
+import { ENGINE_CHECKS, ENGINE_NAMES, isEngineCheck, isMade, isMemory, pageOfPlace, type EngineCheck, type Goal, type Memory, type PageId, type Place, type Trial } from "./pages";
 import type { Go } from "./parts";
 import { bringUp, standAt, standing, startScroll, type Scroll } from "./scroll";
 import { Service, type ServiceTab } from "./Service";
@@ -33,13 +32,18 @@ import { keyOfFault, viewOf } from "./view";
 import { Closed, type Hands } from "./Waits";
 import { language, setLanguage, T, W } from "./words";
 
+/** A page that is a check made with the car in hand, or holds such checks as its views. */
+const isTrial = (page: PageId): page is Extract<PageId, Trial> | "engine" => page === "engine" || (isMade(page) && !isMemory(page));
+
 /** The application's window over one session (ADR-0049). */
 export function App({ session }: { session: CarSession }) {
   const state = useSyncExternalStore(session.subscribe, session.getState);
   const [tongue, setTongue] = useState(language);
   const [page, setPage] = useState<PageId>("overview");
   // The pages whose own keys led on to the open one, the nearest last, each with what stands it again as it was left.
-  const [trail, setTrail] = useState<ReadonlyArray<{ page: PageId; stand: () => void; fault: string | null; within?: { label: string; undo: () => void } }>>([]);
+  const [trail, setTrail] = useState<
+    ReadonlyArray<{ page: PageId; stand: () => void; fault: string | null; check: EngineCheck | null; within?: { label: string; undo: () => void } }>
+  >([]);
   const [picking, setPicking] = useState(false);
   const [block, setBlock] = useState<string | null>(null);
   const [mileagePart, setMileagePart] = useState<MileagePart>("mileage");
@@ -57,6 +61,8 @@ export function App({ session }: { session: CarSession }) {
   const [everySession, setEverySession] = useState(false);
   const [sessionTyped, setSessionTyped] = useState("");
   const [gearboxPart, setGearboxPart] = useState<GearboxPart>("clutches");
+  /** The engine's check a person has opened; until then its page opens with the first this engine has. */
+  const [engineChosen, setEngineChosen] = useState<EngineCheck | null>(null);
   const [liveQuery, setLiveQuery] = useState("");
   const [liveBeyond, setLiveBeyond] = useState<string | null>(null);
   const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
@@ -131,6 +137,7 @@ export function App({ session }: { session: CarSession }) {
     setProcRow(null);
     setWholeRow(null);
     setGearboxPart("clutches");
+    setEngineChosen(null);
     setTicked(new Set());
     setOpenFault(null);
     setComplaints([]);
@@ -156,7 +163,7 @@ export function App({ session }: { session: CarSession }) {
     return () => scroll.current?.stop();
   }, []);
   useLayoutEffect(() => {
-    scroll.current?.fit(page === "model" ? page : [page, car].join("|"), page === "overview" || isTrialPage(page));
+    scroll.current?.fit(page === "model" ? page : [page, car].join("|"), page === "overview" || isTrial(page));
   });
 
   const readSoftware = useCallback(() => void session.readPassports(), [session]);
@@ -169,17 +176,21 @@ export function App({ session }: { session: CarSession }) {
     if (page === "live" && stage === 3 && connected) void session.openLive();
     else session.closeLive();
   }, [page, stage, car, connected, session]);
-  // A check made with the car goes on while its page is open on a car in hand (ADR-0055, ADR-0056, ADR-0057); of the two on the
-  // gearbox's page, the one whose view is open.
-  const own: keyof CarSession["checks"] | null = !isTrialPage(page) ? null : page === "gearbox" && gearboxPart === "gears" && state.gearsOffer === true ? "gears" : page;
-  const tried = isTrialPage(page) && stage === 3 && connected && state.here && offerOf(page, state) === "READY" ? own : null;
+  // Which of its checks the engine's page shows: the one a person has opened, or else the first that has something to show.
+  const isCheckOpen = (one: EngineCheck) => stepsTo(one, state) === null;
+  const engineCheck = (engineChosen !== null && isCheckOpen(engineChosen) ? engineChosen : ENGINE_CHECKS.find(isCheckOpen)) ?? "misfire";
+  // A check made with the car goes on while it is open on a car in hand (ADR-0055 to ADR-0059, ADR-0067); of those that stand on
+  // one page, the one whose view is open.
+  const trial: Trial | null = page === "engine" ? engineCheck : isTrial(page) ? page : null;
+  const own: keyof CarSession["checks"] | null = trial === "gearbox" && gearboxPart === "gears" && state.gearsOffer === true ? "gears" : trial;
+  const tried = trial !== null && stage === 3 && connected && state.here && offerOf(trial, state) === "READY" ? own : null;
   useEffect(() => {
     if (tried === null) return;
     const check = session.checks[tried];
     check.open();
     return () => check.close();
   }, [tried, car, session]);
-  // What one block alone remembers is asked for when its view is first opened, and then stands (ADR-0060, ADR-0065). A car
+  // What one block alone remembers is asked for when its view is first opened, and then stands (ADR-0060, ADR-0065, ADR-0068). A car
   // read anew begins at the mileage: nothing is asked of it that a person has not opened.
   const isPartClosed = stepsTo(mileagePart, state) !== null;
   useEffect(() => {
@@ -187,7 +198,10 @@ export function App({ session }: { session: CarSession }) {
     setMileagePart("mileage");
     setCrash(null);
   }, [isPartClosed]);
-  const recall = useCallback((part: Memory) => void (part === "crashes" ? session.readCrashes() : session.readAlarm()), [session]);
+  const recall = useCallback(
+    (part: Memory) => void { crashes: () => session.readCrashes(), alarm: () => session.readAlarm(), terrain: () => session.readTerrain() }[part](),
+    [session],
+  );
   const due = page === "mileage" && mileagePart !== "mileage" && !isPartClosed && state[mileagePart] === null ? mileagePart : null;
   useEffect(() => {
     if (due !== null) recall(due);
@@ -213,10 +227,11 @@ export function App({ session }: { session: CarSession }) {
   useEffect(() => {
     if (stage === 3) void session.readLists();
   }, [stage, car, motor, session]);
-  // The sessions this computer kept are read when the history's page opens.
+  // The sessions this computer kept are read when the history's page opens, and for the chain, which is told from one to the next.
+  const isOfPast = page === "sessions" || (page === "engine" && engineCheck === "chain");
   useEffect(() => {
-    if (page === "sessions" && stage === 3) void session.readHistory();
-  }, [page, stage, car, session]);
+    if (isOfPast && stage === 3) void session.readHistory();
+  }, [isOfPast, stage, car, session]);
   const liveChoose = useCallback((key: string, on: boolean) => session.liveChoose(key, on), [session]);
   const liveMark = useCallback((kind: "tiles" | "chart", key: string, on: boolean) => session.liveMark(kind, key, on), [session]);
   const liveToggle = useCallback(() => session.liveToggle(), [session]);
@@ -245,13 +260,14 @@ export function App({ session }: { session: CarSession }) {
   const go = useMemo<Go>(() => {
     const last = trail.at(-1);
     const leave = (within?: { label: string; undo: () => void }) => {
-      if (root.current !== null) setTrail([...trail, { page, stand: standing(root.current), fault: openFault, within }]);
+      if (root.current !== null) setTrail([...trail, { page, stand: standing(root.current), fault: openFault, check: page === "engine" ? engineCheck : null, within }]);
     };
     return Object.assign(
-      (to: PageId) => {
+      (to: Goal) => {
         if (isRefused(to)) return;
         leave();
-        show(to);
+        if (isEngineCheck(to)) setEngineChosen(to);
+        show(pageOfPlace(to));
       },
       {
         within: (label: string, undo: () => void) => {
@@ -263,23 +279,24 @@ export function App({ session }: { session: CarSession }) {
           setTrail([]);
           show(to);
         },
-        lacks: (to: PageId) => lackOf(to, state) !== null,
+        lacks: (to: Goal) => lackOf(to, state) !== null,
         back:
           last === undefined
             ? null
             : {
                 page: last.page,
-                label: last.within?.label ?? null,
+                label: last.within?.label ?? (last.check === null ? null : ENGINE_NAMES[last.check].back),
                 press: () => {
                   setTrail(trail.slice(0, -1));
                   last.within?.undo();
+                  if (last.check !== null) setEngineChosen(last.check);
                   show(last.page, last.stand);
                   setOpenFault(last.fault);
                 },
               },
       },
     );
-  }, [page, trail, openFault, show, isRefused, state]);
+  }, [page, trail, openFault, engineCheck, show, isRefused, state]);
 
   /** From a reset that is not run to the procedure it is a step of, in the other list of the same page. */
   const showWhole = (key: string) => {
@@ -298,6 +315,12 @@ export function App({ session }: { session: CarSession }) {
   const showGears = () => {
     go.within(W("Повернутися до фрикціонів коробки"), () => setGearboxPart("clutches"));
     setGearboxPart("gears");
+  };
+
+  /** From the counters of its modes to the mileage of every block, the first view of the same page. */
+  const showMileage = () => {
+    go.within(W("Повернутися до бездоріжжя"), () => setMileagePart("terrain"));
+    setMileagePart("mileage");
   };
 
   /** From the list of sessions to two of them side by side, and back by the cross beside them. */
@@ -333,7 +356,7 @@ export function App({ session }: { session: CarSession }) {
     if (lead.to === "page") {
       if (isRefused(lead.page)) return;
       if (isMemory(lead.page)) setMileagePart(lead.page);
-      return go(pageOfPlace(lead.page));
+      return go(isEngineCheck(lead.page) ? lead.page : pageOfPlace(lead.page));
     }
     go(lead.to === "fault" ? "faults" : "tests");
     if (lead.to === "fault") setOpenFault(keyOfFault(lead.fault, view?.faults ?? []));
@@ -377,6 +400,7 @@ export function App({ session }: { session: CarSession }) {
     setDialog(null);
     setTrail([]);
     if (isMemory(wanted)) setMileagePart(wanted);
+    if (isEngineCheck(wanted)) setEngineChosen(wanted);
     if (wanted === "own") setEverySession(false);
     show(pageOfPlace(wanted));
   }, [isReady, wanted, show]);
@@ -506,6 +530,7 @@ export function App({ session }: { session: CarSession }) {
               view={view}
               onRecheck={page === "overview" ? undefined : () => void session.recheck()}
               onModel={() => toModel(null)}
+              onWhat={(by) => open({ kind: "what" }, by)}
             />
           )}
           <div className="workspace">
@@ -627,7 +652,9 @@ export function App({ session }: { session: CarSession }) {
                   part={isPartClosed ? "mileage" : mileagePart}
                   isClosed={(part) => stepsTo(part, state) !== null}
                   onPart={(next) => {
-                    if (!isRefused(next)) setMileagePart(next);
+                    if (isRefused(next)) return;
+                    setMileagePart(next);
+                    setTrail(trail.filter((one) => one.within === undefined));
                   }}
                   chosen={mileageBlock}
                   onChoose={setMileageBlock}
@@ -639,6 +666,7 @@ export function App({ session }: { session: CarSession }) {
                   }}
                   onReport={report}
                   onLive={lookAt}
+                  onMileage={showMileage}
                 />
               ) : page === "configuration" ? (
                 <Configuration
@@ -658,14 +686,23 @@ export function App({ session }: { session: CarSession }) {
                 <Battery state={state} view={view} go={go} chosen={batteryValue} onChoose={setBatteryValue} />
               ) : page === "stopstart" ? (
                 <StopStart state={state} go={go} onBegin={() => void session.checks.stopstart.begin()} onStop={() => void session.checks.stopstart.end()} />
-              ) : page === "misfire" ? (
-                <Misfire
+              ) : page === "engine" ? (
+                <EnginePage
                   state={state}
                   view={view}
                   go={go}
-                  onBegin={() => void session.checks.misfire.begin()}
-                  onStop={() => void session.checks.misfire.end()}
+                  check={engineCheck}
+                  isClosed={(one) => !isCheckOpen(one)}
+                  onCheck={(next) => {
+                    if (next === engineCheck || isRefused(next)) return;
+                    setEngineChosen(next);
+                    // The way back led to the view that was left by hand.
+                    setTrail(trail.filter((one) => one.page !== "engine"));
+                  }}
+                  onBegin={() => void session.checks[engineCheck].begin()}
+                  onStop={() => void session.checks[engineCheck].end()}
                   onCauses={readCauses}
+                  onReport={report}
                 />
               ) : page === "gearbox" ? (
                 <Gearbox
@@ -679,15 +716,6 @@ export function App({ session }: { session: CarSession }) {
                   onGears={showGears}
                   onBegin={() => void session.checks[own === "gears" ? own : "gearbox"].begin()}
                   onStop={() => void session.checks[own === "gears" ? own : "gearbox"].end()}
-                  onReport={report}
-                />
-              ) : page === "fueltrim" ? (
-                <FuelTrim
-                  state={state}
-                  view={view}
-                  go={go}
-                  onBegin={() => void session.checks.fueltrim.begin()}
-                  onStop={() => void session.checks.fueltrim.end()}
                   onReport={report}
                 />
               ) : page === "adblue" ? (

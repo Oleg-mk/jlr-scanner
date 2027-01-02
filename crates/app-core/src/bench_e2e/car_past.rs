@@ -18,30 +18,6 @@ const ERASED: u16 = 0xF431;
 const OIL: u16 = 0x0542;
 const CRASH: u16 = 0x5B17;
 
-/// The catalogue, and in it these numbers of SYNTHMOD's: the identifier, its
-/// bytes, the mask and SDD's name.
-fn dids_with(numbers: &[(u16, usize, u32, &str)]) -> String {
-    let more: String = numbers
-        .iter()
-        .map(|(identifier, size, mask, name)| {
-            format!(
-                "<KeyedData id=\"DID 0x{identifier:04X} SYNTHMOD\"><Properties><enable>\
-                 <STRING-TEST-TACTIC id=\"module\"><Properties>\
-                 <string1 xlink:href=\"../snapshot.xml#ModuleId\"/><string2>SYNTHMOD</string2>\
-                 </Properties></STRING-TEST-TACTIC></enable><keySize>{identifier}</keySize>\
-                 <dataSize>{size}</dataSize></Properties>\
-                 <ReadParameter id=\"1\" mask=\"{mask}\" lsbNumber=\"0\" msbNumber=\"{}\">\
-                 <Properties><name><![CDATA[{name}]]></name></Properties>\
-                 <SHORTCUT id=\"CVT_SYNTH_KM\" xlink:href=\"../Converters/CVT_SYNTH_KM.xml#CVT_SYNTH_KM\"/>\
-                 </ReadParameter></KeyedData>",
-                size - 1
-            )
-        })
-        .collect();
-    let end = "</KeyedDataRecordContainer>";
-    DIDS.replacen(end, &format!("{more}{end}"), 1)
-}
-
 fn numbers_of_the_past() -> String {
     dids_with(&[
         (

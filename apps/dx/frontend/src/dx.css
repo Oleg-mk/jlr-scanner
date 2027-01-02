@@ -71,6 +71,9 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .navcount + .sr + .lock{margin-left:0}
 .sidefoot{margin-top:auto;border-top:1px solid var(--line);padding:10px 8px 0;color:var(--ink-quiet);font-size:12px;line-height:1.6;display:grid;gap:8px}
 .sidefoot .primary{width:100%}
+/* The show in a browser (ADR-0066): its two ways out, and a part of a list. */
+.footkeys{display:grid;grid-template-columns:1fr auto;gap:8px}
+.inprogram{margin:0 0 8px;font-size:12px;line-height:1.5;color:var(--ink-quiet)}
 .sidefoot .build{font-size:12px;font-variant-numeric:tabular-nums}
 /* a low window: the menu first (2026-12-17; a window of 1280 x 720 hid four of its nine pages). The line of words at the foot goes
    first, then what stands round the names draws closer: all of them are in sight from a window of 1366 by 696, what a laptop of
@@ -116,7 +119,7 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .plate{margin:0;padding:10px 16px;border:1px solid var(--row-on-edge);border-radius:var(--corner-plate);background:var(--note);color:var(--ink-body);font-size:14px}
 .plate b{color:var(--gold)}
 .plate.keyed{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-top:0;padding-bottom:0}
-.plate.keyed > span{min-width:0;padding:10px 0}
+.plate.keyed > span{flex:1 1 auto;min-width:0;padding:10px 0}
 .plate.keyed > button{flex:none;min-height:44px;margin:-2px 0;padding:0 2px;border:0;background:transparent;color:var(--gold)}
 .plate.keyed > button:hover{color:var(--ink)}
 .battwarn{background:var(--note-low);border-color:var(--note-low-edge);color:var(--amber)}
@@ -170,6 +173,7 @@ input::placeholder{color:var(--ink-faint);opacity:1}
 .secondary{background:var(--key-plain);border:1px solid var(--key-plain-edge);box-shadow:var(--key-plain-lip);border-radius:var(--corner);min-height:44px;padding:10px 14px;color:var(--key-plain-ink)}
 .secondary:hover:not(:disabled){background:var(--key-plain-hover)}
 .secondary:active:not(:disabled){background:var(--key-plain-down);box-shadow:var(--key-lip-down)}
+a:is(.primary,.secondary){display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
 :is(.primary,.secondary,.clearall):disabled{border-color:var(--line);background:transparent;box-shadow:none;color:var(--ink-faint);cursor:not-allowed}
 /* «Деталі» of the row that is open: the same key, held down */
 .detbtn[aria-pressed="true"],.detbtn[aria-pressed="true"]:hover{border-color:var(--gold);background:var(--row-on);box-shadow:none;color:var(--ink)}
@@ -692,7 +696,7 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .mfpanel{grid-column:span 3;display:flex;flex-direction:column;min-width:0}
 .mfpanel .panelhead{min-height:44px;margin-bottom:8px;flex-wrap:nowrap}
 .mfsay{margin:0;color:var(--ink-quiet);font-size:12px;text-align:right}
-.mfplan{flex:1 1 0;min-height:340px;display:grid;place-items:center;overflow:hidden}
+.mfplan{flex:1 1 0;min-height:320px;display:grid;place-items:center;overflow:hidden}
 .mfvee{display:grid;grid-template-columns:minmax(150px,220px) auto minmax(150px,220px);column-gap:16px;align-items:start}
 .mfside{list-style:none;margin:0;padding:0;display:grid;grid-auto-rows:var(--row)}
 .mfside.up{grid-auto-flow:column;grid-auto-rows:auto;grid-auto-columns:var(--col)}
@@ -824,6 +828,76 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .gbpanel:has(.gkview) + .spdo .spbig.held{display:block;min-height:0}
 .gbkey{display:inline-block;width:22px;height:10px;margin-right:6px;border:1px solid var(--line);border-left-color:var(--green);border-right-color:var(--green);background:var(--green-wash);vertical-align:-1px}
 .gbsay{margin-left:18px}
+/* «Двигун» (2027-01-02, the owner: «Так, будуємо»): three checks of the engine itself, each a view of one page. The keys are of one
+   width, so that none of them moves from view to view, and what explains a view is a line of its own under its name */
+#engine .views{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr)}
+#engine .views > button{display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+.enginesay{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:4px 18px;margin:-4px 0 8px}
+.enginesay .mfsay{text-align:left}
+/* «Ланцюг ГРМ»: the camshaft's wheel over the crankshaft's with the chain between them, how far it has stretched on the upper one's
+   dial, and beside them both angles on their limits and the stretch from session to session. A chain past its limit is told by its
+   slack, by a heavier and wider mark, by the cross and by a square point on the chart, and not by the red alone. While the engine
+   warms up everything stands where it will stand with its numbers */
+.chview{flex:1 0 auto;display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);column-gap:28px;padding:4px 0 10px}
+.chfig{position:relative;min-width:0;min-height:260px}
+.chwheel{position:absolute;inset:0;width:100%;height:100%}
+.chwheel text{fill:var(--ink-quiet)}
+.chwheel text:not(.chbig){font-size:calc(12px * var(--k,1))}
+.chwheel .chbig{fill:var(--ink)}
+.chwheel .chnum{fill:var(--ink-body)}
+.chdisc{fill:var(--row-hover);stroke:var(--line-strong)}
+.chteeth{fill:none;stroke:var(--line-strong);stroke-width:7}
+.chhub{fill:var(--plate);stroke:var(--line-strong);stroke-width:1.6}
+.chlinks{fill:none;stroke:var(--edge);stroke-width:9;stroke-dasharray:9.5 2.5}
+.chpins{fill:none;stroke:var(--plate);stroke-width:3.4;stroke-linecap:round;stroke-dasharray:0 12;stroke-dashoffset:-4.75}
+.chwas{fill:none;stroke:var(--edge);stroke-width:1.5;stroke-dasharray:5 5}
+.chrange{fill:none;stroke:var(--line);stroke-width:4}
+.chzone{fill:none;stroke:var(--green);stroke-width:10;opacity:.62}
+.chedge{fill:none;stroke:var(--green);stroke-width:2}
+.chhand{fill:none;stroke:var(--ink);stroke-width:6;stroke-linecap:round}
+.chwheel.bad .chbig{fill:var(--red);font-weight:600}
+.chwheel.bad .chhand{stroke:var(--red);stroke-width:8}
+.chlist{display:flex;flex-direction:column;min-width:0}
+.chlist > section{flex:1 0 auto;display:flex;flex-direction:column;justify-content:center;padding:10px 0;border-top:1px solid var(--line-soft)}
+.chlist > section:first-child{border-top:0;padding-top:0}
+.chline{display:flex;align-items:center;gap:12px;margin-bottom:10px}
+.chline p{flex:1 1 0;min-width:0;margin:0;color:var(--ink);line-height:1.35}
+.chline b{display:block;font-weight:600}
+.chline small{display:block;color:var(--ink-quiet);font-size:12px}
+.chline strong{flex:none;color:var(--ink);font-size:28px;font-weight:400;line-height:1.15;font-variant-numeric:tabular-nums}
+.chline .spmark{flex:none}
+.chone .gbticks{margin-top:8px;color:var(--ink-quiet);font-size:12px}
+.chone.bad .fill{background:var(--red)}
+.chone.bad .at{width:6px;background:var(--red)}
+.chone.bad strong{color:var(--red);font-weight:600}
+.chlist > .chpast{flex-grow:2;justify-content:flex-start;padding-bottom:0}
+.chpast .chline{margin-bottom:6px}
+.charea{position:relative;flex:1 0 auto;min-height:92px;border:1px solid var(--line);border-radius:var(--corner);background:var(--row-hover)}
+.charea svg{position:absolute;inset:0;width:100%;height:100%}
+.charea polyline{fill:none;stroke:var(--edge);stroke-width:2;vector-effect:non-scaling-stroke}
+.charea.none{display:grid;place-items:center;padding:8px 16px;border-style:dashed;background:none}
+.charea.none p{margin:0;max-width:340px;color:var(--ink-quiet);text-align:center;line-height:1.45}
+.chlimit{position:absolute;left:0;right:0;height:0;border-top:1.5px dashed var(--gold)}
+.chlimitsay{position:absolute;left:10px;transform:translateY(-3px);color:var(--ink);font-size:12px;line-height:16px}
+.chdot{position:absolute;width:10px;height:10px;border:2px solid var(--green);border-radius:50%;background:var(--plate);transform:translate(-50%,50%)}
+.chdot.now{width:12px;height:12px;background:var(--green)}
+.chdot.bad{border-color:var(--red);border-radius:2px;background:var(--red);transform:translate(-50%,50%) rotate(45deg)}
+.charea b{position:absolute;transform:translate(-50%,-9px);color:var(--ink);font-size:14px;font-weight:600;line-height:18px;font-variant-numeric:tabular-nums}
+.charea b.low{transform:translate(-50%,calc(100% + 9px))}
+.charea b.bad{color:var(--red);transform:translate(14px,50%)}
+.chdays{display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);margin:6px 0 0;padding:0;list-style:none;text-align:center}
+.chdays li{color:var(--ink-body);font-size:12px;line-height:16px}
+.chdays small{display:block;color:var(--ink-quiet);font-size:12px}
+.chdays b{display:none;color:var(--ink);font-size:14px;line-height:20px}
+.chdays b.bad{color:var(--red)}
+/* where there is no height for the chart its figures stand in a line over their days */
+@media screen and (min-width:1051px) and (max-height:840px){
+.charea:not(.none){display:none}
+.chdays b{display:block}
+.charea.none{min-height:56px}
+.chlist > section{padding:8px 0}
+.chline{margin-bottom:8px}
+}
 /* «Паливна суміш» (2026-12-29, the owner: «Так, будуємо»): how much fuel the engine adds to what was reckoned for it, or takes
    away: a bar up or down from nought for each row of cylinders, over the strip of what is allowed. An engine that learns it by the
    speed as well as by the load has a table for each row in place of the bars. What is off has a mark, a wider bar and a heavier
@@ -959,6 +1033,10 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .stats.paired > .stat > strong{float:right;min-width:0;margin:1px 0 0 12px;font-size:20px;line-height:17px}
 }
 :is(#mileage,#sessions) .views > button{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-width:112px}
+@media screen and (max-width:1399px){
+#mileage .views{gap:6px}
+#mileage .views > button{min-width:0;padding-right:10px;padding-left:10px;gap:5px}
+}
 .views .lock{margin-left:0}
 .split > .panel.alone{grid-column:span 3}
 /* «Аварії» (2026-12-30, the owner: «Так, будуємо»): the five seconds before the hit, the car from above with its dent, and what went
@@ -1053,6 +1131,65 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 /* the car grows with its window, and the words on it stay of the page's size */
 @media screen and (min-width:1400px){.crcar .no .alsay{font-size:16px}}
 @media screen and (min-width:1700px){.crcar .no .alsay{font-size:12px}}
+/* «Бездоріжжя» (2027-01-02, the owner: «Так, будуємо»): the whole way as one bar with what was driven off the road at its end, and
+   that end enlarged, ground by ground, each column standing on what was under the wheels. The off-road part is gold and the last of
+   the bar; kilometres nobody counted are hatched in grey, those beyond the panel's own in red behind a thick line that has the
+   panel's number under it: by none of the colours alone. The line under the bar is kept for that number whether it is there or not */
+.trview{flex:1 0 auto;display:flex;flex-direction:column;min-height:340px;padding:4px 0 12px}
+.trview h4{margin:0 0 8px;color:var(--ink);font-size:14px;font-weight:600;line-height:20px}
+.trview > .crwould{flex:1 1 0}
+.trview ul{margin:0;padding:0;list-style:none}
+.trview > .trway > .trnames{display:flex;justify-content:space-between;gap:6px 20px;margin-bottom:8px}
+.trnames li{min-width:0;color:var(--ink-quiet);font-size:12px;line-height:17px}
+.trnames .off{text-align:right}
+.trnames span{display:block;color:var(--ink-body)}
+.trnames b{margin-right:10px;color:var(--ink);font-size:20px;font-weight:400;line-height:26px;font-variant-numeric:tabular-nums}
+.trnames .off b{font-weight:600}
+.trnames .past b{color:var(--red);font-weight:600}
+.trnames small{display:inline-block;font-size:12px}
+.trkey{display:inline-block;width:10px;height:10px;margin-right:7px;border-radius:2px;vertical-align:-1px}
+.trbar{position:relative;display:flex;height:20px;border:1px solid var(--line-strong);border-radius:var(--corner-tile);background:var(--well);overflow:hidden}
+.trbar i{flex:0 1 0;min-width:4px}
+.trbar .road,.trkey.road{background:var(--line-strong)}
+.trbar .fast,.trkey.fast{background:repeating-linear-gradient(90deg,var(--edge) 0 5px,var(--line-strong) 5px 9px)}
+.trbar .lost,.trkey.lost{background:repeating-linear-gradient(135deg,var(--line-strong) 0 1.5px,transparent 1.5px 7px)}
+.trkey.lost{border:1px solid var(--line-strong)}
+.trbar .off,.trkey.off{background:var(--gold)}
+.trbar u{position:absolute;top:0;bottom:0;border-left:3px solid var(--red);background:repeating-linear-gradient(135deg,var(--red) 0 1.5px,transparent 1.5px 8px)}
+.trkey.past{border:1px solid var(--red);background:repeating-linear-gradient(135deg,var(--red) 0 1.5px,transparent 1.5px 5px)}
+.trmark{position:relative;height:22px;margin:0;color:var(--red);font-size:12px;line-height:20px}
+.trmark span{position:absolute;top:2px;padding-right:8px;border-right:3px solid var(--red);line-height:16px;white-space:nowrap}
+.trground{flex:1 0 auto;display:flex;flex-direction:column;min-height:0}
+.trcols,.trsoils,.trview .trlabels{display:grid;grid-template-columns:repeat(var(--col),minmax(0,1fr))}
+.trcols{position:relative;z-index:1;flex:1 0 132px;padding-top:30px}
+.trbeam{position:absolute;left:0;top:-22px;width:100%;height:calc(100% + 22px)}
+.trbeam stop{stop-color:var(--gold);stop-opacity:.34}
+.trbeam stop:nth-child(2){stop-opacity:.1}
+.trbeam stop:nth-child(3){stop-opacity:.03}
+:root[data-look="day"] .trbeam stop:nth-child(1){stop-opacity:.24}
+:root[data-look="day"] .trbeam stop:nth-child(2){stop-opacity:.07}
+.trnone{position:absolute;left:0;right:0;top:calc(50% - 40px);margin:0;color:var(--ink-quiet);font-size:16px;text-align:center}
+.trcol{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;min-height:0}
+.trcol i{position:absolute;left:50%;bottom:0;width:min(84px,29%);min-height:4px;transform:translateX(-50%);border:1.5px solid var(--gold);border-top-width:4px;border-bottom:0;border-radius:2px 2px 0 0;overflow:hidden}
+.trcol i::before{content:"";position:absolute;inset:0;background:var(--gold);opacity:.36}
+.trcol b{flex:none;min-height:29px;padding-bottom:5px;color:var(--ink);font-size:20px;font-weight:600;line-height:24px;font-variant-numeric:tabular-nums}
+.trcol.none b{color:var(--ink-quiet);font-size:14px;font-weight:400}
+/* a column's figure stands over what is drawn of the ground, however low the column is: the ground is 60 of its 290 parts high */
+.trlift{flex:none;width:100%}
+.trlift::before{content:"";display:block;padding-top:20.69%}
+.trsoils{margin-top:calc(-20.69% / var(--col))}
+.trsoil{display:block;width:100%;overflow:visible}
+.trsoil *{vector-effect:non-scaling-stroke}
+.trsoil :is(path,rect,circle){fill:none;stroke:var(--edge);stroke-width:2;stroke-linejoin:round}
+.trsoil .body{fill:var(--row-hover)}
+.trsoil path.body{stroke:none}
+.trsoil .thin{stroke:var(--line-strong);stroke-width:1.5;stroke-linecap:round}
+.trsoil .thick{stroke-width:5;stroke-linecap:round}
+.trsoil .pool{fill:var(--line-strong);stroke:none;opacity:.6}
+.trsoil .dots *{fill:var(--line-strong);stroke:none}
+.trlabels li{margin-top:4px;color:var(--ink-quiet);font-size:12px;line-height:16px;text-align:center}
+.trlabels b{display:block;color:var(--ink);font-size:14px;font-weight:600;line-height:20px}
+.trlabels small{font-size:12px}
 /* the tick before a crash goes into a file of the session: a line of its own over the keys it stands among (2026-12-30) */
 .filetick{flex:1 1 100%;order:-1;display:flex;align-items:flex-start;gap:10px;min-height:44px;padding:4px 0;color:var(--ink);line-height:1.4;cursor:pointer}
 .filetick input{width:18px;height:18px;margin-top:1px}
@@ -1307,7 +1444,8 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .mgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px}
 .mgrid + .eyebrow{margin-top:14px}
 .mcar{position:relative;display:grid;justify-items:center;gap:4px;min-width:0;padding:8px 8px 9px;border:1px solid var(--line);border-radius:var(--corner-plate);background:radial-gradient(ellipse at 50% 62%,var(--row-on) 0,var(--note) 62%,var(--plate) 96%);color:var(--ink-body);line-height:20px;text-align:center}
-.mcar:hover{border-color:var(--row-on-edge);color:var(--ink)}
+.mcar:hover:not(:disabled){border-color:var(--row-on-edge);color:var(--ink)}
+.mcar:disabled{opacity:0.45;cursor:default}
 .mcar > img,.mcar > .nopic{display:block;width:100%;height:var(--pic);object-fit:contain}
 .mcar.on{border-color:var(--gold);box-shadow:inset 0 0 0 1px var(--gold);color:var(--ink)}
 .mcar > .ok{position:absolute;right:8px;top:8px;width:20px;height:20px;border-radius:50%;background:var(--gold);color:var(--on-gold);display:grid;place-items:center}
@@ -1345,6 +1483,9 @@ html{overscroll-behavior-y:none}.picklist,.mlist,.lvlist,.dialog,.faultlist > .s
 .dialog{width:min(560px,100%);max-height:100%;overflow:auto;background:var(--plate);border:1px solid var(--row-on-edge);border-radius:var(--corner-plate);padding:22px 24px}
 .dialog h3{font-size:20px;font-weight:400;margin:0 0 14px}
 .dialog p{color:var(--ink-body);line-height:1.6;margin:10px 0}
+.dialog .asked{margin-top:14px}
+.dialog .asked .eyebrow{margin:0 0 2px;color:var(--gold);font-weight:600}
+.dialog .asked p{margin:0}
 .choice{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 0}
 .choice input{width:18px;height:18px;accent-color:var(--gold)}
 .choice select{min-height:44px;background-color:var(--well);border:1px solid var(--line-strong);border-radius:var(--corner);color:var(--ink-body);padding:0 34px 0 10px;max-width:100%}
@@ -1553,7 +1694,7 @@ html,body{height:100%;overflow:hidden}
 .adpanel > .adtank,.adpanel > .admap{flex:1 1 0}
 .gbpanel > .gbtable,.gbpanel > .gkview{flex:1 1 0;min-height:0}
 .gkrows{grid-auto-rows:minmax(26px,1fr)}
-.ftpanel > .ftchart,.ftpanel > .fg{flex:1 0 auto}
+.ftpanel > .ftchart,.ftpanel > .fg,.gbpanel > :is(.chview,.trview){flex:1 0 auto}
 }
 /* five clutches and what is known of their block go into a laptop's window, and so do the mixture's numbers after them: the rows
    draw closer, and so does what is said beside */
@@ -1564,7 +1705,13 @@ html,body{height:100%;overflow:hidden}
 .gbpanel + .spdo .spkeys{margin-top:8px;gap:6px}
 .gbrows{grid-auto-rows:minmax(46px,1fr)}
 .gbdisc{width:38px;height:38px}
-.gbpanel .panelhead{margin-bottom:0}
+.gbpanel .panelhead,#engine .panelhead{margin-bottom:0}
+.enginesay{margin:2px 0 4px}
+.chview{padding:2px 0 4px}
+.trview{min-height:300px;padding:0 0 4px}
+.trnames b{font-size:16px;line-height:22px}
+.trbar{height:16px}
+.trcols{flex-basis:112px}
 .crview{grid-template-rows:minmax(200px,1fr) auto;gap:6px 28px;padding-bottom:4px}
 .crview h4{margin-bottom:4px}
 .crfired{--two:52px;padding-top:6px}
@@ -1596,7 +1743,9 @@ html,body{height:100%;overflow:hidden}
 .adpanel .gbfacts{margin-top:6px}
 .ftpanel .panelhead{margin-bottom:0}
 .fthead{min-height:20px;padding-bottom:4px}
-.ftplot{min-height:200px}
+.ftplot{min-height:184px}
+.ftaxis p.up{top:19%}
+.ftaxis p.down{top:81%}
 .ftpanel .gbfacts{margin-top:6px}
 .fg{grid-template-rows:auto repeat(var(--r),minmax(38px,1fr)) auto}
 .fghead{padding-bottom:2px}
@@ -1669,6 +1818,13 @@ html,body{height:100%;overflow:hidden}
 .gkrows{grid-auto-rows:minmax(26px,1fr)}
 .adtank{min-height:300px}
 }
+/* what one engine has of its three checks, the misfires and the mixture, is one panel too, as high under either */
+@media screen and (max-width:1279px),screen and (max-height:767px){
+#engine .mfpanel{min-height:462px}
+/* the head of a panel leaves no room under its keys here, and the names over the bar stood against them */
+.trview{padding-top:8px}
+}
+@media screen and (max-width:1279px) and (min-height:841px){#engine .mfpanel{min-height:540px}}
 @media screen and (max-width:1279px){
 /* the crash stands where the mileage does, and beside it what it means: the two keys keep their place; its halves stand one under
    the other */

@@ -6,9 +6,10 @@ import { Lock, PageIcon } from "./icons";
 import { CHECKS, MODEL, WORKSPACE, type PageId, type PageName } from "./pages";
 import { Sign } from "./parts";
 import type { SessionState } from "./session";
+import { show } from "./show/show";
 import { BUILT, VERSION } from "./version";
 import type { View } from "./view";
-import { dayShort, T } from "./words";
+import { dayShort, language, T } from "./words";
 
 export interface SideProps {
   state: SessionState;
@@ -73,7 +74,16 @@ export function Side(props: SideProps) {
       <div className="sidebottom">
         <Pages title={T("Без авто")} pages={[MODEL]} {...rows} />
         <div className="sidefoot">
-          {state.isPro ? null : (
+          {show() !== null ? (
+            <span className="footkeys">
+              <a className="primary" href={`/${language()}/download`}>
+                {T("Завантажити")}
+              </a>
+              <a className="secondary" href={`/${language()}`}>
+                {T("На сайт")}
+              </a>
+            </span>
+          ) : state.isPro ? null : (
             <button className="primary" type="button" onClick={(event) => onPro(event.currentTarget)}>
               {T("Перейти на Pro")}
             </button>

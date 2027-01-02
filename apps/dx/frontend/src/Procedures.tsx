@@ -1,6 +1,7 @@
 import { useAtRow } from "./atRow";
 import { Sign } from "./parts";
 import { noticeOf, numbers, type Choice, type Procedure, type Procedures, type Step } from "./proceduresView";
+import { show } from "./show/show";
 import { nameOfBlock, type View } from "./view";
 import { useWindow } from "./window";
 import { counts, T, W } from "./words";
@@ -170,7 +171,7 @@ export function ProcedureDetails({
         <p className="pronote">{T("У даних є кілька варіантів цієї процедури: який потрібен, залежить від комплектації або року авто.")}</p>
       )}
       <div className="eyebrow">{T("Кроки")}</div>
-      <Steps list={one.steps} />
+      {show() === null ? <Steps list={one.steps} /> : <p className="pronote">{T("Самі кроки — у програмі.")}</p>}
       {one.fails.length || one.manyFails ? (
         <>
           <div className="eyebrow">{T("Якщо не вийшло")}</div>
